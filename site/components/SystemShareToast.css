@@ -188,25 +188,27 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .system-share-toast-icon-progress,
-  .system-share-toast-container .Toastify__toast,
-  .system-share-toast-container .Toastify__toast--animate,
+  .system-share-toast-icon-progress {
+    animation: none;
+  }
+
+  /* react-toastify removes a toast on `animationend`, so the exit animation must
+   * be shortened rather than removed: `animation: none` would leave the notice
+   * on screen forever, including the auto-closing success notice. */
   .system-share-toast-container .Toastify__zoom-enter,
   .system-share-toast-container .Toastify__zoom-exit {
-    animation: none;
-    transition: none;
+    animation-duration: 0.001s;
   }
 }
 
 html[data-web-demo-motion="reduce"]
   .system-share-toast-container
-  :is(
-    .system-share-toast-icon-progress,
-    .Toastify__toast,
-    .Toastify__toast--animate,
-    .Toastify__zoom-enter,
-    .Toastify__zoom-exit
-  ) {
+  :is(.system-share-toast-icon-progress) {
   animation: none;
-  transition: none;
+}
+
+html[data-web-demo-motion="reduce"]
+  .system-share-toast-container
+  :is(.Toastify__zoom-enter, .Toastify__zoom-exit) {
+  animation-duration: 0.001s;
 }

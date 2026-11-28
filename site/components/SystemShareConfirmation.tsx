@@ -381,7 +381,7 @@ export default function SystemShareConfirmation() {
         result.duplicate ? "已恢复此前发布的内容" : "发布成功",
         detailPath
       );
-      let releaseCleanup = () => undefined;
+      let releaseCleanup: () => void = () => undefined;
       const cleanupDeadline = new Promise<void>((resolve) => {
         releaseCleanup = resolve;
       });
