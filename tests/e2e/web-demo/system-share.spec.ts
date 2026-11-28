@@ -568,6 +568,11 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
     await expect(page.getByTestId("system-share-toast-progress")).toBeFocused();
     await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
+    // Anchor on the destination document itself: a bare `body` locator can resolve
+    // to the outgoing document while the navigation is still settling.
+    await expect(page.locator('[data-testid="public-site-shell"]')).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator("body")).toContainText("重试后仍然保留的编辑内容");
   });
 
