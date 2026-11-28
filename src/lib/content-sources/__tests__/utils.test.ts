@@ -335,6 +335,22 @@ describe("Memo Utils", () => {
       const slug = generateSlugFromPath("Memos/20260615_React Learning.md");
       expect(slug).toBe("react-learning");
     });
+
+    it("keeps a full system-share submission id whose tail happens to be all digits", () => {
+      // UUIDv4 tails are 12 hex characters; all-digit tails (10/16)^12 = 0.35% of the time
+      // used to be read as a millisecond timestamp and truncated to the tail alone.
+      const submissionId = "aaaaaaaa-bbbb-4ccc-8ddd-123456789012";
+      expect(generateSlugFromPath(`Memos/system-share/${submissionId}.md`, undefined, "memo")).toBe(
+        submissionId
+      );
+    });
+
+    it("keeps a dash-separated title slug whose tail happens to be all digits", () => {
+      // A title ending in a 10-13 digit number is part of the slug, not a timestamp.
+      expect(generateSlugFromPath("Memos/article-part-1234567890.md", undefined, "memo")).toBe(
+        "article-part-1234567890"
+      );
+    });
   });
 
   describe("sanitizeContentItem", () => {
