@@ -20,7 +20,6 @@ type ToastTone = "progress" | "success" | "error";
  * relative to the user. See UX.md.
  */
 const NOTICE_GAP_PX = 8;
-const FALLBACK_INSET_PX = 12;
 
 function focusToastTestId(testId: string) {
   if (typeof document === "undefined") return;
@@ -131,34 +130,45 @@ export function SystemShareToastViewport() {
     if (typeof document === "undefined" || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement;
     let frame = 0;
-    // While a notice is on screen its offset is latched, so scrolling cannot
-    // move it relative to the user. Once no notice is present the next one
-    // docks again under the chrome that currently owns the top of the page.
-    let noticeOffset: number | null = null;
+    // A notice is docked once, when it appears, and then holds that screen
+    // position until it is dismissed, so scrolling neither drags it along nor
+    // lets it fall into the content. With no notice on screen the inline offset
+    // is withdrawn, letting the stylesheet default — which carries
+    // `env(safe-area-inset-top)` — own the safe area. See UX.md.
+    let docked = false;
 
-    const updateOffset = () => {
-      const container = document.querySelector<HTMLElement>(".system-share-toast-container");
-      const hasNotice = Boolean(container?.querySelector(".system-share-toast"));
-      if (hasNotice && noticeOffset !== null) {
-        root.style.setProperty("--system-share-notice-top", `${noticeOffset}px`);
-        return;
-      }
+    const removeOffset = () => root.style.removeProperty("--system-share-notice-top");
+
+    const measureAndDock = () => {
       const anchor =
         document.querySelector<HTMLElement>(".system-share-page-header") ??
         document.querySelector<HTMLElement>(".nature-site-header[data-public-header]");
       const anchorBottom = anchor?.getBoundingClientRect().bottom;
-      // Chrome that already scrolled off cannot be docked against; the notice
-      // then keeps the top safe-area inset instead of landing in the content.
-      noticeOffset =
-        typeof anchorBottom === "number" && anchorBottom > 0
-          ? Math.round(anchorBottom + NOTICE_GAP_PX)
-          : FALLBACK_INSET_PX;
-      root.style.setProperty("--system-share-notice-top", `${noticeOffset}px`);
+      // Chrome that already scrolled off cannot be docked against; fall back to
+      // the stylesheet default rather than inventing an offset.
+      if (typeof anchorBottom !== "number" || anchorBottom <= 0) {
+        removeOffset();
+        return;
+      }
+      root.style.setProperty(
+        "--system-share-notice-top",
+        `${Math.round(anchorBottom + NOTICE_GAP_PX)}px`
+      );
     };
 
-    const clearLatchedOffset = () => {
-      noticeOffset = null;
-      schedule();
+    const updateOffset = () => {
+      const hasNotice = Boolean(
+        document.querySelector(".system-share-toast-container .system-share-toast")
+      );
+      if (hasNotice) {
+        if (!docked) {
+          docked = true;
+          measureAndDock();
+        }
+        return;
+      }
+      docked = false;
+      removeOffset();
     };
 
     const schedule = () => {
@@ -166,28 +176,24 @@ export function SystemShareToastViewport() {
       frame = requestAnimationFrame(updateOffset);
     };
 
-    // Both anchors mount after this viewport, so observe the document rather
-    // than reading a header that does not exist yet.
-    const observer = new ResizeObserver(schedule);
-    observer.observe(document.body);
-    // A dismissed notice must not keep its old dock for the next one.
-    const container = document.querySelector(".system-share-toast-container");
-    const mutationObserver = new MutationObserver(() => {
-      if (!container?.querySelector(".system-share-toast")) clearLatchedOffset();
-      else schedule();
-    });
-    if (container) mutationObserver.observe(container, { childList: true, subtree: true });
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", clearLatchedOffset);
+    // The toast container is created by Toastify after this effect runs, so
+    // observe the document body rather than a node captured here, and never
+    // miss the insertion that needs docking.
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    // A viewport change invalidates the measurement.
+    const redock = () => {
+      docked = false;
+      schedule();
+    };
+    window.addEventListener("resize", redock);
     schedule();
 
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      mutationObserver.disconnect();
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", clearLatchedOffset);
-      root.style.removeProperty("--system-share-notice-top");
+      window.removeEventListener("resize", redock);
+      removeOffset();
     };
   }, []);
 
