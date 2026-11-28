@@ -1,6 +1,6 @@
 /**
  * 为 memo 生成 URL 路径（客户端版本 - 不访问数据库）
- * @param filePath memo 的完整文件路径 (如: "memos/心羽实时演示增量数据同步-1756460268805.md")
+ * @param filePath memo 的完整文件路径 (如: "memos/20250806_today-notes.md")
  * @returns string URL 路径 - 使用简化的 slug 生成逻辑
  */
 export function generateMemoUrl(filePath: string): string {
