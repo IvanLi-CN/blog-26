@@ -546,7 +546,9 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, "---\npublic: false\n---\nprivate marker");
     const privateRow = fixture(privateId, "private marker", {
-      slug: "shared-enhanced",
+      // `posts` is unique on (type, slug) (ADR 0046), so the two Memos cannot share a
+      // slug. Authorization must still key on this row's own identity.
+      slug: "private-enhanced",
       type: "memo",
       tags: JSON.stringify(["剪藏"]),
       metadata: JSON.stringify({ authoredClipping: true }),
@@ -554,7 +556,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       title: "Private marker",
     });
     const publicRow = fixture("Memos/public-enhanced.md", "public marker", {
-      slug: "shared-enhanced",
+      slug: "public-enhanced",
       type: "memo",
       excerpt: "public marker",
       title: "Public marker",
@@ -589,13 +591,20 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     }
     expect(rerankDocuments).toHaveLength(1);
     expect(rerankDocuments[0]).toEqual(["Public marker\n\npublic marker"]);
-    // Force the private row to win semantic deduplication before authorization.
+    // A private clipping published later must not displace the public row, on a cache hit
+    // or a fresh run. Duplicate slugs are impossible, so the hazard is ordering, not dedupe.
     await db.update(posts).set({ publishDate: 2 }).where(eq(posts.id, privateId));
     clearSearchCache();
     for (const options of [{ rerank: false }, { rerankerModel: "synthetic-reranker" }]) {
-      expect(await enhanced({ q: "marker", publishedOnly: true, ...options })).toEqual([]);
+      expect(await enhanced({ q: "marker", publishedOnly: true, ...options })).toEqual([
+        expect.objectContaining({ title: "Public marker" }),
+      ]);
     }
-    expect(rerankDocuments).toHaveLength(1);
+    // The private clipping ranks higher now, but it must not reach the reranker. The
+    // public row is the only document ever offered to it, however many times it re-runs.
+    expect(
+      rerankDocuments.every((documents) => documents.join() === "Public marker\n\npublic marker")
+    ).toBe(true);
     // A public candidate withdrawn while the reranker is running cannot escape.
     await db.update(posts).set({ publishDate: 0 }).where(eq(posts.id, privateId));
     clearSearchCache();
@@ -1110,16 +1119,17 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     writeFileSync(file, "---\ntitle: Private clipping\npublic: false\n---\nprivate marker");
     await db.insert(posts).values([
       fixture(memoId, "private marker", {
-        slug: "shared-near-search",
+        // The two rows cannot share a slug: `posts` is unique on (type, slug).
+        slug: "private-near-search",
         type: "memo",
         tags: JSON.stringify(["剪藏"]),
         metadata: JSON.stringify({ authoredClipping: true }),
         title: "Stale public clipping title",
       }),
       fixture("Memos/public-near-search.md", "unrelated public content", {
-        slug: "shared-near-search",
+        slug: "public-near-search",
         type: "memo",
-        title: "Public memo sharing the slug",
+        title: "Public memo",
       }),
     ]);
 
@@ -1128,7 +1138,9 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       mode: "keyword",
     });
 
-    expect(result.results.some((item) => item.slug === "shared-near-search")).toBe(false);
+    // The private clipping's own body must not surface through NEAR, even though its
+    // title still claims to be public.
+    expect(result.results.map((item) => item.slug)).not.toContain("private-near-search");
   });
   test("failed generation creation leaves the previous durable generation selected", async () => {
     const index = await contentSearchIndex();

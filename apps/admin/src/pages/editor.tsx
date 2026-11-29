@@ -157,10 +157,7 @@ function buildAdminPreviewUrl(path: string) {
     const slug = pathname.replace(/^\/posts\//, "");
     return `/admin/preview/posts/${slug}`;
   }
-  if (pathname.startsWith("/memos/")) {
-    const slug = pathname.replace(/^\/memos\//, "");
-    return `/admin/preview/memos/${slug}`;
-  }
+  // Memo 的预览地址必须以内容库 slug 构造，不能把路径映射成 slug（ADR 0046）。
   return `/admin/preview/posts/${pathname.replace(/^\/+/, "")}`;
 }
 
@@ -1147,11 +1144,19 @@ export function EditorPage() {
 
       if (activeTab.kind === "file" && activeTab.file) {
         if (isMemoContentPath(activeTab.file.path)) {
-          window.open(
-            buildAdminPreviewUrl(generateContentUrl("memo", activeTab.file.path)),
-            "_blank",
-            "noopener,noreferrer"
-          );
+          // Memo 的地址只来自内容库 slug（ADR 0046）。规范化文档把 slug 写在
+          // frontmatter 里，因此这里解析它，而不是回退到文件名推导。
+          const memoSlug = parseFrontmatterMap(activeTab.file.content).slug;
+          if (typeof memoSlug === "string" && memoSlug.trim()) {
+            window.open(
+              `/admin/preview/memos/${encodeURIComponent(memoSlug.trim())}`,
+              "_blank",
+              "noopener,noreferrer"
+            );
+            return;
+          }
+          // 尚未认领 slug 的文件（例如刚新建、未保存）没有可预览的身份。
+          setErrorBanner({ message: "该 Memo 尚未取得 slug，保存后即可预览。" });
           return;
         }
 

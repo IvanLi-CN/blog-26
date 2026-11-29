@@ -285,22 +285,29 @@
     {
       "idx": 40,
       "version": "6",
-      "when": 1795996800000,
-      "tag": "0040_playbook_snapshot_projections",
+      "when": 1795850000000,
+      "tag": "0040_content_slug_uniqueness",
       "breakpoints": true
     },
     {
       "idx": 41,
       "version": "6",
-      "when": 1796000000000,
-      "tag": "0041_playbook_authoring",
+      "when": 1795996800000,
+      "tag": "0041_playbook_snapshot_projections",
       "breakpoints": true
     },
     {
       "idx": 42,
       "version": "6",
+      "when": 1796000000000,
+      "tag": "0042_playbook_authoring",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
       "when": 1796003600000,
-      "tag": "0042_playbook_draft_baseline",
+      "tag": "0043_playbook_draft_baseline",
       "breakpoints": true
     }
   ]

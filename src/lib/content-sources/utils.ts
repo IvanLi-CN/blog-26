@@ -269,9 +269,13 @@ export function inferContentTypeFromPath(
 }
 
 /**
- * 生成 URL 友好的 slug
- * @param filePath 文件路径
- * @param frontmatterSlug frontmatter 中的 slug
+ * 从路径与 frontmatter 取一个 slug **提议值**。
+ *
+ * 这不是 URL 权威：内容库的 `posts.slug` 才是（ADR 0046）。新建内容必须把返回值交给
+ * `claimSlug` 认领，已存在内容不得据此重算 slug。
+ * @param filePath 新建内容的路径
+ * @param frontmatterSlug 新建内容 frontmatter 中的 slug
+ * @param contentType 内容类型
  */
 export function generateSlugFromPath(
   filePath: string,

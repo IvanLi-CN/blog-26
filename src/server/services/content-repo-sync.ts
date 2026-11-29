@@ -44,6 +44,7 @@ import {
   computeSyncStates,
   summarizeSyncStates,
 } from "@/lib/content-repo/state";
+import { slugAvailableTo } from "@/lib/content-slug";
 import { db } from "@/lib/db";
 import { inferPublicMediaMimeType } from "@/lib/public-media";
 import {
@@ -968,6 +969,16 @@ async function runPullTask(
       try {
         const bytes = await transport.readBlob(item.remoteSha);
         const update = toDocumentUpdate(parseRemoteDocument(bytes));
+        if (!slugAvailableTo(db, row.type, update.slug, row.id)) {
+          skipped.push({ path: item.path, reason: "slug-conflict" });
+          updateContentTaskItemSync(task.id, item.path, {
+            status: "skipped",
+            reason: "slug-conflict",
+            retryable: false,
+          });
+          await refreshContentTaskCounters(task.id);
+          continue;
+        }
         const updated = {
           slug: update.slug,
           title: update.title,
@@ -1267,6 +1278,14 @@ export function saveResolvedContent(input: {
     const update = toDocumentUpdate(parseRemoteDocument(bytes));
     const row = findRowForRepoPath(input.path);
     if (!row) return { status: "unavailable", path: input.path, message: "Unknown path" };
+    // 远程值改到别人已占用的 slug 时必须变成人工冲突，既不写入也不静默改名（ADR 0046）。
+    if (!slugAvailableTo(db, row.type, update.slug, row.id)) {
+      return {
+        status: "failed",
+        path: input.path,
+        message: `Slug "${update.slug}" is already owned by another content.`,
+      };
+    }
     const document = buildCanonicalDocument({
       ...toContentRecord(row),
       ...{
@@ -1456,6 +1475,10 @@ export async function acceptRemoteNew(
       if (!item.remoteSha) continue;
       const bytes = await context.transport.readBlob(item.remoteSha);
       const update = toDocumentUpdate(parseRemoteDocument(bytes));
+      if (!slugAvailableTo(db, item.kind, update.slug, item.path)) {
+        skipped.push({ path: item.path, reason: "slug-conflict" });
+        continue;
+      }
       const document = buildCanonicalDocument({
         id: item.path,
         type: item.kind,
@@ -1770,6 +1793,18 @@ async function runMergeTask(
       const row = findRowForRepoPath(item.path);
       if (!row) {
         await skip(item.path, "missing-local-content");
+        continue;
+      }
+      // 三方合并可能采纳远程的 slug。若它已被别的行占用，必须与其它远程写入入口一样
+      // 以冲突结束，而不是让唯一索引把整次合并变成失败（ADR 0046）。
+      if (!slugAvailableTo(db, row.type, update.slug, row.id)) {
+        conflicts.push({ path: item.path, fields: ["slug"], bodyConflicts: 0 });
+        updateContentTaskItemSync(task.id, item.path, {
+          status: "conflict",
+          reason: `slug ${update.slug} is already owned by another content`,
+          retryable: false,
+        });
+        await refreshContentTaskCounters(task.id);
         continue;
       }
       const updated = {

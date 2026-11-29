@@ -7,9 +7,13 @@ import {
   getWebDemoRequestDelayMs,
   getWebDemoRuntimeState,
   getWebDemoSceneOptions,
+  getWebDemoScenePersona,
   getWebDemoShareUrl,
   getWebDemoState,
   getWebDemoStateChangeKeys,
+  getWebDemoSurfacePath,
+  getWebDemoSurfaceScene,
+  getWebDemoSurfaces,
   normalizeWebDemoEnvironment,
   normalizeWebDemoState,
 } from "../../src/lib/web-demo-runtime";
@@ -137,6 +141,50 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
       "memo-quick-edit"
     );
+    // The destination success notice is rendered by the console artifact's Toast
+    // viewport. The public artifact does not mount it, so offering the preset there
+    // would advertise a state that can never render.
+    expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).not.toContain(
+      "memo-system-share-success"
+    );
+    // The opposite direction is asserted end to end: the console preview must offer
+    // this preset on a seeded Memo, which only `app`-aware browser state can show.
+    // The surface list is what the operator navigates by, so a surface must only
+    // be offered by an artifact that builds its route.
+    expect(getWebDemoSurfaces("console").map(({ id }) => id)).toEqual([
+      "share",
+      "memo-detail",
+      "memo-list",
+      "assistant",
+      "search",
+      "playbook",
+      "admin",
+      "home",
+    ]);
+    expect(getWebDemoSurfaces("public").map(({ id }) => id)).toEqual([
+      "memo-detail",
+      "memo-list",
+      "assistant",
+      "search",
+      "playbook",
+      "home",
+    ]);
+    // Every offered surface must resolve to a path, and a surface that opens a
+    // preset must name the identity that preset is authored for.
+    for (const surface of getWebDemoSurfaces("console")) {
+      expect(getWebDemoSurfacePath(surface, "console")).toBeTruthy();
+    }
+    for (const surface of getWebDemoSurfaces("public")) {
+      expect(getWebDemoSurfacePath(surface, "public")).toBeTruthy();
+    }
+    const shareSurface = getWebDemoSurfaces("console").find(({ id }) => id === "share");
+    expect(shareSurface && getWebDemoSurfaceScene(shareSurface)).toBe("system-share-confirmation");
+    // The persona mapping is bidirectional: the share form's presets require the
+    // admin, and leaving a visitor preset must restore it.
+    expect(getWebDemoScenePersona("system-share-guest")).toBe("guest");
+    expect(getWebDemoScenePersona("system-share-auth-required")).toBe("guest");
+    expect(getWebDemoScenePersona("system-share-confirmation")).toBe("admin");
+    expect(getWebDemoScenePersona("system-share-attachments")).toBe("admin");
     expect(
       getWebDemoSceneOptions("/memos/console-demo-clipping-durable-workflows/", "public").map(
         (option) => option.value
@@ -145,6 +193,23 @@ describe("Web Demo runtime state", () => {
     expect(
       getWebDemoSceneOptions("/admin/dashboard", "admin").map((option) => option.value)
     ).toEqual(["admin-dashboard", "admin-editor"]);
+    // The share surface must expose every stage of its flow, not only the happy
+    // path: reading, form, in-flight, success, retry, recovery, the content
+    // shapes, and the states with no usable pending share.
+    expect(getWebDemoSceneOptions("/share", "public").map((option) => option.value)).toEqual([
+      "system-share-loading",
+      "system-share-confirmation",
+      "system-share-publishing",
+      "system-share-success",
+      "system-share-error",
+      "system-share-response-loss",
+      "system-share-clipping",
+      "system-share-attachments",
+      "system-share-empty",
+      "system-share-auth-required",
+      "system-share-storage-failure",
+      "system-share-guest",
+    ]);
     expect(getWebDemoSceneOptions("/chat", "public").map((option) => option.value)).toEqual([
       "assistant-ready",
       "assistant-archived",

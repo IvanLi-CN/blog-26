@@ -53,6 +53,7 @@ import {
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
 import { isDatabaseContentAuthority } from "../../lib/content-authority";
+import { claimSlug } from "../../lib/content-slug";
 import { getContentSourceManager } from "../../lib/content-sources";
 import { ensureContentSourcesRegistered } from "../../lib/content-sources/register";
 import { generateMemoFilename, generateSlugFromPath } from "../../lib/content-sources/utils";
@@ -1137,7 +1138,11 @@ export const memosRouter = router({
       const safeId = idHint || `memo-${Date.now()}`;
       return {
         id: safeId,
-        slug: generateSlugFromPath(safeId, undefined, "memo"),
+        slug: claimSlug(db, {
+          type: "memo",
+          base: generateSlugFromPath(safeId, undefined, "memo"),
+          contentId: safeId,
+        }),
         title: title || extractTitleFromContent(rawContent),
         content: rawContent,
         isPublic,
@@ -1242,7 +1247,11 @@ export const memosRouter = router({
         return saveAuthoredContent({
           kind: "memo",
           id: memoId,
-          slug: generateSlugFromPath(memoId, undefined, "memo"),
+          slug: claimSlug(db, {
+            type: "memo",
+            base: generateSlugFromPath(memoId, undefined, "memo"),
+            contentId: memoId,
+          }),
           filePath: memoId,
           frontmatter,
           body: normalizedContent,
@@ -1396,7 +1405,11 @@ export const memosRouter = router({
           const memoData = {
             id: createdId,
             type: "memo" as const,
-            slug: generateSlugFromPath(createdId, undefined, "memo"),
+            slug: claimSlug(db, {
+              type: "memo",
+              base: generateSlugFromPath(createdId, undefined, "memo"),
+              contentId: createdId,
+            }),
             title: typeof frontmatter.title === "string" ? frontmatter.title : "",
             excerpt: generateExcerptFromContent(normalizedContent),
             contentHash: calculateSimpleHash(normalizedContent),

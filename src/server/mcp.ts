@@ -9,6 +9,7 @@ import { getActiveLocalBasePath, isLocalContentEnabled, LOCAL_PATHS } from "@/co
 import { enhanced as enhancedSearch, semantic as semanticSearch } from "@/lib/ai/search";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
+import { claimSlug } from "@/lib/content-slug";
 import { getContentSourceManager, LocalContentSource } from "@/lib/content-sources";
 import { extractMemoTitle } from "@/lib/content-sources/utils";
 import { db, initializeDB } from "@/lib/db";
@@ -479,21 +480,16 @@ function toTimestamp(value: string | number | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function uniqueSlug(kind: ContentKind, base: string): Promise<string> {
-  const taken = new Set(
-    (
-      await db.select({ slug: postsTable.slug }).from(postsTable).where(eq(postsTable.type, kind))
-    ).map((row) => row.slug)
-  );
-  if (!taken.has(base)) return base;
-  let suffix = 2;
-  while (taken.has(`${base}-${suffix}`)) suffix += 1;
-  return `${base}-${suffix}`;
-}
-
 async function createDatabasePost(input: z.infer<typeof createPostInput>) {
   const body = formatMarkdownBody(input.content);
-  const slug = await uniqueSlug("post", limax(input.title) || "untitled");
+  const slug = await claimSlug(db, {
+    type: "post",
+    base: limax(input.title) || "untitled",
+    // The content id is derived from the claimed slug, so it cannot be known before the
+    // claim. A per-call id keeps `ordinal` self-exclusion from matching an earlier post.
+    contentId: `mcp-post-${randomUUID()}`,
+    suffix: "ordinal",
+  });
   const id = `blog/${slug}.md`;
   const publishDate = toTimestamp(input.publishDate) ?? Date.now();
   const tags = input.tags ?? [];
@@ -528,7 +524,11 @@ async function createDatabaseMemo(input: z.infer<typeof createMemoInput>) {
   const stamp = Date.now();
   const fileName = `${stamp}_${limax(input.title || "memo") || "memo"}.md`;
   const id = `Memos/${fileName}`;
-  const slug = await uniqueSlug("memo", limax(fileName.replace(/\.md$/u, "")) || String(stamp));
+  const slug = claimSlug(db, {
+    type: "memo",
+    base: limax(fileName.replace(/\.md$/u, "")) || String(stamp),
+    contentId: id,
+  });
   const authoredMetadata: Record<string, unknown> = { title: input.title, tags: input.tags };
   await attachClippingReference(body, authoredMetadata, getMcpAuthContext().userId ?? null, id);
   const title = input.title?.trim() || extractMemoTitle({}, body) || slug;

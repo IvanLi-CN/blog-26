@@ -2895,7 +2895,9 @@ public: false
     }
   });
 
-  it("resolves duplicate public slugs by the requested media hash", async () => {
+  it("resolves a public media hash only through the slug that owns it", async () => {
+    // A type can no longer own two rows with one slug (ADR 0046), so the media route resolves
+    // the hash against the single owning row and never against a namesake.
     fs.mkdirSync(path.join(LOCAL_CONTENT_BASE_PATH, "blog/assets"), { recursive: true });
     fs.writeFileSync(path.join(LOCAL_CONTENT_BASE_PATH, "blog/assets/duplicate-old.png"), "old");
     fs.writeFileSync(
@@ -2908,7 +2910,7 @@ public: false
     await seedPost({
       id: "blog/duplicate-old.md",
       filePath: "blog/duplicate-old.md",
-      slug: "duplicate-media-post",
+      slug: "duplicate-media-post-old",
       type: "post",
       title: "Duplicate Media Post (old)",
       body: "![old](./assets/duplicate-old.png)",
@@ -2927,6 +2929,7 @@ public: false
     });
 
     const mediaHash = buildPublicMediaHash("blog/assets/duplicate-current.png", "content");
+    const foreignHash = buildPublicMediaHash("blog/assets/duplicate-old.png", "content");
     const originalFetch = globalThis.fetch;
     process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL = "http://imagor.example.test";
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -2946,6 +2949,12 @@ public: false
       );
       expect(response.status).toBe(200);
       expect(await response.text()).toBe("optimized-image");
+
+      const namesake = await handlePublicApiRequest(
+        buildRequest(`/api/public/assets/post/duplicate-media-post/${foreignHash}/content.webp`),
+        `/assets/post/duplicate-media-post/${foreignHash}/content.webp`
+      );
+      expect(namesake.status).toBe(404);
     } finally {
       delete process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL;
       globalThis.fetch = originalFetch;
