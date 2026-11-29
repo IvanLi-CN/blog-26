@@ -126,6 +126,13 @@ describe("content search", () => {
       // Ranking collapses one route per (type, slug); the limit applies to that deduped list.
       const routes = widened.map((item) => `${item.type}:${item.slug}`);
       expect(new Set(routes).size).toBe(routes.length);
+      // The fixture gives each slug to both a post and a memo. A dedupe key that ignored
+      // `type` would keep one member of every pair and still satisfy the check above, so
+      // assert that some slug survived under both types.
+      const postSlugs = new Set(
+        widened.filter((item) => item.type === "post").map((item) => item.slug)
+      );
+      expect(widened.some((item) => item.type === "memo" && postSlugs.has(item.slug))).toBe(true);
       expect(widened).toHaveLength(100);
       expect(limited.map((item) => `${item.type}:${item.slug}`)).toEqual(routes.slice(0, 3));
       expect(routes).not.toContain("post:hidden");

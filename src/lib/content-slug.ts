@@ -10,6 +10,9 @@ import limax from "limax";
 import type { DB } from "./db";
 import { posts } from "./schema";
 
+/** `claimSlug` 必须在调用方的事务内运行，因此接受连接或事务。 */
+export type SlugDatabase = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
+
 /** Memo 的不可读标识：8 位字母数字、`-` 或 `_`。 */
 const MEMO_OPAQUE_SLUG = /^[a-zA-Z0-9_-]{8}$/u;
 /** 无标题内容规范化后为空时的兜底。 */
@@ -47,7 +50,7 @@ export function slugSuffix(contentId: string, length = FIRST_SUFFIX_LENGTH): str
   return createHash("sha256").update(contentId).digest("hex").slice(0, length);
 }
 
-function slugOwnerId(db: DB, type: string, slug: string): string | null {
+function slugOwnerId(db: SlugDatabase, type: string, slug: string): string | null {
   const row = db
     .select({ id: posts.id })
     .from(posts)
@@ -74,7 +77,7 @@ export interface ClaimSlugInput {
   suffix?: "hash" | "ordinal";
 }
 
-function ordinalCandidate(db: DB, type: string, base: string, contentId: string): string {
+function ordinalCandidate(db: SlugDatabase, type: string, base: string, contentId: string): string {
   for (let index = 2; index < 10_000; index += 1) {
     const candidate = `${base}-${index}`;
     const holder = slugOwnerId(db, type, candidate);
@@ -86,7 +89,7 @@ function ordinalCandidate(db: DB, type: string, base: string, contentId: string)
 /**
  * 为一个内容取得 slug。唯一性只在此入口建立；读取路径不参与认领。
  */
-export function claimSlug(db: DB, input: ClaimSlugInput): string {
+export function claimSlug(db: SlugDatabase, input: ClaimSlugInput): string {
   const { type, contentId, onConflict } = input;
   const proposed =
     canonicalizeSlug(input.base, type) || canonicalizeSlug(contentId, type) || FALLBACK_SLUG;
@@ -105,7 +108,12 @@ export function claimSlug(db: DB, input: ClaimSlugInput): string {
 }
 
 /** 某个 slug 是否可以被这份内容占用（远程同步用于判定冲突，不改任何一侧）。 */
-export function slugAvailableTo(db: DB, type: string, slug: string, contentId: string): boolean {
+export function slugAvailableTo(
+  db: SlugDatabase,
+  type: string,
+  slug: string,
+  contentId: string
+): boolean {
   const owner = slugOwnerId(db, type, canonicalizeSlug(slug, type));
   return !owner || owner === contentId;
 }

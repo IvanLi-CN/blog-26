@@ -484,7 +484,9 @@ async function createDatabasePost(input: z.infer<typeof createPostInput>) {
   const slug = await claimSlug(db, {
     type: "post",
     base: limax(input.title) || "untitled",
-    contentId: `blog/${limax(input.title) || "untitled"}.md`,
+    // The content id is derived from the claimed slug, so it cannot be known before the
+    // claim. A per-call id keeps `ordinal` self-exclusion from matching an earlier post.
+    contentId: `mcp-post-${randomUUID()}`,
     suffix: "ordinal",
   });
   const id = `blog/${slug}.md`;

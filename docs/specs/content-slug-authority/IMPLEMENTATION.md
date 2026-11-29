@@ -15,7 +15,8 @@
 - `REQ-SLUG-005` / `REQ-SLUG-007`: 内容扫描改为保留 `prior.slug`；管理端文章更新只有显式改名才重新认领；`memos.create`、`admin.posts.create`、MCP 的 post/memo 创建全部走 `claimSlug`；`memos.bySlug` 由唯一索引保证至多一行。
 - `REQ-SLUG-006`: `src/server/services/content-repo-sync.ts` 的 `saveResolvedContent`、拉取、`acceptRemoteNew` 在 slug 被他人占用时以冲突结束，不写库、不改名、不写基线。
 - `REQ-SLUG-008` / `REQ-SLUG-009`: `drizzle/0040_content_slug_uniqueness.sql`。
-- Verification commands: `bun test src/lib/content-slug-migration.test.ts`（迁移回归：fixture 复刻三组重复与生产 rowid 顺序，直接执行 0040 文件，断言保留/改名/删除/向量对齐/大小写/唯一性）；`bun test --isolate src tests/server tests/lib`（1870 pass / 67 skip / 0 fail）；定向 `bun test src/lib/content-slug.test.ts src/lib/__tests__/url-utils.test.ts src/lib/content-sources/__tests__/utils.test.ts src/server/routers/memos-authority.test.ts src/lib/search/content-search.test.ts src/server/http-compat-api.test.ts tests/server/system-share-api.test.ts`。
+- Verification commands: `bun test src/lib/content-slug-migration.test.ts`（迁移回归：fixture 复刻三组重复与生产 rowid 顺序，直接执行 0040 文件，断言保留/改名/删除/向量对齐/大小写/唯一性）；完整套件为 `bun run test:unit`（CI 使用同一入口）。
+- `src/lib/ai/search-fallback.test.ts` 与 `src/server/services/content-search.test.ts` 依赖原生 Tantivy 模块且只声明 linux 覆盖，macOS 上整块 skip；验证它们必须在 `bun run search:native:build` 之后以非 root 用户运行。root 下 `chmodSync` 不生效，两个基于只读目录的故障注入用例会失败，与改动无关。
 - Migration rehearsal: 在 101 上以只读 `ATTACH` 把生产四张表复制到 `/tmp/slug-rehearsal.db`，再执行迁移。结果：`DUP_GROUPS=0`、`DELETED_OLD=0`、`ORPHAN_VEC=0`、`VEC_SLUG_MISMATCH=0`、`INDEXES=posts_type_slug_unique`、`TOTAL` 339 -> 338。被保留/改名的行：`huo4-qu3-…` 留在原行，`20231016-…` 获得前缀；`install` 留在原行，`20240114-install` 获得前缀；`mcuio-kou3-…` 连同新行保留，旧 `20250328_…` 行退役。
 
 `mcuio` 组按「同一篇 memo 的两次写入」处置：旧行正文无图，新行正文相同且补入 4 张内联截图（真实 PNG 文件，非 base64）。依据是两个 origin 当前命中不同行——公开站 `ivanli.cc` 渲染带图的新行，`console.ivanli.cc` 与 `api.ivanli.cc` 经 `bySlug` 的 `limit 1` 命中无图的旧行。删除旧行使三者一致。

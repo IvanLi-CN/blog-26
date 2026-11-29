@@ -16,6 +16,7 @@ import { desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
+import { claimSlug } from "@/lib/content-slug";
 import { notifyClippingChange } from "@/server/clipping/runtime";
 import { projectClippingMemo } from "@/server/clipping/store";
 import { db, initializeDB } from "../db";
@@ -755,11 +756,19 @@ export class ContentSourceManager {
               prior.body !== readingBody ||
               prior.title !== readingTitle
             ) {
+              // 已存在内容保留自己的 slug；新内容必须先认领，否则同标题文件会撞唯一索引
+              // 并让整次同步失败（ADR 0046）。
+              const nextSlug =
+                prior?.slug ??
+                claimSlug(tx, {
+                  type: change.item.type,
+                  base: change.item.slug,
+                  contentId: change.item.id,
+                });
               tx.insert(posts)
                 .values({
                   id: change.item.id,
-                  // 已存在内容保留自己的 slug；扫描只提议新建内容的 slug（ADR 0046）。
-                  slug: prior?.slug ?? change.item.slug,
+                  slug: nextSlug,
                   type: change.item.type,
                   title: readingTitle,
                   excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",
@@ -783,7 +792,7 @@ export class ContentSourceManager {
                 .onConflictDoUpdate({
                   target: posts.id,
                   set: {
-                    slug: prior?.slug ?? change.item.slug,
+                    slug: nextSlug,
                     type: change.item.type,
                     title: readingTitle,
                     excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",

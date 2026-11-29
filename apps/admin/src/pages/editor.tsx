@@ -1144,9 +1144,19 @@ export function EditorPage() {
 
       if (activeTab.kind === "file" && activeTab.file) {
         if (isMemoContentPath(activeTab.file.path)) {
-          // Memo 的地址只来自内容库 slug（ADR 0046）。文件 tab 无法提供该身份，
-          // 因此从 memo 列表的 /admin/preview/memos/:slug 进入预览。
-          setErrorBanner({ message: "Memo 预览请从 Memo 列表打开。" });
+          // Memo 的地址只来自内容库 slug（ADR 0046）。规范化文档把 slug 写在
+          // frontmatter 里，因此这里解析它，而不是回退到文件名推导。
+          const memoSlug = parseFrontmatterMap(activeTab.file.content).slug;
+          if (typeof memoSlug === "string" && memoSlug.trim()) {
+            window.open(
+              `/admin/preview/memos/${encodeURIComponent(memoSlug.trim())}`,
+              "_blank",
+              "noopener,noreferrer"
+            );
+            return;
+          }
+          // 尚未认领 slug 的文件（例如刚新建、未保存）没有可预览的身份。
+          setErrorBanner({ message: "该 Memo 尚未取得 slug，保存后即可预览。" });
           return;
         }
 
