@@ -189,6 +189,39 @@ describe("content repository memos", () => {
     expect(row?.body).toContain("remote5");
   });
 
+  test("a merge cannot adopt a remote slug that another content owns", async () => {
+    const base = memoRecord("line1\nline2\nline3");
+    const baseDocument = buildCanonicalDocument(base);
+    const local = memoRecord("line1\nlocal2\nline3");
+    const localDocument = buildCanonicalDocument(local);
+    insertMemo(local, localDocument.contentHash);
+    insertBaseline(base, baseDocument.bytes, "b".repeat(40));
+    // Another Memo already owns `memo-b`; the remote renames this one onto that slug.
+    const owner = {
+      ...memoRecord("owner body"),
+      id: "memo-b",
+      slug: "memo-b",
+      filePath: "Memos/memo-b.md",
+    };
+    insertMemo(owner, buildCanonicalDocument(owner).contentHash);
+    publishRemote(
+      base.filePath,
+      serializeDocument({
+        title: "Memo A",
+        slug: "memo-b",
+        date: "2026-01-01",
+        body: "line1\nline2\nline3",
+      })
+    );
+
+    const outcome = await mergeContentRepo({});
+
+    expect(outcome.status).toBe("conflicts");
+    expect(outcome.conflicts?.map((entry) => entry.path)).toEqual(["Memos/memo-a.md"]);
+    expect(db.select().from(posts).where(eq(posts.id, "memo-a")).get()?.slug).toBe("memo-a");
+    expect(db.select().from(posts).where(eq(posts.id, "memo-b")).get()?.slug).toBe("memo-b");
+  });
+
   test("adopts a memo that exists only in the repository", async () => {
     publishRemote(
       "Memos/memo-new.md",

@@ -1795,6 +1795,18 @@ async function runMergeTask(
         await skip(item.path, "missing-local-content");
         continue;
       }
+      // 三方合并可能采纳远程的 slug。若它已被别的行占用，必须与其它远程写入入口一样
+      // 以冲突结束，而不是让唯一索引把整次合并变成失败（ADR 0046）。
+      if (!slugAvailableTo(db, row.type, update.slug, row.id)) {
+        conflicts.push({ path: item.path, fields: ["slug"], bodyConflicts: 0 });
+        updateContentTaskItemSync(task.id, item.path, {
+          status: "conflict",
+          reason: `slug ${update.slug} is already owned by another content`,
+          retryable: false,
+        });
+        await refreshContentTaskCounters(task.id);
+        continue;
+      }
       const updated = {
         slug: update.slug,
         title: update.title,
