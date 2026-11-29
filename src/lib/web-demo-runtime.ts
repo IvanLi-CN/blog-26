@@ -625,11 +625,19 @@ export type WebDemoSurfaceId =
   | "admin"
   | "home";
 
+/**
+ * The Demo ships as two artifacts: the public static site and the console bundle,
+ * which also serves the admin SPA. A surface only exists in the artifact that
+ * builds its route, so the list is derived from the active build instead of
+ * offering pages that resolve to the 404 document.
+ */
+export type WebDemoSurfaceBuild = "public" | "console";
+
 export type WebDemoSurface = {
   id: WebDemoSurfaceId;
   label: string;
   /** Path the Demo navigates to for this surface. `null` means "stay put". */
-  path: string | null;
+  path: Partial<Record<WebDemoSurfaceBuild, string>> | null;
   description: string;
 };
 
@@ -637,49 +645,57 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
   {
     id: "share",
     label: "页面 · 系统分享确认",
-    path: "/share",
+    // The public build renders `/share` as the 404 document: the route is the
+    // console's PWA share target.
+    path: { console: "/share" },
     description: "控制台系统分享的确认与发布流程。",
   },
   {
     id: "memo-detail",
     label: "页面 · Memo 详情",
-    path: "/memos/console-demo-created-1",
+    // Seeded per build: the console seeds its own Memos, the public artifact only
+    // builds the `memo-web-demo-*` records. A slug created by publishing does not
+    // exist until a publish happens, so it cannot be a navigation target.
+    path: {
+      console: "/memos/console-demo-public-weekly-notes/",
+      public: `/memos/${WEB_DEMO_CLIPPING_SLUG}/`,
+    },
     description: "单条 Memo 的详情、评论与跨页成功提示。",
   },
   {
     id: "memo-list",
     label: "页面 · Memo 时间线",
-    path: "/memos/",
+    path: { public: "/memos/", console: "/memos/" },
     description: "时间线分页、快速编辑与网络故障。",
   },
   {
     id: "assistant",
     label: "页面 · 知识对话",
-    path: "/chat",
+    path: { public: "/chat", console: "/chat" },
     description: "对话列表、生成过程与失败表面。",
   },
   {
     id: "search",
     label: "页面 · 搜索",
-    path: "/search",
+    path: { public: "/search", console: "/search" },
     description: "关键词、语义与 RAG 检索模式。",
   },
   {
     id: "playbook",
     label: "页面 · Playbook",
-    path: "/playbook",
+    path: { public: "/playbook", console: "/playbook" },
     description: "主题索引与固定版本主题详情。",
   },
   {
     id: "admin",
     label: "页面 · 控制台",
-    path: "/admin",
+    path: { console: "/admin" },
     description: "后台仪表盘、内容同步与合并。",
   },
   {
     id: "home",
     label: "页面 · 站内其它",
-    path: "/",
+    path: { public: "/", console: "/" },
     description: "首页、文章等剩余公共页面。",
   },
 ];
@@ -692,11 +708,33 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
 export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | null {
   if (scene === "system-share-auth-required") return "guest";
   if (scene === "system-share-guest") return "guest";
+  // The share flow's remaining presets are authored for the admin form. Without
+  // this, choosing one after a visitor preset keeps `persona=guest` and renders
+  // the login gate under a label that promises the confirmation form.
+  if (
+    scene === "system-share-confirmation" ||
+    scene === "system-share-publishing" ||
+    scene === "system-share-success" ||
+    scene === "system-share-error" ||
+    scene === "system-share-response-loss" ||
+    scene === "system-share-clipping" ||
+    scene === "system-share-attachments"
+  ) {
+    return "admin";
+  }
   return null;
 }
 
-export function getWebDemoSurfaces(): WebDemoSurface[] {
-  return WEB_DEMO_SURFACES;
+export function getWebDemoSurfaceBuild(app: WebDemoApp): WebDemoSurfaceBuild {
+  if (typeof document === "undefined") return app === "admin" ? "console" : "public";
+  // The console artifact also serves the public product routes, so the artifact
+  // marker decides; `app` only names which Inspector variant is mounted.
+  return document.documentElement.dataset.consoleWebDemoBuild === "true" ? "console" : "public";
+}
+
+/** Surfaces whose route exists in the given Demo artifact. */
+export function getWebDemoSurfaces(build: WebDemoSurfaceBuild): WebDemoSurface[] {
+  return WEB_DEMO_SURFACES.filter((surface) => Boolean(surface.path?.[build]));
 }
 
 /** Which surface the current path belongs to. */
@@ -713,6 +751,23 @@ export function getWebDemoSurfaceId(pathname: string): WebDemoSurfaceId {
 
 export function getWebDemoSurface(id: WebDemoSurfaceId): WebDemoSurface | undefined {
   return WEB_DEMO_SURFACES.find((surface) => surface.id === id);
+}
+
+/**
+ * The preset a surface opens with. A surface navigates to a bare path, so it must
+ * carry the state that demonstrates it; otherwise the page renders its default
+ * (empty) state while the Inspector claims that preset is selected.
+ */
+export function getWebDemoSurfaceScene(surface: WebDemoSurface): WebDemoScene | null {
+  if (surface.id === "share") return "system-share-confirmation";
+  return null;
+}
+
+export function getWebDemoSurfacePath(
+  surface: WebDemoSurface,
+  build: WebDemoSurfaceBuild
+): string | null {
+  return surface.path?.[build] ?? null;
 }
 
 export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDemoSceneOption[] {

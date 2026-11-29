@@ -7,9 +7,13 @@ import {
   getWebDemoRequestDelayMs,
   getWebDemoRuntimeState,
   getWebDemoSceneOptions,
+  getWebDemoScenePersona,
   getWebDemoShareUrl,
   getWebDemoState,
   getWebDemoStateChangeKeys,
+  getWebDemoSurfacePath,
+  getWebDemoSurfaceScene,
+  getWebDemoSurfaces,
   normalizeWebDemoEnvironment,
   normalizeWebDemoState,
 } from "../../src/lib/web-demo-runtime";
@@ -142,6 +146,42 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
       "memo-system-share-success"
     );
+    // The surface list is what the operator navigates by, so a surface must only
+    // be offered by an artifact that builds its route.
+    expect(getWebDemoSurfaces("console").map(({ id }) => id)).toEqual([
+      "share",
+      "memo-detail",
+      "memo-list",
+      "assistant",
+      "search",
+      "playbook",
+      "admin",
+      "home",
+    ]);
+    expect(getWebDemoSurfaces("public").map(({ id }) => id)).toEqual([
+      "memo-detail",
+      "memo-list",
+      "assistant",
+      "search",
+      "playbook",
+      "home",
+    ]);
+    // Every offered surface must resolve to a path, and a surface that opens a
+    // preset must name the identity that preset is authored for.
+    for (const surface of getWebDemoSurfaces("console")) {
+      expect(getWebDemoSurfacePath(surface, "console")).toBeTruthy();
+    }
+    for (const surface of getWebDemoSurfaces("public")) {
+      expect(getWebDemoSurfacePath(surface, "public")).toBeTruthy();
+    }
+    const shareSurface = getWebDemoSurfaces("console").find(({ id }) => id === "share");
+    expect(shareSurface && getWebDemoSurfaceScene(shareSurface)).toBe("system-share-confirmation");
+    // The persona mapping is bidirectional: the share form's presets require the
+    // admin, and leaving a visitor preset must restore it.
+    expect(getWebDemoScenePersona("system-share-guest")).toBe("guest");
+    expect(getWebDemoScenePersona("system-share-auth-required")).toBe("guest");
+    expect(getWebDemoScenePersona("system-share-confirmation")).toBe("admin");
+    expect(getWebDemoScenePersona("system-share-attachments")).toBe("admin");
     expect(
       getWebDemoSceneOptions("/memos/console-demo-clipping-durable-workflows/", "public").map(
         (option) => option.value

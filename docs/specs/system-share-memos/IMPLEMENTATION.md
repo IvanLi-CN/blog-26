@@ -19,7 +19,7 @@
 - 移动布局定向验证：正式 console `/share` Web Demo 的 `system-share.spec.ts` 新增场景 3 passed、0 failed，覆盖 `360x740` 与 `393x852` 首屏、编辑器高度分配、`320/360/375/393/639px` 全宽和 `768x1024`、`1440x1000` 宽屏回归，以及 `360x568` 展开原始数据后从附件标题、空态、文件行和控件区域的 CDP 原生触控滚动、双附件增删；`git diff --check` 和变更文件定向 Biome 检查通过。
 - 构建验证：当前候选的 `bun run console:build` 在本机通过，保留既有 Astro 路由和大 chunk warning。Agent VM 的 `bun run web-demo:build` 未完成：VM 内 `sharp@0.35.4` 的最小 PNG 转换无响应，且 VM 依赖安装在无缓存时无法完成；该阻塞不涉及本次页面代码。Agent VM 仍保留本次候选源码同步和失败命令证据，不能据此宣称 Web Demo 全量构建通过。
 - VM 全量测试结果：在注入当前候选 renderer commit 后执行 `bun run test` 返回 1065 pass、9 fail、4510 expect() calls。失败集中在仓库级原生搜索模块不可用、发布策略测试缺少同步工作目录中的 Git 元数据、两个公共投影用例超过 5000ms，以及一个启动恢复环境用例；这些与本主题无关的验证前置条件和超时仍未收口，当前结果不构成全量通过。
-- 当前候选浏览器验证：本机构建 `web-demo:build` 后用正式 console `/share` 预览执行 `tests/e2e/web-demo/system-share.spec.ts`，桌面 `1440x1000` 18 passed、移动 `393x852` 14 passed，均 0 failed；覆盖结构化读取态、通知不改变页面布局、四档宽度落位、滚动后位置不变、立即跳转与详情页成功通知、跳转前槽位清理、失败重试和响应丢失回放。仓库既有的 `Playwright E2E (web-demo)` 工作流仍是合入前的最终门禁。
+- 当前候选浏览器验证：本机构建 `web-demo:build` 后用正式 console `/share` 预览执行 `tests/e2e/web-demo/system-share.spec.ts`，桌面 `1440x1000` 20 passed、移动 `393x852` 16 passed，均 0 failed（移动端排除 4 条 `@own-viewport` 用例）；覆盖结构化读取态、通知不改变页面布局、四档宽度落位、滚动后位置不变、立即跳转与详情页成功通知、跳转前槽位清理、失败重试和响应丢失回放。仓库既有的 `Playwright E2E (web-demo)` 工作流仍是合入前的最终门禁。
 - Rollout facts: 控制台 manifest 已注册 `POST /share-target` multipart target，Service Worker 仅在 console runtime 注册；公共 manifest 不含 `share_target`，写入接口按请求运行时拒绝公共站点。
 
 ## Coverage / rollout summary

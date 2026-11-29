@@ -79,10 +79,9 @@ const DEMO_SCENE_SHARE_MODE: Record<string, string> = {
   "system-share-response-loss": "text",
   "system-share-clipping": "url",
   "system-share-attachments": "file",
-  "system-share-auth-required": "text",
-  "system-share-guest": "text",
-  // The remaining presets are pure page states: no pending share is seeded, so
-  // the route renders its empty, auth, or failure surface.
+  // The login gate and the visitor view describe the route with no usable share
+  // for this identity. Seeding one would let the pending branch win and render
+  // the admin form under a label that promises a signed-out state.
 };
 
 /** Demo presets that describe a page with no usable pending share. */

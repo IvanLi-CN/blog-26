@@ -1725,7 +1725,24 @@ async function getConsoleWebDemoResponse(
     // The publishing scene exists to inspect the in-flight state, so it holds the
     // request open until the operator leaves the scene rather than completing.
     if (scene === "system-share-publishing") {
-      await new Promise((resolve) => setTimeout(resolve, 120_000));
+      // An environment change cancels the request; the wait must end with it, or
+      // the mock would publish a Memo long after the caller gave up.
+      await new Promise<void>((resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        const timer = setTimeout(resolve, 120_000);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true }
+        );
+      });
     }
     // The failure preset fails the first attempt, then lets a retry succeed: the
     // point of the preset is the retry affordance, not a permanent outage. The

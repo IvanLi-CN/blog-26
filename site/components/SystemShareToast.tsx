@@ -4,6 +4,7 @@ import { Check, LoaderCircle, LogIn, RefreshCw, TriangleAlert, X } from "lucide-
 import { type ReactNode, useEffect } from "react";
 import { type Id, ToastContainer, type ToastOptions, toast, Zoom } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import { WEB_DEMO_STATE_EVENT, type WebDemoStateChangeDetail } from "@/lib/web-demo-runtime";
 import { consumeSystemShareSuccessNotice } from "../lib/system-share-notice";
 import "./SystemShareToast.css";
 
@@ -131,8 +132,21 @@ export function SystemShareToastViewport() {
     // instead of requiring the operator to publish first. Only the Web Demo build
     // honours it, so the live product cannot fabricate a success notice.
     if (document.documentElement.dataset.webDemoBuild !== "true") return;
-    const scene = new URLSearchParams(window.location.search).get("d_scene");
-    if (scene === "memo-system-share-success") showSystemShareSuccess("发布成功");
+    const showForScene = () => {
+      const scene = new URLSearchParams(window.location.search).get("d_scene");
+      if (scene === "memo-system-share-success") showSystemShareSuccess("发布成功");
+    };
+    showForScene();
+    // The Inspector switches scenes through history.replaceState, which does not
+    // reload the document. This island lives outside the routed content, so it
+    // cannot rely on the route refetch and must follow the state event itself.
+    const handleStateChange = (event: Event) => {
+      const changed = (event as CustomEvent<WebDemoStateChangeDetail>).detail?.changed;
+      if (!changed?.includes("scene")) return;
+      showForScene();
+    };
+    window.addEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
+    return () => window.removeEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
   }, []);
 
   useEffect(() => {

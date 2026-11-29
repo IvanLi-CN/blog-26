@@ -40,7 +40,10 @@ import {
   getWebDemoShareUrl,
   getWebDemoStateChangeKeys,
   getWebDemoSurface,
+  getWebDemoSurfaceBuild,
   getWebDemoSurfaceId,
+  getWebDemoSurfacePath,
+  getWebDemoSurfaceScene,
   getWebDemoSurfaces,
   initializeWebDemoEnvironment,
   normalizeWebDemoEnvironment,
@@ -186,7 +189,10 @@ export default function WebDemoInspector({
   const activeScene = sceneOptions.some((option) => option.value === sceneState.scene)
     ? sceneState.scene
     : sceneOptions[0]?.value;
-  const surfaces = useMemo(() => getWebDemoSurfaces(), []);
+  // Level one only offers pages this Demo artifact actually builds; the other
+  // artifact's routes resolve to the 404 document.
+  const surfaceBuild = getWebDemoSurfaceBuild(app);
+  const surfaces = useMemo(() => getWebDemoSurfaces(surfaceBuild), [surfaceBuild]);
   const activeSurfaceId = getWebDemoSurfaceId(pathname);
   const activeSurface = getWebDemoSurface(activeSurfaceId);
   const activeSceneDescription =
@@ -334,15 +340,29 @@ export default function WebDemoInspector({
 
   const selectSurface = (surfaceId: WebDemoSurfaceId) => {
     const surface = getWebDemoSurface(surfaceId);
-    if (!surface?.path) return;
-    // Level one picks the page; the preset list for that page then re-derives.
-    window.location.assign(surface.path);
+    if (!surface) return;
+    const path = getWebDemoSurfacePath(surface, surfaceBuild);
+    if (!path) return;
+    // Level one picks the page, and the page carries the preset that demonstrates
+    // it: a bare path would render the route's default state while the Inspector
+    // reports the surface's preset as selected.
+    const scene = getWebDemoSurfaceScene(surface);
+    const url = new URL(path, window.location.origin);
+    if (scene) {
+      const persona = getWebDemoScenePersona(scene);
+      const nextState = normalizeWebDemoSceneState({ ...sceneState, scene }, pathname, app);
+      url.searchParams.set("d_scene", nextState.scene);
+      url.searchParams.set("d_persona", persona ?? environment.persona);
+      url.searchParams.set("d_data", nextState.data);
+    }
+    window.location.assign(url.toString());
   };
 
   const updateScene = (partial: Partial<WebDemoSceneState>) => {
     const nextSceneState = normalizeWebDemoSceneState({ ...sceneState, ...partial }, pathname, app);
     // Some presets are only meaningful under a specific identity; switch it with
-    // the preset instead of leaving the previous one in place.
+    // the preset instead of leaving the previous one in place. The mapping is
+    // bidirectional, so leaving a visitor preset restores the form it belongs to.
     const implied = getWebDemoScenePersona(nextSceneState.scene);
     const nextEnvironment = implied
       ? normalizeWebDemoEnvironment({ ...environment, persona: implied }, pathname, app)

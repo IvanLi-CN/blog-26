@@ -8,6 +8,8 @@ declare global {
       noticeBottom: number;
       headerBottom: number | null;
     }) => void;
+    /** Written by the destination-page measurement script, read by the assertion. */
+    __destinationNoticeGeometry?: { noticeTop: number; headerBottom: number };
   }
 }
 
@@ -300,6 +302,22 @@ test.describe("Console system share Web Demo", () => {
     await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 15_000 });
   });
 
+  test("publishes the failure preset once and stays on the failure", async ({ page }) => {
+    await clearPendingShare(page);
+    // No `d_submission`: this is the preset driving itself, which is exactly the
+    // path where a second automatic publish would turn the failure into a success.
+    await page.goto("/share?d_persona=admin&d_scene=system-share-error", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("system-share-toast-error")).toBeVisible({ timeout: 15_000 });
+    // Hold past the auto-publish delay plus the scene's fetch delay; the failure
+    // must not resolve into a navigation on its own.
+    await page.waitForTimeout(6_000);
+    await expect(page).toHaveURL(/\/share\?/);
+    await expect(page.getByTestId("system-share-toast-error")).toBeVisible();
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0);
+  });
+
   test("keeps the publish notice fixed on screen while the page scrolls", async ({ page }) => {
     // A short viewport guarantees real scroll range; the form fits 393x852.
     await page.setViewportSize({ width: 393, height: 600 });
@@ -485,11 +503,17 @@ test.describe("Console system share Web Demo", () => {
       }
     );
     await expectSharePage(page);
+    // Timed from the click, so a short artificial hold cannot pass unnoticed: the
+    // scene adds a 1.5 s fetch delay, and the old implementation added 1.15 s of
+    // hold on top of that.
+    const clickedAt = Date.now();
     await page.getByTestId("system-share-submit").click();
     await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
       waitUntil: "domcontentloaded",
       timeout: 15_000,
     });
+    const navigationMs = Date.now() - clickedAt;
+    expect(navigationMs).toBeLessThan(5_000);
     // The confirmation page did not hold the navigation to display the notice.
     expect(page.url()).toMatch(/\/memos\/console-demo-created-\d+$/);
     // And the notice was delivered to that destination document.
