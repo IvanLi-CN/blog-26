@@ -528,30 +528,37 @@ export const comments = sqliteTable(
 );
 
 // 文章缓存表
-export const posts = sqliteTable("posts", {
-  id: text("id").primaryKey(), // 文件路径作为唯一标识
-  slug: text("slug").notNull(),
-  type: text("type").notNull(), // post/project
-  title: text("title").notNull(),
-  excerpt: text("excerpt"),
-  body: text("body").notNull(), // markdown 纯文本内容
-  publishDate: integer("publish_date").notNull(),
-  updateDate: integer("update_date"),
-  draft: integer("draft", { mode: "boolean" }).notNull().default(false),
-  public: integer("public", { mode: "boolean" }).notNull().default(false),
-  category: text("category"),
-  tags: text("tags"), // JSON 字符串存储标签数组
-  author: text("author"),
-  image: text("image"),
-  metadata: text("metadata"), // JSON 字符串存储其他元数据
-  dataSource: text("data_source"), // local/database
-  createdVia: text("created_via"), // authoring channel, e.g. mcp
-  contentHash: text("content_hash").notNull(),
-  // 新增字段（通过迁移添加）
-  lastModified: integer("last_modified").notNull().default(0),
-  source: text("source").notNull().default("local"),
-  filePath: text("file_path").notNull().default(""),
-});
+export const posts = sqliteTable(
+  "posts",
+  {
+    id: text("id").primaryKey(), // 文件路径作为唯一标识
+    slug: text("slug").notNull(),
+    type: text("type").notNull(), // post/project
+    title: text("title").notNull(),
+    excerpt: text("excerpt"),
+    body: text("body").notNull(), // markdown 纯文本内容
+    publishDate: integer("publish_date").notNull(),
+    updateDate: integer("update_date"),
+    draft: integer("draft", { mode: "boolean" }).notNull().default(false),
+    public: integer("public", { mode: "boolean" }).notNull().default(false),
+    category: text("category"),
+    tags: text("tags"), // JSON 字符串存储标签数组
+    author: text("author"),
+    image: text("image"),
+    metadata: text("metadata"), // JSON 字符串存储其他元数据
+    dataSource: text("data_source"), // local/database
+    createdVia: text("created_via"), // authoring channel, e.g. mcp
+    contentHash: text("content_hash").notNull(),
+    // 新增字段（通过迁移添加）
+    lastModified: integer("last_modified").notNull().default(0),
+    source: text("source").notNull().default("local"),
+    filePath: text("file_path").notNull().default(""),
+  },
+  // slug 是阅读 URL 的唯一来源，且只在同一类型内唯一（ADR 0046）。
+  (table) => ({
+    typeSlugUnique: uniqueIndex("posts_type_slug_unique").on(table.type, table.slug),
+  })
+);
 
 // 向量化文件表
 // Rebuildable clipping indexes. Canonical materials live in the managed content directory.

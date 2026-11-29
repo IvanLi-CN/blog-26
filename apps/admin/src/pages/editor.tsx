@@ -157,10 +157,7 @@ function buildAdminPreviewUrl(path: string) {
     const slug = pathname.replace(/^\/posts\//, "");
     return `/admin/preview/posts/${slug}`;
   }
-  if (pathname.startsWith("/memos/")) {
-    const slug = pathname.replace(/^\/memos\//, "");
-    return `/admin/preview/memos/${slug}`;
-  }
+  // Memo 的预览地址必须以内容库 slug 构造，不能把路径映射成 slug（ADR 0046）。
   return `/admin/preview/posts/${pathname.replace(/^\/+/, "")}`;
 }
 
@@ -1147,11 +1144,9 @@ export function EditorPage() {
 
       if (activeTab.kind === "file" && activeTab.file) {
         if (isMemoContentPath(activeTab.file.path)) {
-          window.open(
-            buildAdminPreviewUrl(generateContentUrl("memo", activeTab.file.path)),
-            "_blank",
-            "noopener,noreferrer"
-          );
+          // Memo 的地址只来自内容库 slug（ADR 0046）。文件 tab 无法提供该身份，
+          // 因此从 memo 列表的 /admin/preview/memos/:slug 进入预览。
+          setErrorBanner({ message: "Memo 预览请从 Memo 列表打开。" });
           return;
         }
 

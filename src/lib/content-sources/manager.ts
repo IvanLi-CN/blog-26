@@ -758,7 +758,8 @@ export class ContentSourceManager {
               tx.insert(posts)
                 .values({
                   id: change.item.id,
-                  slug: change.item.slug,
+                  // 已存在内容保留自己的 slug；扫描只提议新建内容的 slug（ADR 0046）。
+                  slug: prior?.slug ?? change.item.slug,
                   type: change.item.type,
                   title: readingTitle,
                   excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",
@@ -782,7 +783,7 @@ export class ContentSourceManager {
                 .onConflictDoUpdate({
                   target: posts.id,
                   set: {
-                    slug: change.item.slug,
+                    slug: prior?.slug ?? change.item.slug,
                     type: change.item.type,
                     title: readingTitle,
                     excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",

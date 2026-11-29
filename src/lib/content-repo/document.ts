@@ -104,9 +104,12 @@ export function parseRemoteDocument(bytes: Uint8Array): ParsedRemoteDocument {
 }
 
 export function toDocumentUpdate(parsed: ParsedRemoteDocument): RemoteDocumentUpdate {
-  const slug = readString(parsed.frontmatter, "slug");
+  const rawSlug = readString(parsed.frontmatter, "slug");
   const title = readString(parsed.frontmatter, "title");
-  if (!slug) throw new RemoteDocumentInvalidError("remote document is missing slug");
+  if (!rawSlug) throw new RemoteDocumentInvalidError("remote document is missing slug");
+  // 唯一索引按字节比较，且 slug 一律小写（ADR 0046）。远程文档是唯一的入口，
+  // 在这里归一化，下游写入就不会因为大小写绕过唯一性。
+  const slug = rawSlug.toLowerCase();
   if (!title) throw new RemoteDocumentInvalidError("remote document is missing title");
   const draft = parsed.frontmatter.draft;
   const isPublic = parsed.frontmatter.public;
