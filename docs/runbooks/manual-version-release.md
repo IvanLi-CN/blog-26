@@ -91,7 +91,7 @@ failure phase 固定为 `resolve`、`restore`、`freeze_inputs`、`retain_inputs
 
 仓库自动合并开关允许为单个 PR 启用自动合并，不会自动合并所有 PR，也不会绕过保护规则。实现 PR 合并不会发版；只有登记过的 VERSION-only PR 能进入产品发布链路。
 
-内容更新与产品发布共享 `blog26-edgeone-production` 锁，内容更新保留已部署 renderer 的产品版本。Docker 镜像发布到 registry 后，不自动更新服务器上的运行实例。
+内容更新与产品发布共享 `blog26-edgeone-production` 锁，内容更新保留已部署 renderer 的产品版本。
 
 ## 修改发布代码前
 
