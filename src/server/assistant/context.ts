@@ -41,9 +41,12 @@ export function citationForResult(result: unknown): AssistantCitationInput | nul
 export function buildAssistantRetrievalContext(
   execution: AssistantJobExecution,
   isAdmin: boolean
-): Pick<ContentSearchExecutionContext, "publishedOnly"> & { metering: AiUsageContext } {
+): Pick<ContentSearchExecutionContext, "publishedOnly" | "isAdmin"> & {
+  metering: AiUsageContext;
+} {
   return {
     publishedOnly: !isAdmin,
+    isAdmin,
     metering: {
       feature: "assistant-retrieval",
       frontendUserId: execution.conversation.frontendUserId,

@@ -20,6 +20,7 @@ import {
 } from "./content-search-index";
 import type { ResolvedTierConfig } from "./llm-settings";
 import {
+  administratorSearchEdition,
   type PlaybookSearchCandidate,
   type PlaybookSearchEdition,
   type PlaybookSearchType,
@@ -52,6 +53,7 @@ export const contentSearchInputObjectSchema = z
     type: z
       .enum(["all", "post", "memo", "clipping", "topic", "experience", "policy"])
       .default("all"),
+    visibility: z.enum(["all", "public"]).optional(),
     // Kept as unknown compatibility fields for old callers. They are removed
     // before search input validation and never select a Playbook snapshot.
     edition: z.unknown().optional(),
@@ -81,7 +83,9 @@ export type ContentSearchEnvelope = {
   requestedMode: ContentSearchInput["mode"];
   effectiveMode: ContentSearchInput["mode"];
   reason?: SearchReason;
+  visibility: SearchVisibility;
 };
+export type SearchVisibility = "all" | "public";
 export type SearchProgressPhase =
   | "started"
   | "retrieving"
@@ -91,6 +95,7 @@ export type SearchProgressPhase =
   | "fallback";
 export type ContentSearchExecutionContext = {
   publishedOnly?: boolean;
+  isAdmin?: boolean;
   embeddingModel?: string;
   candidateLimit?: number;
   signal?: AbortSignal;
@@ -100,6 +105,20 @@ export type ContentSearchExecutionContext = {
   onKeywordResults?: (result: ContentSearchEnvelope) => Promise<void> | void;
 };
 export const SSE_SEARCH_MODEL_TIMEOUT_MS = 60_000;
+
+/**
+ * Administrator callers default to the full edition and may simulate the
+ * public scope; every other caller is forced to the public projection.
+ */
+export function resolveSearchVisibility(
+  input: Pick<ContentSearchInput, "visibility">,
+  context: Pick<ContentSearchExecutionContext, "isAdmin" | "publishedOnly"> = {}
+): SearchVisibility {
+  const isAdmin = context.isAdmin ?? context.publishedOnly === false;
+  if (!isAdmin) return "public";
+  if (input.visibility === "public" || context.publishedOnly === true) return "public";
+  return "all";
+}
 type CacheEntry<T> = { value: T; until: number };
 const rewriteCache = new Map<string, CacheEntry<SearchRewrite>>();
 const judgementCache = new Map<string, CacheEntry<SearchJudgement>>();
@@ -347,10 +366,11 @@ function playbookType(type: ContentSearchInput["type"]): "all" | PlaybookSearchT
   return type === "topic" || type === "experience" || type === "policy" ? type : "all";
 }
 
-async function resolvePlaybookEdition(input: ContentSearchInput) {
+async function resolvePlaybookEdition(input: ContentSearchInput, visibility: SearchVisibility) {
   if (!wantsPlaybook(input.type) || input.source === "blog") return undefined;
   const selected = getPlaybookSnapshotStore().getCurrent();
-  if (selected) return selected;
+  if (selected)
+    return visibility === "all" ? (administratorSearchEdition(selected) ?? selected) : selected;
   if (input.source === "playbook") {
     throw new ContentSearchError("SERVICE_UNAVAILABLE", "search-unavailable");
   }
@@ -432,7 +452,8 @@ function nearCandidateKey(candidate: NearCandidate) {
 async function keywordNearEnvelope(
   input: ContentSearchInput,
   publishedOnly: boolean,
-  edition: PlaybookSearchEdition | undefined
+  edition: PlaybookSearchEdition | undefined,
+  visibility: SearchVisibility
 ): Promise<ContentSearchEnvelope> {
   const limit = Math.min(1000, Math.max(100, input.topK * 5));
   const blog =
@@ -506,6 +527,7 @@ async function keywordNearEnvelope(
     requestedMode: input.mode,
     effectiveMode: "keyword",
     reason: "explicit-query",
+    visibility,
   };
 }
 
@@ -529,16 +551,18 @@ export async function executeContentModes(
   const input = contentSearchInputSchema.parse(raw);
   throwIfSearchAborted(context);
   reportProgress(context, "started");
+  const visibility = resolveSearchVisibility(input, context);
+  const publishedOnly = visibility === "public";
   if (!input.q.trim()) {
     return {
       results: [],
       requestedMode: input.mode,
       effectiveMode: "keyword",
       reason: "empty-query",
+      visibility,
     };
   }
-  const publishedOnly = context.publishedOnly !== false;
-  const edition = await resolvePlaybookEdition(input);
+  const edition = await resolvePlaybookEdition(input, visibility);
   const keywordState = async (query = input.q) => {
     const state = await keywordCandidates(input, query, publishedOnly, edition);
     const merged = mergeKeywordCandidates(state.blog, state.playbook, input.topK * 5);
@@ -570,6 +594,7 @@ export async function executeContentModes(
     requestedMode: input.mode,
     effectiveMode: "keyword",
     ...(reason ? { reason } : {}),
+    visibility,
   });
   const reportKeywordResults = async (result: ContentSearchEnvelope) => {
     if (input.mode === "keyword" || keywordResultReported) return;
@@ -597,7 +622,7 @@ export async function executeContentModes(
     if (parseSearchQuery(input.q).limitExceeded)
       throw new ContentSearchError("BAD_REQUEST", "query-budget-exceeded");
     if (input.mode === "rag") await captureRagCoverage();
-    const envelope = await keywordNearEnvelope(input, publishedOnly, edition);
+    const envelope = await keywordNearEnvelope(input, publishedOnly, edition, visibility);
     await reportKeywordResults(envelope);
     return envelope;
   }
@@ -626,7 +651,8 @@ export async function executeContentModes(
     const snippetQueries = new Map<string, string>();
     if (input.mode === "rewrite") {
       const policy = resolved.policy;
-      const key = digest({ query: plan.query, fingerprint: resolved.fingerprint });
+      // Visibility changes the literal candidates that rewrite supplements merge with.
+      const key = digest({ query: plan.query, fingerprint: resolved.fingerprint, visibility });
       let output = cacheGet(rewriteCache, key);
       if (!output) {
         reportProgress(context, "judging");
@@ -767,6 +793,7 @@ export async function executeContentModes(
       const key = digest({
         query: plan.query,
         fingerprint: resolved.fingerprint,
+        visibility,
         coverageIdentity,
         windows: windows.map((x) => [unifiedId(x), unifiedVersion(x)]),
         payload,
@@ -821,6 +848,7 @@ export async function executeContentModes(
       ),
       requestedMode: input.mode,
       effectiveMode: input.mode,
+      visibility,
     };
   } catch (error) {
     if (context.signal?.aborted) throw context.signal.reason ?? error;

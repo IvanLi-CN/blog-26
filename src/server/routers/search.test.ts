@@ -14,11 +14,11 @@ const TEST_DB_PATH = path.join(process.cwd(), "tmp/search-router-test.sqlite");
 const TEST_CONTENT_ROOT = path.join(process.cwd(), "tmp/search-router-content");
 const MIGRATIONS_PATH = path.join(process.cwd(), "drizzle");
 
-function createCaller() {
+function createCaller(isAdmin = false) {
   return appRouter.createCaller({
     req: new Request("http://localhost/api/trpc"),
     resHeaders: new Headers(),
-    isAdmin: false,
+    isAdmin,
   } as any);
 }
 
@@ -142,5 +142,19 @@ describe("search router visibility", () => {
       topK: 10,
     });
     expect(result.some((entry) => entry.slug === "private-router-search")).toBe(false);
+  });
+
+  it("resolves visibility from the administrator scope", async () => {
+    const adminDefault = await createCaller(true).search.content({ q: "" });
+    expect(adminDefault.visibility).toBe("all");
+
+    const adminPublic = await createCaller(true).search.content({ q: "", visibility: "public" });
+    expect(adminPublic.visibility).toBe("public");
+
+    const guestAll = await createCaller(false).search.content({ q: "", visibility: "all" });
+    expect(guestAll.visibility).toBe("public");
+
+    const guestDefault = await createCaller(false).search.content({ q: "" });
+    expect(guestDefault.visibility).toBe("public");
   });
 });

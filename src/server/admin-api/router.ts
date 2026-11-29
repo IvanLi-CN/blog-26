@@ -58,6 +58,7 @@ import {
   suggestTagIcon,
 } from "@/server/services/tag-icons";
 import { getTagSummaries } from "@/server/services/tag-service";
+import { handlePlaybookAuthoringRequest } from "./playbook-authoring";
 import { handlePlaybookSupplementSyncRequest } from "./playbook-supplement";
 
 function json(data: unknown, init: ResponseInit = {}, extraHeaders?: Headers) {
@@ -204,13 +205,14 @@ function withExtraHeaders(request: Request, extraHeaders: HeadersInit) {
 
 async function createAdminCallerForRequest(request: Request) {
   const state = await createCallerForRequest(request);
-  if (!state.ctx.user) {
+  const user = state.ctx.user;
+  if (!user) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: "Unauthorized" });
   }
   if (!state.ctx.isAdmin) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden" });
   }
-  return state;
+  return { ...state, ctx: { ...state.ctx, user } };
 }
 
 function buildTagIconOverview(
@@ -341,6 +343,21 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         { status: 200, headers: { "cache-control": "no-store" } },
         resHeaders
       );
+    }
+
+    if (
+      pathname === "/playbook/objects" ||
+      pathname.startsWith("/playbook/objects/") ||
+      pathname === "/playbook/publish" ||
+      pathname === "/playbook/status"
+    ) {
+      const response = await handlePlaybookAuthoringRequest(
+        request,
+        pathname,
+        { id: ctx.user.id, source: "admin" },
+        { resHeaders }
+      );
+      if (response) return response;
     }
 
     if (pathname === "/search-settings") {

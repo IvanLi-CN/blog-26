@@ -11,10 +11,13 @@ import { buildEmbeddingInput, hashEmbeddingInput } from "@/lib/ai/embeddings";
 import { enhanced } from "@/lib/ai/search";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { db, initializeDB } from "@/lib/db";
+import { getPersonalAccessTokenPrefix, hashPersonalAccessToken } from "@/lib/personal-access-token";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
+import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
 import type { PlaybookGitHubSnapshot } from "@/lib/playbook/types";
 import {
   llmSettings,
+  personalAccessTokens,
   playbookSnapshots,
   postEmbeddings,
   posts,
@@ -23,6 +26,7 @@ import {
   searchIndexState,
   searchSemanticEmbeddings,
   searchSettings,
+  users,
 } from "@/lib/schema";
 import { searchContent } from "@/lib/search/content-search";
 import { DEFAULT_SEARCH_POLICY } from "@/lib/search/settings";
@@ -93,6 +97,85 @@ function snapshotFor(bundle: ReturnType<typeof makePublicBundle>): PlaybookGitHu
       commit: bundle.edition.edition.source.commit,
     },
     contentHash: computePlaybookContentHash(normalized),
+  };
+}
+
+function administratorProjectionFor(
+  bundle: ReturnType<typeof makePublicBundle>
+): PlaybookAdministratorProjection {
+  const catalog = structuredClone(bundle.edition.catalog);
+  const privateTopic = {
+    slug: "internal-notes",
+    token: "内部主题",
+    description: "仅管理员可见的主题。",
+    categories: [],
+    project_count: 0,
+    related_projects: [],
+    catalog_visibility: "private" as const,
+  };
+  const privatePolicy = {
+    summary: {
+      slug: "private-guard",
+      name: "Private Guard",
+      description: "仅管理员可见的私有规则。",
+      primary_topic: privateTopic.slug,
+      policy_dependencies: [],
+    },
+    frontmatter: { name: "Private Guard", visibility: "private" },
+    instruction_markdown: "# 私有规则\n\nxylophoneprivate 只在管理员范围出现。\n",
+    resources: [],
+  };
+  return {
+    catalog: {
+      snapshot: {
+        index: {
+          ...catalog.snapshot.index,
+          topic_count: catalog.snapshot.index.topic_count + 1,
+        },
+        projects: catalog.snapshot.projects,
+        topics: [...catalog.snapshot.topics, privateTopic],
+      },
+      project_details: catalog.project_details,
+      topic_details: [
+        ...catalog.topic_details.map((detail) => ({
+          ...detail,
+          policy_skills: detail.policy_skills.map((policy) => ({
+            ...policy,
+            visibility: "public" as const,
+          })),
+        })),
+        {
+          item: privateTopic,
+          doc_metadata: [],
+          preamble: "",
+          sections: [{ id: "scope", title: "范围", markdown: "仅管理员可见。" }],
+          policy_skills: [{ ...privatePolicy, visibility: "private" as const }],
+        },
+      ],
+      private_source_metadata: [],
+      relation_edges: [],
+    },
+    search: {
+      generated_at: catalog.snapshot.index.generated_at,
+      documents: [
+        ...bundle.edition.search.documents.map((document) => ({
+          ...document,
+          visibility: "public" as const,
+        })),
+        {
+          id: "page:topic:internal-notes",
+          kind: "page" as const,
+          title: "内部主题",
+          subtitle: null,
+          body: "内部主题正文。",
+          route: "/topics/internal-notes",
+          section_id: null,
+          keywords: [],
+          command_id: null,
+          visibility: "private" as const,
+        },
+      ],
+    },
   };
 }
 
@@ -1534,6 +1617,193 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
           headers: { "mcp-session-id": session, "mcp-protocol-version": "2025-03-26" },
         })
       );
+    }
+  });
+
+  test("administrator visibility returns private Playbook objects only in all scope", async () => {
+    const bundle = makePublicBundle();
+    getPlaybookSnapshotStore().adopt(
+      { ...snapshotFor(bundle), admin: administratorProjectionFor(bundle) },
+      { expectedCurrent: null }
+    );
+    const input = {
+      q: "xylophoneprivate",
+      mode: "keyword" as const,
+      source: "playbook" as const,
+    };
+
+    const adminDefault = await executeContentModes(input, { isAdmin: true });
+    expect(adminDefault.visibility).toBe("all");
+    expect(adminDefault.results.map((item) => item.slug)).toEqual(["private-guard"]);
+
+    const adminPublic = await executeContentModes(
+      { ...input, visibility: "public" },
+      { isAdmin: true }
+    );
+    expect(adminPublic.visibility).toBe("public");
+    expect(adminPublic.results).toEqual([]);
+
+    const guestForcedPublic = await executeContentModes(
+      { ...input, visibility: "all" },
+      { isAdmin: false }
+    );
+    expect(guestForcedPublic.visibility).toBe("public");
+    expect(guestForcedPublic.results).toEqual([]);
+  });
+
+  test("public HTTP responses expose visibility and never leak private Playbook data", async () => {
+    const bundle = makePublicBundle();
+    getPlaybookSnapshotStore().adopt(
+      { ...snapshotFor(bundle), admin: administratorProjectionFor(bundle) },
+      { expectedCurrent: null }
+    );
+    const response = await handlePublicApiRequest(
+      new Request(
+        "http://localhost/api/public/search?q=xylophoneprivate&mode=keyword&source=playbook"
+      ),
+      "/search"
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Search-Visibility")).toBe("public");
+    const text = await response.text();
+    expect(text).not.toContain("xylophoneprivate");
+    expect(text).not.toContain("private-guard");
+  });
+
+  test("AI rewrite cache identity includes visibility", async () => {
+    const marker = `cachevisibility${Date.now()}`;
+    await db
+      .insert(posts)
+      .values([
+        fixture(`${marker}-public`, marker),
+        fixture(`${marker}-private`, marker, { public: false }),
+      ]);
+    await enable("rewrite");
+    let calls = 0;
+    globalThis.fetch = fakeFetch(async () => {
+      calls++;
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: JSON.stringify({ queries: [`${marker}supplement`] }) },
+          },
+        ],
+      });
+    });
+    const input = { q: marker, mode: "rewrite" as const, source: "blog" as const };
+    const all = await executeContentModes(input, { isAdmin: true });
+    expect(all.visibility).toBe("all");
+    expect(all.results.map((item) => item.slug)).toContain(`${marker}-private`);
+    const publicScope = await executeContentModes(
+      { ...input, visibility: "public" },
+      { isAdmin: true }
+    );
+    expect(publicScope.visibility).toBe("public");
+    expect(publicScope.results.map((item) => item.slug)).not.toContain(`${marker}-private`);
+    expect(calls).toBe(2);
+  });
+
+  test("MCP maps legacy publishedOnly onto visibility", async () => {
+    const bundle = makePublicBundle();
+    getPlaybookSnapshotStore().adopt(
+      { ...snapshotFor(bundle), admin: administratorProjectionFor(bundle) },
+      { expectedCurrent: null }
+    );
+    const testId = String(Date.now());
+    const adminEmail = `mcp-visibility-${testId}@example.com`;
+    const userId = `mcp-visibility-${testId}`;
+    const rawToken = `${getPersonalAccessTokenPrefix()}${testId}`;
+    await db
+      .insert(users)
+      .values({ id: userId, email: adminEmail, name: "MCP Visibility", createdAt: 1 });
+    await db.insert(personalAccessTokens).values({
+      id: `mcp-visibility-token-${testId}`,
+      userId,
+      label: "visibility",
+      tokenHash: hashPersonalAccessToken(rawToken),
+      createdAt: 1,
+      updatedAt: 1,
+      revokedAt: null,
+      lastUsedAt: null,
+    });
+    const oldAdminEmail = process.env.ADMIN_EMAIL;
+    process.env.ADMIN_EMAIL = adminEmail;
+    const headers = {
+      authorization: `Bearer ${rawToken}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-03-26",
+    };
+    try {
+      const init = await handleMcpHttpRequest(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-03-26",
+              capabilities: {},
+              clientInfo: { name: "visibility-contract", version: "1" },
+            },
+          }),
+        })
+      );
+      const session = init.headers.get("mcp-session-id") ?? "";
+      await init.text();
+      const call = async (args: Record<string, unknown>) => {
+        const response = await handleMcpHttpRequest(
+          new Request("http://localhost/mcp", {
+            method: "POST",
+            headers: { ...headers, "mcp-session-id": session },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              method: "tools/call",
+              params: { name: "search_content", arguments: args },
+            }),
+          })
+        );
+        const raw = await response.text();
+        const payload = JSON.parse(
+          raw
+            .split("\n")
+            .find((line) => line.startsWith("data: "))
+            ?.slice(6) ?? raw
+        );
+        return JSON.parse(payload.result.content[0].text) as {
+          visibility: string;
+          results: Array<{ slug: string }>;
+        };
+      };
+      const adminAll = await call({
+        q: "xylophoneprivate",
+        mode: "keyword",
+        source: "playbook",
+        publishedOnly: false,
+      });
+      expect(adminAll.visibility).toBe("all");
+      expect(adminAll.results.map((item) => item.slug)).toEqual(["private-guard"]);
+      const adminPublic = await call({
+        q: "xylophoneprivate",
+        mode: "keyword",
+        source: "playbook",
+        publishedOnly: true,
+      });
+      expect(adminPublic.visibility).toBe("public");
+      expect(adminPublic.results).toEqual([]);
+      const adminDefault = await call({
+        q: "xylophoneprivate",
+        mode: "keyword",
+        source: "playbook",
+      });
+      expect(adminDefault.visibility).toBe("all");
+    } finally {
+      if (oldAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
+      else process.env.ADMIN_EMAIL = oldAdminEmail;
     }
   });
 });
