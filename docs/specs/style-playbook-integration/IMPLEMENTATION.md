@@ -1,5 +1,7 @@
 # Style Playbook集成实现状态
 
+> 动态来源、公开投影、Playbook 版本和写回已迁移至 [源库读写主题](../style-playbook-authoring/SPEC.md)；下方 `GitHub-only`、固定公开导出和 `REQ-PBI-008/009/011` 的记录是历史实现状态，不代表当前契约。
+
 ## Current Status
 
 - 内容同步状态接口恢复读取当前/上一版数据库快照对应的真实 RAG 覆盖，保留已知总量，配置或快照不可用时分类计数为 null；读取状态不会触发向量生成或修复。管理页只在明确 `snapshot-unavailable` 时显示快照不可用，其他未知原因显示覆盖状态暂不可用。回归覆盖未索引、已索引、缺少快照、未配置及公开内容范围。
@@ -7,13 +9,13 @@
 - 静态内容构建保留公开 catalog/search 原始字节及其摘要；现代 edition 的构建 seed 与缓存持久化同时携带原始字节证据，读取时先校验摘要，再比对受控的目录/搜索规范化投影。真实 `v2.4.7` 公共 bundle 的 seed JSON 往返与公开文件写出已通过；原始字节损坏或搜索投影篡改仍拒绝，生产内容采用仍须通过 CI 部署验证。
 
 - Lifecycle: active
-- Implementation: historical Release/static-pointer implementation notes remain below, but the current source contract is now GitHub-only for dynamic sync. This decision update does not claim that runtime code, migrations, or deployment configuration has been switched to ADR 0030.
+- Implementation: historical Release/static-pointer implementation notes remain below, but the current source contract is now GitHub-only for dynamic sync. This decision update does not claim that runtime code, migrations, or deployment configuration has been switched to ADR 0046.
 - Catalog note: the static public publication path remains documented separately; dynamic runtime adoption, current/previous database snapshots, GitHub configuration, and the new administrator-only status boundary require implementation work before they can be called complete.
 - T1 source primitives: `src/lib/playbook/github-source.ts` now resolves one GitHub ref, reads the fixed three-file public export at that commit, enforces the current strict public catalog schema and an exact canonical catalog/search projection including page/section/resource metadata, preambles, bodies and keywords, reuses the public catalog/search validators, computes the normalized content hash without exporter timestamps, supports GitHub raw responses for large files, classifies permanent fixed-path export errors as invalid, and exposes validated current/stale comparison semantics across provider, configured repository/ref and resolved commit. Its focused fixture tests cover fixed-commit reconstruction, malformed digest/public-boundary rejection, transport/configuration behavior, incomplete and extra projections, metadata/body/resource/preamble mismatches, timestamp-only changes, repository/ref changes, raw large-file fallback, fixed-path failure classification, and all commit/hash combinations; this does not claim runtime adoption or database integration.
 - `REQ-PBI-012`、`REQ-PBI-013`、`REQ-PBI-015` 的既有章节聚合、展开和高亮已实现；统一适配器现在聚合章节与公开资源并返回同版定位，服务端共同排名与全局容量已接入。既有自动化与视觉证据不替代当前 Candidate 的重型验证。
 - `REQ-PBI-016` 已在博客消费端实现：详情与索引移除自动生成的内容版本和维护字段，明确异常状态使用中文提示。针对性 SSR、纯函数、静态 smoke、浏览器视觉与格式检查已通过，交付门禁待完成。
 
-以下覆盖表保留既有实现勘察，涉及 Release、静态指针或旧 edition 的条目不代表已满足新的 GitHub-only 动态来源合同；新的 source、snapshot、status 和 admin-only 边界以当前 `SPEC.md`、`github-source.md` 与 ADR 0030 为准。
+以下覆盖表保留既有实现勘察，涉及 Release、静态指针或旧 edition 的条目不代表已满足新的 GitHub-only 动态来源合同；新的源库、公开投影、Playbook 版本与写回边界以 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 ADR 0046 为准。
 
 ## Implementation Coverage
 

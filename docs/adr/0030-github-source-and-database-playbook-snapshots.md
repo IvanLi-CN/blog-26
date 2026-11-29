@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: superseded by ADR-0046
 ---
+
+> 本 ADR 由 [ADR 0046](./0046-source-library-playbook-authoring.md) 整体取代；current/previous Playbook 版本、轮询与原子采用的现行结论以 ADR 0046 和 [源库读写 Spec](../specs/style-playbook-authoring/SPEC.md) 为准。
 
 # Use GitHub as the dynamic Playbook source and retain adopted snapshots in the database
 

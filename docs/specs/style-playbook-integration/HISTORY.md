@@ -2,7 +2,7 @@
 
 ## Lifecycle / Compatibility
 
-本主题是 active 的长期需求主题。博客原生阅读集合与静态站发布边界保留既有合同；动态服务的 GitHub 内容源与数据库快照边界记录在 [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md)。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
+本主题是 active 的长期需求主题。博客原生阅读集合与静态站发布边界保留既有合同；动态服务的源库读取、公开投影与 Playbook 版本边界记录在 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0046](../../adr/0046-source-library-playbook-authoring.md)；ADR 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
 
 ## 管理端 RAG 覆盖状态修复
 
@@ -14,7 +14,7 @@
 
 来源比较使用 provider、配置仓库/ref、resolved commit 与完整内容 hash：同 source revision 的 hash 不一致仍是 stale 候选，只有结构、公共边界或内部文件 digest 校验失败才是无效候选；配置仓库/ref 或 commit 改变但内容相同只更新来源修订；只要内容 hash 不同且候选通过校验，就整体替换 current 快照，并按 source revision 变化更新来源修订。数据库保留 current/previous，GitHub 失败或候选无效时继续使用 current；启动、默认五分钟轮询和管理员异步触发共用同一采用边界。同步状态、回退原因和 RAG 覆盖不足只对管理员可见，访客只读取已采用内容。
 
-对应长期契约见 [SPEC.md](./SPEC.md)、[GitHub 内容源契约](./contracts/github-source.md) 与 [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md)。本节记录需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
+对应长期契约见 [SPEC.md](./SPEC.md)、[源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0046](../../adr/0046-source-library-playbook-authoring.md)。本节记录需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
 
 ## 双可见性与补充包接收
 
@@ -28,7 +28,7 @@ Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibili
 
 公开 Topic 的标题区域出现 `schema_version`、`slug`、`confidence`、路由配置等知识源维护字段，暴露了“字段可公开”与“字段值得展示”之间的区别。需求明确要求先按访客价值筛选，再以人类语言呈现；不能仅把原始字段翻译成中文，也不能把摘要或正文归入元信息区。例行维护日期默认隐藏，明确影响适用性的过时、废弃或替代状态保留为中文提示；资源阅读沿用同一原则，源码与下载保持原文。内容版本对访客没有足够价值，不在公开阅读界面展示；版本身份继续保留于公开数据、缓存与运维追溯记录。原先要求“版本可见”的阅读验收据此调整，已有 ADR 的呈现后果同步修正，不改变已发布快照的一致性边界。
 
-该范围记录于 `REQ-PBI-016` 与 `VER-PBI-016`，实现缺口记录于 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。这是既有阅读呈现的可逆调整，不改变知识源所有权、已发布Playbook快照身份或公开包安全边界，因此没有新增 ADR。
+该范围记录于 `REQ-PBI-016` 与 `VER-PBI-016`，实现缺口记录于 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。这是既有阅读呈现的可逆调整，不改变知识源所有权、静态站 Playbook 版本身份或公开包安全边界，因此没有新增 ADR。
 
 本次博客消费端实现新增纯函数筛选层：详情只输出明确影响适用性的中文状态提示，入口与索引移除自动生成的内容版本。实现保留 edition 身份、公开包和缓存契约，并以固定公开样例补齐 SSR、无脚本与访客元信息回归。
 

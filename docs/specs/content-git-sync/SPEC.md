@@ -254,7 +254,7 @@
 ## Related ADRs
 
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
-- [GitHub 动态来源与数据库 Playbook 快照](../../adr/0030-github-source-and-database-playbook-snapshots.md)
+- [源库读写决策](../../adr/0046-source-library-playbook-authoring.md)
 - [数据库内容权威与内容仓库双向同步](../../adr/0043-database-content-authority-and-repository-sync.md)
 - [内容仓库同步任务的逐项进度与恢复](../../adr/0044-content-sync-task-progress-and-recovery.md)
 
@@ -270,4 +270,5 @@
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
 - [Style Playbook 集成](../style-playbook-integration/SPEC.md)
+- [源库读写与双向同步](../style-playbook-authoring/SPEC.md)
 - [本地内容源真实目录布局（被本主题取代）](../local-real-content-layout/SPEC.md)
