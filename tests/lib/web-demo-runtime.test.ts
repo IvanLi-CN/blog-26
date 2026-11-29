@@ -137,6 +137,11 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
       "memo-quick-edit"
     );
+    // The destination success notice is part of this PR's behaviour, so a Memo
+    // detail page must be able to reach that state from the Inspector.
+    expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
+      "memo-system-share-success"
+    );
     expect(
       getWebDemoSceneOptions("/memos/console-demo-clipping-durable-workflows/", "public").map(
         (option) => option.value

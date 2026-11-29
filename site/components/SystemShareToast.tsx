@@ -123,7 +123,16 @@ export function SystemShareToastViewport() {
     // The confirmation document hands its success notice to the destination;
     // only the destination path consumes it, once.
     const message = consumeSystemShareSuccessNotice(window.location.pathname);
-    if (message) showSystemShareSuccess(message);
+    if (message) {
+      showSystemShareSuccess(message);
+      return;
+    }
+    // The Demo needs this surface on demand: a scene names the destination state
+    // instead of requiring the operator to publish first. Only the Web Demo build
+    // honours it, so the live product cannot fabricate a success notice.
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    const scene = new URLSearchParams(window.location.search).get("d_scene");
+    if (scene === "memo-system-share-success") showSystemShareSuccess("发布成功");
   }, []);
 
   useEffect(() => {

@@ -38,6 +38,7 @@ export type WebDemoScene =
   | "memo-newest"
   | "memo-oldest"
   | "memo-network-fault"
+  | "memo-system-share-success"
   | "clipping-ready"
   | "clipping-processing"
   | "clipping-translation-failure"
@@ -201,6 +202,7 @@ const scenes = [
   "memo-newest",
   "memo-oldest",
   "memo-network-fault",
+  "memo-system-share-success",
   "clipping-ready",
   "clipping-processing",
   "clipping-translation-failure",
@@ -816,6 +818,11 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         value: "memo-network-fault",
         label: "Memos · 网络故障",
         description: "加载下一页时返回可恢复的模拟错误。",
+      },
+      {
+        value: "memo-system-share-success",
+        label: "Memos · 系统分享成功提示",
+        description: "在详情页顶部显示跨页成功提示，并自动消失。",
       },
       {
         value: "comments-target-unavailable",
