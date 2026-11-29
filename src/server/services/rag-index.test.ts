@@ -266,6 +266,7 @@ test("Playbook current and previous projections retain content identity across r
   expect((await completed(job.taskId)).status).toBe("success");
   expect((await ragCoverage({ source: "playbook" })).status.contents.indexed).toBe(3);
   const second = snapshotFor(makePublicBundle("v3.0.1", "101"));
+  second.sourceRevision = { ...second.sourceRevision, commit: "c".repeat(40) };
   store.adopt(second, { expectedCurrent: snapshotIdentity(first) });
   expect((await ragCoverage({ source: "playbook" })).status.contents.indexed).toBe(3);
   expect(
@@ -319,11 +320,13 @@ test("Playbook adoption queues RAG preparation after the sync task completes", a
   const store = new PlaybookSnapshotStore();
   const current = snapshotFor(makePublicBundle("v3.2.0", "120"));
   const next = snapshotFor(makePublicBundle("v3.2.1", "121"));
+  next.sourceRevision = { ...next.sourceRevision, commit: "c".repeat(40) };
   store.adopt(current, { expectedCurrent: null });
 
   try {
     expect(
       await checkPlaybook("manual", undefined, {
+        mode: "legacy",
         store,
         sourceLoader: async () => ({ status: "ready", snapshot: next }),
       })
@@ -370,6 +373,7 @@ test("Playbook adoption retries RAG after an older task releases its source lock
     while (!release) await Bun.sleep(5);
     expect(
       await checkPlaybook("manual", undefined, {
+        mode: "legacy",
         store,
         sourceLoader: async () => ({ status: "ready", snapshot: next }),
       })
@@ -785,7 +789,7 @@ test("superseded content recovery preserves the later adopted edition", async ()
     { preconnect: originalFetch.preconnect }
   );
   try {
-    await expect(checkPlaybook("recovery", task.id)).rejects.toThrow(
+    await expect(checkPlaybook("recovery", task.id, { mode: "legacy" })).rejects.toThrow(
       "Recovery adoption superseded"
     );
     expect((await getContentTask(task.id))?.status).toBe("failed");
@@ -956,6 +960,7 @@ test("an interrupted unadopted target can commit when its adoption base is uncha
   delete process.env.OPENAI_API_KEY;
   try {
     await checkPlaybook("recovery", task.id, {
+      mode: "legacy",
       store,
       sourceLoader: async () => ({ status: "ready", snapshot: next }),
     });
@@ -1546,6 +1551,7 @@ test("durable remote cancellation fences Playbook adoption without a local abort
   store.adopt(old, { expectedCurrent: null });
   try {
     const result = await checkPlaybook("manual", undefined, {
+      mode: "legacy",
       store,
       sourceLoader: async () => {
         const task = db
