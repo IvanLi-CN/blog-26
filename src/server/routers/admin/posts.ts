@@ -3,6 +3,7 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
+import { claimSlug, SlugConflictError } from "@/lib/content-slug";
 import { extractPostDraftFields } from "@/lib/post-body-contract";
 import { computePostContentHash } from "@/lib/post-body-contract-server";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
@@ -207,9 +208,17 @@ export const adminPostsRouter = createTRPCRouter({
       const now = Date.now();
       const extracted = extractPostDraftFields(input.body, input);
       const contentHash = computePostContentHash(extracted);
+      const claimedSlug = claimSlug(db, {
+        type: input.type,
+        base: extracted.slug,
+        contentId: `post-${now}`,
+        suffix: "ordinal",
+      });
+      const postId = `post-${now}`;
       const newPost = {
-        id: `post-${now}`,
-        slug: extracted.slug,
+        id: postId,
+        // 新建内容的 slug 必须经认领取得（ADR 0046）。
+        slug: claimedSlug,
         type: input.type,
         title: extracted.title,
         excerpt: extracted.excerpt,
@@ -239,6 +248,9 @@ export const adminPostsRouter = createTRPCRouter({
         post: newPost,
       };
     } catch (error) {
+      if (error instanceof SlugConflictError) {
+        throw new TRPCError({ code: "CONFLICT", message: error.message });
+      }
       console.error("创建文章失败:", error);
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
@@ -278,9 +290,21 @@ export const adminPostsRouter = createTRPCRouter({
         tags: existingPost.tags,
       });
 
+      // 显式改名才重新认领；否则保留本内容已有的 slug，不从正文或路径重算。
+      const nextSlug = updateData.slug
+        ? claimSlug(db, {
+            type: existingPost.type,
+            base: updateData.slug,
+            contentId: id,
+            onConflict: "reject",
+          })
+        : existingPost.slug;
+
       const updatedData = {
         title: updateData.title ?? extracted.title,
-        slug: updateData.slug ?? extracted.slug,
+        // 已存在内容默认保留自己的 slug（ADR 0046）。显式改名必须通过认领，
+        // 撞到别人的 slug 时失败，而不是静默改写。
+        slug: nextSlug,
         excerpt: updateData.excerpt ?? extracted.excerpt,
         body: extracted.body,
         draft: updateData.draft ?? extracted.draft,
@@ -292,7 +316,7 @@ export const adminPostsRouter = createTRPCRouter({
         publishDate: updateData.publishDate ?? extracted.publishDate ?? existingPost.publishDate,
         updateDate: updateData.updateDate ?? Date.now(),
         lastModified: Date.now(),
-        filePath: existingPost.filePath || `blog/${updateData.slug ?? extracted.slug}.md`,
+        filePath: existingPost.filePath || `blog/${nextSlug}.md`,
       };
       const contentHash = computePostContentHash(updatedData);
 
@@ -307,6 +331,9 @@ export const adminPostsRouter = createTRPCRouter({
         message: "文章更新成功",
       };
     } catch (error) {
+      if (error instanceof SlugConflictError) {
+        throw new TRPCError({ code: "CONFLICT", message: error.message });
+      }
       if (error instanceof TRPCError) {
         throw error;
       }
