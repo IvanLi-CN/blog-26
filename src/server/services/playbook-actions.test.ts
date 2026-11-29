@@ -715,4 +715,371 @@ describe("playbook action service", () => {
     const parsed = parsePlaybookDocumentText(bytesAt(writer.files, projectPath));
     expect(parsed.frontmatter.slug).toBe("blog-platform");
   });
+
+  test("auto-merges non-overlapping frontmatter and body edits", async () => {
+    const { service, source, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n本地发布。\n\n## Definition\n\n可靠交付定义。",
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "delivery",
+            token: "远端交付",
+            catalog_visibility: "public",
+            catalog_categories: ["工程"],
+            related_projects: ["blog-platform"],
+            routing: [{ group: "engineering", match: ["delivery"] }],
+          },
+          "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n可靠交付定义。"
+        )
+      )
+    );
+    source.adopt(remote, commitB, treeB);
+
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(publish.status).toBe("published");
+    expect(publish.objects[0]?.status).toBe("pushed");
+    expect(writer.refUpdates).toHaveLength(1);
+    const merged = bytesAt(writer.files, topicPath);
+    expect(merged).toContain("token: 远端交付");
+    expect(merged).toContain("本地发布。");
+    expect(merged).not.toContain("稳定发布。");
+
+    const status = await service.status({ batchId: publish.batchId });
+    expect(
+      status.audits.some(
+        (audit) =>
+          audit.action === "merge" && audit.result === "merged" && audit.slug === "delivery"
+      )
+    ).toBe(true);
+  });
+
+  test("reports structured conflicts for overlapping field and section edits", async () => {
+    const { service, source, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      frontmatter: { token: "本地交付" },
+      body: "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n本地定义。",
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "delivery",
+            token: "远端交付",
+            catalog_visibility: "public",
+            catalog_categories: ["工程"],
+            related_projects: ["blog-platform"],
+            routing: [{ group: "engineering", match: ["delivery"] }],
+          },
+          "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n远端定义。"
+        )
+      )
+    );
+    source.adopt(remote, commitB, treeB);
+
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(publish.status).toBe("conflict");
+    expect(publish.commit).toBeNull();
+    expect(writer.refUpdates).toEqual([]);
+    const conflicts = publish.objects[0]?.error?.conflicts ?? [];
+    const field = conflicts.find(
+      (conflict) => conflict.target === "frontmatter" && conflict.field === "token"
+    );
+    expect(field).toMatchObject({ base: "可靠交付", local: "本地交付", remote: "远端交付" });
+    expect(field?.localLine).toBeGreaterThan(0);
+    const body = conflicts.find((conflict) => conflict.target === "body");
+    expect(body?.section).toBe("Definition");
+    expect(body?.base).toContain("可靠交付定义。");
+    expect(body?.local).toContain("本地定义。");
+    expect(body?.remote).toContain("远端定义。");
+    expect(body?.localLine).toBeGreaterThan(0);
+    expect(publish.error?.conflicts?.length).toBe(conflicts.length);
+
+    const draft = await service.get({ kind: "topic", slug: "delivery" });
+    if (!draft.ok) throw new Error("draft missing");
+    expect(draft.value.draftDocumentText).toContain("本地定义。");
+    expect(draft.value.draftDocumentText).toContain("token: 本地交付");
+    const status = await service.status({ batchId: publish.batchId });
+    expect(
+      status.audits.some((audit) => audit.action === "merge" && audit.result === "conflict")
+    ).toBe(true);
+  });
+
+  test("one merge conflict rejects a multi-object batch without persisting clean merges", async () => {
+    const { service, source, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    const policy = await service.get({ kind: "policy", slug: "safe-release" });
+    if (!topic.ok || !policy.ok) throw new Error("fixture missing");
+
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n本地定义。",
+    });
+    await service.update({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      baseHash: policy.value.baseHash,
+      frontmatter: { description: "Local release policy" },
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "delivery",
+            token: "可靠交付",
+            catalog_visibility: "public",
+            catalog_categories: ["工程"],
+            related_projects: ["blog-platform"],
+            routing: [{ group: "engineering", match: ["delivery"] }],
+          },
+          "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n远端定义。"
+        )
+      )
+    );
+    remote.set(
+      policyPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "safe-release",
+            name: "Safe Release",
+            description: "Release policy",
+            primary_topic: "delivery",
+            visibility: "public",
+            policy_dependencies: [],
+          },
+          "# Safe Release\n\nRemote release instructions."
+        )
+      )
+    );
+    source.adopt(remote, commitB, treeB);
+
+    const publish = await service.publish({
+      actor,
+      objects: [
+        { kind: "topic", slug: "delivery" },
+        { kind: "policy", slug: "safe-release" },
+      ],
+    });
+    expect(publish.status).toBe("conflict");
+    expect(writer.refUpdates).toEqual([]);
+    expect(writer.messages).toEqual([]);
+    expect(publish.objects.map((item) => item.status)).toEqual(["conflict", "conflict"]);
+    expect(publish.objects[0]?.error?.conflicts?.length).toBeGreaterThan(0);
+    expect(publish.objects[1]?.error?.conflicts).toBeUndefined();
+
+    const policyDraft = await service.get({ kind: "policy", slug: "safe-release" });
+    if (!policyDraft.ok) throw new Error("policy draft missing");
+    expect(policyDraft.value.draftDocumentText).not.toContain("Remote release instructions.");
+    expect(policyDraft.value.draftDocumentText).toContain("Release instructions.");
+    const status = await service.status({ batchId: publish.batchId });
+    const mergeAudits = status.audits.filter((audit) => audit.action === "merge");
+    expect(mergeAudits.map((audit) => audit.result).sort()).toEqual(["conflict", "merged"]);
+  });
+
+  test("resolves conflicts and republishes every object in one commit", async () => {
+    const { service, source, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    const policy = await service.get({ kind: "policy", slug: "safe-release" });
+    if (!topic.ok || !policy.ok) throw new Error("fixture missing");
+
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      frontmatter: { token: "本地交付" },
+      body: "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n本地定义。",
+    });
+    await service.update({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      baseHash: policy.value.baseHash,
+      frontmatter: { description: "Local release policy" },
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "delivery",
+            token: "远端交付",
+            catalog_visibility: "public",
+            catalog_categories: ["工程"],
+            related_projects: ["blog-platform"],
+            routing: [{ group: "engineering", match: ["delivery"] }],
+          },
+          "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n远端定义。"
+        )
+      )
+    );
+    remote.set(
+      policyPath,
+      new TextEncoder().encode(
+        document(
+          {
+            slug: "safe-release",
+            name: "Safe Release",
+            description: "Release policy",
+            primary_topic: "delivery",
+            visibility: "public",
+            policy_dependencies: [],
+          },
+          "# Safe Release\n\nRemote release instructions."
+        )
+      )
+    );
+    source.adopt(remote, commitB, treeB);
+
+    const conflicted = await service.publish({
+      actor,
+      objects: [
+        { kind: "topic", slug: "delivery" },
+        { kind: "policy", slug: "safe-release" },
+      ],
+    });
+    expect(conflicted.status).toBe("conflict");
+    const conflicts = conflicted.objects[0]?.error?.conflicts ?? [];
+    const resolutions = conflicts.map((conflict) => ({
+      conflictId: conflict.id,
+      choice: conflict.target === "body" ? ("local" as const) : ("remote" as const),
+    }));
+
+    const published = await service.publish({
+      actor,
+      objects: [
+        { kind: "topic", slug: "delivery", resolutions },
+        { kind: "policy", slug: "safe-release" },
+      ],
+    });
+    expect(published.status).toBe("published");
+    expect(published.objects.map((item) => item.status)).toEqual(["pushed", "pushed"]);
+    expect(writer.refUpdates).toHaveLength(1);
+    expect(writer.treeEntries).toHaveLength(1);
+    const merged = bytesAt(writer.files, topicPath);
+    expect(merged).toContain("token: 远端交付");
+    expect(merged).toContain("本地定义。");
+    const policyText = bytesAt(writer.files, policyPath);
+    expect(parsePlaybookDocumentText(policyText).frontmatter.description).toBe(
+      "Local release policy"
+    );
+    expect(policyText).toContain("Remote release instructions.");
+
+    const status = await service.status({ batchId: published.batchId });
+    expect(status.drafts.every((draft) => draft.baseCommit === commitB)).toBe(true);
+    expect(status.drafts.every((draft) => draft.baseHash !== null)).toBe(true);
+    expect(status.batches[0]?.items.every((item) => item.baseCommit === commitB)).toBe(true);
+
+    source.adopt(writer.files, writer.commit, writer.tree);
+    expect((await service.status()).drafts).toEqual([]);
+  });
+
+  test("treats remote deletion with local edits as a conflict and adopts or recreates by choice", async () => {
+    const recreate = createHarness();
+    const policy = await recreate.service.get({ kind: "policy", slug: "safe-release" });
+    if (!policy.ok) throw new Error("policy missing");
+    await recreate.service.update({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      baseHash: policy.value.baseHash,
+      body: "# Safe Release\n\n本地发布规则。",
+    });
+    const withoutPolicy = new Map(recreate.writer.files);
+    withoutPolicy.delete(policyPath);
+    withoutPolicy.delete(policyScript);
+    recreate.source.adopt(withoutPolicy, commitB, treeB);
+
+    const conflicted = await recreate.service.publish({
+      actor,
+      objects: [{ kind: "policy", slug: "safe-release" }],
+    });
+    expect(conflicted.status).toBe("conflict");
+    const deletionConflict = conflicted.objects[0]?.error?.conflicts?.[0];
+    expect(deletionConflict).toMatchObject({ target: "file", path: policyPath, remote: null });
+    expect(deletionConflict?.local).toContain("本地发布规则。");
+
+    const recreated = await recreate.service.publish({
+      actor,
+      objects: [
+        {
+          kind: "policy",
+          slug: "safe-release",
+          resolutions: [{ conflictId: deletionConflict?.id ?? "", choice: "local" }],
+        },
+      ],
+    });
+    expect(recreated.status).toBe("published");
+    expect(bytesAt(recreate.writer.files, policyPath)).toContain("本地发布规则。");
+
+    const adopt = createHarness();
+    const adoptPolicy = await adopt.service.get({ kind: "policy", slug: "safe-release" });
+    if (!adoptPolicy.ok) throw new Error("policy missing");
+    await adopt.service.update({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      baseHash: adoptPolicy.value.baseHash,
+      body: "# Safe Release\n\n本地发布规则。",
+    });
+    const removed = new Map(adopt.writer.files);
+    removed.delete(policyPath);
+    removed.delete(policyScript);
+    adopt.source.adopt(removed, commitB, treeB);
+    const blocked = await adopt.service.publish({
+      actor,
+      objects: [{ kind: "policy", slug: "safe-release" }],
+    });
+    const resolution = blocked.objects[0]?.error?.conflicts?.[0]?.id;
+    expect(resolution).toBeDefined();
+    const adopted = await adopt.service.publish({
+      actor,
+      objects: [
+        {
+          kind: "policy",
+          slug: "safe-release",
+          resolutions: [{ conflictId: resolution ?? "", choice: "remote" }],
+        },
+      ],
+    });
+    expect(adopted.status).toBe("published");
+    expect(adopted.objects[0]?.status).toBe("unchanged");
+    expect(adopt.writer.treeEntries).toEqual([]);
+    expect(adopt.writer.refUpdates).toEqual([]);
+    expect((await adopt.service.status()).drafts).toEqual([]);
+  });
 });

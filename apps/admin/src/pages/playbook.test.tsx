@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type {
   PlaybookObjectDetail,
   PlaybookObjectSummary,
@@ -182,6 +182,48 @@ function status(): PlaybookStatusResult {
   };
 }
 
+function conflictResult(): PlaybookPublishResult {
+  const conflict = {
+    id: "topic:delivery|topic.md|body||9",
+    key: "topic:delivery",
+    kind: "topic",
+    slug: "delivery",
+    path: "skills/style-playbook/references/topics/delivery/TOPIC.md",
+    target: "body" as const,
+    field: null,
+    section: "Definition",
+    base: "可靠交付定义。",
+    remote: "远端定义。",
+    local: "本地定义。",
+    baseLine: 9,
+    remoteLine: 9,
+    localLine: 9,
+  };
+  const item = {
+    key: "topic:delivery",
+    kind: "topic" as const,
+    slug: "delivery",
+    operation: "update" as const,
+    status: "conflict" as const,
+    baseHash: "hash-delivery",
+    baseCommit: "commit-source",
+    commit: null,
+    hash: null,
+    error: {
+      code: "base-conflict" as const,
+      message: "Playbook merge conflict",
+      conflicts: [conflict],
+    },
+  };
+  return {
+    batchId: "batch-conflict",
+    status: "conflict",
+    commit: null,
+    objects: [item],
+    error: { code: "base-conflict", message: "Playbook merge conflict", conflicts: [conflict] },
+  };
+}
+
 function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): PlaybookWorkspaceProps {
   return {
     objects: [summary()],
@@ -198,6 +240,7 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     pending: false,
     error: null,
     publishResult: null,
+    resolutions: {},
     onSelect: () => undefined,
     onToggleCheck: () => undefined,
     onDocumentTextChange: () => undefined,
@@ -206,6 +249,7 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     onMove: () => undefined,
     onDelete: () => undefined,
     onPublish: () => undefined,
+    onResolve: () => undefined,
     onCreate: () => undefined,
     onWriteResource: () => undefined,
     onDeleteResource: () => undefined,
@@ -367,13 +411,38 @@ describe("PlaybookBatchPanel and status", () => {
         checkedKeys={[]}
         publishing={false}
         result={publishResult()}
+        resolutions={{}}
         onPublish={() => undefined}
+        onResolve={() => undefined}
       />
     );
     expect(getByText("batch-123")).toBeTruthy();
     expect(getAllByText("commit-456").length).toBeGreaterThan(0);
     expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
     expect(getByText("pushed")).toBeTruthy();
+  });
+
+  test("shows structured conflicts and resolves them before republishing", () => {
+    const onResolve = mock(() => undefined);
+    const onPublish = mock(() => undefined);
+    const { getByTestId, getByText, getByRole } = render(
+      <PlaybookBatchPanel
+        checkedKeys={["topic:delivery"]}
+        publishing={false}
+        result={conflictResult()}
+        resolutions={{}}
+        onPublish={onPublish}
+        onResolve={onResolve}
+      />
+    );
+    expect(getByTestId("playbook-conflicts")).toBeTruthy();
+    expect(getByText("Definition")).toBeTruthy();
+    expect(getByText("本地定义。")).toBeTruthy();
+    expect(getByText("远端定义。")).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "远端" }));
+    expect(onResolve).toHaveBeenCalledWith("topic:delivery|topic.md|body||9", "remote");
+    fireEvent.click(getByText("按选择重新发布"));
+    expect(onPublish).toHaveBeenCalled();
   });
 
   test("renders drafts, batches, and audits from the status payload", () => {

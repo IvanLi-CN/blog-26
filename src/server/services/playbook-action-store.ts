@@ -35,6 +35,8 @@ export interface PlaybookDraftRecord {
   baseCommit: string | null;
   status: PlaybookDraftStatus;
   files: PlaybookStoredFile[];
+  /** Edit baseline captured when the draft was opened, ancestor of a three-way merge. */
+  baseFiles: PlaybookStoredFile[];
   pushedHash: string | null;
   actor: string;
   source: string;
@@ -129,6 +131,7 @@ function draftFromRow(row: DraftRow): PlaybookDraftRecord {
     baseCommit: row.baseCommit,
     status: row.status as PlaybookDraftStatus,
     files: decodeDraftFiles(row.files),
+    baseFiles: row.baseFiles ? decodeDraftFiles(row.baseFiles) : [],
     pushedHash: row.pushedHash,
     actor: row.actor,
     source: row.source,
@@ -206,6 +209,7 @@ export class PlaybookActionStore {
       baseCommit: draft.baseCommit,
       status: draft.status,
       files: JSON.stringify(draft.files),
+      baseFiles: JSON.stringify(draft.baseFiles),
       pushedHash: draft.pushedHash,
       actor: draft.actor,
       source: draft.source,
@@ -227,6 +231,7 @@ export class PlaybookActionStore {
           baseCommit: values.baseCommit,
           status: values.status,
           files: values.files,
+          baseFiles: values.baseFiles,
           pushedHash: values.pushedHash,
           actor: values.actor,
           source: values.source,

@@ -1247,6 +1247,7 @@ export const playbookDrafts = sqliteTable(
     baseCommit: text("base_commit"),
     status: text("status").notNull(),
     files: text("files").notNull(),
+    baseFiles: text("base_files"),
     pushedHash: text("pushed_hash"),
     actor: text("actor").notNull(),
     source: text("source").notNull(),

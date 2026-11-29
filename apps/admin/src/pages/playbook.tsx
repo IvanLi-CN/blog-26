@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import {
   adminApi,
   type PlaybookCreateRequest,
+  type PlaybookMergeChoice,
+  type PlaybookMergeConflict,
   type PlaybookObjectDetail,
   type PlaybookObjectKind,
   type PlaybookObjectSummary,
@@ -728,17 +730,55 @@ export function PlaybookPreviewPanel({
   );
 }
 
+const CONFLICT_TARGET_LABELS: Record<PlaybookMergeConflict["target"], string> = {
+  frontmatter: "前置字段",
+  body: "正文章节",
+  file: "文件",
+};
+
+function conflictLabel(conflict: PlaybookMergeConflict): string {
+  if (conflict.target === "frontmatter") return `${conflict.field ?? "frontmatter"}（前置字段）`;
+  if (conflict.target === "body") return conflict.section ?? "正文";
+  return conflict.path;
+}
+
+function conflictPosition(conflict: PlaybookMergeConflict): string {
+  const parts = [
+    conflict.baseLine === null ? null : `基准 L${conflict.baseLine}`,
+    conflict.remoteLine === null ? null : `远端 L${conflict.remoteLine}`,
+    conflict.localLine === null ? null : `本地 L${conflict.localLine}`,
+  ].filter((part): part is string => part !== null);
+  const location = parts.length > 0 ? parts.join(" · ") : conflict.path;
+  return `${CONFLICT_TARGET_LABELS[conflict.target]} · ${location}`;
+}
+
+function ConflictValue({ value }: { value: string | null }) {
+  return (
+    <pre className="max-h-28 max-w-72 overflow-auto whitespace-pre-wrap break-words text-xs">
+      {value ?? "—"}
+    </pre>
+  );
+}
+
 export function PlaybookBatchPanel({
   checkedKeys,
   publishing,
   result,
+  resolutions,
   onPublish,
+  onResolve,
 }: {
   checkedKeys: string[];
   publishing: boolean;
   result: PlaybookPublishResult | null;
+  resolutions: Record<string, PlaybookMergeChoice>;
   onPublish: () => void;
+  onResolve: (conflictId: string, choice: PlaybookMergeChoice) => void;
 }) {
+  const conflictGroups = (result?.objects ?? [])
+    .map((item) => ({ item, conflicts: item.error?.conflicts ?? [] }))
+    .filter((entry) => entry.conflicts.length > 0);
+  const conflictCount = conflictGroups.reduce((total, entry) => total + entry.conflicts.length, 0);
   return (
     <Card data-testid="playbook-batch">
       <CardHeader>
@@ -776,6 +816,85 @@ export function PlaybookBatchPanel({
               <code className="font-mono text-xs">{shortIdentity(result.commit)}</code>
             </div>
             {result.error ? <Alert tone="danger">{result.error.message}</Alert> : null}
+            {conflictGroups.length > 0 ? (
+              <div className="space-y-3" data-testid="playbook-conflicts">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="warning">{conflictCount} 个冲突</Badge>
+                  <span className="text-xs text-muted-foreground">
+                    选择采用本地草稿或远端内容后重新发布；整批对象仍一次提交。
+                  </span>
+                  <Button size="sm" disabled={publishing} onClick={onPublish}>
+                    按选择重新发布
+                  </Button>
+                </div>
+                {conflictGroups.map((group) => (
+                  <div key={group.item.key} className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-mono text-xs">{group.item.key}</span>
+                      <Badge tone="outline">{group.item.operation}</Badge>
+                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>字段 / 章节</TableHead>
+                          <TableHead>基准</TableHead>
+                          <TableHead>远端</TableHead>
+                          <TableHead>本地草稿</TableHead>
+                          <TableHead>采用</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {group.conflicts.map((conflict) => (
+                          <TableRow key={conflict.id}>
+                            <TableCell className="align-top">
+                              <div className="font-medium">{conflictLabel(conflict)}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {conflictPosition(conflict)}
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-top">
+                              <ConflictValue value={conflict.base} />
+                            </TableCell>
+                            <TableCell className="align-top">
+                              <ConflictValue value={conflict.remote} />
+                            </TableCell>
+                            <TableCell className="align-top">
+                              <ConflictValue value={conflict.local} />
+                            </TableCell>
+                            <TableCell className="align-top">
+                              <div className="flex gap-1">
+                                <Button
+                                  size="sm"
+                                  variant={
+                                    (resolutions[conflict.id] ?? "local") === "local"
+                                      ? "secondary"
+                                      : "outline"
+                                  }
+                                  aria-pressed={(resolutions[conflict.id] ?? "local") === "local"}
+                                  onClick={() => onResolve(conflict.id, "local")}
+                                >
+                                  本地
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant={
+                                    resolutions[conflict.id] === "remote" ? "secondary" : "outline"
+                                  }
+                                  aria-pressed={resolutions[conflict.id] === "remote"}
+                                  onClick={() => onResolve(conflict.id, "remote")}
+                                >
+                                  远端
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -904,6 +1023,7 @@ export interface PlaybookWorkspaceProps {
   pending: boolean;
   error: string | null;
   publishResult: PlaybookPublishResult | null;
+  resolutions: Record<string, PlaybookMergeChoice>;
   onSelect: (key: string) => void;
   onToggleCheck: (key: string) => void;
   onDocumentTextChange: (text: string) => void;
@@ -912,6 +1032,7 @@ export interface PlaybookWorkspaceProps {
   onMove: (toSlug: string) => void;
   onDelete: () => void;
   onPublish: () => void;
+  onResolve: (conflictId: string, choice: PlaybookMergeChoice) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
   onWriteResource: (input: { path: string; text: string }) => void;
   onDeleteResource: (path: string) => void;
@@ -972,7 +1093,9 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
               checkedKeys={props.checkedKeys}
               publishing={props.pending}
               result={props.publishResult}
+              resolutions={props.resolutions}
               onPublish={props.onPublish}
+              onResolve={props.onResolve}
             />
             <PlaybookStatusPanel status={props.status} />
           </div>
@@ -998,6 +1121,7 @@ export function PlaybookPage() {
   const [documentText, setDocumentText] = useState("");
   const [previewMode, setPreviewMode] = useState<PlaybookPreviewMode>("public");
   const [publishResult, setPublishResult] = useState<PlaybookPublishResult | null>(null);
+  const [resolutions, setResolutions] = useState<Record<string, PlaybookMergeChoice>>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
   const objectsQuery = useQuery({
@@ -1118,9 +1242,28 @@ export function PlaybookPage() {
         .map((key) => parseSelectedKey(key))
         .filter((entry): entry is { kind: PlaybookObjectKind; slug: string } => entry !== null);
       if (entries.length === 0) return;
-      setPublishResult(await adminApi.publishPlaybook({ objects: entries }));
-      setCheckedKeys([]);
+      const result = await adminApi.publishPlaybook({
+        objects: entries.map((entry) => ({
+          ...entry,
+          resolutions: (
+            publishResult?.objects.find(
+              (item) => item.kind === entry.kind && item.slug === entry.slug
+            )?.error?.conflicts ?? []
+          ).map((conflict) => ({
+            conflictId: conflict.id,
+            choice: resolutions[conflict.id] ?? "local",
+          })),
+        })),
+      });
+      setPublishResult(result);
+      if (result.status === "published") {
+        setCheckedKeys([]);
+        setResolutions({});
+      }
     });
+
+  const resolve = (conflictId: string, choice: PlaybookMergeChoice) =>
+    setResolutions((current) => ({ ...current, [conflictId]: choice }));
 
   const writeResource = (input: { path: string; text: string }) =>
     void run(async () => {
@@ -1163,6 +1306,7 @@ export function PlaybookPage() {
         (detailQuery.isError ? getErrorMessage(detailQuery.error) : null)
       }
       publishResult={publishResult}
+      resolutions={resolutions}
       onSelect={setSelectedKey}
       onToggleCheck={toggleCheck}
       onDocumentTextChange={setDocumentText}
@@ -1171,6 +1315,7 @@ export function PlaybookPage() {
       onMove={move}
       onDelete={remove}
       onPublish={publish}
+      onResolve={resolve}
       onCreate={create}
       onWriteResource={writeResource}
       onDeleteResource={deleteResource}

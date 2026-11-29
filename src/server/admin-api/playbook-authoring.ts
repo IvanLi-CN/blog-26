@@ -85,6 +85,21 @@ function textFrom(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+function resolutionsFrom(
+  value: unknown
+): Array<{ conflictId: string; choice: "local" | "remote" }> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const resolutions: Array<{ conflictId: string; choice: "local" | "remote" }> = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.conflictId !== "string") continue;
+    if (record.choice !== "local" && record.choice !== "remote") continue;
+    resolutions.push({ conflictId: record.conflictId, choice: record.choice });
+  }
+  return resolutions.length > 0 ? resolutions : undefined;
+}
+
 function baseHashFrom(value: Record<string, unknown>, url: URL): string | null | undefined {
   if (typeof value.baseHash === "string") return value.baseHash;
   return url.searchParams.get("baseHash");
@@ -159,6 +174,7 @@ export async function handlePlaybookAuthoringRequest(
       return {
         kind: textFrom(record.kind) as PlaybookObjectKind,
         slug: textFrom(record.slug) ?? "",
+        resolutions: resolutionsFrom(record.resolutions),
       };
     });
     const result = await service.publish({ actor, objects });
