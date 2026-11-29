@@ -5,11 +5,16 @@ import {
   playbookHref,
   playbookVersionHref,
 } from "@/lib/playbook/navigation";
+import type {
+  PlaybookAdminProjectionCatalog,
+  PlaybookAdminSearchPayload,
+} from "@/lib/playbook/projection";
 import { createPlaybookSearchPages } from "@/lib/playbook/search";
 import type {
   PlaybookEdition,
   PlaybookGitHubSnapshot,
   PlaybookPolicySkillDetail,
+  PlaybookPublicCatalog,
   PlaybookSearchDocument,
 } from "@/lib/playbook/types";
 import {
@@ -18,7 +23,7 @@ import {
   searchHighlightSpans,
 } from "@/lib/search/highlights";
 import { parseSearchQuery, type SearchColumn, type SearchQueryAst } from "@/lib/search/query";
-import type { PlaybookStoredSnapshot } from "./playbook-snapshot-store";
+import type { PlaybookStoredSnapshot, PlaybookStoredVersion } from "./playbook-snapshot-store";
 
 export type PlaybookSearchType = "topic" | "experience" | "policy";
 export type PlaybookSearchLocation = {
@@ -55,7 +60,15 @@ export type PlaybookSearchCandidate = {
 };
 
 export type PlaybookSearchSnapshot = PlaybookGitHubSnapshot | PlaybookStoredSnapshot;
-export type PlaybookSearchEdition = PlaybookEdition | PlaybookSearchSnapshot;
+/** Administrator edition bound to the same stored snapshot identity. */
+export type PlaybookAdministratorSearchEdition = PlaybookSearchSnapshot & {
+  catalog: PlaybookAdminProjectionCatalog;
+  search: PlaybookAdminSearchPayload;
+};
+export type PlaybookSearchEdition =
+  | PlaybookEdition
+  | PlaybookSearchSnapshot
+  | PlaybookAdministratorSearchEdition;
 
 export type PlaybookSearchChunk = {
   id: string;
@@ -113,6 +126,17 @@ export function playbookEditionIdentity(edition: PlaybookSearchEdition) {
 
 export function playbookContentIdentity(edition: PlaybookSearchEdition) {
   return isPlaybookStoredSnapshot(edition) ? edition.contentHash : edition.edition.editionDigest;
+}
+
+/**
+ * Bind the stored administrator projection to its snapshot identity so the
+ * shared search path can consume private objects without a second reader.
+ */
+export function administratorSearchEdition(
+  version: PlaybookStoredVersion
+): PlaybookAdministratorSearchEdition | null {
+  if (!version.admin) return null;
+  return { ...version, catalog: version.admin.catalog, search: version.admin.search };
 }
 
 function editionVersion(edition: PlaybookSearchEdition) {
@@ -311,9 +335,12 @@ function resourceChunk(
 }
 
 function chunksForEdition(edition: PlaybookSearchEdition) {
-  const pages = createPlaybookSearchPages(edition.catalog);
+  // Public and administrator catalogs share the fields search reads; the
+  // administrator catalog only widens object visibility.
+  const catalog = edition.catalog as unknown as PlaybookPublicCatalog;
+  const pages = createPlaybookSearchPages(catalog);
   const pageMap = new Map(pages.map((page) => [page.href, page]));
-  const normalized = normalizePlaybookSearch(edition.catalog, edition.search);
+  const normalized = normalizePlaybookSearch(catalog, edition.search);
   // The adopted catalog is authoritative; an incomplete search payload must not
   // silently remove a public parent from coverage or its expected target list.
   const represented = new Set(

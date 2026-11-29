@@ -24,9 +24,20 @@ import type {
   ProjectStatusOverviewResponse,
   ProjectStatusTriggerResponse,
 } from "@/lib/project-status";
+import type {
+  PlaybookActionError,
+  PlaybookObjectDetail,
+  PlaybookObjectRef,
+  PlaybookObjectSummary,
+  PlaybookPreviewView,
+  PlaybookPublishResult,
+  PlaybookResourceView,
+  PlaybookStatusResult,
+} from "@/server/services/playbook-actions";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
 import type { LlmModelOption, LlmModelSource } from "./llm-models";
+import type { PlaybookObjectKind } from "./playbook/authoring";
 import type {
   PlaybookAdminCatalog,
   PlaybookEditionIdentity,
@@ -72,6 +83,35 @@ export interface AdminSiteFeatureSettings {
       publicLauncherEnabled: boolean;
     };
   };
+}
+
+export type {
+  PlaybookActionError,
+  PlaybookObjectDetail,
+  PlaybookObjectKind,
+  PlaybookObjectRef,
+  PlaybookObjectSummary,
+  PlaybookPreviewView,
+  PlaybookPublishResult,
+  PlaybookResourceView,
+  PlaybookStatusResult,
+};
+
+export interface PlaybookCreateRequest {
+  kind: PlaybookObjectKind;
+  slug: string;
+  frontmatter?: Record<string, unknown>;
+  body: string;
+  record?: Record<string, unknown>;
+  resources?: Array<{ path: string; text?: string; base64?: string }>;
+}
+
+export interface PlaybookUpdateRequest {
+  baseHash?: string | null;
+  baseCommit?: string | null;
+  frontmatter?: Record<string, unknown>;
+  body?: string;
+  record?: Record<string, unknown>;
 }
 
 export type {
@@ -937,6 +977,86 @@ export const adminApi = {
       limit?: number;
     } = {}
   ) => adminRequest<AdminPlaybookBrowseResponse>(`/api/admin/playbook${buildSearch(params)}`),
+  listPlaybookObjects: (params: { kind?: PlaybookObjectKind } = {}) =>
+    adminRequest<{ objects: PlaybookObjectSummary[] }>(
+      `/api/admin/playbook/objects${buildSearch(params)}`
+    ),
+  getPlaybookObject: (kind: PlaybookObjectKind, slug: string) =>
+    adminRequest<PlaybookObjectDetail>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`
+    ),
+  createPlaybookObject: (input: PlaybookCreateRequest) =>
+    adminRequest<PlaybookObjectSummary>("/api/admin/playbook/objects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updatePlaybookObject: (kind: PlaybookObjectKind, slug: string, input: PlaybookUpdateRequest) =>
+    adminRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`,
+      { method: "PATCH", body: JSON.stringify(input) }
+    ),
+  deletePlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: Pick<PlaybookObjectRef, "baseHash" | "baseCommit"> = {}
+  ) =>
+    adminRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`,
+      { method: "DELETE", body: JSON.stringify(input) }
+    ),
+  movePlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: Pick<PlaybookObjectRef, "baseHash" | "baseCommit"> & { toSlug: string }
+  ) =>
+    adminRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/move`,
+      { method: "POST", body: JSON.stringify(input) }
+    ),
+  previewPlaybookObject: (kind: PlaybookObjectKind, slug: string) =>
+    adminRequest<PlaybookPreviewView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/preview`
+    ),
+  listPlaybookResources: (kind: PlaybookObjectKind, slug: string) =>
+    adminRequest<{ key: string; resources: PlaybookResourceView[] }>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`
+    ),
+  readPlaybookResource: (kind: PlaybookObjectKind, slug: string, path: string) =>
+    adminRequest<PlaybookResourceView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources${buildSearch({ path })}`
+    ),
+  writePlaybookResource: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: {
+      path: string;
+      text?: string;
+      base64?: string;
+      baseHash?: string | null;
+      baseCommit?: string | null;
+    }
+  ) =>
+    adminRequest<PlaybookResourceView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
+      { method: "PUT", body: JSON.stringify(input) }
+    ),
+  deletePlaybookResource: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: { path: string; baseHash?: string | null; baseCommit?: string | null }
+  ) =>
+    adminRequest<{ key: string; path: string }>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
+      { method: "DELETE", body: JSON.stringify(input) }
+    ),
+  publishPlaybook: (input: { objects: Array<{ kind: PlaybookObjectKind; slug: string }> }) =>
+    adminRequest<PlaybookPublishResult>("/api/admin/playbook/publish", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getPlaybookAuthoringStatus: (
+    params: { batchId?: string; kind?: PlaybookObjectKind; slug?: string; limit?: number } = {}
+  ) => adminRequest<PlaybookStatusResult>(`/api/admin/playbook/status${buildSearch(params)}`),
   previewPost: (slug: string) =>
     adminRequest<AdminPreviewPost>(`/api/admin/preview/posts/${encodeURIComponent(slug)}`),
   previewMemo: (slug: string) =>

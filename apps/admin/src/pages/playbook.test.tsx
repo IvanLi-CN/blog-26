@@ -1,0 +1,385 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { cleanup, render } from "@testing-library/react";
+import type {
+  PlaybookObjectDetail,
+  PlaybookObjectSummary,
+  PlaybookPreviewView,
+  PlaybookPublishResult,
+  PlaybookStatusResult,
+} from "@/lib/admin-api-client";
+import {
+  PlaybookBatchPanel,
+  PlaybookObjectPanel,
+  PlaybookPreviewPanel,
+  PlaybookStatusPanel,
+  PlaybookTree,
+  PlaybookWorkspace,
+  type PlaybookWorkspaceProps,
+} from "./playbook";
+
+if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+
+afterEach(() => {
+  cleanup();
+});
+
+const now = Date.now();
+
+function summary(overrides: Partial<PlaybookObjectSummary> = {}): PlaybookObjectSummary {
+  return {
+    key: "topic:delivery",
+    kind: "topic",
+    slug: "delivery",
+    path: "skills/style-playbook/references/topics/delivery/TOPIC.md",
+    visibility: "public",
+    baseHash: "hash-delivery",
+    baseCommit: "commit-source",
+    draft: null,
+    ...overrides,
+  };
+}
+
+type PlaybookDraftView = NonNullable<PlaybookObjectSummary["draft"]>;
+
+function draft(overrides: Partial<PlaybookDraftView> = {}): PlaybookDraftView {
+  return {
+    key: "topic:delivery",
+    kind: "topic",
+    slug: "delivery",
+    effectiveSlug: "delivery",
+    operation: "update",
+    targetSlug: null,
+    baseHash: "hash-delivery",
+    baseCommit: "commit-source",
+    status: "draft",
+    commit: null,
+    pushedHash: null,
+    error: null,
+    actor: "admin-1",
+    source: "admin",
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function detail(overrides: Partial<PlaybookObjectDetail> = {}): PlaybookObjectDetail {
+  return {
+    ...summary({ draft: draft() }),
+    draft: draft(),
+    source: {
+      commit: "commit-source",
+      frontmatter: { slug: "delivery", token: "可靠交付" },
+      body: "# Topic: 可靠交付\n\n稳定发布。",
+      record: null,
+      files: [],
+      resources: [
+        {
+          path: "skills/style-playbook/references/topics/delivery/assets/checklist.md",
+          relativePath: "assets/checklist.md",
+          mime: "text/markdown",
+          kind: "text",
+          size: 12,
+          sha256: "sha",
+          text: "# Checklist\n",
+          base64: null,
+        },
+      ],
+    },
+    draftFiles: null,
+    documentText: "---\nslug: delivery\n---\n\n正文",
+    sourceDocumentText: null,
+    draftDocumentText: "---\nslug: delivery\n---\n\n正文",
+    ...overrides,
+  };
+}
+
+function preview(overrides: Partial<PlaybookPreviewView> = {}): PlaybookPreviewView {
+  return {
+    key: "policy:private-policy",
+    kind: "policy",
+    slug: "private-policy",
+    visibility: "private",
+    baseHash: "hash-private",
+    baseCommit: "commit-source",
+    public: null,
+    full: {
+      title: "Private Policy",
+      description: "Internal",
+      preamble: "Internal instructions.",
+      sections: [],
+      resources: [],
+    },
+    publicError: null,
+    draft: null,
+    ...overrides,
+  };
+}
+
+function publishResult(): PlaybookPublishResult {
+  return {
+    batchId: "batch-123",
+    status: "published",
+    commit: "commit-456",
+    objects: [
+      {
+        key: "topic:delivery",
+        kind: "topic",
+        slug: "delivery",
+        operation: "update",
+        status: "pushed",
+        baseHash: "hash-delivery",
+        baseCommit: "commit-source",
+        commit: "commit-456",
+        hash: "hash-new",
+        error: null,
+      },
+    ],
+    error: null,
+  };
+}
+
+function status(): PlaybookStatusResult {
+  return {
+    drafts: [draft()],
+    batches: [
+      {
+        batch: {
+          id: "batch-123",
+          actor: "admin-1",
+          source: "admin",
+          status: "published",
+          commit: "commit-456",
+          errorCode: null,
+          error: null,
+          createdAt: now,
+          completedAt: now,
+          durationMs: 20,
+        },
+        items: [],
+      },
+    ],
+    audits: [
+      {
+        id: "audit-1",
+        batchId: "batch-123",
+        actor: "admin-1",
+        source: "admin",
+        action: "publish",
+        kind: "topic",
+        slug: "delivery",
+        result: "success",
+        baseHash: "hash-delivery",
+        commit: "commit-456",
+        errorCode: null,
+        error: null,
+        startedAt: now,
+        finishedAt: now,
+        durationMs: 20,
+      },
+    ],
+    sourceError: null,
+  };
+}
+
+function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): PlaybookWorkspaceProps {
+  return {
+    objects: [summary()],
+    status: status(),
+    detail: detail(),
+    preview: preview(),
+    selectedKey: "topic:delivery",
+    checkedKeys: ["topic:delivery"],
+    documentText: "---\nslug: delivery\n---\n\n正文",
+    previewMode: "public",
+    loading: false,
+    detailLoading: false,
+    previewLoading: false,
+    pending: false,
+    error: null,
+    publishResult: null,
+    onSelect: () => undefined,
+    onToggleCheck: () => undefined,
+    onDocumentTextChange: () => undefined,
+    onPreviewModeChange: () => undefined,
+    onSave: () => undefined,
+    onMove: () => undefined,
+    onDelete: () => undefined,
+    onPublish: () => undefined,
+    onCreate: () => undefined,
+    onWriteResource: () => undefined,
+    onDeleteResource: () => undefined,
+    ...overrides,
+  };
+}
+
+describe("PlaybookTree", () => {
+  test("groups objects and marks visibility and draft state", () => {
+    const { getAllByText, getByLabelText } = render(
+      <PlaybookTree
+        objects={[
+          summary({ draft: draft() }),
+          summary({
+            key: "policy:private-policy",
+            kind: "policy",
+            slug: "private-policy",
+            visibility: "private",
+            draft: null,
+          }),
+        ]}
+        selectedKey="topic:delivery"
+        checkedKeys={["topic:delivery"]}
+        onSelect={() => undefined}
+        onToggleCheck={() => undefined}
+      />
+    );
+
+    expect(getAllByText("主题").length).toBeGreaterThan(0);
+    expect(getAllByText("规则").length).toBeGreaterThan(0);
+    expect(getAllByText("公开").length).toBeGreaterThan(0);
+    expect(getAllByText("私有").length).toBeGreaterThan(0);
+    expect(getAllByText("修改").length).toBeGreaterThan(0);
+    expect((getByLabelText("选择 policy:private-policy") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("PlaybookWorkspace", () => {
+  test("renders the empty state when no objects are available", () => {
+    const consoleError = console.error;
+    console.error = () => undefined;
+    try {
+      const { getByText } = render(<PlaybookWorkspace {...workspaceProps({ objects: [] })} />);
+      expect(getByText("还没有可用的 Playbook 对象")).toBeTruthy();
+    } finally {
+      console.error = consoleError;
+    }
+  });
+
+  test("renders an error banner", () => {
+    const { getByText } = render(
+      <PlaybookWorkspace {...workspaceProps({ objects: [], error: "上游读取失败" })} />
+    );
+    expect(getByText("上游读取失败")).toBeTruthy();
+  });
+
+  test("renders the tree, editor, preview, batch, and status surfaces", () => {
+    const { getAllByText, getByTestId } = render(
+      <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
+    );
+    expect(getByTestId("playbook-tree")).toBeTruthy();
+    expect(getByTestId("playbook-object")).toBeTruthy();
+    expect(getByTestId("playbook-preview")).toBeTruthy();
+    expect(getByTestId("playbook-batch")).toBeTruthy();
+    expect(getByTestId("playbook-status")).toBeTruthy();
+    expect(getAllByText("batch-123").length).toBeGreaterThan(0);
+  });
+});
+
+describe("PlaybookObjectPanel", () => {
+  test("shows draft identity, base identity, source text, and resources", () => {
+    const { getByText, getByLabelText } = render(
+      <PlaybookObjectPanel
+        detail={detail()}
+        documentText="---\nslug: delivery\n---\n\n正文"
+        error={null}
+        pending={false}
+        onDocumentTextChange={() => undefined}
+        onSave={() => undefined}
+        onMove={() => undefined}
+        onDelete={() => undefined}
+        onWriteResource={() => undefined}
+        onDeleteResource={() => undefined}
+      />
+    );
+    expect(getByText("topic:delivery")).toBeTruthy();
+    expect(getByText("草稿")).toBeTruthy();
+    expect(getByText(/base commit-source/)).toBeTruthy();
+    expect(getByLabelText("Playbook 源文件")).toBeTruthy();
+    expect(getByText("assets/checklist.md")).toBeTruthy();
+  });
+});
+
+describe("PlaybookPreviewPanel", () => {
+  test("hides private objects from the public projection but not from the full snapshot", () => {
+    const { getByText, rerender } = render(
+      <PlaybookPreviewPanel
+        preview={preview()}
+        mode="public"
+        loading={false}
+        onModeChange={() => undefined}
+      />
+    );
+    expect(getByText("该对象不在当前公共投影中（私有或尚未发布）。")).toBeTruthy();
+
+    rerender(
+      <PlaybookPreviewPanel
+        preview={preview()}
+        mode="full"
+        loading={false}
+        onModeChange={() => undefined}
+      />
+    );
+    expect(getByText("Private Policy")).toBeTruthy();
+    expect(getByText("Internal instructions.")).toBeTruthy();
+  });
+
+  test("renders draft markdown only in the draft view", () => {
+    const { getByText, rerender } = render(
+      <PlaybookPreviewPanel
+        preview={preview({
+          draft: {
+            title: "Private Policy",
+            markdown: "# 草稿正文",
+            visibility: "private",
+            updatedAt: now,
+          },
+        })}
+        mode="public"
+        loading={false}
+        onModeChange={() => undefined}
+      />
+    );
+    expect(() => getByText("# 草稿正文")).toThrow();
+
+    rerender(
+      <PlaybookPreviewPanel
+        preview={preview({
+          draft: {
+            title: "Private Policy",
+            markdown: "# 草稿正文",
+            visibility: "private",
+            updatedAt: now,
+          },
+        })}
+        mode="draft"
+        loading={false}
+        onModeChange={() => undefined}
+      />
+    );
+    expect(getByText("# 草稿正文")).toBeTruthy();
+  });
+});
+
+describe("PlaybookBatchPanel and status", () => {
+  test("renders batch identity and per-object results", () => {
+    const { getAllByText, getByText } = render(
+      <PlaybookBatchPanel
+        checkedKeys={[]}
+        publishing={false}
+        result={publishResult()}
+        onPublish={() => undefined}
+      />
+    );
+    expect(getByText("batch-123")).toBeTruthy();
+    expect(getAllByText("commit-456").length).toBeGreaterThan(0);
+    expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
+    expect(getByText("pushed")).toBeTruthy();
+  });
+
+  test("renders drafts, batches, and audits from the status payload", () => {
+    const { getByText } = render(<PlaybookStatusPanel status={status()} />);
+    expect(getByText("修改")).toBeTruthy();
+    expect(getByText("batch-123")).toBeTruthy();
+    expect(getByText("publish")).toBeTruthy();
+  });
+});

@@ -1221,6 +1221,11 @@ export const playbookSnapshots = sqliteTable(
     contentHash: text("content_hash").notNull(),
     catalog: text("catalog").notNull(),
     search: text("search").notNull(),
+    sourceSnapshot: text("source_snapshot"),
+    sourceIdentity: text("source_identity"),
+    publicProjectionHash: text("public_projection_hash"),
+    adminCatalog: text("admin_catalog"),
+    adminSearch: text("admin_search"),
     checkedAt: integer("checked_at").notNull(),
     adoptedAt: integer("adopted_at").notNull(),
     taskId: text("task_id"),
@@ -1228,6 +1233,102 @@ export const playbookSnapshots = sqliteTable(
   (t) => ({
     sourceTime: index("playbook_snapshots_source_time").on(t.provider, t.checkedAt),
   })
+);
+
+export const playbookDrafts = sqliteTable(
+  "playbook_drafts",
+  {
+    key: text("key").primaryKey(),
+    kind: text("kind").notNull(),
+    slug: text("slug").notNull(),
+    operation: text("operation").notNull(),
+    targetSlug: text("target_slug"),
+    baseHash: text("base_hash"),
+    baseCommit: text("base_commit"),
+    status: text("status").notNull(),
+    files: text("files").notNull(),
+    pushedHash: text("pushed_hash"),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    commit: text("commit"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("playbook_drafts_status").on(t.status),
+    index("playbook_drafts_target").on(t.kind, t.targetSlug),
+  ]
+);
+
+export const playbookPublishBatches = sqliteTable(
+  "playbook_publish_batches",
+  {
+    id: text("id").primaryKey(),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    status: text("status").notNull(),
+    commit: text("commit"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    completedAt: integer("completed_at"),
+    durationMs: integer("duration_ms"),
+  },
+  (t) => [index("playbook_publish_batches_created").on(t.createdAt)]
+);
+
+export const playbookPublishBatchItems = sqliteTable(
+  "playbook_publish_batch_items",
+  {
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => playbookPublishBatches.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    kind: text("kind").notNull(),
+    slug: text("slug").notNull(),
+    action: text("action").notNull(),
+    status: text("status").notNull(),
+    baseHash: text("base_hash"),
+    baseCommit: text("base_commit"),
+    commit: text("commit"),
+    hash: text("hash"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    path: text("path"),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.batchId, t.key] }),
+    index("playbook_publish_batch_items_object").on(t.kind, t.slug),
+  ]
+);
+
+export const playbookActionAudits = sqliteTable(
+  "playbook_action_audits",
+  {
+    id: text("id").primaryKey(),
+    batchId: text("batch_id"),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    action: text("action").notNull(),
+    kind: text("kind"),
+    slug: text("slug"),
+    result: text("result").notNull(),
+    baseHash: text("base_hash"),
+    commit: text("commit"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [
+    index("playbook_action_audits_batch").on(t.batchId),
+    index("playbook_action_audits_object").on(t.kind, t.slug),
+    index("playbook_action_audits_started").on(t.startedAt),
+  ]
 );
 
 export const contentRepoBaselines = sqliteTable(
