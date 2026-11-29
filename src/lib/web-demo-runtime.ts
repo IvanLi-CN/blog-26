@@ -79,6 +79,12 @@ export type WebDemoScene =
   | "system-share-success"
   | "system-share-error"
   | "system-share-response-loss"
+  | "system-share-empty"
+  | "system-share-auth-required"
+  | "system-share-storage-failure"
+  | "system-share-attachments"
+  | "system-share-clipping"
+  | "system-share-guest"
   | "mains-aegis-preview-ready"
   | "mains-aegis-preview-loading"
   | "mains-aegis-preview-error"
@@ -243,6 +249,12 @@ const scenes = [
   "system-share-success",
   "system-share-error",
   "system-share-response-loss",
+  "system-share-empty",
+  "system-share-auth-required",
+  "system-share-storage-failure",
+  "system-share-attachments",
+  "system-share-clipping",
+  "system-share-guest",
   "mains-aegis-preview-ready",
   "mains-aegis-preview-loading",
   "mains-aegis-preview-error",
@@ -598,6 +610,111 @@ function runtimeFromLegacyState(
   };
 }
 
+/**
+ * The Inspector's first level: the surfaces the Demo can drive. Each entry owns
+ * one route the Demo can render, so an operator picks the page first and the
+ * preset data second. Order is the reading order of the product.
+ */
+export type WebDemoSurfaceId =
+  | "share"
+  | "memo-detail"
+  | "memo-list"
+  | "assistant"
+  | "search"
+  | "playbook"
+  | "admin"
+  | "home";
+
+export type WebDemoSurface = {
+  id: WebDemoSurfaceId;
+  label: string;
+  /** Path the Demo navigates to for this surface. `null` means "stay put". */
+  path: string | null;
+  description: string;
+};
+
+const WEB_DEMO_SURFACES: WebDemoSurface[] = [
+  {
+    id: "share",
+    label: "页面 · 系统分享确认",
+    path: "/share",
+    description: "控制台系统分享的确认与发布流程。",
+  },
+  {
+    id: "memo-detail",
+    label: "页面 · Memo 详情",
+    path: "/memos/console-demo-created-1",
+    description: "单条 Memo 的详情、评论与跨页成功提示。",
+  },
+  {
+    id: "memo-list",
+    label: "页面 · Memo 时间线",
+    path: "/memos/",
+    description: "时间线分页、快速编辑与网络故障。",
+  },
+  {
+    id: "assistant",
+    label: "页面 · 知识对话",
+    path: "/chat",
+    description: "对话列表、生成过程与失败表面。",
+  },
+  {
+    id: "search",
+    label: "页面 · 搜索",
+    path: "/search",
+    description: "关键词、语义与 RAG 检索模式。",
+  },
+  {
+    id: "playbook",
+    label: "页面 · Playbook",
+    path: "/playbook",
+    description: "主题索引与固定版本主题详情。",
+  },
+  {
+    id: "admin",
+    label: "页面 · 控制台",
+    path: "/admin",
+    description: "后台仪表盘、内容同步与合并。",
+  },
+  {
+    id: "home",
+    label: "页面 · 站内其它",
+    path: "/",
+    description: "首页、文章等剩余公共页面。",
+  },
+];
+
+/**
+ * A preset may imply the identity it is meant to be seen as: the login gate needs
+ * a signed-out visitor, and the guest view needs one too. Without this the page
+ * keeps whatever persona the previous preset left behind.
+ */
+export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | null {
+  if (scene === "system-share-auth-required") return "guest";
+  if (scene === "system-share-guest") return "guest";
+  return null;
+}
+
+export function getWebDemoSurfaces(): WebDemoSurface[] {
+  return WEB_DEMO_SURFACES;
+}
+
+/** Which surface the current path belongs to. */
+export function getWebDemoSurfaceId(pathname: string): WebDemoSurfaceId {
+  if (pathname.startsWith("/share")) return "share";
+  if (pathname.replace(/\/+$/, "") === "/memos") return "memo-list";
+  if (pathname.startsWith("/memos")) return "memo-detail";
+  if (pathname.startsWith("/chat")) return "assistant";
+  if (pathname.startsWith("/search")) return "search";
+  if (pathname.startsWith("/playbook")) return "playbook";
+  if (pathname.startsWith("/admin")) return "admin";
+  return "home";
+}
+
+export function getWebDemoSurface(id: WebDemoSurfaceId): WebDemoSurface | undefined {
+  return WEB_DEMO_SURFACES.find((surface) => surface.id === id);
+}
+
 export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDemoSceneOption[] {
   if (pathname.startsWith("/share")) {
     return [
@@ -625,6 +742,41 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         value: "system-share-error",
         label: "系统分享 · 失败重试",
         description: "失败提示留在原地，提供重试与关闭，重试复用原内容。",
+      },
+      {
+        value: "system-share-response-loss",
+        label: "系统分享 · 响应丢失后重试",
+        description: "响应在服务端已落库后丢失，重试按同一提交身份恢复。",
+      },
+      {
+        value: "system-share-clipping",
+        label: "系统分享 · 剪藏内容",
+        description: "URL 分享进入单编辑器剪藏形态，保留目标链接与备注。",
+      },
+      {
+        value: "system-share-attachments",
+        label: "系统分享 · 带附件",
+        description: "附件区带一个文件，发布控制仍留在首屏。",
+      },
+      {
+        value: "system-share-empty",
+        label: "系统分享 · 没有待处理分享",
+        description: "槽位为空或已过期时的空态。",
+      },
+      {
+        value: "system-share-auth-required",
+        label: "系统分享 · 需要登录",
+        description: "分享已保存在本机，登录控制台后可继续。",
+      },
+      {
+        value: "system-share-storage-failure",
+        label: "系统分享 · 读取失败",
+        description: "浏览器无法保存或读取本次分享时的错误态。",
+      },
+      {
+        value: "system-share-guest",
+        label: "系统分享 · 访客视角",
+        description: "未登录访客打开确认页时看到的登录引导。",
       },
     ];
   }

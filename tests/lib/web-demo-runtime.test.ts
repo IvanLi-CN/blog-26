@@ -150,14 +150,22 @@ describe("Web Demo runtime state", () => {
     expect(
       getWebDemoSceneOptions("/admin/dashboard", "admin").map((option) => option.value)
     ).toEqual(["admin-dashboard", "admin-editor"]);
-    // Every share scene the Inspector offers must be reachable next to the
-    // reading state this change introduced.
+    // The share surface must expose every stage of its flow, not only the happy
+    // path: reading, form, in-flight, success, retry, recovery, the content
+    // shapes, and the states with no usable pending share.
     expect(getWebDemoSceneOptions("/share", "public").map((option) => option.value)).toEqual([
       "system-share-loading",
       "system-share-confirmation",
       "system-share-publishing",
       "system-share-success",
       "system-share-error",
+      "system-share-response-loss",
+      "system-share-clipping",
+      "system-share-attachments",
+      "system-share-empty",
+      "system-share-auth-required",
+      "system-share-storage-failure",
+      "system-share-guest",
     ]);
     expect(getWebDemoSceneOptions("/chat", "public").map((option) => option.value)).toEqual([
       "assistant-ready",

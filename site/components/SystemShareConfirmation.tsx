@@ -76,7 +76,16 @@ const DEMO_SCENE_SHARE_MODE: Record<string, string> = {
   "system-share-success": "text",
   "system-share-error": "error",
   "system-share-response-loss": "text",
+  "system-share-clipping": "url",
+  "system-share-attachments": "file",
+  "system-share-auth-required": "text",
+  "system-share-guest": "text",
+  // The remaining presets are pure page states: no pending share is seeded, so
+  // the route renders its empty, auth, or failure surface.
 };
+
+/** Demo presets that describe a page with no usable pending share. */
+const DEMO_EMPTY_STATE_SCENES = ["system-share-empty", "system-share-storage-failure"];
 
 /** Demo scenes that show a publish state and should reach it without input. */
 const DEMO_AUTO_SUBMIT_SCENES = [
@@ -210,7 +219,12 @@ export default function SystemShareConfirmation() {
       document.documentElement.dataset.webDemoBuild === "true" &&
       demoScene === "system-share-loading";
     const load = async () => {
-      if (new URLSearchParams(window.location.search).get("error") === "storage") {
+      const isWebDemoBuild = document.documentElement.dataset.webDemoBuild === "true";
+      if (
+        new URLSearchParams(window.location.search).get("error") === "storage" ||
+        (isWebDemoBuild &&
+          demoShareScene(window.location.search) === "system-share-storage-failure")
+      ) {
         setError("浏览器无法保存这次分享，请检查存储权限后重新发起系统分享。");
       }
       const isWebDemo = document.documentElement.dataset.webDemoBuild === "true";
@@ -218,14 +232,20 @@ export default function SystemShareConfirmation() {
       if (isReadingScene) return;
       let nextPending = await readPendingSystemShare();
       if (isWebDemo) {
-        // The scene decides the demo data, so a reload under a different scene
-        // must reseed even when an older demo share is already in the slot.
-        const seeded = demoPending(window.location.search);
-        // Same identity keeps whatever the slot already holds, so a refresh keeps
-        // the operator's edits; a different identity reseeds.
-        if (seeded && nextPending?.submissionId !== seeded.submissionId) {
-          await replacePendingSystemShare(seeded);
-          nextPending = { ...seeded, original: seeded };
+        // These presets are about the surface when there is no share at all, so
+        // an older demo slot must not leak into them.
+        if (DEMO_EMPTY_STATE_SCENES.includes(demoScene)) {
+          await clearPendingSystemShare();
+          nextPending = null;
+        } else {
+          // Otherwise the scene decides the demo data, so a reload under a
+          // different scene must reseed even when a slot already exists. The
+          // same identity keeps the slot, so a refresh keeps the operator's edits.
+          const seeded = demoPending(window.location.search);
+          if (seeded && nextPending?.submissionId !== seeded.submissionId) {
+            await replacePendingSystemShare(seeded);
+            nextPending = { ...seeded, original: seeded };
+          }
         }
       }
       if (nextPending && !nextPending.original) {
