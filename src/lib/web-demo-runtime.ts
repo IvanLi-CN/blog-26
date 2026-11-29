@@ -72,6 +72,7 @@ export type WebDemoScene =
   | "admin-repo-legacy"
   | "admin-merge-batch"
   | "admin-sync-history"
+  | "system-share-loading"
   | "system-share-confirmation"
   | "system-share-publishing"
   | "system-share-success"
@@ -234,6 +235,7 @@ const scenes = [
   "admin-repo-legacy",
   "admin-merge-batch",
   "admin-sync-history",
+  "system-share-loading",
   "system-share-confirmation",
   "system-share-publishing",
   "system-share-success",
@@ -598,24 +600,29 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
   if (pathname.startsWith("/share")) {
     return [
       {
+        value: "system-share-loading",
+        label: "系统分享 · 读取中",
+        description: "页头、编辑 Memo 标题、忙状态与同构骨架，不出现整页加载位移。",
+      },
+      {
         value: "system-share-confirmation",
         label: "系统分享 · 确认",
-        description: "可编辑的系统分享确认表单，默认私有。",
+        description: "可编辑的系统分享确认表单，默认私有；切换后自动播种待处理分享。",
       },
       {
         value: "system-share-publishing",
         label: "系统分享 · 发布中",
-        description: "全局 Toast 告知正在提交，操作区暂时锁定。",
+        description: "顶部浮层 Toast 显示正在发布，页面几何不变，操作区只读。",
       },
       {
         value: "system-share-success",
         label: "系统分享 · 发布成功",
-        description: "成功提示保留一秒后进入新 Memo 详情。",
+        description: "立即跳转详情页，成功提示在目标页顶部出现并自动消失。",
       },
       {
         value: "system-share-error",
         label: "系统分享 · 失败重试",
-        description: "失败提示保留重试与关闭操作。",
+        description: "失败提示留在原地，提供重试与关闭，重试复用原内容。",
       },
     ];
   }

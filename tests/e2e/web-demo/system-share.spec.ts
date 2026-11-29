@@ -396,9 +396,10 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
     await expect(editor).toHaveAttribute("contenteditable", "false");
     // The notice is delivered across the navigation instead of holding the
-    // confirmation page open.
-    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 5_000 });
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
+    // confirmation page open. Assert the notice before the URL so its bounded
+    // auto-dismiss cannot race the navigation assertions under parallel load.
+    await expect(page.getByTestId("system-share-toast-success")).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
     await expect(page.getByTestId("system-share-toast-success")).toContainText("发布成功");
   });
 
@@ -458,11 +459,11 @@ test.describe("Console system share Web Demo", () => {
     );
     await expectSharePage(page);
     await page.getByTestId("system-share-submit").click();
+    await expect(page.getByTestId("system-share-toast-success")).toBeVisible({ timeout: 15_000 });
     await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
       waitUntil: "domcontentloaded",
       timeout: 15_000,
     });
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
     expect(successToastShownAt).toBeGreaterThan(0);
     // Measure the settled box: the zoom transition briefly scales the card.
     await expect

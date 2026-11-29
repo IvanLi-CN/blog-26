@@ -1722,6 +1722,11 @@ async function getConsoleWebDemoResponse(
       );
     }
     const scene = getWebDemoSceneState(window.location, "admin").scene;
+    // The publishing scene exists to inspect the in-flight state, so it holds the
+    // request open until the operator leaves the scene rather than completing.
+    if (scene === "system-share-publishing") {
+      await new Promise((resolve) => setTimeout(resolve, 120_000));
+    }
     if (scene === "system-share-error" && !consoleShareFailures.has(submissionId)) {
       consoleShareFailures.add(submissionId);
       return jsonResponse({ error: "演示中的发布失败，请使用 Toast 内的重试。" }, 503);

@@ -67,9 +67,31 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
+/** Demo scenes that seed a pending share, mapped to the legacy `d_share` modes. */
+const DEMO_SCENE_SHARE_MODE: Record<string, string> = {
+  "system-share-loading": "text",
+  "system-share-confirmation": "text",
+  "system-share-publishing": "text",
+  "system-share-success": "text",
+  "system-share-error": "error",
+  "system-share-response-loss": "text",
+};
+
+/** Demo scenes that show a publish state and should reach it without input. */
+const DEMO_AUTO_SUBMIT_SCENES = [
+  "system-share-publishing",
+  "system-share-success",
+  "system-share-error",
+  "system-share-response-loss",
+];
+
+function demoShareScene(search: string) {
+  return new URLSearchParams(search).get("d_scene") ?? "";
+}
+
 function demoPending(search: string): PendingSystemShare | null {
   const params = new URLSearchParams(search);
-  const mode = params.get("d_share");
+  const mode = params.get("d_share") ?? DEMO_SCENE_SHARE_MODE[demoShareScene(search)];
   if (!mode) return null;
   const now = Date.now();
   const submissionIds: Record<string, string> = {
@@ -171,6 +193,7 @@ export default function SystemShareConfirmation() {
   const submitRef = useRef<() => Promise<void>>(async () => undefined);
   const memoEditorRef = useRef<MilkdownEditorRef>(null);
   const initializedSubmissionId = useRef<string | null>(null);
+  const demoAutoSubmitted = useRef(false);
 
   const [text, setText] = useState("");
   const [isPublic, setIsPublic] = useState(false);
@@ -181,10 +204,22 @@ export default function SystemShareConfirmation() {
       if (new URLSearchParams(window.location.search).get("error") === "storage") {
         setError("浏览器无法保存这次分享，请检查存储权限后重新发起系统分享。");
       }
+      const isWebDemo = document.documentElement.dataset.webDemoBuild === "true";
+      // The reading scene exists to inspect the staged surface itself, so it must
+      // not race the load it is meant to show.
+      if (isWebDemo && demoShareScene(window.location.search) === "system-share-loading") {
+        await new Promise((resolve) => window.setTimeout(resolve, 30_000));
+        if (!active) return;
+      }
       let nextPending = await readPendingSystemShare();
-      if (!nextPending && document.documentElement.dataset.webDemoBuild === "true") {
+      if (isWebDemo) {
+        // The scene decides the demo data, so switching scenes must reseed even
+        // when an older demo share is already in the slot. A real submission id
+        // in the URL still wins, so an operator can drive one specific share.
         const seeded = demoPending(window.location.search);
-        if (seeded) {
+        // Same identity keeps whatever the slot already holds, so a refresh keeps
+        // the operator's edits; a different identity reseeds.
+        if (seeded && nextPending?.submissionId !== seeded.submissionId) {
           await replacePendingSystemShare(seeded);
           nextPending = { ...seeded, original: seeded };
         }
@@ -413,6 +448,20 @@ export default function SystemShareConfirmation() {
   }
 
   submitRef.current = submitCurrent;
+
+  // Demo scenes that exist to show a publish state should reach that state
+  // without the operator replaying the whole form by hand.
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    if (!pending || !user?.isAdmin || successLocked || submitting) return;
+    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoShareScene(window.location.search))) return;
+    // Exactly once per mount: a failed submission must stay failed so the retry
+    // affordance can be inspected, not silently succeed on a second attempt.
+    if (demoAutoSubmitted.current) return;
+    demoAutoSubmitted.current = true;
+    const timer = window.setTimeout(() => void submitRef.current(), 400);
+    return () => window.clearTimeout(timer);
+  }, [pending, user, successLocked, submitting]);
 
   if (loading) {
     return (
