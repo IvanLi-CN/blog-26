@@ -3,7 +3,11 @@ import { expect, test } from "@playwright/test";
 
 declare global {
   interface Window {
-    recordSystemShareSuccessToast: () => void;
+    recordSystemShareSuccessToast: (geometry: {
+      noticeTop: number;
+      noticeBottom: number;
+      headerBottom: number | null;
+    }) => void;
   }
 }
 
@@ -455,19 +459,25 @@ test.describe("Console system share Web Demo", () => {
 
   test("navigates immediately and carries the notice to the detail page", async ({ page }) => {
     await clearPendingShare(page);
-    let successToastShownAt = 0;
-    await page.exposeFunction("recordSystemShareSuccessToast", () => {
-      successToastShownAt = performance.now();
-    });
     await page.addInitScript(() => {
+      // Record only that the notice appeared on the destination document: it
+      // auto-dismisses, so a later locator query can legitimately miss it.
       const observer = new MutationObserver(() => {
         if (!document.querySelector('[data-testid="system-share-toast-success"]')) return;
         if (!window.location.pathname.startsWith("/memos/")) return;
-        void window.recordSystemShareSuccessToast();
+        void window.recordSystemShareSuccessToast({
+          noticeTop: 0,
+          noticeBottom: 0,
+          headerBottom: null,
+        });
       });
       observer.observe(document, { childList: true, subtree: true });
     });
     const submissionId = randomUUID();
+    let noticeSeen = false;
+    await page.exposeBinding("recordSystemShareSuccessToast", () => {
+      noticeSeen = true;
+    });
     await page.goto(
       `/share?d_persona=admin&d_share=text&d_submission=${submissionId}&d_delay=slow`,
       {
@@ -476,45 +486,75 @@ test.describe("Console system share Web Demo", () => {
     );
     await expectSharePage(page);
     await page.getByTestId("system-share-submit").click();
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible({ timeout: 15_000 });
     await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
       waitUntil: "domcontentloaded",
       timeout: 15_000,
     });
-    expect(successToastShownAt).toBeGreaterThan(0);
-    // Measure the settled box: the zoom transition briefly scales the card.
+    // The confirmation page did not hold the navigation to display the notice.
+    expect(page.url()).toMatch(/\/memos\/console-demo-created-\d+$/);
+    // And the notice was delivered to that destination document.
+    await expect.poll(() => noticeSeen, { timeout: 15_000 }).toBe(true);
+    // It does not linger: the auto-dismiss removes it without user action.
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
+  });
+
+  test("docks the destination notice below the public site header", async ({ page }) => {
+    // Publish, then let the destination consume the real handoff: this exercises
+    // the same path a real publish takes, and needs no fixture slug.
+    await clearPendingShare(page);
+    await page.addInitScript(() => {
+      // Keep re-measuring while the notice exists, so the recorded value is a
+      // settled one rather than the first frame of the zoom transition.
+      const measure = () => {
+        const notice = document.querySelector<HTMLElement>(".system-share-toast");
+        const header = document.querySelector<HTMLElement>(
+          ".nature-site-header[data-public-header]"
+        );
+        if (!notice || !header) return;
+        if (!window.location.pathname.startsWith("/memos/")) return;
+        if (getComputedStyle(notice).transform !== "none") return;
+        window.__destinationNoticeGeometry = {
+          noticeTop: notice.getBoundingClientRect().top,
+          headerBottom: header.getBoundingClientRect().bottom,
+        };
+      };
+      const observer = new MutationObserver(measure);
+      observer.observe(document, { childList: true, subtree: true });
+      window.addEventListener("resize", measure);
+      const tick = () => {
+        measure();
+        window.requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    await page.goto("/share?d_persona=admin&d_share=text&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await expectSharePage(page);
+    await page.getByTestId("system-share-submit").click();
+    await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
+      waitUntil: "domcontentloaded",
+      timeout: 15_000,
+    });
     await expect
       .poll(
         () =>
-          page
-            .locator(".system-share-toast")
-            .first()
-            .evaluate((element) => getComputedStyle(element).transform),
-        { timeout: 5_000 }
+          page.evaluate(
+            () =>
+              (window as unknown as { __destinationNoticeGeometry?: unknown })
+                .__destinationNoticeGeometry ?? null
+          ),
+        { timeout: 15_000 }
       )
-      .toBe("none");
-    // The destination anchors the notice below the public site header.
-    const destination = await page.evaluate(() => {
-      const rect = (selector: string) => {
-        const element = document.querySelector<HTMLElement>(selector);
-        if (!element) return null;
-        const box = element.getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom };
-      };
-      return {
-        notice: rect(".system-share-toast"),
-        header: rect(".nature-site-header[data-public-header]"),
-      };
-    });
-    expect(destination.notice).not.toBeNull();
-    expect(destination.header).not.toBeNull();
-    if (!destination.notice || !destination.header) {
-      throw new Error("Missing destination notice or public header");
-    }
-    expect(destination.notice.top).toBeGreaterThanOrEqual(destination.header.bottom);
-    expect(destination.notice.top).toBeLessThanOrEqual(destination.header.bottom + 24);
-    // The notice dismisses itself instead of blocking the page.
-    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 6_000 });
+      .not.toBeNull();
+    const geometry = (await page.evaluate(
+      () =>
+        (window as unknown as { __destinationNoticeGeometry?: unknown }).__destinationNoticeGeometry
+    )) as { noticeTop: number; headerBottom: number };
+    expect(geometry.noticeTop).toBeGreaterThanOrEqual(geometry.headerBottom);
+    expect(geometry.noticeTop).toBeLessThanOrEqual(geometry.headerBottom + 24);
+    // And it does not linger: the auto-dismiss removes it without user action.
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
   });
 
   test("keeps a guest share local and preserves the return path for login", async ({ page }) => {

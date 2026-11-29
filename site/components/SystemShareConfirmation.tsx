@@ -12,6 +12,7 @@ import {
   validateSystemShareFiles,
 } from "@/lib/system-share";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
+import type { WebDemoStateChangeDetail } from "@/lib/web-demo-runtime";
 import { toPublicApiUrl } from "../lib/runtime-urls";
 import { queueSystemShareSuccessNotice } from "../lib/system-share-notice";
 import {
@@ -197,25 +198,28 @@ export default function SystemShareConfirmation() {
 
   const [text, setText] = useState("");
   const [isPublic, setIsPublic] = useState(false);
+  // A Demo scene names a page state, so it is read once per document load; the
+  // listener below reloads the page when the Inspector switches scenes.
+  const demoScene = typeof window === "undefined" ? "" : demoShareScene(window.location.search);
 
   useEffect(() => {
     let active = true;
+    // The reading scene exists to inspect the staged surface itself, so it must
+    // not race the load it is meant to show, and the loading flag must stay on.
+    const isReadingScene =
+      document.documentElement.dataset.webDemoBuild === "true" &&
+      demoScene === "system-share-loading";
     const load = async () => {
       if (new URLSearchParams(window.location.search).get("error") === "storage") {
         setError("浏览器无法保存这次分享，请检查存储权限后重新发起系统分享。");
       }
       const isWebDemo = document.documentElement.dataset.webDemoBuild === "true";
-      // The reading scene exists to inspect the staged surface itself, so it must
-      // not race the load it is meant to show.
-      if (isWebDemo && demoShareScene(window.location.search) === "system-share-loading") {
-        await new Promise((resolve) => window.setTimeout(resolve, 30_000));
-        if (!active) return;
-      }
+      // Switching scenes reloads the document, which re-evaluates this gate.
+      if (isReadingScene) return;
       let nextPending = await readPendingSystemShare();
       if (isWebDemo) {
-        // The scene decides the demo data, so switching scenes must reseed even
-        // when an older demo share is already in the slot. A real submission id
-        // in the URL still wins, so an operator can drive one specific share.
+        // The scene decides the demo data, so a reload under a different scene
+        // must reseed even when an older demo share is already in the slot.
         const seeded = demoPending(window.location.search);
         // Same identity keeps whatever the slot already holds, so a refresh keeps
         // the operator's edits; a different identity reseeds.
@@ -258,11 +262,27 @@ export default function SystemShareConfirmation() {
           setError(nextError instanceof Error ? nextError.message : "无法读取待处理分享。");
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !isReadingScene) setLoading(false);
       });
     return () => {
       active = false;
     };
+  }, [demoScene]);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    const handleStateChange = (event: Event) => {
+      const detail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
+      if (!detail?.changed?.includes("scene")) return;
+      // A scene names a page state, and the URL already carries it by the time
+      // this event fires. Reload so the page is rebuilt from that state instead
+      // of layering a new flow over the previous scene's slot, timers, and toast.
+      window.location.reload();
+    };
+    // The literal (not the exported constant) keeps this listener reachable:
+    // importing a re-exported `const` lets the bundler drop the subscription.
+    window.addEventListener("web-demo:state-change", handleStateChange);
+    return () => window.removeEventListener("web-demo:state-change", handleStateChange);
   }, []);
 
   useEffect(() => {
@@ -454,14 +474,14 @@ export default function SystemShareConfirmation() {
   useEffect(() => {
     if (document.documentElement.dataset.webDemoBuild !== "true") return;
     if (!pending || !user?.isAdmin || successLocked || submitting) return;
-    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoShareScene(window.location.search))) return;
+    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoScene)) return;
     // Exactly once per mount: a failed submission must stay failed so the retry
     // affordance can be inspected, not silently succeed on a second attempt.
     if (demoAutoSubmitted.current) return;
     demoAutoSubmitted.current = true;
     const timer = window.setTimeout(() => void submitRef.current(), 400);
     return () => window.clearTimeout(timer);
-  }, [pending, user, successLocked, submitting]);
+  }, [pending, user, successLocked, submitting, demoScene]);
 
   if (loading) {
     return (
