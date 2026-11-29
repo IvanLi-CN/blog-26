@@ -461,7 +461,7 @@ export class PlaybookSnapshotStore {
         if (sameVersionIdentity(candidateIdentity, currentIdentity)) {
           options.beforeCommit?.(tx);
           const sourceIdentity =
-            candidate.sourceRevision.provider === "github"
+            candidate.sourceRevision.provider === "github" && current.sourceSnapshot
               ? encodePlaybookSourceSnapshotIdentity({
                   ...current.sourceIdentity,
                   sourceRevision: { ...candidate.sourceRevision },
