@@ -1,22 +1,22 @@
 # Style Playbook publishing
 
-The dynamic console reads the Style Playbook source library at a resolved commit and generates its own public projection. It no longer reads `public/playbook/*.json` at runtime. The static site is deprecated; its Release bundle remains a historical publication boundary and is not a dynamic input.
+The dynamic console reads the Style Playbook source library at a resolved commit and generates its own public projection. It no longer reads `public/playbook/*.json` at runtime. The static site is deprecated but still built and released from its upstream public export; its Release bundle remains a historical publication boundary and is not a dynamic input.
 
 ## Activation
 
-Store the server-only GitHub read credential as `STYLE_PLAYBOOK_GITHUB_TOKEN`, scoped to `Contents: read` on `IvanLi-CN/style-playbook-skills`. Store the write credential as `STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN`, scoped to `Contents: write` on the same repository. Missing write credential keeps the source readable but disables publish. `STYLE_PLAYBOOK_GITHUB_REPOSITORY` defaults to `IvanLi-CN/style-playbook-skills`; `STYLE_PLAYBOOK_GITHUB_REF` defaults to `main` and must be a branch when writes are enabled.
+Store the server-only GitHub read credential as `STYLE_PLAYBOOK_GITHUB_TOKEN`, scoped to `Contents: read` on `IvanLi-CN/style-playbook-skills`. Store the write credential as `STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN`, scoped to `Contents: write` on the same repository. Missing write credential keeps the source readable but disables publish. `STYLE_PLAYBOOK_GITHUB_REPOSITORY` defaults to `IvanLi-CN/style-playbook-skills`; `STYLE_PLAYBOOK_GITHUB_REF` defaults to `main` and must be a branch when writes are enabled. The static site's Playbook edition is still frozen by the product release workflow using `PLAYBOOK_SOURCE_TOKEN`; keep that secret provisioned until the static pipeline is removed.
 
-The console reads `skills/style-playbook/references/topics/`, `references/projects/`, `references/data/projects/` and `skills/policies/` at one resolved commit. It does not read `public/playbook/*`, a static-site pointer, or Release assets. The first check may seed the database only when no valid current version exists; later checks preserve current on failure.
+The console reads `skills/style-playbook/references/topics/`, `references/projects/`, `references/data/projects/` and `skills/policies/` at one resolved commit. It does not read `public/playbook/*`, a static-site pointer, or Release assets. The first successful check adopts a source snapshot when no valid current version exists; there is no public-export or image seed fallback. Later checks preserve current on failure.
 
 ## Sync, publish and retry
 
 Checks run at startup, every 300 seconds by default, and on administrator request. A source revision is the resolved commit; the projection identity is the hash of the generated public projection. A same-projection commit updates provenance without rebuilding content; a changed projection requires full validation and an atomic switch of content and lexical search, followed by asynchronous RAG preparation.
 
-Drafts are administrator-only. Publishing validates the source snapshot, then commits the selected object and its resources directly to `STYLE_PLAYBOOK_GITHUB_REF` through the Git Data API; no PR is created. A publish contains one object, except `move`, which updates all referenced files in one commit. Ref updates use `force:false`; a moved ref returns a conflict and preserves the draft. Source read or validation failure preserves current.
+Drafts are administrator-only. Publishing validates the source snapshot, then commits the selected batch of one or more objects and their resources directly to `STYLE_PLAYBOOK_GITHUB_REF` through the Git Data API; no PR is created. Every object in the batch shares one commit and one batch ID; any validation or baseline failure rejects the whole batch. `move` updates all referenced files for one object in that commit. Ref updates use `force:false`; a moved ref returns a conflict and preserves the drafts. Source read or validation failure preserves current.
 
 ## Explicit rollback
 
-Change `STYLE_PLAYBOOK_GITHUB_REF` to an explicit tag or commit, then run the normal administrator check and verify the resolved source revision and adopted Playbook version. Ordinary checks never select an older database version. A later check of the configured ref may move forward again.
+Change `STYLE_PLAYBOOK_GITHUB_REF` to an explicit tag or commit, then run the normal administrator check and verify the resolved source revision and adopted Playbook version. Ordinary checks never select an older database version. While the ref is a tag or commit the source is read-only and publish is disabled; restore a branch ref to publish again, after which a later check may move forward.
 
 ## Console and local validation
 

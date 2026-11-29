@@ -2,7 +2,7 @@
 
 ## Lifecycle / Compatibility
 
-本主题是 active 的长期需求主题。博客原生阅读集合与静态站发布边界保留既有合同；动态服务的源库读取、公开投影与 Playbook 版本边界记录在 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0046](../../adr/0046-source-library-playbook-authoring.md)；ADR 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
+本主题是 active 的长期需求主题。博客原生阅读集合保留既有合同；静态发布契约已废弃，但静态站仍随产品发布构建，只作为历史输入保留；动态服务的源库读取、公开投影与 Playbook 版本边界记录在 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0046](../../adr/0046-source-library-playbook-authoring.md)；ADR 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
 
 ## 管理端 RAG 覆盖状态修复
 

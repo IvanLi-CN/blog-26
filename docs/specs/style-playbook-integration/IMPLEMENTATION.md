@@ -9,13 +9,13 @@
 - 静态内容构建保留公开 catalog/search 原始字节及其摘要；现代 edition 的构建 seed 与缓存持久化同时携带原始字节证据，读取时先校验摘要，再比对受控的目录/搜索规范化投影。真实 `v2.4.7` 公共 bundle 的 seed JSON 往返与公开文件写出已通过；原始字节损坏或搜索投影篡改仍拒绝，生产内容采用仍须通过 CI 部署验证。
 
 - Lifecycle: active
-- Implementation: historical Release/static-pointer implementation notes remain below, but the current source contract is now GitHub-only for dynamic sync. This decision update does not claim that runtime code, migrations, or deployment configuration has been switched to ADR 0046.
+- Implementation: historical Release/static-pointer implementation notes remain below, but the current source contract is source-library-first for dynamic sync. This decision update does not claim that runtime code, migrations, or deployment configuration has been switched to ADR 0046.
 - Catalog note: the static public publication path remains documented separately; dynamic runtime adoption, current/previous database snapshots, GitHub configuration, and the new administrator-only status boundary require implementation work before they can be called complete.
 - T1 source primitives: `src/lib/playbook/github-source.ts` now resolves one GitHub ref, reads the fixed three-file public export at that commit, enforces the current strict public catalog schema and an exact canonical catalog/search projection including page/section/resource metadata, preambles, bodies and keywords, reuses the public catalog/search validators, computes the normalized content hash without exporter timestamps, supports GitHub raw responses for large files, classifies permanent fixed-path export errors as invalid, and exposes validated current/stale comparison semantics across provider, configured repository/ref and resolved commit. Its focused fixture tests cover fixed-commit reconstruction, malformed digest/public-boundary rejection, transport/configuration behavior, incomplete and extra projections, metadata/body/resource/preamble mismatches, timestamp-only changes, repository/ref changes, raw large-file fallback, fixed-path failure classification, and all commit/hash combinations; this does not claim runtime adoption or database integration.
 - `REQ-PBI-012`、`REQ-PBI-013`、`REQ-PBI-015` 的既有章节聚合、展开和高亮已实现；统一适配器现在聚合章节与公开资源并返回同版定位，服务端共同排名与全局容量已接入。既有自动化与视觉证据不替代当前 Candidate 的重型验证。
 - `REQ-PBI-016` 已在博客消费端实现：详情与索引移除自动生成的内容版本和维护字段，明确异常状态使用中文提示。针对性 SSR、纯函数、静态 smoke、浏览器视觉与格式检查已通过，交付门禁待完成。
 
-以下覆盖表保留既有实现勘察，涉及 Release、静态指针或旧 edition 的条目不代表已满足新的 GitHub-only 动态来源合同；新的源库、公开投影、Playbook 版本与写回边界以 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 ADR 0046 为准。
+以下覆盖表保留既有实现勘察，涉及 Release、静态指针或旧 edition 的条目不代表已满足新的源库读写合同；新的源库、公开投影、Playbook 版本与写回边界以 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 ADR 0046 为准。
 
 ## Implementation Coverage
 
@@ -50,7 +50,7 @@
 
 高亮保留原文字切片，并通过普通内联 mark 继承上下文排版。代码块保留既有 Markdown 展示缩进规则；高亮开关不改变复制文本或字符位置。浏览器验收包含重复中文、紧邻标点、中英文、部分连字、长行及代码。
 
-当前搜索展示使用单一服务端结果列表；来源、类型和模式进入请求与 URL，旧版 `edition`、`sourceReleaseId`、`sourceTag` 只兼容接收并由服务端和页面清理，不参与版本选择。请求开始时固定当前采用 Playbook 快照，分类筛选在候选和全局 topK 之前执行。Playbook 正文、章节、Policy `SKILL.md` 及公开资源按父内容聚合，现代 RAG 可读取同版候选并把资源作为不可信证据传给模型；rewrite 仍只为博客生成查询。语义投影缺失时保留同版词法候选并报告 `ragIncompleteSources`，阅读/资源路由和内部投影继续使用完整 edition 身份。
+当前搜索展示使用单一服务端结果列表；来源、类型和模式进入请求与 URL，旧版 `edition`、`sourceReleaseId`、`sourceTag` 只兼容接收并由服务端和页面清理，不参与版本选择。请求开始时固定当前采用 Playbook 版本，分类筛选在候选和全局 topK 之前执行。Playbook 正文、章节、Policy `SKILL.md` 及公开资源按父内容聚合，现代 RAG 可读取同版候选并把资源作为不可信证据传给模型；rewrite 仍只为博客生成查询。语义投影缺失时保留同版词法候选并报告 `ragIncompleteSources`，阅读/资源路由和内部投影继续使用完整 Playbook 版本身份。
 
 搜索输入外框采用 Nature 胶囊轮廓，与图标搜索按钮的正圆匹配；按钮直径 44px，右侧与上下内缩一致。平板保留带文字的胶囊按钮，悬停使用颜色反馈而不改变按钮位置；加载状态保持输入外框高度。主人认可圆角协调，并要求降低搜索框高度、加宽桌面左栏。当前搜索候选同步最新主线后的仓库 823 项测试、32 个搜索交互场景及 Storybook、Web Demo、静态站和 console 构建通过。浏览器实测输入外框高 54px，图标按钮为 44px 正圆，上、下、右三侧内缩均为 5px；1280、393、320px 明暗主题及 768、1024、1536px 无横向溢出，悬停和聚焦不移动按钮，加载状态外框高度仍为 54px。桌面左栏在 1024px 实测 320px，在 1280、1536px 实测 352px，栏间距均为 32px。明暗主题截图已刷新并由主人确认，已保存为正式搜索视觉证据。
 
@@ -89,19 +89,21 @@ Policy 公开资源使用 SSR 文件浏览器：可收起的原生目录树、�
 
 博客向量摘要的 indexed 统计当前模型的 post_embeddings 行数，仅判断无错误信息；outdated 固定为 0，unindexed 只以已有记录数减 indexed。分块数量没有标明单位，未建记录、失去父内容、内容变化、模型变化、空向量和损坏向量均不能由该摘要正确表达。Playbook 状态只统计当前完整 edition/model 下已有的 search_semantic_embeddings 行，没有从已采用语料建立预期总量；无记录时 total/ready/pending/failed 同为零，UI 又不显示 total。因此该摘要不满足真实语义覆盖要求。
 
-自动轮询和 Console 启动恢复没有调用 Playbook 语义准备器，准备器目前只在手动 Playbook 检查回调使用；全量向量化只处理 post/memo。准备器逐块创建 pending 行，未遍历分块没有持久待补状态，启动也不恢复准备进度。自动采用、首次 seed、相同版本补建、取消或退出重启以及有效模型改变的语义准备需要同一恢复边界。查询路径仍不得触发全量生成。
+自动轮询和 Console 启动恢复没有调用 Playbook 语义准备器，准备器目前只在手动 Playbook 检查回调使用；全量向量化只处理 post/memo。准备器逐块创建 pending 行，未遍历分块没有持久待补状态，启动也不恢复准备进度。自动采用、首次源库读取（当前实现仍使用 seed）、相同版本补建、取消或退出重启以及有效模型改变的语义准备需要同一恢复边界。查询路径仍不得触发全量生成。
 
 上述诊断确认了项目实现缺陷；对应修复见下文“内容同步与 RAG 修复实现”。本次实现没有执行生产同步、向量生成、数据清理或部署。观察到的旧向量与 Playbook 空投影属于运行数据现状，不能据此推断提供方故障；它们也不改变统计代码及恢复路径存在缺陷的结论。具体语义统计与覆盖标记由搜索主题定义。
 
 ## References
 
 - [长期需求](./SPEC.md)
+- [源库读写 Spec](../style-playbook-authoring/SPEC.md)
 - [GitHub 内容源契约](./contracts/github-source.md)
 - [公开包契约](./contracts/public-package.md)
 - [研究基线与主题历史](./HISTORY.md)
 - [ADR 0011](../../adr/0011-published-playbook-read-model.md)
 - [ADR 0024](../../adr/0024-unified-search-and-playbook-sync-management.md)
-- [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md)
+- [ADR 0030（历史）](../../adr/0030-github-source-and-database-playbook-snapshots.md)
+- [ADR 0046](../../adr/0046-source-library-playbook-authoring.md)
 
 交付遵循主线的手动产品发布合同。普通实现 PR 不改 VERSION、不自动发布；Release Policy 的兼容性证据覆盖当前搜索代码、测试和文档 blob。搜索修复保持公开数组 API、权限和持久 SQLite/local content 格式兼容，属于 patch 影响；整个可信基线后的未发布区间仍包含主线已有 minor 能力，保留区间级 minor 分类。
 

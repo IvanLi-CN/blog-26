@@ -6,7 +6,7 @@
 
 - Context: 文章与 Memo 仍由本地文件源扫描入数据库，同时编辑器直接写库。两个写入者并存使保存可能被文件扫描回填覆盖，内容也没有可核对的异地副本。本主题把内容权威收敛到数据库，并以一次手动 Git 交互与对等的私有内容仓库同步。
 - In scope: 数据库内容库作为唯一权威；私有内容仓库作为对等副本；规范化形态、同步基线、内容差异状态、推送、拉取、三方合并、差异对比与合并界面、媒体文件存储、管理端形态、配置与安全，以及本地内容源退役的原子切换。
-- Out of scope: Style Playbook 的 GitHub 读取与采用由 [Style Playbook 集成](../style-playbook-integration/SPEC.md)拥有；项目详情正文是站点代码内的 MDX，不属于内容库；静态站发布合同、RAG 语义索引与检索排序由相邻主题拥有；多管理员与审核流程不变。
+- Out of scope: Style Playbook 的源库读取、公开投影与 Playbook 版本由 [Style Playbook 源库读写](../style-playbook-authoring/SPEC.md) 拥有，本主题只提供同步基线、差异、合并、推送与任务原语；项目详情正文是站点代码内的 MDX，不属于内容库；静态站发布合同、RAG 语义索引与检索排序由相邻主题拥有；多管理员与审核流程不变。
 
 ## Terms and Interfaces
 
