@@ -20,6 +20,11 @@ import type {
 } from "@/lib/llm-settings";
 import type { ClippingReading } from "@/lib/memo-clipping";
 import type {
+  PlaybookMergeChoice,
+  PlaybookMergeConflict,
+  PlaybookMergeResolution,
+} from "@/lib/playbook/merge";
+import type {
   ProjectStatusHistoryResponse,
   ProjectStatusOverviewResponse,
   ProjectStatusTriggerResponse,
@@ -87,6 +92,9 @@ export interface AdminSiteFeatureSettings {
 
 export type {
   PlaybookActionError,
+  PlaybookMergeChoice,
+  PlaybookMergeConflict,
+  PlaybookMergeResolution,
   PlaybookObjectDetail,
   PlaybookObjectKind,
   PlaybookObjectRef,
@@ -112,6 +120,14 @@ export interface PlaybookUpdateRequest {
   frontmatter?: Record<string, unknown>;
   body?: string;
   record?: Record<string, unknown>;
+}
+
+export interface PlaybookPublishRequest {
+  objects: Array<{
+    kind: PlaybookObjectKind;
+    slug: string;
+    resolutions?: PlaybookMergeResolution[];
+  }>;
 }
 
 export type {
@@ -1049,7 +1065,7 @@ export const adminApi = {
       `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
       { method: "DELETE", body: JSON.stringify(input) }
     ),
-  publishPlaybook: (input: { objects: Array<{ kind: PlaybookObjectKind; slug: string }> }) =>
+  publishPlaybook: (input: PlaybookPublishRequest) =>
     adminRequest<PlaybookPublishResult>("/api/admin/playbook/publish", {
       method: "POST",
       body: JSON.stringify(input),

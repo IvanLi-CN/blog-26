@@ -27,6 +27,11 @@ import {
   validatePlaybookCandidateFiles,
 } from "@/lib/playbook/authoring";
 import { readPlaybookGitHubSourceConfig } from "@/lib/playbook/github-source";
+import {
+  mergePlaybookFiles,
+  type PlaybookMergeConflict,
+  type PlaybookMergeResolution,
+} from "@/lib/playbook/merge";
 import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import {
   createPlaybookSourceSnapshotCache,
@@ -53,6 +58,7 @@ import {
   type PlaybookDraftOperation,
   type PlaybookDraftRecord,
   type PlaybookDraftStatus,
+  type PlaybookStoredFile,
 } from "./playbook-action-store";
 
 export type PlaybookActionSource = "admin" | "mcp";
@@ -74,6 +80,7 @@ export interface PlaybookActionError {
   message: string;
   path?: string;
   blockers?: string[];
+  conflicts?: PlaybookMergeConflict[];
 }
 
 export type PlaybookActionResult<T> =
@@ -270,7 +277,11 @@ export interface PlaybookWriteResourceInput extends PlaybookResourceInput {
 
 export interface PlaybookPublishInput {
   actor: PlaybookActor;
-  objects: Array<{ kind: PlaybookObjectKind; slug: string }>;
+  objects: Array<{
+    kind: PlaybookObjectKind;
+    slug: string;
+    resolutions?: PlaybookMergeResolution[];
+  }>;
   taskId?: string | null;
 }
 
@@ -315,6 +326,10 @@ function filesFromDraft(draft: PlaybookDraftRecord): Map<string, Uint8Array> {
 
 function draftStoredFiles(files: ReadonlyMap<string, Uint8Array>): PlaybookDraftRecord["files"] {
   return [...files].map(([path, bytes]) => ({ path, data: encodeBase64(bytes) }));
+}
+
+function baselineFromObject(object: PlaybookSourceObject): PlaybookStoredFile[] {
+  return draftStoredFiles(filesFromObject(object));
 }
 
 function effectiveDraftSlug(draft: Pick<PlaybookDraftRecord, "slug" | "targetSlug">): string {
@@ -610,6 +625,23 @@ function buildDetailFiles(files: ReadonlyMap<string, Uint8Array>): PlaybookFileV
     .sort((left, right) => (left.path < right.path ? -1 : 1));
 }
 
+function mergeConflictsFailure(
+  key: string,
+  conflicts: PlaybookMergeConflict[]
+): PlaybookActionError {
+  const details = conflicts.map((conflict) => {
+    if (conflict.target === "frontmatter") return conflict.field ?? "frontmatter";
+    if (conflict.target === "body")
+      return conflict.section ? `body §${conflict.section}` : `body L${conflict.localLine ?? "?"}`;
+    return conflict.path;
+  });
+  return {
+    code: "base-conflict",
+    message: `Playbook merge conflict: ${key}: ${details.join(", ")}`,
+    conflicts,
+  };
+}
+
 export class PlaybookActionService {
   private readonly store: PlaybookActionStore;
   private readonly clock: { now(): Date };
@@ -736,8 +768,8 @@ export class PlaybookActionService {
           slug,
           path: paths.document,
           visibility,
-          baseHash: object?.sourceHash ?? null,
-          baseCommit: object ? snapshot.sourceRevision.commit : null,
+          baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
+          baseCommit: draft?.baseCommit ?? (object ? snapshot.sourceRevision.commit : null),
           draft: draft ? this.draftView(draft) : null,
           source: object
             ? {
@@ -868,6 +900,7 @@ export class PlaybookActionService {
           baseCommit: snapshot.sourceRevision.commit,
           status: "draft",
           files: draftStoredFiles(files),
+          baseFiles: [],
           pushedHash: null,
           actor: input.actor.id,
           source: input.actor.source,
@@ -972,6 +1005,7 @@ export class PlaybookActionService {
           baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
           files,
+          baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
         });
         return { value: this.summary(snapshot, input.kind, effectiveSlug, saved) };
@@ -1019,6 +1053,7 @@ export class PlaybookActionService {
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
           status: "draft",
           files: [],
+          baseFiles: draft?.baseFiles ?? baselineFromObject(object),
           pushedHash: null,
           actor: input.actor.id,
           source: input.actor.source,
@@ -1106,6 +1141,7 @@ export class PlaybookActionService {
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
           status: "draft",
           files: draftStoredFiles(moved),
+          baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           pushedHash: null,
           actor: input.actor.id,
           source: input.actor.source,
@@ -1204,6 +1240,7 @@ export class PlaybookActionService {
           baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
           files,
+          baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
         });
         return {
@@ -1252,6 +1289,7 @@ export class PlaybookActionService {
           baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
           files,
+          baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
         });
         return {
@@ -1301,11 +1339,17 @@ export class PlaybookActionService {
       }
       if (new Set(collected.map((draft) => draft.key)).size !== collected.length)
         invalid("Playbook publish contains the same draft twice");
+      const resolutions = new Map<string, PlaybookMergeResolution[]>();
+      for (const [index, entry] of input.objects.entries()) {
+        const draft = collected[index];
+        if (draft && entry.resolutions?.length) resolutions.set(draft.key, entry.resolutions);
+      }
       return await this.publishDrafts({
         batchId,
         drafts: collected,
         actor: input.actor,
         taskId: input.taskId ?? null,
+        resolutions,
         startedAt,
       });
     } catch (error) {
@@ -1360,9 +1404,10 @@ export class PlaybookActionService {
     drafts: PlaybookDraftRecord[];
     actor: PlaybookActor;
     taskId: string | null;
+    resolutions: Map<string, PlaybookMergeResolution[]>;
     startedAt: number;
   }): Promise<PlaybookPublishResult> {
-    const { batchId, drafts, actor, startedAt } = input;
+    const { batchId, drafts, actor, startedAt, resolutions } = input;
     let snapshot: PlaybookSourceSnapshot;
     try {
       snapshot = await this.loadSnapshot();
@@ -1403,18 +1448,6 @@ export class PlaybookActionService {
           });
         continue;
       }
-      if (!object) {
-        problems.set(key, {
-          code: "base-conflict",
-          message: `Playbook object was deleted upstream: ${key}`,
-        });
-        continue;
-      }
-      if (draft.baseHash !== object.sourceHash)
-        problems.set(key, {
-          code: "base-conflict",
-          message: `Playbook object base is stale: ${key}`,
-        });
       if (
         draft.targetSlug &&
         sourceObject(snapshot, draft.kind as PlaybookObjectKind, draft.targetSlug)
@@ -1446,12 +1479,203 @@ export class PlaybookActionService {
       };
     }
 
+    const mergeProblems = new Map<string, PlaybookActionError>();
+    const pendingMerges = new Map<
+      string,
+      {
+        files: Map<string, Uint8Array>;
+        operation: PlaybookDraftOperation;
+        adopted: boolean;
+        baseHash: string | null;
+      }
+    >();
+    for (const draft of drafts) {
+      const kind = draft.kind as PlaybookObjectKind;
+      const object = sourceObject(snapshot, kind, draft.slug);
+      const remoteChanged =
+        draft.operation === "create"
+          ? false
+          : object
+            ? draft.baseHash !== object.sourceHash
+            : draft.baseHash !== null;
+      if (!remoteChanged) continue;
+      if (!object) {
+        if (draft.operation === "delete") {
+          pendingMerges.set(draft.key, {
+            files: new Map(),
+            operation: "delete",
+            adopted: true,
+            baseHash: null,
+          });
+          this.recordMergeAudit(draft, batchId, "merged", null, startedAt);
+          continue;
+        }
+        const localPaths = playbookObjectPaths(kind, effectiveDraftSlug(draft));
+        const base = this.draftBaseFiles(draft);
+        const local = filesFromDraft(draft);
+        const changed = [...new Set([...base.keys(), ...local.keys()])].some((path) => {
+          const baseBytes = base.get(path);
+          const localBytes = local.get(path);
+          return !baseBytes || !localBytes || !sameBytes(baseBytes, localBytes);
+        });
+        if (!changed) {
+          pendingMerges.set(draft.key, {
+            files: new Map(),
+            operation: draft.operation,
+            adopted: true,
+            baseHash: null,
+          });
+          this.recordMergeAudit(draft, batchId, "merged", null, startedAt);
+          continue;
+        }
+        const conflictId = `${draft.key}|deleted`;
+        const choice = (resolutions.get(draft.key) ?? []).find(
+          (entry) => entry.conflictId === conflictId
+        )?.choice;
+        if (choice === "local" || choice === "remote") {
+          pendingMerges.set(draft.key, {
+            files: choice === "local" ? local : new Map(),
+            operation: draft.operation,
+            adopted: choice === "remote",
+            baseHash: null,
+          });
+          this.recordMergeAudit(draft, batchId, "merged", null, startedAt);
+          continue;
+        }
+        const baseDocument = base.get(localPaths.document);
+        const localDocument = local.get(localPaths.document);
+        const conflict: PlaybookMergeConflict = {
+          id: conflictId,
+          key: draft.key,
+          kind: draft.kind,
+          slug: effectiveDraftSlug(draft),
+          path: localPaths.document,
+          target: "file",
+          field: null,
+          section: null,
+          base: baseDocument ? decodeOptionalText(baseDocument) : null,
+          remote: null,
+          local: localDocument ? decodeOptionalText(localDocument) : null,
+          baseLine: null,
+          remoteLine: null,
+          localLine: null,
+        };
+        const failure = mergeConflictsFailure(draft.key, [conflict]);
+        mergeProblems.set(draft.key, failure);
+        this.recordMergeAudit(draft, batchId, "conflict", failure, startedAt);
+        continue;
+      }
+      if (draft.operation === "delete" && object) {
+        const effectiveSlug = effectiveDraftSlug(draft);
+        const paths = playbookObjectPaths(kind, effectiveSlug);
+        const conflictId = `${draft.key}|delete`;
+        const choice = (resolutions.get(draft.key) ?? []).find(
+          (entry) => entry.conflictId === conflictId
+        )?.choice;
+        const baseDocument = draft.baseFiles.find(
+          (file) => file.path === playbookObjectPaths(kind, draft.slug).document
+        );
+        const localDocument = filesFromDraft(draft).get(paths.document);
+        const remoteDocument = filesFromObject(object).get(object.path);
+        if (choice === "local" || choice === "remote") {
+          pendingMerges.set(draft.key, {
+            files: choice === "remote" ? filesFromObject(object) : new Map(),
+            operation: choice === "remote" ? "update" : "delete",
+            adopted: false,
+            baseHash: object.sourceHash,
+          });
+          this.recordMergeAudit(draft, batchId, "merged", null, startedAt);
+          continue;
+        }
+        const conflict: PlaybookMergeConflict = {
+          id: conflictId,
+          key: draft.key,
+          kind: draft.kind,
+          slug: effectiveDraftSlug(draft),
+          path: paths.document,
+          target: "file",
+          field: null,
+          section: null,
+          base: baseDocument ? decodeOptionalText(decodeBase64(baseDocument.data)) : null,
+          remote: remoteDocument ? decodeOptionalText(remoteDocument) : null,
+          local: localDocument ? decodeOptionalText(localDocument) : null,
+          baseLine: null,
+          remoteLine: null,
+          localLine: null,
+        };
+        const failure = mergeConflictsFailure(draft.key, [conflict]);
+        mergeProblems.set(draft.key, failure);
+        this.recordMergeAudit(draft, batchId, "conflict", failure, startedAt);
+        continue;
+      }
+      const outcome = this.mergeDraft(draft, object, resolutions.get(draft.key) ?? []);
+      if (outcome.conflicts.length > 0) {
+        const failure = mergeConflictsFailure(draft.key, outcome.conflicts);
+        mergeProblems.set(draft.key, failure);
+        this.recordMergeAudit(draft, batchId, "conflict", failure, startedAt);
+        continue;
+      }
+      pendingMerges.set(draft.key, {
+        files: outcome.files,
+        operation: draft.operation,
+        adopted: !object && outcome.files.size === 0,
+        baseHash: object?.sourceHash ?? null,
+      });
+      this.recordMergeAudit(draft, batchId, "merged", null, startedAt);
+    }
+
+    if (mergeProblems.size > 0) {
+      const items = drafts.map((draft) =>
+        this.item(draft, batchId, "conflict", {
+          errorCode: mergeProblems.get(draft.key)?.code ?? null,
+          error: mergeProblems.get(draft.key)?.message ?? null,
+          startedAt,
+        })
+      );
+      const failure: PlaybookActionError = {
+        code: "base-conflict",
+        message: [...mergeProblems.values()].map((entry) => entry.message).join("; "),
+        conflicts: [...mergeProblems.values()].flatMap((entry) => entry.conflicts ?? []),
+      };
+      this.finishBatch(batchId, "conflict", null, failure, items, startedAt, drafts);
+      return {
+        batchId,
+        status: "conflict",
+        commit: null,
+        objects: items.map((item) => this.itemResult(item, mergeProblems.get(item.key)?.conflicts)),
+        error: failure,
+      };
+    }
+
+    const adoptedKeys = new Set<string>();
+    const activeDrafts = drafts.map((draft) => {
+      const pending = pendingMerges.get(draft.key);
+      if (!pending) return draft;
+      if (pending.adopted) {
+        adoptedKeys.add(draft.key);
+        return draft;
+      }
+      const updated: PlaybookDraftRecord = {
+        ...draft,
+        operation: pending.operation,
+        files: draftStoredFiles(pending.files),
+        baseHash: pending.baseHash,
+        baseCommit: snapshot.sourceRevision.commit,
+        status: "draft",
+        error: null,
+        updatedAt: this.clock.now().getTime(),
+      };
+      this.store.saveDraft(updated);
+      return updated;
+    });
+    const plannedDrafts = activeDrafts.filter((draft) => !adoptedKeys.has(draft.key));
+
     let plan: PlaybookCommitPlan;
     try {
-      plan = await this.buildCommitPlan(snapshot, drafts);
+      plan = await this.buildCommitPlan(snapshot, plannedDrafts);
     } catch (error) {
       const failure = this.toActionError(error);
-      const items = drafts.map((draft) =>
+      const items = activeDrafts.map((draft) =>
         this.item(draft, batchId, "invalid", {
           errorCode: failure.code,
           error: failure.message,
@@ -1459,7 +1683,7 @@ export class PlaybookActionService {
           startedAt,
         })
       );
-      this.finishBatch(batchId, "invalid", null, failure, items, startedAt, drafts);
+      this.finishBatch(batchId, "invalid", null, failure, items, startedAt, activeDrafts);
       return {
         batchId,
         status: "invalid",
@@ -1470,14 +1694,14 @@ export class PlaybookActionService {
     }
 
     if (plan.upserts.length === 0 && plan.deletes.length === 0) {
-      const items = drafts.map((draft) =>
+      const items = activeDrafts.map((draft) =>
         this.item(draft, batchId, "unchanged", {
           hash: plan.hashes.get(draft.key) ?? null,
           startedAt,
         })
       );
-      this.finishBatch(batchId, "published", null, null, items, startedAt, drafts);
-      for (const draft of drafts) this.store.deleteDraft(draft.key);
+      this.finishBatch(batchId, "published", null, null, items, startedAt, activeDrafts);
+      for (const draft of activeDrafts) this.store.deleteDraft(draft.key);
       return {
         batchId,
         status: "published",
@@ -1492,14 +1716,14 @@ export class PlaybookActionService {
         code: "unconfigured",
         message: "STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN is not configured",
       };
-      const items = drafts.map((draft) =>
+      const items = activeDrafts.map((draft) =>
         this.item(draft, batchId, "failed", {
           errorCode: failure.code,
           error: failure.message,
           startedAt,
         })
       );
-      this.finishBatch(batchId, "failed", null, failure, items, startedAt, drafts);
+      this.finishBatch(batchId, "failed", null, failure, items, startedAt, activeDrafts);
       return {
         batchId,
         status: "failed",
@@ -1525,7 +1749,7 @@ export class PlaybookActionService {
       const next = await this.options.writeTransport.createCommit({
         message: commitMessage({
           batchId,
-          drafts,
+          drafts: plannedDrafts,
           source: actor.source,
           actor: actor.id,
           taskId: input.taskId,
@@ -1547,14 +1771,14 @@ export class PlaybookActionService {
       const status: PlaybookBatchStatus =
         conflictFailure.code === "base-conflict" ? "conflict" : "failed";
       const itemStatus: PlaybookBatchItemStatus = status === "conflict" ? "conflict" : "failed";
-      const items = drafts.map((draft) =>
+      const items = activeDrafts.map((draft) =>
         this.item(draft, batchId, itemStatus, {
           errorCode: failure.code,
           error: failure.message,
           startedAt,
         })
       );
-      this.finishBatch(batchId, status, null, failure, items, startedAt, drafts);
+      this.finishBatch(batchId, status, null, failure, items, startedAt, activeDrafts);
       return {
         batchId,
         status,
@@ -1565,15 +1789,16 @@ export class PlaybookActionService {
     }
 
     const finishedAt = this.clock.now().getTime();
-    const items = drafts.map((draft) =>
-      this.item(draft, batchId, "pushed", {
+    const items = activeDrafts.map((draft) =>
+      this.item(draft, batchId, adoptedKeys.has(draft.key) ? "unchanged" : "pushed", {
         hash: plan.hashes.get(draft.key) ?? null,
-        commit,
+        commit: adoptedKeys.has(draft.key) ? null : commit,
         startedAt,
         finishedAt,
       })
     );
-    this.finishBatch(batchId, "published", commit, null, items, startedAt, drafts);
+    this.finishBatch(batchId, "published", commit, null, items, startedAt, activeDrafts);
+    for (const key of adoptedKeys) this.store.deleteDraft(key);
     return {
       batchId,
       status: "published",
@@ -1581,6 +1806,81 @@ export class PlaybookActionService {
       objects: items.map((item) => this.itemResult(item)),
       error: null,
     };
+  }
+
+  /** Three-way merge one draft against the current remote using its edit baseline. */
+  private draftPathMapper(draft: PlaybookDraftRecord): (path: string) => string {
+    const kind = draft.kind as PlaybookObjectKind;
+    const effectiveSlug = effectiveDraftSlug(draft);
+    const localPaths = playbookObjectPaths(kind, effectiveSlug);
+    const basePaths = playbookObjectPaths(kind, draft.slug);
+    return (path) => {
+      if (draft.operation !== "move" || draft.slug === effectiveSlug) return path;
+      if (path === basePaths.document) return localPaths.document;
+      if (basePaths.record && path === basePaths.record && localPaths.record)
+        return localPaths.record;
+      const prefix = `${basePaths.directory}assets/`;
+      if (path.startsWith(prefix))
+        return `${localPaths.directory}assets/${path.slice(prefix.length)}`;
+      return path;
+    };
+  }
+
+  private draftBaseFiles(draft: PlaybookDraftRecord): Map<string, Uint8Array> {
+    const mapPath = this.draftPathMapper(draft);
+    return new Map(draft.baseFiles.map((file) => [mapPath(file.path), decodeBase64(file.data)]));
+  }
+
+  /** Three-way merge one draft against the current remote using its edit baseline. */
+  private mergeDraft(
+    draft: PlaybookDraftRecord,
+    object: PlaybookSourceObject | undefined,
+    resolutions: PlaybookMergeResolution[]
+  ) {
+    const kind = draft.kind as PlaybookObjectKind;
+    const localPaths = playbookObjectPaths(kind, effectiveDraftSlug(draft));
+    const mapPath = this.draftPathMapper(draft);
+    const base = this.draftBaseFiles(draft);
+    const remote = new Map((object?.files ?? []).map((file) => [mapPath(file.path), file.bytes]));
+    const local =
+      draft.operation === "delete" ? new Map<string, Uint8Array>() : filesFromDraft(draft);
+    return mergePlaybookFiles({
+      prefix: draft.key,
+      identity: {
+        key: draft.key,
+        kind: draft.kind,
+        slug: effectiveDraftSlug(draft),
+      },
+      documentPath: localPaths.document,
+      recordPath: localPaths.record,
+      base,
+      local,
+      remote,
+      resolutions,
+    });
+  }
+
+  private recordMergeAudit(
+    draft: PlaybookDraftRecord,
+    batchId: string,
+    result: "merged" | "conflict",
+    failure: PlaybookActionError | null,
+    startedAt: number
+  ) {
+    this.recordAudit(
+      {
+        action: "merge",
+        actor: { id: draft.actor, source: draft.source as PlaybookActionSource },
+        kind: draft.kind as PlaybookObjectKind,
+        slug: effectiveDraftSlug(draft),
+        baseHash: draft.baseHash,
+        batchId,
+      },
+      startedAt,
+      result,
+      failure,
+      null
+    );
   }
 
   private async buildCommitPlan(
@@ -1760,6 +2060,7 @@ export class PlaybookActionService {
     baseHash: string | null;
     baseCommit: string | null;
     files: Map<string, Uint8Array>;
+    baseFiles: PlaybookStoredFile[];
     actor: PlaybookActor;
   }): PlaybookDraftRecord {
     const now = this.clock.now().getTime();
@@ -1773,6 +2074,7 @@ export class PlaybookActionService {
       baseCommit: input.baseCommit,
       status: "draft",
       files: draftStoredFiles(input.files),
+      baseFiles: input.baseFiles,
       pushedHash: null,
       actor: input.actor.id,
       source: input.actor.source,
@@ -2026,7 +2328,10 @@ export class PlaybookActionService {
     };
   }
 
-  private itemResult(item: PlaybookBatchItemRecord): PlaybookPublishObjectResult {
+  private itemResult(
+    item: PlaybookBatchItemRecord,
+    conflicts?: PlaybookMergeConflict[]
+  ): PlaybookPublishObjectResult {
     return {
       key: item.key,
       kind: item.kind as PlaybookObjectKind,
@@ -2042,6 +2347,7 @@ export class PlaybookActionService {
             code: item.errorCode as PlaybookActionErrorCode,
             message: item.error ?? "",
             path: item.path ?? undefined,
+            ...(conflicts?.length ? { conflicts } : {}),
           }
         : null,
     };

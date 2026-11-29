@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { dump as dumpYaml } from "js-yaml";
 import { db, initializeDB } from "@/lib/db";
 import {
   playbookActionAudits,
@@ -36,8 +37,16 @@ function adminRequest(pathname: string, email?: string) {
 }
 
 interface ApiBody {
-  objects?: Array<{ key?: string; slug?: string }>;
-  error?: { code?: string };
+  objects?: Array<{
+    key?: string;
+    slug?: string;
+    status?: string;
+    error?: { conflicts?: Array<{ id?: string; target?: string; field?: string | null }> };
+  }>;
+  error?: {
+    code?: string;
+    conflicts?: Array<{ id?: string; target?: string; field?: string | null }>;
+  };
   key?: string;
   slug?: string;
   baseHash?: string | null;
@@ -457,5 +466,61 @@ describe("admin Playbook authoring API", () => {
     );
     expect(draftPreview.draft?.markdown).toContain("Draft instructions");
     expect(draftPreview.draft?.visibility).toBe("private");
+  });
+
+  test("returns merge conflicts and accepts explicit resolutions on republish", async () => {
+    const { service, source, writer, actor } = createPlaybookActionsHarness();
+    const current = await readBody(
+      (await authoringRequest(
+        service,
+        actor,
+        "GET",
+        "/playbook/objects/topic/delivery"
+      )) as Response
+    );
+    await authoringRequest(service, actor, "PATCH", "/playbook/objects/topic/delivery", {
+      baseHash: current.baseHash,
+      body: "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n本地定义。",
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        `---\n${dumpYaml({
+          slug: "delivery",
+          token: "可靠交付",
+          catalog_visibility: "public",
+          catalog_categories: ["工程"],
+          related_projects: ["blog-platform"],
+          routing: [{ group: "engineering", match: ["delivery"] }],
+        })}---\n\n# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n远端定义。"\n`
+      )
+    );
+    source.adopt(remote, "b".repeat(40), "2".repeat(40));
+
+    const conflicted = await readBody(
+      (await authoringRequest(service, actor, "POST", "/playbook/publish", {
+        objects: [{ kind: "topic", slug: "delivery" }],
+      })) as Response
+    );
+    expect(conflicted.status).toBe("conflict");
+    expect(conflicted.error?.conflicts?.length).toBeGreaterThan(0);
+    const conflict = conflicted.objects?.[0]?.error?.conflicts?.[0];
+    expect(conflict?.target).toBe("body");
+    expect(conflict?.id).toBeString();
+
+    const published = await readBody(
+      (await authoringRequest(service, actor, "POST", "/playbook/publish", {
+        objects: [
+          {
+            kind: "topic",
+            slug: "delivery",
+            resolutions: [{ conflictId: conflict?.id, choice: "local" }],
+          },
+        ],
+      })) as Response
+    );
+    expect(published.status).toBe("published");
+    expect(bytesAt(writer.files, topicPath)).toContain("本地定义。");
   });
 });
