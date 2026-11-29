@@ -316,8 +316,10 @@ describe.skipIf(process.platform !== "linux")("AI search fallback boundaries", (
   });
 
   test("semantic limits count unique routes and preserve independent content types", async () => {
+    // `posts` is unique on (type, slug) (ADR 0046), so a same-type duplicate route cannot
+    // exist. The route collision that remains is one slug shared across types, and the limit
+    // must still apply after deduplication to the highest-ranked row of each route.
     await seedPost({ id: "newer-duplicate", slug: "shared", publishDate: 300 });
-    await seedPost({ id: "older-duplicate", slug: "shared", publishDate: 200 });
     await seedPost({ id: "independent", slug: "other", publishDate: 100 });
     await seedPost({ id: "memo-shared", slug: "shared", type: "memo", publishDate: 50 });
     process.env.EMBEDDING_MODEL_NAME = "test-embedding";

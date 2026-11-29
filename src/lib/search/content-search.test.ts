@@ -86,26 +86,30 @@ describe("content search", () => {
   });
 
   test("content limits apply after duplicate routes, retaining types and tie order", async () => {
+    // Same-type duplicate slugs cannot exist: `posts` holds a unique (type, slug) index
+    // (ADR 0046). The route collision that remains possible is one slug claimed by a post and
+    // by a memo, so the fixture pairs them and checks that the limit is applied after dedupe.
     // Fixture setup uses one transaction instead of 250 durable commits.
     const now = Date.now();
     db.transaction((tx) => {
       for (let n = 0; n < 250; n++)
-        tx.insert(posts)
-          .values({
-            id: `duplicate-${n}`,
-            slug: "same",
-            type: "post",
-            title: "release 搜索",
-            body: "release 搜索",
-            publishDate: n,
-            updateDate: now,
-            draft: false,
-            public: true,
-            author: "search-test",
-            dataSource: "local",
-            contentHash: randomUUID(),
-          })
-          .run();
+        for (const type of ["post", "memo"] as const)
+          tx.insert(posts)
+            .values({
+              id: `${type}-${n}`,
+              slug: `same-${n}`,
+              type,
+              title: "release 搜索",
+              body: "release 搜索",
+              publishDate: n,
+              updateDate: now,
+              draft: false,
+              public: true,
+              author: "search-test",
+              dataSource: "local",
+              contentHash: randomUUID(),
+            })
+            .run();
     });
     await seedPost({
       id: "other",
@@ -114,24 +118,24 @@ describe("content search", () => {
       body: "release 搜索",
       publishDate: -1,
     });
-    await seedPost({
-      id: "memo",
-      slug: "same",
-      type: "memo",
-      title: "release 搜索",
-      body: "release 搜索",
-      publishDate: -2,
-    });
     await seedPost({ slug: "hidden", title: "release 搜索", public: false });
     for (const q of ["release", "搜索"]) {
-      const result = await searchContent({ q, topK: 3 });
-      expect(result.map((item) => `${item.type}:${item.slug}`).sort()).toEqual([
-        "memo:same",
-        "post:other",
-        "post:same",
-      ]);
-      expect(result[0].slug).toBe("same");
-      expect(result).toHaveLength(3);
+      const limited = await searchContent({ q, topK: 3 });
+      expect(limited).toHaveLength(3);
+      const widened = await searchContent({ q, topK: 100 });
+      // Ranking collapses one route per (type, slug); the limit applies to that deduped list.
+      const routes = widened.map((item) => `${item.type}:${item.slug}`);
+      expect(new Set(routes).size).toBe(routes.length);
+      // The fixture gives each slug to both a post and a memo. A dedupe key that ignored
+      // `type` would keep one member of every pair and still satisfy the check above, so
+      // assert that some slug survived under both types.
+      const postSlugs = new Set(
+        widened.filter((item) => item.type === "post").map((item) => item.slug)
+      );
+      expect(widened.some((item) => item.type === "memo" && postSlugs.has(item.slug))).toBe(true);
+      expect(widened).toHaveLength(100);
+      expect(limited.map((item) => `${item.type}:${item.slug}`)).toEqual(routes.slice(0, 3));
+      expect(routes).not.toContain("post:hidden");
     }
   });
 

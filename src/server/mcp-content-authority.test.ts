@@ -340,3 +340,20 @@ test("posts MCP tools write database rows and never create Markdown files", asyn
     expect(await markdownFilesUnderMediaRoot()).toEqual([]);
   });
 });
+
+test("two posts with the same title become two posts instead of overwriting one", async () => {
+  await withMcpClient(async (client) => {
+    for (const content of ["第一篇正文", "第二篇正文"])
+      await client.callTool({
+        name: "posts_create",
+        arguments: { title: "同名文章", content, isPublic: true },
+      });
+
+    // The slug is proposed from the title and then makes up the content id, so a content id
+    // derived from the proposal matched the earlier post and its claim silently overwrote it.
+    const rows = db.select().from(posts).where(eq(posts.type, "post")).all();
+    expect(rows.map((row) => row.body).sort()).toEqual(["第一篇正文\n", "第二篇正文\n"]);
+    expect(new Set(rows.map((row) => row.slug)).size).toBe(2);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(2);
+  });
+});

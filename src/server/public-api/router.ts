@@ -19,7 +19,6 @@ import { and, eq, gt, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { getActiveLocalBasePath } from "@/config/paths";
 import { isAdminGithubId } from "@/lib/admin-github-binding";
 import type { SearchSuggestionReason } from "@/lib/ai/search-suggestions";
-import { generateSlugFromPath } from "@/lib/content-sources/utils";
 import { db, initializeDB } from "@/lib/db";
 import {
   bootstrapFrontendAuth,
@@ -707,18 +706,30 @@ async function handleSystemShareRequest(
     memoId: string,
     memoSlug?: string | null
   ): Promise<SystemShareResult | null> {
-    const row = await db
-      .select({ id: posts.id, slug: posts.slug })
-      .from(posts)
-      .where(eq(posts.id, memoId))
-      .limit(1)
-      .then((rows) => rows[0]);
     try {
       await readAuthoredMemo(memoId);
     } catch {
       return null;
     }
-    const slug = memoSlug || row?.slug || generateSlugFromPath(memoId, undefined, "memo");
+    const selectSlug = () =>
+      db
+        .select({ id: posts.id, slug: posts.slug })
+        .from(posts)
+        .where(eq(posts.id, memoId))
+        .limit(1)
+        .then((rows) => rows[0]);
+    let row = await selectSlug();
+    if (!row) {
+      // 文件先于投影行落地的恢复路径。先同步再读库的 slug，绝不从路径推导
+      // （ADR 0046）：推导会给出一个内容库并不拥有的地址。
+      try {
+        await triggerIncrementalSync({ throwOnError: true });
+      } catch {
+        return null;
+      }
+      row = await selectSlug();
+    }
+    const slug = memoSlug || row?.slug;
     if (!slug) return null;
     try {
       const memo = await caller.memos.bySlug({ slug });
