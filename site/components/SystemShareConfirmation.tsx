@@ -208,6 +208,11 @@ export default function SystemShareConfirmation() {
   // test) taking over must cancel that: two publishes would turn the intended
   // failure into a duplicate success and navigate away.
   const manualSubmit = useRef(false);
+  // The preset publishes once, on arrival. Without this, the effect re-runs when
+  // `submitting` flips back to false after a failure and publishes a second time;
+  // the Demo injects its failure only once, so that retry would succeed and turn
+  // the intended failure state into a success navigation.
+  const presetSubmitted = useRef(false);
 
   const [text, setText] = useState("");
   const [isPublic, setIsPublic] = useState(false);
@@ -316,7 +321,8 @@ export default function SystemShareConfirmation() {
     // An explicit `d_submission` means the caller drives this one by hand, so the
     // preset must stay out of the way instead of consuming the staged response.
     if (new URLSearchParams(window.location.search).has("d_submission")) return;
-    if (manualSubmit.current) return;
+    if (manualSubmit.current || presetSubmitted.current) return;
+    presetSubmitted.current = true;
     const timer = window.setTimeout(() => {
       if (manualSubmit.current) return;
       void submitRef.current();

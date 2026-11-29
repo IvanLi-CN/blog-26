@@ -1057,7 +1057,7 @@ function getDemoCommentReplies(
 
 const demoMemoOverrides = new Map<string, PublicMemoRecord>();
 const consoleShareMemos = new Map<string, PublicMemoRecord>();
-const consoleShareFailures = new Set<string>();
+const consoleShareFailures = new Map<string, number>();
 const consoleShareResponseLosses = new Set<string>();
 let demoMemoSequence = 2401;
 
@@ -1727,8 +1727,13 @@ async function getConsoleWebDemoResponse(
     if (scene === "system-share-publishing") {
       await new Promise((resolve) => setTimeout(resolve, 120_000));
     }
-    if (scene === "system-share-error" && !consoleShareFailures.has(submissionId)) {
-      consoleShareFailures.add(submissionId);
+    // The failure preset fails the first attempt, then lets a retry succeed: the
+    // point of the preset is the retry affordance, not a permanent outage. The
+    // key below is the attempt counter, kept per submission so a different share
+    // starts over.
+    const attempts = (consoleShareFailures.get(submissionId) ?? 0) + 1;
+    consoleShareFailures.set(submissionId, attempts);
+    if (scene === "system-share-error" && attempts === 1) {
       return jsonResponse({ error: "演示中的发布失败，请使用 Toast 内的重试。" }, 503);
     }
     const content = [
