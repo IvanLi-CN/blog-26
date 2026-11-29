@@ -217,6 +217,23 @@ async function synthesizeTouchScroll(
 test.describe("Console system share Web Demo", () => {
   test.describe.configure({ timeout: 60_000 });
 
+  test("offers the share scenes on the product Inspector, not the admin one", async ({ page }) => {
+    await page.goto("/share?d_persona=admin&d_scene=system-share-confirmation", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.locator('body[data-web-demo-inspector-app="public"]')).toHaveAttribute(
+      "data-web-demo-inspector-open",
+      /^(true|false)$/
+    );
+    // `/share` is a product route even in the console build, so the branded admin
+    // Inspector must not appear here.
+    await expect(page.locator('body[data-web-demo-inspector-app="admin"]')).toHaveCount(0);
+    await expect(page.getByTestId("system-share-page")).toBeVisible({ timeout: 15_000 });
+    const trigger = page.getByTestId("web-demo-inspector-trigger");
+    if (await trigger.isVisible()) await trigger.click();
+    await expect(page.getByTestId("web-demo-inspector-scene-select")).toContainText("系统分享");
+  });
+
   test("shows a structured reading state while the pending share loads", async ({ page }) => {
     await clearPendingShare(page);
     await page.goto("/share?d_persona=admin&d_share=url&d_delay=slow", {
