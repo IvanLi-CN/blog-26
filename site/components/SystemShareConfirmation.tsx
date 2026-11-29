@@ -23,6 +23,7 @@ import {
   replacePendingSystemShare,
   updatePendingSystemShare,
 } from "../lib/system-share-store";
+import SystemShareEmptyArt from "./SystemShareEmptyArt";
 import { showSystemShareError, showSystemShareProgress } from "./SystemShareToast";
 import "./SystemShareConfirmation.css";
 
@@ -87,7 +88,7 @@ const DEMO_SCENE_SHARE_MODE: Record<string, string> = {
 /** Demo presets that describe a page with no usable pending share. */
 const DEMO_EMPTY_STATE_SCENES = ["system-share-empty", "system-share-storage-failure"];
 
-/** Demo scenes that show a publish state and should reach it without input. */
+/** Presets that exist to show a publish stage, so they publish on arrival. */
 const DEMO_AUTO_SUBMIT_SCENES = [
   "system-share-publishing",
   "system-share-success",
@@ -203,7 +204,10 @@ export default function SystemShareConfirmation() {
   const submitRef = useRef<() => Promise<void>>(async () => undefined);
   const memoEditorRef = useRef<MilkdownEditorRef>(null);
   const initializedSubmissionId = useRef<string | null>(null);
-  const demoAutoSubmitted = useRef(false);
+  // A preset may publish on arrival to show its stage, but the operator (or a
+  // test) taking over must cancel that: two publishes would turn the intended
+  // failure into a duplicate success and navigate away.
+  const manualSubmit = useRef(false);
 
   const [text, setText] = useState("");
   const [isPublic, setIsPublic] = useState(false);
@@ -304,6 +308,21 @@ export default function SystemShareConfirmation() {
     window.addEventListener("web-demo:state-change", handleStateChange);
     return () => window.removeEventListener("web-demo:state-change", handleStateChange);
   }, []);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    if (!pending || !user?.isAdmin || successLocked || submitting) return;
+    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoScene)) return;
+    // An explicit `d_submission` means the caller drives this one by hand, so the
+    // preset must stay out of the way instead of consuming the staged response.
+    if (new URLSearchParams(window.location.search).has("d_submission")) return;
+    if (manualSubmit.current) return;
+    const timer = window.setTimeout(() => {
+      if (manualSubmit.current) return;
+      void submitRef.current();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [pending, user, successLocked, submitting, demoScene]);
 
   useEffect(() => {
     if (!pending) {
@@ -489,20 +508,6 @@ export default function SystemShareConfirmation() {
 
   submitRef.current = submitCurrent;
 
-  // Demo scenes that exist to show a publish state should reach that state
-  // without the operator replaying the whole form by hand.
-  useEffect(() => {
-    if (document.documentElement.dataset.webDemoBuild !== "true") return;
-    if (!pending || !user?.isAdmin || successLocked || submitting) return;
-    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoScene)) return;
-    // Exactly once per mount: a failed submission must stay failed so the retry
-    // affordance can be inspected, not silently succeed on a second attempt.
-    if (demoAutoSubmitted.current) return;
-    demoAutoSubmitted.current = true;
-    const timer = window.setTimeout(() => void submitRef.current(), 400);
-    return () => window.clearTimeout(timer);
-  }, [pending, user, successLocked, submitting, demoScene]);
-
   if (loading) {
     return (
       <main
@@ -592,9 +597,13 @@ export default function SystemShareConfirmation() {
         data-testid="system-share-empty"
       >
         <SharePageHeader />
-        <div className="nature-panel system-share-state-panel">
+        <div className="nature-panel system-share-state-panel system-share-empty-panel">
+          <SystemShareEmptyArt />
           <h2 className="nature-title text-2xl">没有待处理分享</h2>
-          <p className="system-share-state-copy">分享内容不存在，或已经过期。</p>
+          <p className="system-share-state-copy">
+            这里还没有可以发布的分享。用系统分享把内容发到本站，它会先在这里等你确认，再发布成
+            Memo。
+          </p>
         </div>
       </main>
     );
@@ -722,6 +731,7 @@ export default function SystemShareConfirmation() {
         className="nature-panel system-share-memo-form"
         onSubmit={(event) => {
           event.preventDefault();
+          manualSubmit.current = true;
           void submitCurrent();
         }}
         data-testid="system-share-memo-editor"

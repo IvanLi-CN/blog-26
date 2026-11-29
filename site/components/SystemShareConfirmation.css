@@ -206,6 +206,42 @@ html[data-web-demo-motion="reduce"] .system-share-reading-panel .nature-skeleton
   margin: 0;
 }
 
+/* The empty state leads with the illustration, then a short explanation: at this
+ * point there is nothing to act on, so the page should read as a calm full stop
+ * rather than a terse error line. */
+.system-share-empty-panel {
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  /* The panel shares the page with the header, so it must not stretch to the
+   * viewport and leave the illustration floating mid-air. */
+  flex: 0 0 auto;
+  padding-block: 56px;
+  text-align: center;
+}
+
+.system-share-empty-art {
+  width: min(16rem, 62%);
+  height: auto;
+  flex: none;
+}
+
+.system-share-empty-panel .system-share-state-copy {
+  max-width: 34ch;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .system-share-empty-art {
+    width: min(13rem, 66%);
+  }
+
+  .system-share-empty-panel {
+    padding-block: 28px;
+  }
+}
+
 /* Mobile keeps the reading and state surfaces edge-to-edge like the form. */
 @media (max-width: 639px) {
   .system-share-reading-panel,
