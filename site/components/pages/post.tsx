@@ -39,7 +39,7 @@ export default function postPage(data: Awaited<ReturnType<typeof loadpost>>) {
       />
 
       <section className="nature-detail-container post-detail-layout px-2 py-8 sm:px-6 sm:py-10 lg:py-14">
-        <article className="nature-reading-measure">
+        <article className="nature-reading-measure" data-post-slug={post.slug}>
           <header className="space-y-6">
             <div className="nature-surface nature-mobile-reading-surface post-detail-header px-4 py-5 sm:px-8 sm:py-7">
               <div className="flex flex-wrap items-center gap-3 text-sm text-[color:var(--nature-text-soft)]">

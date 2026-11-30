@@ -23,6 +23,7 @@ import {
   type AssistantGenerationFailure,
   DEFAULT_ASSISTANT_FAILURE,
 } from "@/lib/assistant-generation-failure";
+import { PUBLIC_ASSISTANT_OPEN_EVENT } from "@/lib/command/events";
 import { publicErrorMessage } from "@/lib/public-error-presets";
 import {
   getWebDemoRuntimeState,
@@ -1713,6 +1714,30 @@ export default function KnowledgeAssistant({ fullPage = false }: Props) {
     const key = draftKey(selectedId, newConversationContextRef.current);
     setDrafts((current) => ({ ...current, [key]: value }));
   };
+
+  const commandBoxHandoffRef = useRef<(prompt: string) => void>(() => {
+    // Replaced with the current render's handler below.
+  });
+  commandBoxHandoffRef.current = (prompt) => {
+    setIsRendered(true);
+    setOpen(true);
+    createConversation();
+    const nextDraft = prompt.trim();
+    if (nextDraft) {
+      const key = draftKey("new", getClippingContext());
+      setDrafts((current) => ({ ...current, [key]: nextDraft }));
+    }
+    window.requestAnimationFrame(() => composerInputRef.current?.focus());
+  };
+
+  useEffect(() => {
+    const handleHandoff = (event: Event) => {
+      const detail = (event as CustomEvent<{ prompt?: unknown }>).detail;
+      commandBoxHandoffRef.current(typeof detail?.prompt === "string" ? detail.prompt : "");
+    };
+    window.addEventListener(PUBLIC_ASSISTANT_OPEN_EVENT, handleHandoff);
+    return () => window.removeEventListener(PUBLIC_ASSISTANT_OPEN_EVENT, handleHandoff);
+  }, []);
 
   const login = () => {
     writeUiState(uiStateKey(null), {
