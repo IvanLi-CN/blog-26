@@ -4,6 +4,11 @@ import {
   validateTagGroupsConfig,
   writeTagGroupsToDB,
 } from "@/server/services/tag-groups";
+import {
+  renameTagIdentity,
+  TagRenameError,
+  type TagRenameSummary,
+} from "@/server/services/tag-rename-service";
 import { getTagSummaries } from "@/server/services/tag-service";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
@@ -20,6 +25,13 @@ const setGroupInput = z
     tag: z.string().min(1).max(200),
     groupKey: z.string().min(1).max(80),
     groupTitle: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+
+const renameInput = z
+  .object({
+    from: z.string().min(1).max(200),
+    to: z.string().min(1).max(200),
   })
   .strict();
 
@@ -98,6 +110,28 @@ export const tagTools: AnyToolDescriptor[] = [
         return ok(await readTagGroupsFromDB());
       } catch (error) {
         return toolError("INTERNAL", error instanceof Error ? error.message : "Tag group failed");
+      }
+    },
+  }),
+
+  defineTool<z.infer<typeof renameInput>, TagRenameSummary>({
+    name: "tag.rename",
+    title: "Rename tag",
+    description:
+      "Rename a tag and all of its descendants across posts, projects, and memos, moving its icon, description, group, and counts to the new identity. Rejects an existing target, and rejects tags owned by the build-time project catalog, which must be updated in code. Requires administrator confirmation.",
+    input: renameInput,
+    capabilities: [...writeCapabilities],
+    approval: "required",
+    readOnly: false,
+    surfaces: [...surfaces],
+    async execute(_ctx, input) {
+      try {
+        return ok(await renameTagIdentity(input));
+      } catch (error) {
+        if (error instanceof TagRenameError) {
+          return toolError(error.code, error.message, error.details);
+        }
+        return toolError("INTERNAL", error instanceof Error ? error.message : "Tag rename failed");
       }
     },
   }),

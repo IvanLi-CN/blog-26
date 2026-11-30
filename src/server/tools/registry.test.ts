@@ -193,6 +193,7 @@ describe("catalog registration", () => {
       "project.update",
       "search.query",
       "tag.list",
+      "tag.rename",
       "tag.set_group",
     ]);
     expect(listTools(reader, "command").map((tool) => tool.name)).toEqual([
