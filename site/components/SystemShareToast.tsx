@@ -13,15 +13,10 @@ export const SYSTEM_SHARE_TOAST_ID = "system-share-publish";
 type ToastTone = "progress" | "success" | "error";
 
 /**
- * The notice docks under the chrome that owns the top of the current page: the
- * `发布 Memo` header on the confirmation route, the public site header on the
- * destination Memo page. Measuring the rendered chrome lets the device safe
- * area be inherited instead of restated. Once that chrome scrolls away the
- * notice stays at the top safe area, so scrolling never moves the notice
- * relative to the user. See UX.md.
+ * The notice is a viewport-level overlay. Its place comes from the header's
+ * design geometry, never from its live position: 12px into the top safe area on
+ * tablet and mobile, the desktop header card's centre on desktop. See UX.md.
  */
-const NOTICE_GAP_PX = 8;
-
 function focusToastTestId(testId: string) {
   if (typeof document === "undefined") return;
   const focus = () => {
@@ -147,77 +142,6 @@ export function SystemShareToastViewport() {
     };
     window.addEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
     return () => window.removeEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
-  }, []);
-
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement;
-    let frame = 0;
-    // A notice is docked once, when it appears, and then holds that screen
-    // position until it is dismissed, so scrolling neither drags it along nor
-    // lets it fall into the content. With no notice on screen the inline offset
-    // is withdrawn, letting the stylesheet default — which carries
-    // `env(safe-area-inset-top)` — own the safe area. See UX.md.
-    let docked = false;
-
-    const removeOffset = () => root.style.removeProperty("--system-share-notice-top");
-
-    const measureAndDock = () => {
-      const anchor =
-        document.querySelector<HTMLElement>(".system-share-page-header") ??
-        document.querySelector<HTMLElement>(".nature-site-header[data-public-header]");
-      const anchorBottom = anchor?.getBoundingClientRect().bottom;
-      // Chrome that already scrolled off cannot be docked against; fall back to
-      // the stylesheet default rather than inventing an offset.
-      if (typeof anchorBottom !== "number" || anchorBottom <= 0) {
-        removeOffset();
-        return;
-      }
-      root.style.setProperty(
-        "--system-share-notice-top",
-        `${Math.round(anchorBottom + NOTICE_GAP_PX)}px`
-      );
-    };
-
-    const updateOffset = () => {
-      const hasNotice = Boolean(
-        document.querySelector(".system-share-toast-container .system-share-toast")
-      );
-      if (hasNotice) {
-        if (!docked) {
-          docked = true;
-          measureAndDock();
-        }
-        return;
-      }
-      docked = false;
-      removeOffset();
-    };
-
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateOffset);
-    };
-
-    // The toast container is created by Toastify after this effect runs, so
-    // observe the document body rather than a node captured here, and never
-    // miss the insertion that needs docking.
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true });
-    // A viewport change invalidates the measurement.
-    const redock = () => {
-      docked = false;
-      schedule();
-    };
-    window.addEventListener("resize", redock);
-    schedule();
-
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", redock);
-      removeOffset();
-    };
   }, []);
 
   return (

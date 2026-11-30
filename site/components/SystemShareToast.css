@@ -1,10 +1,11 @@
-/* The publish notice is a floating overlay: it never reserves page space, so
- * appearing or updating it cannot move the header, the editor, or the publish
- * controls. It docks under whichever chrome owns the top of the current page,
- * centered on the content column. See UX.md. */
+/* The publish notice is a floating overlay: it never reserves page space. Its
+ * place is a design constant, never read from the live header: the first header
+ * row centres at 43px on desktop and on the site header, so a 43px notice starts
+ * at 43 - 43 / 2 = 22px. The confirmation page has no site header, so tablet and
+ * mobile keep the top safe-area offset there. See UX.md. */
 .Toastify__toast-container.system-share-toast-container {
   position: fixed;
-  top: var(--system-share-notice-top, max(0.75rem, env(safe-area-inset-top)));
+  top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   right: auto;
   bottom: auto;
   left: 50%;
@@ -16,7 +17,23 @@
   pointer-events: none;
 }
 
+@media (min-width: 1024px) {
+  .Toastify__toast-container.system-share-toast-container {
+    top: 22px;
+  }
+}
+
+/* Any page with the site header centres on its first row at every width. */
+body:has(.nature-site-header[data-public-header])
+.Toastify__toast-container.system-share-toast-container {
+  top: 22px;
+}
+
 .system-share-toast {
+  /* The progress bar is absolutely positioned; without a positioned card its
+   * containing block is the fixed container, so it escapes the rounded clip and
+   * paints across the bottom border. */
+  position: relative;
   width: 100%;
   min-height: 0;
   margin: 0;
@@ -82,15 +99,32 @@
 }
 
 .system-share-toast-close {
+  position: relative;
   display: inline-flex;
-  min-width: 2.25rem;
-  min-height: 2.25rem;
+  width: 1.25rem;
+  height: 1.25rem;
   flex: none;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 999px;
   color: var(--nature-text-soft);
+}
+
+/* The hit area is drawn outside the visual box, so a compact control does not
+ * grow the card to a control-sized row. Hit areas may exceed the visual box but
+ * never the layout box. See UX.md. */
+.system-share-toast-close::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem;
+  border-radius: 999px;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  .system-share-toast-close::after {
+    inset: -0.375rem;
+  }
 }
 
 .system-share-toast-close:hover,
