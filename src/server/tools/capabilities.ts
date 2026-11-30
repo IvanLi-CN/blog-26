@@ -77,6 +77,7 @@ export function principalFromFrontend(
       userId: frontend.adminUserId ?? frontend.readerId ?? frontend.id,
       email: frontend.email ?? undefined,
       scopes: [...ALL_TOOL_CAPABILITIES],
+      frontendUserId: frontend.id,
     };
   }
   return {
@@ -84,6 +85,7 @@ export function principalFromFrontend(
     userId: frontend.adminUserId ?? frontend.readerId ?? frontend.id,
     email: frontend.email ?? undefined,
     scopes: [...READER_TOOL_CAPABILITIES],
+    frontendUserId: frontend.id,
   };
 }
 

@@ -41,7 +41,19 @@ const mcpResponseSchema = z.object({
 
 describe("MCP adapter", () => {
   test("lists only catalog tools covered by the PAT scopes", () => {
-    expect(listMcpTools(readOnlyPat).map((tool) => tool.name)).toEqual(["post.get", "post.list"]);
+    expect(listMcpTools(readOnlyPat).map((tool) => tool.name)).toEqual([
+      "comment.list",
+      "media.list",
+      "memo.get",
+      "memo.list",
+      "playbook.get",
+      "playbook.list",
+      "post.get",
+      "post.list",
+      "project.get",
+      "project.list",
+      "search.query",
+    ]);
     expect(listMcpTools(emptyPat)).toEqual([]);
   });
 
@@ -49,7 +61,19 @@ describe("MCP adapter", () => {
     const { calls, server } = fakeMcpServer();
     const names = registerMcpToolCatalog(server, readOnlyPat);
 
-    expect(names).toEqual(["post.get", "post.list"]);
+    expect(names).toEqual([
+      "comment.list",
+      "media.list",
+      "memo.get",
+      "memo.list",
+      "playbook.get",
+      "playbook.list",
+      "post.get",
+      "post.list",
+      "project.get",
+      "project.list",
+      "search.query",
+    ]);
     expect(calls.map((call) => call.name)).toEqual(names);
     expect(calls[0].config.inputSchema).toBeDefined();
 
@@ -77,11 +101,30 @@ describe("Pi adapter", () => {
       scopes: ["content.read", "comment.create", "ai.invoke"],
     });
 
-    expect(tools.map((tool) => tool.name)).toEqual(["post.get", "post.list"]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "ai.ask",
+      "ai.rewrite",
+      "ai.summarize",
+      "ai.tag_suggest",
+      "ai.translate",
+      "comment.create",
+      "comment.list",
+      "media.list",
+      "memo.get",
+      "memo.list",
+      "playbook.get",
+      "playbook.list",
+      "post.get",
+      "post.list",
+      "project.get",
+      "project.list",
+      "search.query",
+    ]);
     for (const tool of tools) {
       expect(tool.parameters).toMatchObject({ type: "object" });
-      expect(tool.replay).toBe("safe");
     }
+    expect(tools.find((tool) => tool.name === "ai.ask")?.replay).toBe("safe");
+    expect(tools.find((tool) => tool.name === "comment.create")?.replay).toBe("unsafe");
   });
 
   test("offers no tools to a principal without scopes", () => {

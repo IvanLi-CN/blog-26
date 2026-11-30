@@ -127,7 +127,7 @@ export function createToolRegistry(): ToolRegistry {
         tool: tool.name,
         inputHash,
         summary: `${tool.title} requires confirmation`,
-        preview: input,
+        preview: tool.preview ? tool.preview(input) : input,
       });
       return audit(approvalRequired(challenge));
     }

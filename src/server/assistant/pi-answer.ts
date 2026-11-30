@@ -2,8 +2,8 @@ import { type Message, Type } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import { AiQuotaExceededError } from "@/lib/ai-usage";
 import { AgentRuntimeFacade } from "@/server/clipping/agent-runtime";
-import { executeContentModes } from "@/server/services/content-search";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
+import { executeSearchQuery } from "@/server/services/search-query";
 import { buildAssistantRetrievalContext, citationForResult } from "./context";
 import type {
   AssistantAnswerContext,
@@ -23,7 +23,7 @@ const INSTRUCTIONS = `你是本站的 AI 助手，使用简体中文，准确、
 
 export type PiAnswerDependencies = {
   resolveModel?: typeof getResolvedLlmConfig;
-  retrieve?: typeof executeContentModes;
+  retrieve?: typeof executeSearchQuery;
   search?: typeof searchWeb;
   webConfig?: typeof getWebSearchConfig;
 };
@@ -87,7 +87,7 @@ export async function generatePiAnswer(
                 error: "Site search budget reached. Answer with available evidence.",
               });
             try {
-              const retrieval = await (dependencies.retrieve ?? executeContentModes)(
+              const retrieval = await (dependencies.retrieve ?? executeSearchQuery)(
                 { q: query, mode: "rag", topK: 8, source: "all", type: "all" },
                 {
                   ...context,

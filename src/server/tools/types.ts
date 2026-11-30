@@ -38,6 +38,8 @@ export type ToolPrincipal = {
   userId?: string;
   email?: string;
   scopes: ToolCapability[];
+  /** Frontend identity used for personal AI quota attribution, not for authorization. */
+  frontendUserId?: string;
 };
 
 export type ToolExecutionContext = {
@@ -73,6 +75,8 @@ export type ToolDescriptor<I = unknown, O = unknown> = {
   approval: "none" | "required";
   readOnly: boolean;
   surfaces: ToolSurface[];
+  /** Safe approval preview; defaults to the validated input when omitted. */
+  preview?: (input: unknown) => unknown;
   execute(ctx: ToolExecutionContext, input: I): Promise<ToolResult<O>>;
 };
 

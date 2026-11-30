@@ -7,7 +7,9 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
 import { personalAccessTokens, users } from "@/lib/schema";
-import { parseStoredPatScopes } from "@/server/tools/capabilities";
+import type { Context } from "@/server/context";
+import { adminPersonalAccessTokensRouter } from "@/server/routers/admin/personal-access-tokens";
+import { parsePatScopes, parseStoredPatScopes } from "@/server/tools/capabilities";
 import {
   createPersonalAccessToken,
   resolveUserByPersonalAccessToken,
@@ -79,5 +81,44 @@ describe("personal access token scopes", () => {
       })
     ).rejects.toThrow("Unknown tool capability");
     expect(await db.select().from(personalAccessTokens)).toHaveLength(0);
+  });
+
+  test("duplicate scopes are normalized and an omitted value stays the read-only default", async () => {
+    expect(parsePatScopes(undefined)).toEqual(["content.read"]);
+    expect(parsePatScopes(["content.read", "content.read", "ai.invoke"])).toEqual([
+      "content.read",
+      "ai.invoke",
+    ]);
+    expect(() => parsePatScopes("content.read")).toThrow("must be an array");
+  });
+
+  test("the admin API defaults to content.read and validates selected scopes", async () => {
+    const caller = adminPersonalAccessTokensRouter.createCaller({
+      req: new Request("http://localhost/api/trpc"),
+      resHeaders: new Headers(),
+      user: { id: "admin-1", nickname: "Admin", email: "admin@example.com" },
+      isAdmin: true,
+      clientAddress: "127.0.0.1",
+    } satisfies Context);
+
+    const defaulted = await caller.create({ label: "default" });
+    expect(defaulted.record.scopes).toEqual(["content.read"]);
+
+    const selected = await caller.create({
+      label: "writer",
+      scopes: ["content.read", "content.write", "ai.invoke"],
+    });
+    expect(selected.record.scopes).toEqual(["content.read", "content.write", "ai.invoke"]);
+
+    const listed = await caller.list({});
+    expect(listed.every((row) => Array.isArray(row.token.scopes))).toBe(true);
+
+    await expect(
+      caller.create({
+        label: "invalid",
+        // @ts-expect-error runtime rejection of a capability the schema excludes
+        scopes: ["content.read", "admin"],
+      })
+    ).rejects.toThrow();
   });
 });

@@ -6,6 +6,7 @@ import {
   type PersonalAccessTokenWithUser,
   revokePersonalAccessTokenById,
 } from "@/server/services/personal-access-tokens";
+import { ALL_TOOL_CAPABILITIES, parseStoredPatScopes } from "@/server/tools/capabilities";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
 
 const listTokensInput = z
@@ -16,6 +17,8 @@ const listTokensInput = z
 
 const createTokenInput = z.object({
   label: z.string().trim().min(1).max(120).optional(),
+  // Omitted scopes keep the read-only default; an explicit empty list grants nothing.
+  scopes: z.array(z.enum(ALL_TOOL_CAPABILITIES)).max(ALL_TOOL_CAPABILITIES.length).optional(),
 });
 
 const revokeTokenInput = z.object({
@@ -24,9 +27,9 @@ const revokeTokenInput = z.object({
 
 function sanitizeTokenPayload(tokenWithUser: PersonalAccessTokenWithUser) {
   const { token, user } = tokenWithUser;
-  const { tokenHash: _tokenHash, ...tokenSafe } = token;
+  const { tokenHash: _tokenHash, scopes, ...tokenSafe } = token;
   return {
-    token: tokenSafe,
+    token: { ...tokenSafe, scopes: parseStoredPatScopes(scopes) },
     user,
   };
 }
@@ -46,13 +49,14 @@ export const adminPersonalAccessTokensRouter = createTRPCRouter({
       const result = await createPersonalAccessToken({
         userId: ctx.user.id,
         label: input.label,
+        ...(input.scopes ? { scopes: input.scopes } : {}),
       });
 
-      const { tokenHash: _tokenHash, ...safeRecord } = result.record;
+      const { tokenHash: _tokenHash, scopes, ...safeRecord } = result.record;
 
       return {
         token: result.token,
-        record: safeRecord,
+        record: { ...safeRecord, scopes: parseStoredPatScopes(scopes) },
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("Target user")) {

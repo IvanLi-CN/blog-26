@@ -13,9 +13,10 @@ import { claimSlug, SlugConflictError } from "@/lib/content-slug";
 import { db, initializeDB } from "@/lib/db";
 import { type Post, posts } from "@/lib/schema";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
-import { withClippingVisibilityLock } from "@/server/clipping/projection";
+import { isClippingRowPublic, withClippingVisibilityLock } from "@/server/clipping/projection";
 import { notifyClippingChange } from "@/server/clipping/runtime";
 import { attachClippingReference } from "@/server/clipping/store";
+import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
 
 export type ContentToolKind = "post" | "project" | "memo";
@@ -150,6 +151,39 @@ export function toContentToolView(row: Post, includeBody = true): ContentToolVie
   };
 }
 
+const PUBLIC_METADATA_KEYS = new Set([
+  "title",
+  "tags",
+  "public",
+  "draft",
+  "publishDate",
+  "updateDate",
+  "category",
+]);
+
+/**
+ * Public memo metadata must fail closed: only frontmatter keys that are already
+ * public survive, and attachments are rewritten through the public media facade.
+ */
+function publicContentView(row: Post, includeBody: boolean): ContentToolView {
+  const view = toContentToolView(row, includeBody);
+  if (row.type !== "memo") return view;
+  const metadata = parseMetadataObject(row.metadata);
+  const publicRow: Post = {
+    ...row,
+    metadata: JSON.stringify({ attachments: metadata.attachments ?? [] }),
+  };
+  const attachments = rewritePublicMemoAttachments(
+    publicRow,
+    buildPublicMediaCollection("memo", publicRow)
+  );
+  const sanitized = Object.fromEntries(
+    Object.entries(metadata).filter(([key]) => PUBLIC_METADATA_KEYS.has(key))
+  );
+  if (attachments.length > 0) sanitized.attachments = attachments;
+  return { ...view, metadata: sanitized };
+}
+
 async function ensureDatabase(): Promise<void> {
   if (!db) await initializeDB();
 }
@@ -185,9 +219,21 @@ export async function listContent(
     .orderBy(desc(posts.publishDate), asc(posts.id))
     .limit(input.limit + 1)
     .offset(offset);
-  const hasMore = rows.length > input.limit;
+  const visibleRows =
+    principalKind === "admin"
+      ? rows
+      : (
+          await withClippingVisibilityLock(async () =>
+            Promise.all(rows.map(async (row) => ((await isClippingRowPublic(row)) ? row : null)))
+          )
+        ).filter((row): row is Post => row !== null);
+  const hasMore = visibleRows.length > input.limit;
   return {
-    items: rows.slice(0, input.limit).map((row) => toContentToolView(row, false)),
+    items: visibleRows
+      .slice(0, input.limit)
+      .map((row) =>
+        principalKind === "admin" ? toContentToolView(row, false) : publicContentView(row, false)
+      ),
     page: input.page,
     limit: input.limit,
     hasMore,
@@ -212,7 +258,10 @@ export async function getContent(
     .limit(1)
     .then((rows) => rows[0]);
   if (!row) throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
-  return toContentToolView(row);
+  if (principalKind !== "admin" && !(await isClippingRowPublic(row))) {
+    throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
+  }
+  return principalKind === "admin" ? toContentToolView(row) : publicContentView(row, true);
 }
 
 export type CreateContentInput = {

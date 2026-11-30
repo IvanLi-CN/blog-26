@@ -1351,87 +1351,6 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect(afterAbort).not.toContain("event: result");
     reader.releaseLock();
   });
-  test("MCP uses the common executor, enforces capacity and denies unpublished access", async () => {
-    await db
-      .insert(posts)
-      .values([
-        fixture("mcp-public", "SQLite"),
-        fixture("mcp-private", "SQLite", { public: false }),
-      ]);
-    const headers = {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": "2025-03-26",
-    };
-    const init = await handleMcpHttpRequest(
-      new Request("http://localhost/mcp", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-03-26",
-            capabilities: {},
-            clientInfo: { name: "search-contract", version: "1" },
-          },
-        }),
-      })
-    );
-    const session = init.headers.get("mcp-session-id") ?? "";
-    expect(session).not.toBe("");
-    await init.text();
-    async function call(name: string, args: unknown) {
-      const response = await handleMcpHttpRequest(
-        new Request("http://localhost/mcp", {
-          method: "POST",
-          headers: { ...headers, "mcp-session-id": session },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        })
-      );
-      const raw = await response.text();
-      const data =
-        raw
-          .split("\n")
-          .find((line) => line.startsWith("data: "))
-          ?.slice(6) ?? raw;
-      return JSON.parse(data);
-    }
-    try {
-      const fresh = await call("search_content", { q: "SQLite", mode: "keyword" });
-      expect(JSON.parse(fresh.result.content[0].text)).toMatchObject({
-        requestedMode: "keyword",
-        effectiveMode: "keyword",
-        results: [{ slug: "mcp-public" }],
-      });
-      const legacy = await call("search_enhanced", { q: "SQLite", rerank: false });
-      expect(JSON.parse(legacy.result.content[0].text)).toMatchObject([
-        { slug: "mcp-public", type: "post" },
-      ]);
-      const privateCall = await call("search_content", {
-        q: "SQLite",
-        mode: "keyword",
-        publishedOnly: false,
-      });
-      expect(privateCall.result.isError).toBe(true);
-      const capacity = await call("search_content", { q: "SQLite", mode: "keyword", topK: 51 });
-      expect(Boolean(capacity.error || capacity.result?.isError)).toBe(true);
-      expect(globalThis.fetch).not.toHaveBeenCalled();
-    } finally {
-      await handleMcpHttpRequest(
-        new Request("http://localhost/mcp", {
-          method: "DELETE",
-          headers: { "mcp-session-id": session, "mcp-protocol-version": "2025-03-26" },
-        })
-      );
-    }
-  });
   test("RAG joins a same-edition Playbook semantic candidate with untrusted evidence", async () => {
     const bundle = makePublicBundle("v3.0.0", "100");
     const snapshot = snapshotFor(bundle);
@@ -1508,151 +1427,6 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect(candidateContent).toContain(snapshot.sourceRevision.ref);
     expect(candidateContent).not.toContain("private");
     expect(result.results.every((item) => item.source === "playbook")).toBe(true);
-  });
-
-  test("HTTP, tRPC, and MCP ignore legacy Playbook selectors and use current", async () => {
-    const previous = makePublicBundle("v2.9.9", "99");
-    const bundle = makePublicBundle("v3.0.0", "100");
-    const previousSnapshot = snapshotFor(previous);
-    const currentSnapshot = snapshotFor(bundle);
-    const store = getPlaybookSnapshotStore();
-    store.adopt(previousSnapshot, { expectedCurrent: null });
-    store.adopt(currentSnapshot, { expectedCurrent: previousSnapshot });
-    const legacyIdentity = new URLSearchParams({
-      edition: "not-a-digest",
-      sourceReleaseId: "not-a-release",
-      sourceTag: "not-a-tag",
-    });
-
-    const http = await handlePublicApiRequest(
-      new Request(
-        `http://localhost/api/public/search?q=verify&mode=keyword&source=playbook&type=policy&${legacyIdentity}`
-      ),
-      "/search"
-    );
-    expect(http.status).toBe(200);
-    expect(http.headers.get("Search-Playbook-Edition")).toBeNull();
-    expect(http.headers.get("Search-Playbook-Source-Release-Id")).toBeNull();
-    expect((await http.json()) as Array<{ source: string }>).toEqual(
-      expect.arrayContaining([expect.objectContaining({ source: "playbook" })])
-    );
-
-    const trpc = await appRouter
-      .createCaller({
-        req: new Request("http://localhost"),
-        resHeaders: new Headers(),
-        isAdmin: false,
-      })
-      .search.content({
-        q: "verify",
-        mode: "keyword",
-        source: "playbook",
-        type: "policy",
-        edition: "0".repeat(64),
-        sourceReleaseId: previous.edition.edition.source.releaseId,
-        sourceTag: previous.edition.edition.source.tag,
-      });
-    expect(trpc).not.toHaveProperty("playbook");
-    expect(trpc.results.every((item) => item.source === "playbook")).toBe(true);
-
-    const headers = {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": "2025-03-26",
-    };
-    const init = await handleMcpHttpRequest(
-      new Request("http://localhost/mcp", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-03-26",
-            capabilities: {},
-            clientInfo: { name: "playbook-contract", version: "1" },
-          },
-        }),
-      })
-    );
-    const session = init.headers.get("mcp-session-id") ?? "";
-    await init.text();
-    try {
-      const response = await handleMcpHttpRequest(
-        new Request("http://localhost/mcp", {
-          method: "POST",
-          headers: { ...headers, "mcp-session-id": session },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: {
-              name: "search_content",
-              arguments: {
-                q: "verify",
-                mode: "keyword",
-                source: "playbook",
-                type: "policy",
-                edition: "malformed",
-                sourceReleaseId: "-1",
-                sourceTag: "old",
-              },
-            },
-          }),
-        })
-      );
-      const raw = await response.text();
-      const payload = JSON.parse(
-        raw
-          .split("\n")
-          .find((line) => line.startsWith("data: "))
-          ?.slice(6) ?? raw
-      );
-      const result = JSON.parse(payload.result.content[0].text) as {
-        results: Array<{ source: string }>;
-      };
-      expect(result).not.toHaveProperty("playbook");
-      expect(result.results.every((item) => item.source === "playbook")).toBe(true);
-
-      const unknownParameterResponse = await handleMcpHttpRequest(
-        new Request("http://localhost/mcp", {
-          method: "POST",
-          headers: { ...headers, "mcp-session-id": session },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 3,
-            method: "tools/call",
-            params: {
-              name: "search_content",
-              arguments: {
-                q: "verify",
-                mode: "keyword",
-                bogus: true,
-              },
-            },
-          }),
-        })
-      );
-      const unknownParameterRaw = await unknownParameterResponse.text();
-      const unknownParameterPayload = JSON.parse(
-        unknownParameterRaw
-          .split("\n")
-          .find((line) => line.startsWith("data: "))
-          ?.slice(6) ?? unknownParameterRaw
-      );
-      expect(unknownParameterPayload.result?.isError).toBe(true);
-      expect(unknownParameterPayload.result?.content?.[0]?.text).toContain(
-        "Input validation error"
-      );
-    } finally {
-      await handleMcpHttpRequest(
-        new Request("http://localhost/mcp", {
-          method: "DELETE",
-          headers: { "mcp-session-id": session, "mcp-protocol-version": "2025-03-26" },
-        })
-      );
-    }
   });
 
   test("administrator visibility returns private Playbook objects only in all scope", async () => {
@@ -1739,7 +1513,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect(calls).toBe(2);
   });
 
-  test("MCP maps legacy publishedOnly onto visibility", async () => {
+  test("MCP search.query never grants administrator visibility to a PAT", async () => {
     const bundle = makePublicBundle();
     getPlaybookSnapshotStore().adopt(
       { ...snapshotFor(bundle), admin: administratorProjectionFor(bundle) },
@@ -1798,7 +1572,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
               jsonrpc: "2.0",
               id: 2,
               method: "tools/call",
-              params: { name: "search_content", arguments: args },
+              params: { name: "search.query", arguments: args },
             }),
           })
         );
@@ -1814,28 +1588,28 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
           results: Array<{ slug: string }>;
         };
       };
-      const adminAll = await call({
+      const requestedAll = await call({
         q: "xylophoneprivate",
         mode: "keyword",
         source: "playbook",
-        publishedOnly: false,
+        visibility: "all",
       });
-      expect(adminAll.visibility).toBe("all");
-      expect(adminAll.results.map((item) => item.slug)).toEqual(["private-guard"]);
-      const adminPublic = await call({
+      expect(requestedAll.visibility).toBe("public");
+      expect(requestedAll.results).toEqual([]);
+      const requestedPublic = await call({
         q: "xylophoneprivate",
         mode: "keyword",
         source: "playbook",
-        publishedOnly: true,
+        visibility: "public",
       });
-      expect(adminPublic.visibility).toBe("public");
-      expect(adminPublic.results).toEqual([]);
-      const adminDefault = await call({
+      expect(requestedPublic.visibility).toBe("public");
+      expect(requestedPublic.results).toEqual([]);
+      const requestedDefault = await call({
         q: "xylophoneprivate",
         mode: "keyword",
         source: "playbook",
       });
-      expect(adminDefault.visibility).toBe("all");
+      expect(requestedDefault.visibility).toBe("public");
     } finally {
       if (oldAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
       else process.env.ADMIN_EMAIL = oldAdminEmail;

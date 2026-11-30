@@ -92,6 +92,11 @@ describe("tools router", () => {
     const list = await caller(frontend(false)).tools.list();
 
     expect(list.map((tool) => tool.name)).toEqual([
+      "ai.ask",
+      "ai.rewrite",
+      "ai.summarize",
+      "ai.tag_suggest",
+      "ai.translate",
       "comment.create",
       "comment.list",
       "media.list",
@@ -103,6 +108,7 @@ describe("tools router", () => {
       "post.list",
       "project.get",
       "project.list",
+      "search.query",
     ]);
     const postGet = list.find((tool) => tool.name === "post.get");
     expect(postGet).toMatchObject({
