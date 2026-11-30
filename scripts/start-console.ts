@@ -211,6 +211,13 @@ const astro = await import("../console-dist/server/entry.mjs");
 await startClippingRuntime();
 await startSearchIndexRuntime();
 await startAssistantRuntime();
+const [{ initializeDB }, { getPlaybookSnapshotStore }] = await Promise.all([
+  import("../src/lib/db"),
+  import("../src/server/services/playbook-snapshot-store"),
+]);
+await initializeDB();
+// Seed the adopted version from the shipped image before any request can render Playbook.
+await getPlaybookSnapshotStore().load();
 const { startContentSyncRuntime } = await import("../src/server/services/content-sync-runtime");
 await startContentSyncRuntime();
 await startJobsRuntime();

@@ -240,14 +240,11 @@ if (phase === "coverage-status") {
   process.exit(0);
 }
 if (phase === "upgrade") {
-  const { getPlaybookSnapshotStore } = await import(
-    "../../src/server/services/playbook-snapshot-store"
-  );
-  if (getPlaybookSnapshotStore().getCurrent()?.sourceRevision.ref !== "v2.9.9")
-    throw new Error("Upgrade lost snapshot");
-  console.log(
-    JSON.stringify({ phase, mock: true, legacyVectorPreserved: true, snapshotPreserved: true })
-  );
+  // The retired runtime cache stored editions in `state.json`; the snapshot table does not
+  // exist yet at this point (migration 0019 runs below), so an edition can no longer be
+  // asserted here. Cross-restart snapshot persistence is covered by
+  // `tests/lib/playbook-snapshot-restart.test.ts`.
+  console.log(JSON.stringify({ phase, mock: true, legacyVectorPreserved: true }));
   process.exit(0);
 }
 if (phase.startsWith("local-")) {

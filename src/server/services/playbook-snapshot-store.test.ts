@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/playbook/source-snapshot";
 import type { PlaybookGitHubSnapshot } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
+import { makePublicBundle } from "../../../tests/lib/playbook-fixture";
 import { type PlaybookSnapshotCandidate, PlaybookSnapshotStore } from "./playbook-snapshot-store";
 
 const repository = "IvanLi-CN/style-playbook-skills";
@@ -237,6 +238,29 @@ afterAll(() => {
   for (const key of Object.keys(process.env)) if (!(key in environment)) delete process.env[key];
   Object.assign(process.env, environment);
   rmSync(root, { recursive: true, force: true });
+});
+
+test("load() seeds an empty store from the shipped edition image", async () => {
+  const edition = makePublicBundle();
+  const seedPath = join(root, "seed-edition.json");
+  writeFileSync(seedPath, encodeJson(edition.edition));
+
+  const store = new PlaybookSnapshotStore();
+  expect(store.getCurrent()).toBeNull();
+  const seeded = await store.load(seedPath);
+  if (!seeded) throw new Error("Seed did not produce a current version");
+
+  expect(seeded.sourceRevision.provider).toBe("seed");
+  expect(seeded.sourceRevision.ref).toBe(edition.edition.edition.source.tag);
+  expect(seeded.catalog).toEqual(edition.edition.catalog);
+  expect(seeded.search).toEqual(edition.edition.search);
+  // A later load must not replace an already adopted version.
+  const next = candidateFromSnapshot(sourceSnapshot({ commit: commitA, tree: treeA }));
+  store.adopt(next, {
+    expectedCurrent: { sourceRevision: seeded.sourceRevision, contentHash: seeded.contentHash },
+  });
+  await store.load(seedPath);
+  expect(store.getCurrent()?.sourceRevision.provider).toBe("github");
 });
 
 test("legacy rows without projection columns keep the public read contract", () => {

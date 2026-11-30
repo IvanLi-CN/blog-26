@@ -90,7 +90,6 @@ for (const phases of [
           }
           if (phase === "upgrade") {
             expect(receipt.legacyVectorPreserved).toBe(true);
-            expect(receipt.snapshotPreserved).toBe(true);
           }
           console.log(JSON.stringify(receipt));
         }
