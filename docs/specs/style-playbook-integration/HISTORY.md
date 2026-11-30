@@ -18,9 +18,9 @@
 
 ## 双可见性与补充包接收
 
-Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibility`，并由 Topic 自己的 `catalog_visibility` 决定 Topic 是否进入公共包。`related_projects` 是唯一的机器关系来源，正文前置链接不再参与 Blog 构建。上游同一 Release 发布 `playbook-public.tar.gz` 与可选的 `playbook-private-supplement.tar.gz`；Blog 接收端验证补充投影并按 source identity 暂存，公共指针同步后管理员 API 合并公共目录与补充 overlay，公共静态站和匿名接口仍只读取公共包。
+Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibility`，并由 Topic 自己的 `catalog_visibility` 决定 Topic 是否进入公共包。`related_projects` 是唯一的机器关系来源，正文前置链接不再参与 Blog 构建。上游同一 Release 发布 `playbook-public.tar.gz` 与可选的 `playbook-private-supplement.tar.gz`；静态发布构建验证补充投影并把 overlay 并入自己的 edition seed，公共静态站和匿名接口仍只读取公开包。早期 console 曾通过受保护接收端按 source identity 暂存 overlay 并在管理员 API 中合并；该接收端与运行时 overlay 已随源库读写迁移移除，管理员改为直接读取同版完整源库快照。
 
-共享正文已经是整理后的共享知识，接收端不执行 sanitizer、敏感词替换、标题改写或逐段重写；结构化边界不合法时直接拒绝或忽略不安全 overlay。该实现同时覆盖首次应用输入冻结、内容 workflow、backend dist 和管理员读取路径。
+共享正文已经是整理后的共享知识，接收端不执行 sanitizer、敏感词替换、标题改写或逐段重写；结构化边界不合法时直接拒绝或忽略不安全 overlay。静态构建仍覆盖首次应用输入冻结、backend dist 与公开读取路径；console 的管理员读取路径改由源库快照提供。
 
 以下保存初始研究基线及其设计影响。核对时间为 2026-10-02；上游源码基线为 `9156e9f68e5659927b1c5960a3f1ce783b7d7f44`。这些来源事实不代表能力已经实现；当前覆盖见 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。
 

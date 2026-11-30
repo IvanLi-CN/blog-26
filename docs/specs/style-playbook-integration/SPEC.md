@@ -53,7 +53,7 @@ Policy Skill 的公开文本文件必须能在页面内直接查看，预览区�
 
 公共页面、公共 JSON 与公共搜索只能消费经过可见性和内容检查的公开投影，必须排除目录私有项目、私有 Topic、内部字段、生成记录、管理数据及凭据。公共项目必须明确包含 `catalog_visibility: public` 与 `source_visibility: public|private`；来源私有项目在公共投影中只保留 `source: private`，不得输出私有 source URL。Topic 必须独立包含 `catalog_visibility`，权限不得从项目推导；`related_projects` 是 Blog 关系唯一真相源，正文中的旧前置链接不得参与构建。私有对象由管理员从源库读取；公开投影只包含公开对象。缺失、非法、重复或互相矛盾的结构化字段一律拒绝；不得绕过公开投影的可见性与隐私校验。共享正文按原文复制，不执行 sanitizer、敏感词替换、标题改写或逐段重写；边界校验失败时直接拒绝。公共正文必须按现有受控 Markdown renderer 展示，不得执行包内脚本或 MDX。
 
-补充包是历史静态发布链路的 overlay，只包含公共包省略的目录私有对象、关系和 `private_source_metadata`；当前源库模型下，管理员直接读取源库中的私有对象，不再依赖补充包。静态站废弃后，该接收端仅保留历史兼容。
+补充包是历史静态发布链路的 overlay，只包含公共包省略的目录私有对象、关系和 `private_source_metadata`；当前源库模型下，管理员直接读取源库中的私有对象，不再依赖补充包。它只进入静态构建的 edition seed；console 侧接收端与运行时 overlay 已移除。
 
 > 静态站已废弃；REQ-PBI-003/004/007 保留为历史产物与回滚核对，不再是当前产品门禁。
 
