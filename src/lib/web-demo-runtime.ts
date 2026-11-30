@@ -1000,7 +1000,10 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
   }
 
   if (pathname.startsWith("/memos")) {
-    return [
+    // The cross-page success notice is rendered by the console's Toast viewport,
+    // which the public artifact does not mount, so offering the preset there would
+    // advertise a state that can never appear.
+    const entries: WebDemoSceneOption[] = [
       {
         value: "memo-middle",
         label: "Memos · 中段窗口",
@@ -1027,11 +1030,6 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         description: "加载下一页时返回可恢复的模拟错误。",
       },
       {
-        value: "memo-system-share-success",
-        label: "Memos · 系统分享成功提示",
-        description: "在详情页顶部显示跨页成功提示，并自动消失。",
-      },
-      {
         value: "comments-target-unavailable",
         label: "评论 · 目标不可用",
         description: "目标不存在时隐藏评论输入并显示独立状态。",
@@ -1042,6 +1040,14 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         description: "头像 URL 失败时使用本地默认头像。",
       },
     ];
+    if (getWebDemoSurfaceBuild(app) === "console") {
+      entries.splice(entries.length - 2, 0, {
+        value: "memo-system-share-success",
+        label: "Memos · 系统分享成功提示",
+        description: "在详情页顶部显示跨页成功提示，并自动消失。",
+      });
+    }
+    return entries;
   }
 
   if (pathname.startsWith("/playbook/topics/")) {

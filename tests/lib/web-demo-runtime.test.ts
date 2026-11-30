@@ -141,11 +141,14 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
       "memo-quick-edit"
     );
-    // The destination success notice is part of this PR's behaviour, so a Memo
-    // detail page must be able to reach that state from the Inspector.
-    expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).toContain(
+    // The destination success notice is rendered by the console artifact's Toast
+    // viewport. The public artifact does not mount it, so offering the preset there
+    // would advertise a state that can never render.
+    expect(getWebDemoSceneOptions("/memos/", "public").map((option) => option.value)).not.toContain(
       "memo-system-share-success"
     );
+    // The opposite direction is asserted end to end: the console preview must offer
+    // this preset on a seeded Memo, which only `app`-aware browser state can show.
     // The surface list is what the operator navigates by, so a surface must only
     // be offered by an artifact that builds its route.
     expect(getWebDemoSurfaces("console").map(({ id }) => id)).toEqual([

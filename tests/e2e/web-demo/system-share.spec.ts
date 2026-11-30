@@ -503,17 +503,37 @@ test.describe("Console system share Web Demo", () => {
       }
     );
     await expectSharePage(page);
-    // Timed from the click, so a short artificial hold cannot pass unnoticed: the
-    // scene adds a 1.5 s fetch delay, and the old implementation added 1.15 s of
-    // hold on top of that.
-    const clickedAt = Date.now();
+    // The old implementation held this document open for 1.15 s after the response
+    // arrived. Measure that hold directly instead of the total click-to-URL time:
+    // the scene's own fetch delay and CI scheduling would otherwise dominate, and a
+    // wall-clock bound either misses the hold or flakes under parallel load.
+    // Install the probe on the confirmation document right before submitting. The
+    // removed hold kept this document open so the administrator could read a success
+    // notice here; asserting the notice never appears on `/share` is deterministic,
+    // unlike a wall-clock budget that the fetch delay and CI scheduling both move.
+    await page.evaluate(() => {
+      sessionStorage.removeItem("e2e-success-on-share");
+      const check = () => {
+        if (!window.location.pathname.startsWith("/share")) return;
+        const toast = document.querySelector('[data-testid="system-share-toast-success"]');
+        if (!toast) return;
+        sessionStorage.setItem("e2e-success-on-share", "true");
+      };
+      const tick = () => {
+        check();
+        if (!sessionStorage.getItem("e2e-success-on-share")) requestAnimationFrame(tick);
+      };
+      new MutationObserver(check).observe(document, { childList: true, subtree: true });
+      requestAnimationFrame(tick);
+    });
     await page.getByTestId("system-share-submit").click();
     await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
       waitUntil: "domcontentloaded",
       timeout: 15_000,
     });
-    const navigationMs = Date.now() - clickedAt;
-    expect(navigationMs).toBeLessThan(5_000);
+    // The success notice was never rendered on the confirmation document, so the
+    // navigation did not wait for it to be perceived.
+    expect(await page.evaluate(() => sessionStorage.getItem("e2e-success-on-share"))).toBeNull();
     // The confirmation page did not hold the navigation to display the notice.
     expect(page.url()).toMatch(/\/memos\/console-demo-created-\d+$/);
     // And the notice was delivered to that destination document.

@@ -350,7 +350,10 @@ export default function WebDemoInspector({
     const url = new URL(path, window.location.origin);
     if (scene) {
       const persona = getWebDemoScenePersona(scene);
-      const nextState = normalizeWebDemoSceneState({ ...sceneState, scene }, pathname, app);
+      // Normalise against the destination, not the page being left: the clamp
+      // rules are per-path (a clipping route rejects every non-clipping scene),
+      // so the current path would rewrite the preset being navigated to.
+      const nextState = normalizeWebDemoSceneState({ ...sceneState, scene }, path, app);
       url.searchParams.set("d_scene", nextState.scene);
       url.searchParams.set("d_persona", persona ?? environment.persona);
       url.searchParams.set("d_data", nextState.data);
