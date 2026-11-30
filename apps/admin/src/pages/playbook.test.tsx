@@ -17,6 +17,7 @@ import {
   PlaybookWorkspace,
   type PlaybookWorkspaceProps,
 } from "./playbook";
+import { PlaybookProjectRecordPanel } from "./playbook-record-panel";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
@@ -342,6 +343,84 @@ describe("PlaybookObjectPanel", () => {
     expect(getByText(/base commit-source/)).toBeTruthy();
     expect(getByLabelText("Playbook 源文件")).toBeTruthy();
     expect(getByText("assets/checklist.md")).toBeTruthy();
+  });
+});
+
+describe("PlaybookProjectRecordPanel", () => {
+  test("prefers the draft record and allows a new project draft", () => {
+    const project = detail({
+      kind: "project",
+      key: "project:alpha",
+      slug: "alpha",
+      path: "skills/style-playbook/references/projects/alpha.md",
+      source: {
+        commit: "commit-source",
+        frontmatter: { slug: "alpha" },
+        body: "# Alpha",
+        record: {
+          slug: "alpha",
+          project: "Alpha",
+          description: "old",
+          source: "https://example.com/alpha",
+          catalog_visibility: "public",
+          source_visibility: "public",
+          stack: {},
+        },
+        files: [],
+        resources: [],
+      },
+      draftFiles: [
+        {
+          path: "skills/style-playbook/references/data/projects/alpha.json",
+          size: 10,
+          sha256: "sha",
+          text: JSON.stringify({
+            slug: "alpha",
+            project: "Alpha",
+            description: "draft",
+            source: "https://example.com/alpha",
+            catalog_visibility: "private",
+            source_visibility: "public",
+            stack: { runtime: "Bun" },
+          }),
+          base64: null,
+        },
+      ],
+    });
+    const { getByLabelText, getByText } = render(
+      <PlaybookProjectRecordPanel detail={project} pending={false} onSave={() => undefined} />
+    );
+    expect((getByLabelText("项目记录简介") as HTMLInputElement).value).toBe("draft");
+    expect(getByText("项目记录")).toBeTruthy();
+  });
+
+  test("does not invent visibility for a record that omits it", () => {
+    const project = detail({
+      kind: "project",
+      key: "project:alpha",
+      slug: "alpha",
+      path: "skills/style-playbook/references/projects/alpha.md",
+      source: {
+        commit: "commit-source",
+        frontmatter: { slug: "alpha" },
+        body: "# Alpha",
+        record: null,
+        files: [],
+        resources: [],
+      },
+    });
+    const saved: Array<Record<string, unknown>> = [];
+    const { getByText, getByLabelText } = render(
+      <PlaybookProjectRecordPanel
+        detail={project}
+        pending={false}
+        onSave={(record) => saved.push(record)}
+      />
+    );
+    fireEvent.click(getByText("保存项目记录"));
+    expect(saved).toEqual([]);
+    expect(getByText("目录可见性与来源可见性必须显式选择")).toBeTruthy();
+    expect(getByLabelText("项目记录项目名")).toBeTruthy();
   });
 });
 

@@ -13,7 +13,10 @@ import { clearSearchCache } from "@/lib/ai/search-cache";
 import { db, initializeDB } from "@/lib/db";
 import { getPersonalAccessTokenPrefix, hashPersonalAccessToken } from "@/lib/personal-access-token";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
-import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
+import type {
+  PlaybookAdministratorProjection,
+  PlaybookAdminProjectionCatalog,
+} from "@/lib/playbook/projection";
 import type { PlaybookGitHubSnapshot } from "@/lib/playbook/types";
 import {
   llmSettings,
@@ -125,36 +128,57 @@ function administratorProjectionFor(
     instruction_markdown: "# 私有规则\n\nxylophoneprivate 只在管理员范围出现。\n",
     resources: [],
   };
-  return {
-    catalog: {
-      snapshot: {
-        index: {
-          ...catalog.snapshot.index,
-          topic_count: catalog.snapshot.index.topic_count + 1,
-        },
-        projects: catalog.snapshot.projects,
-        topics: [...catalog.snapshot.topics, privateTopic],
+  const adminCatalog: PlaybookAdminProjectionCatalog = {
+    snapshot: {
+      index: {
+        ...catalog.snapshot.index,
+        topic_count: catalog.snapshot.index.topic_count + 1,
       },
-      project_details: catalog.project_details,
-      topic_details: [
-        ...catalog.topic_details.map((detail) => ({
-          ...detail,
-          policy_skills: detail.policy_skills.map((policy) => ({
-            ...policy,
-            visibility: "public" as const,
-          })),
+      projects: catalog.snapshot.projects.map((project) => ({
+        ...project,
+        description: project.description ?? null,
+        created_at: project.created_at ?? null,
+        updated_at: project.updated_at ?? null,
+      })),
+      topics: [
+        ...catalog.snapshot.topics.map((topic) => ({
+          ...topic,
+          description: topic.description ?? null,
         })),
-        {
-          item: privateTopic,
-          doc_metadata: [],
-          preamble: "",
-          sections: [{ id: "scope", title: "范围", markdown: "仅管理员可见。" }],
-          policy_skills: [{ ...privatePolicy, visibility: "private" as const }],
-        },
+        privateTopic,
       ],
-      private_source_metadata: [],
-      relation_edges: [],
     },
+    project_details: catalog.project_details.map((detail) => ({
+      ...detail,
+      item: {
+        ...detail.item,
+        description: detail.item.description ?? null,
+        created_at: detail.item.created_at ?? null,
+        updated_at: detail.item.updated_at ?? null,
+      },
+    })),
+    topic_details: [
+      ...catalog.topic_details.map((detail) => ({
+        ...detail,
+        item: { ...detail.item, description: detail.item.description ?? null },
+        policy_skills: detail.policy_skills.map((policy) => ({
+          ...policy,
+          visibility: "public" as const,
+        })),
+      })),
+      {
+        item: privateTopic,
+        doc_metadata: [],
+        preamble: "",
+        sections: [{ id: "scope", title: "范围", markdown: "仅管理员可见。" }],
+        policy_skills: [{ ...privatePolicy, visibility: "private" as const }],
+      },
+    ],
+    private_source_metadata: [],
+    relation_edges: [],
+  };
+  return {
+    catalog: adminCatalog,
     search: {
       generated_at: catalog.snapshot.index.generated_at,
       documents: [

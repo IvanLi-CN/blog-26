@@ -5,6 +5,21 @@ import { Alert, Button, FieldLabel, Input, Select, Textarea } from "~/components
 
 type RecordValue = Record<string, unknown>;
 
+/** The draft record wins so the panel and its raw JSON show the same value. */
+export function effectiveProjectRecord(detail: PlaybookObjectDetail): RecordValue | null {
+  const recordFile = detail.draftFiles?.find((file) => file.path.endsWith(".json"));
+  if (recordFile?.text) {
+    try {
+      const parsed: unknown = JSON.parse(recordFile.text);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        return parsed as RecordValue;
+    } catch {
+      /* Malformed drafts are surfaced by validation; fall back to the source record. */
+    }
+  }
+  return detail.source?.record ?? null;
+}
+
 export function PlaybookProjectRecordPanel({
   detail,
   pending,
@@ -14,17 +29,21 @@ export function PlaybookProjectRecordPanel({
   pending: boolean;
   onSave?: (record: RecordValue) => void;
 }) {
-  const record = detail.source?.record ?? {};
+  const record = effectiveProjectRecord(detail) ?? {};
   const [project, setProject] = useState(typeof record.project === "string" ? record.project : "");
   const [description, setDescription] = useState(
     typeof record.description === "string" ? record.description : ""
   );
   const [source, setSource] = useState(typeof record.source === "string" ? record.source : "");
   const [catalogVisibility, setCatalogVisibility] = useState(
-    record.catalog_visibility === "private" ? "private" : "public"
+    record.catalog_visibility === "public" || record.catalog_visibility === "private"
+      ? record.catalog_visibility
+      : ""
   );
   const [sourceVisibility, setSourceVisibility] = useState(
-    record.source_visibility === "private" ? "private" : "public"
+    record.source_visibility === "public" || record.source_visibility === "private"
+      ? record.source_visibility
+      : ""
   );
   const [stack, setStack] = useState(JSON.stringify(record.stack ?? {}, null, 2));
   const insights =
@@ -48,8 +67,16 @@ export function PlaybookProjectRecordPanel({
     setProject(typeof value.project === "string" ? value.project : "");
     setDescription(typeof value.description === "string" ? value.description : "");
     setSource(typeof value.source === "string" ? value.source : "");
-    setCatalogVisibility(value.catalog_visibility === "private" ? "private" : "public");
-    setSourceVisibility(value.source_visibility === "private" ? "private" : "public");
+    setCatalogVisibility(
+      value.catalog_visibility === "public" || value.catalog_visibility === "private"
+        ? value.catalog_visibility
+        : ""
+    );
+    setSourceVisibility(
+      value.source_visibility === "public" || value.source_visibility === "private"
+        ? value.source_visibility
+        : ""
+    );
     setStack(JSON.stringify(value.stack ?? {}, null, 2));
     setTags(
       Array.isArray(nextInsights.tags)
@@ -59,7 +86,7 @@ export function PlaybookProjectRecordPanel({
     setError(null);
   }, [recordJson]);
 
-  if (detail.kind !== "project" || !detail.source?.record) return null;
+  if (detail.kind !== "project") return null;
 
   const submit = () => {
     let stackValue: unknown;
@@ -70,6 +97,10 @@ export function PlaybookProjectRecordPanel({
       return;
     }
     setError(null);
+    if (!catalogVisibility || !sourceVisibility) {
+      setError("目录可见性与来源可见性必须显式选择");
+      return;
+    }
     onSave?.({
       project,
       description,
@@ -116,9 +147,10 @@ export function PlaybookProjectRecordPanel({
           <Select
             value={catalogVisibility}
             onValueChange={(value) =>
-              setCatalogVisibility(value === "private" ? "private" : "public")
+              setCatalogVisibility(value === "public" || value === "private" ? value : "")
             }
           >
+            <option value="">未设置</option>
             <option value="public">公开</option>
             <option value="private">私有</option>
           </Select>
@@ -128,9 +160,10 @@ export function PlaybookProjectRecordPanel({
           <Select
             value={sourceVisibility}
             onValueChange={(value) =>
-              setSourceVisibility(value === "private" ? "private" : "public")
+              setSourceVisibility(value === "public" || value === "private" ? value : "")
             }
           >
+            <option value="">未设置</option>
             <option value="public">公开</option>
             <option value="private">私有</option>
           </Select>

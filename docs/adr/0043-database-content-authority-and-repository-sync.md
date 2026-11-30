@@ -37,5 +37,5 @@
 ## References
 
 - [内容库与内容仓库双向同步](../specs/content-git-sync/SPEC.md)
-- [源库读写决策](./0046-source-library-playbook-authoring.md)
+- [源库读写决策](./0047-source-library-playbook-authoring.md)
 - [术语表](../../GLOSSARY.md)

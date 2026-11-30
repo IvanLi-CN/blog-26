@@ -8,6 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { dump as dumpYaml } from "js-yaml";
 import { db, initializeDB } from "@/lib/db";
 import {
   playbookActionAudits,
@@ -45,7 +46,12 @@ interface ToolDraft {
 }
 
 interface ToolPayload {
-  objects?: Array<{ key: string; slug?: string }>;
+  objects?: Array<{
+    key: string;
+    slug?: string;
+    status?: string;
+    error?: { conflicts?: Array<{ id?: string; target?: string }> };
+  }>;
   key?: string;
   draft?: ToolDraft | null;
   draftDocumentText?: string | null;
@@ -178,6 +184,59 @@ describe("Playbook MCP tools", () => {
     expect(status.audits?.some((audit: { action: string }) => audit.action === "publish")).toBe(
       true
     );
+  });
+
+  test("accepts explicit conflict resolutions on republish", async () => {
+    const { service, source, writer } = createPlaybookActionsHarness();
+    const client = await createClient(service);
+    const call = (name: string, args: Record<string, unknown>) =>
+      runWithMcpAuth({ isAdmin: true, userId: "admin-1" }, () =>
+        client.callTool({ name, arguments: args })
+      );
+
+    const current = toolText(await call("playbook_get", { kind: "topic", slug: "delivery" }));
+    await call("playbook_update", {
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.baseHash,
+      body: "# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n本地定义。",
+    });
+    const remote = new Map(writer.files);
+    remote.set(
+      topicPath,
+      new TextEncoder().encode(
+        `---\n${dumpYaml({
+          slug: "delivery",
+          token: "可靠交付",
+          catalog_visibility: "public",
+          catalog_categories: ["工程"],
+          related_projects: ["blog-platform"],
+          routing: [{ group: "engineering", match: ["delivery"] }],
+        })}---\n\n# Topic: 可靠交付\n\n稳定发布。\n\n## Definition\n\n远端定义。"\n`
+      )
+    );
+    source.adopt(remote, "b".repeat(40), "2".repeat(40));
+
+    const conflicted = toolText(
+      await call("playbook_publish", { objects: [{ kind: "topic", slug: "delivery" }] })
+    );
+    expect(conflicted.status).toBe("conflict");
+    const conflict = conflicted.objects?.[0]?.error?.conflicts?.[0];
+    expect(conflict?.id).toBeString();
+
+    const published = toolText(
+      await call("playbook_publish", {
+        objects: [
+          {
+            kind: "topic",
+            slug: "delivery",
+            resolutions: [{ conflictId: conflict?.id, choice: "local" }],
+          },
+        ],
+      })
+    );
+    expect(published.status).toBe("published");
+    expect(bytesAt(writer.files, topicPath)).toContain("本地定义。");
   });
 
   test("reports validation failures and requires an admin caller", async () => {

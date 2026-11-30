@@ -254,7 +254,7 @@
 ## Related ADRs
 
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
-- [源库读写决策](../../adr/0046-source-library-playbook-authoring.md)
+- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
 - [数据库内容权威与内容仓库双向同步](../../adr/0043-database-content-authority-and-repository-sync.md)
 - [内容仓库同步任务的逐项进度与恢复](../../adr/0044-content-sync-task-progress-and-recovery.md)
 

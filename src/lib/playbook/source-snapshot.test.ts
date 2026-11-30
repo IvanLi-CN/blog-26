@@ -377,6 +377,24 @@ describe("playbook source snapshot", () => {
     });
   });
 
+  test("does not let a malformed generated artifact invalidate canonical content", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, {
+      ...fixtureFiles(),
+      [paths.topicReport]: "{not-json",
+    });
+    const snapshot = expectReady(await load(harness.transport));
+    expect(snapshot.topics[0]?.generatedArtifacts[0]?.metadata).toBeNull();
+  });
+
+  test("rejects a tree without canonical documents", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, {});
+    const result = await load(harness.transport);
+    expect(result.status).toBe("invalid");
+    expect(result.status === "invalid" && result.message).toContain("no canonical documents");
+  });
+
   test("rejects path escapes, invalid slugs and duplicate paths", async () => {
     const escaped = createHarness();
     escaped.addTree(treeA, {

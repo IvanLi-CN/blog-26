@@ -1,6 +1,6 @@
 # GitHub content source contract
 
-> 历史契约。动态来源已由 [源库读写 Spec](../../style-playbook-authoring/SPEC.md) 与 [ADR 0046](../../../adr/0046-source-library-playbook-authoring.md) 取代；本文件只保留旧公开导出与 Release 资产边界的追溯说明，实施以源库读写 Spec 为准。
+> 历史契约。动态来源已由 [源库读写 Spec](../../style-playbook-authoring/SPEC.md) 与 [ADR 0047](../../../adr/0047-source-library-playbook-authoring.md) 取代；本文件只保留旧公开导出与 Release 资产边界的追溯说明，实施以源库读写 Spec 为准。
 
 旧契约把 `IvanLi-CN/style-playbook-skills` 的 `public/playbook/manifest.json`、`catalog.json` 和 `search-documents.json` 定义为动态服务唯一读取入口，旧契约文本声称不使用 Release 资产，但实现曾保留 `main` 在固定路径缺失时回退到最新 Release `playbook-public.tar.gz` 的行为；该差异已在现行模型中移除。
 

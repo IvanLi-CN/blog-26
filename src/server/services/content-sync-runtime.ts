@@ -15,7 +15,11 @@ import {
   readPlaybookGitHubSourceConfig,
 } from "@/lib/playbook/github-source";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
-import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
+import {
+  type PlaybookProjection,
+  PlaybookProjectionInvalidError,
+  projectPlaybookSourceSnapshot,
+} from "@/lib/playbook/projection";
 import {
   loadPlaybookSourceSnapshot,
   type PlaybookSourceSnapshotCache,
@@ -218,9 +222,20 @@ function sourceCandidateOutcome(
   checkedAt: number
 ): PlaybookCandidateOutcome {
   if (result.status !== "ready") return result;
-  const projection = projectPlaybookSourceSnapshot(result.snapshot, {
-    generatedAt: new Date(checkedAt).toISOString(),
-  });
+  let projection: PlaybookProjection;
+  try {
+    projection = projectPlaybookSourceSnapshot(result.snapshot, {
+      generatedAt: new Date(checkedAt).toISOString(),
+    });
+  } catch (error) {
+    if (!(error instanceof PlaybookProjectionInvalidError)) throw error;
+    return {
+      status: "invalid",
+      repository: result.snapshot.sourceRevision.repository,
+      ref: result.snapshot.sourceRevision.ref,
+      message: error.message,
+    };
+  }
   return {
     status: "ready",
     candidate: {

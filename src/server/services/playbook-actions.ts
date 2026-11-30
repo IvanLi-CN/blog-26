@@ -424,6 +424,7 @@ function routingHasGroupMatch(value: unknown): boolean {
     return (
       typeof record.group === "string" && record.group.trim().length > 0 && matchValue(record.match)
     );
+  if (record.group !== undefined) return false;
   return Object.values(record).some((entry) => matchValue(entry));
 }
 
@@ -475,6 +476,16 @@ function checkBaseHash(
 ): void {
   if (actual === undefined || actual === null) return;
   if (actual !== expected) conflict(`Playbook object base changed: ${key}`);
+}
+
+function checkBaseRef(
+  input: { baseHash?: string | null; baseCommit?: string | null },
+  expected: { hash: string | null; commit: string | null },
+  key: string
+) {
+  checkBaseHash(input.baseHash, expected.hash, key);
+  if (input.baseCommit === undefined || input.baseCommit === null) return;
+  if (input.baseCommit !== expected.commit) conflict(`Playbook object base commit changed: ${key}`);
 }
 
 function validateCreateFrontmatter(
@@ -695,8 +706,11 @@ export class PlaybookActionService {
             return value === "public" || value === "private" ? value : "unknown";
           })();
       const resources: PlaybookResourceView[] = [];
-      for (const resource of object?.resources ?? [])
+      const draftResourcePaths = draft ? filesFromDraft(draft) : null;
+      for (const resource of object?.resources ?? []) {
+        if (draftResourcePaths && !draftResourcePaths.has(resource.path)) continue;
         resources.push(resourceView(resource.path, resource.relativePath, resource.file.bytes));
+      }
       if (draft && draft.operation !== "delete") {
         const files = filesFromDraft(draft);
         const prefix = `${paths.directory}assets/`;
@@ -890,7 +904,14 @@ export class PlaybookActionService {
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
         if (draft?.operation === "delete")
           invalid(`Playbook object is marked for deletion: ${input.kind}:${input.slug}`);
-        checkBaseHash(input.baseHash, draft?.baseHash ?? object?.sourceHash ?? null, input.kind);
+        checkBaseRef(
+          input,
+          {
+            hash: draft?.baseHash ?? object?.sourceHash ?? null,
+            commit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
+          },
+          `${input.kind}:${input.slug}`
+        );
         const effectiveSlug = draft ? effectiveDraftSlug(draft) : input.slug;
         const paths = playbookObjectPaths(input.kind, effectiveSlug);
         const files = draft
@@ -943,6 +964,9 @@ export class PlaybookActionService {
         }
         if (input.kind === "project" && (input.record || input.frontmatter)) {
           if (!paths.record) invalid("Playbook project record path is missing");
+          for (const field of ["snapshot_doc", "fingerprint_doc"])
+            if (input.record && Object.hasOwn(input.record, field))
+              invalid(`Playbook ${field} is system-maintained: ${effectiveSlug}`);
           const record = { ...readJsonFile(files, paths.record), ...(input.record ?? {}) };
           if (input.frontmatter?.catalog_visibility !== undefined)
             record.catalog_visibility = input.frontmatter.catalog_visibility;
@@ -986,7 +1010,14 @@ export class PlaybookActionService {
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
-        checkBaseHash(input.baseHash, draft?.baseHash ?? object?.sourceHash ?? null, input.kind);
+        checkBaseRef(
+          input,
+          {
+            hash: draft?.baseHash ?? object?.sourceHash ?? null,
+            commit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
+          },
+          `${input.kind}:${input.slug}`
+        );
         if (draft?.operation === "create") {
           this.store.deleteDraft(draft.key);
           return {
@@ -1045,7 +1076,14 @@ export class PlaybookActionService {
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
         if (draft?.operation === "delete")
           invalid(`Playbook object is marked for deletion: ${input.kind}:${input.slug}`);
-        checkBaseHash(input.baseHash, draft?.baseHash ?? object?.sourceHash ?? null, input.kind);
+        checkBaseRef(
+          input,
+          {
+            hash: draft?.baseHash ?? object?.sourceHash ?? null,
+            commit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
+          },
+          `${input.kind}:${input.slug}`
+        );
         if (sourceObject(snapshot, input.kind, input.toSlug))
           invalid(`Playbook object already exists: ${input.kind}:${input.toSlug}`);
         const oldSlug = draft ? effectiveDraftSlug(draft) : input.slug;
@@ -1182,7 +1220,14 @@ export class PlaybookActionService {
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
         if (input.kind === "project")
           invalid(`Playbook project resources are not supported: ${input.slug}`);
-        checkBaseHash(input.baseHash, draft?.baseHash ?? object?.sourceHash ?? null, input.kind);
+        checkBaseRef(
+          input,
+          {
+            hash: draft?.baseHash ?? object?.sourceHash ?? null,
+            commit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
+          },
+          `${input.kind}:${input.slug}`
+        );
         if (draft?.operation === "delete")
           invalid(`Playbook object is marked for deletion: ${input.kind}:${input.slug}`);
         const effectiveSlug = draft ? effectiveDraftSlug(draft) : input.slug;
@@ -1231,7 +1276,14 @@ export class PlaybookActionService {
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
-        checkBaseHash(input.baseHash, draft?.baseHash ?? object?.sourceHash ?? null, input.kind);
+        checkBaseRef(
+          input,
+          {
+            hash: draft?.baseHash ?? object?.sourceHash ?? null,
+            commit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
+          },
+          `${input.kind}:${input.slug}`
+        );
         if (draft?.operation === "delete")
           invalid(`Playbook object is marked for deletion: ${input.kind}:${input.slug}`);
         const effectiveSlug = draft ? effectiveDraftSlug(draft) : input.slug;
@@ -2063,11 +2115,14 @@ export class PlaybookActionService {
     const effectiveSlug = draft ? effectiveDraftSlug(draft) : slug;
     const paths = playbookObjectPaths(kind, effectiveSlug);
     const resources = new Map<string, PlaybookResourceView>();
-    for (const resource of object?.resources ?? [])
+    const draftFiles = draft ? filesFromDraft(draft) : null;
+    for (const resource of object?.resources ?? []) {
+      if (draftFiles && !draftFiles.has(resource.path)) continue;
       resources.set(
         resource.relativePath,
         resourceView(resource.path, resource.relativePath, resource.file.bytes)
       );
+    }
     if (draft) {
       const prefix = `${paths.directory}assets/`;
       for (const [path, bytes] of filesFromDraft(draft)) {

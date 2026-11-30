@@ -72,7 +72,7 @@
 
 ### REQ-PBA-001 — 源库是动态读取的唯一来源
 
-- Console 的 Playbook 读取 MUST 以配置源库在单一来源修订上的 canonical 文件为准；MUST NOT 在运行时读取 `public/playbook/catalog.json` 或 `search-documents.json`。
+- Console 的 Playbook 读取 MUST 以配置源库在单一来源修订上的 canonical 文件为准；默认 `source` 模式 MUST NOT 在运行时读取 `public/playbook/catalog.json` 或 `search-documents.json`。迁移期 `STYLE_PLAYBOOK_SOURCE_MODE=legacy` 例外只保留读取固定公开导出的既有路径，见 `REQ-PBA-017`；两种模式 MUST NOT 同时作为长期内容来源。
 - 源库读取 MUST 限定在固定前缀：`skills/style-playbook/references/topics/`、`skills/style-playbook/references/projects/`、`skills/style-playbook/references/data/projects/`、`skills/policies/`；对象级生成物按下一段规则读取。MUST NOT 扫描仓库根目录或任意路径。
 - `skills/style-playbook/references/data/topics/<slug>.json` 与 `skills/style-playbook/references/data/fingerprints/<slug>.json` MUST 只按对象身份从同一 commit 的 tree 解析，用于 delete/move 与 stale 检查，不进入源库快照、公开投影或内容版本身份。
 - 源库读取 MUST 使用 GitHub API（解析 ref、递归 tree、按 blob 读取）；MUST NOT 依赖工作树 clone、`git` 可执行文件或静态站产物。
@@ -99,7 +99,7 @@
 
 ### REQ-PBA-004 — 版本采用与恢复
 
-- 数据库 MUST 保留 `current` 与 `previous` 两份完整 Playbook 版本；Playbook 版本 MUST 包含完整源库快照、派生公开投影和搜索投影，并附带源库身份与公开投影身份。公开阅读、公共搜索和公开 RAG 只使用公开投影；管理员查询可使用同版完整源库快照。
+- 数据库 MUST 保留 `current` 与 `previous` 两份完整 Playbook 版本；Playbook 版本 MUST 包含完整源库快照、派生公开投影、派生管理员投影和搜索投影，并附带源库身份与公开投影身份。公开阅读、公共搜索和公开 RAG 只使用公开投影；管理员查询、管理员搜索与管理员 RAG 使用同版管理员投影，需要原文时读取同版完整源库快照。管理员投影是完整快照的确定性派生读模型，包含公开与私有对象、完整关系与 tags，但不进入版本身份。
 - 候选通过读取、解析、可见性、隐私和 schema 校验后 MUST 在一个原子点切换内容与词法搜索投影。
 - 源库读取失败、解析失败、候选无效或公开边界不满足时 MUST 保留 current；MUST NOT 回退到公开导出，MUST NOT 以空目录或空搜索冒充成功。
 - 生产运行时 MUST NOT 使用公开导出或镜像 seed 作为回退。首次启动没有 current 时 MUST 等待源库读取成功；源库不可用时 Playbook 报告不可用，但 MUST NOT 阻止 console 其他功能启动。
@@ -190,7 +190,7 @@
 - MCP MUST 复用管理端认证与管理员 scope；MUST NOT 提供独立的写入路径或绕过校验。
 - 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseCommit`、结构化字段和 `source` 原文；`playbook_publish` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。资源操作 MUST 使用对象身份与相对路径。
 - 工具输出 MUST 包含批次 ID、每个对象身份、状态、base、commit、hash 和可操作错误；冲突与校验失败 MUST 可区分。
-- MCP 实现 MAY 晚于管理端；其契约在本 SPEC 锁定，后续实现不得改变语义。
+- `playbook_publish` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能在重发时显式裁决三方合并冲突；未提供裁决的冲突 MUST 保持批次冲突并保留草稿。
 
 ### REQ-PBA-015 — 审计与任务状态
 
@@ -205,7 +205,7 @@
 
 - 公共搜索与 RAG MUST 使用当前已采用 Playbook 版本的公开投影；管理员搜索 MUST 默认使用同版完整源库快照，并支持 `visibility=all|public`；MUST NOT 混用不同源库修订或不同公开投影的内容。
 - 搜索文档 MUST 覆盖 Topic、项目实践、Policy 指令和公开资源正文；资源命中 MUST 归入所属对象并带有有效文件定位。
-- 搜索索引 MUST 为每个对象记录可见性；公开搜索只返回公开投影，管理员 `visibility=all` 可返回同一版本的私有对象，`visibility=public` 用于模拟非管理员。
+- 搜索索引 MUST 为每个对象记录可见性；公开搜索只返回公开投影，管理员 `visibility=all` 可返回同一版本的私有对象，`visibility=public` 用于模拟非管理员。私有对象没有公开路由，其结果定位 MUST 指向管理员工作区，而不是会 404 的公开 URL。
 - 新版本采用后 MUST 触发相应 RAG 更新；公开投影未变化时公共 RAG 可以复用，管理员索引仍需更新；RAG 失败或未完成 MUST NOT 阻止内容采用与关键词搜索。
 - RAG 索引 MUST 标记对象可见性；公共检索只读公开投影，管理员 `visibility=all` 可读同版完整源库快照。
 - 旧搜索 URL 携带的版本字段 MUST 继续兼容接收并忽略，实际版本由当前版本决定。
@@ -213,7 +213,7 @@
 ### REQ-PBA-017 — 迁移与退役
 
 - 现有 catalog 内容 MUST 在新 Playbook 版本首次采用前保持可读；首次采用后旧版本 MUST 作为 previous 保留。
-- 切换后动态运行时 MUST NOT 再读取公开导出；动态读取代码路径 MUST 在迁移完成后删除，而不是长期双读；静态站构建路径可以继续使用公开导出。
+- `source` 模式 MUST NOT 再读取公开导出；`legacy` 只作为一次性迁移开关，切换完成后其运行时读取路径 MUST 被删除，而不是长期双读；静态站构建路径可以继续使用公开导出。
 - 允许一次临时 feature flag 控制切换；flag MUST NOT 成为长期双来源配置。
 - 静态站废弃但仍随产品发布构建，MUST NOT 阻塞本主题；公开导出只作为静态站历史输入，静态发布契约可以独立保留或移除。
 - 迁移 MUST 记录来源修订、源库快照 hash、公开投影 hash、采用时间和任务 ID。
@@ -229,7 +229,7 @@
 ### REQ-PBA-019 — 管理端工作区
 
 - 管理端 MUST 提供统一的 `/admin/playbook` 工作区：对象树（Topic / 项目 / Policy）、源文件编辑器、元数据与资源面板、diff/冲突面板、草稿与发布状态。
-- 现有只读 `browse` 能力 MUST 并入该工作区，MUST NOT 维护第二套独立只读页面。
+- 旧只读 `browse` API 与页面 MUST 已并入该工作区并移除，MUST NOT 维护第二套独立只读入口；`/api/admin/playbook` 仅保留 `objects`、`publish`、`status` 与历史 `supplement` 接收端。
 - 对象树 MUST 同时展示公开与私有对象，并明确标记可见范围；公开预览 MUST 使用当前已采用版本的公开投影，管理员私有预览可使用同版完整快照，草稿预览只对管理员可见。
 - 编辑器 MUST 以源文件文本为主视图；结构化表单 MUST 只修改对应字段，不得隐式重写未修改区域。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、冲突、失败和 `upstream-failed` 状态 MUST 可操作，并链接到对应批次、commit、base 和对象身份。
@@ -240,7 +240,7 @@
 
 - Method: 在固定上游 commit 上读取四个前缀及对象级生成物，核对 tree 枚举、blob 读取、缓存复用和路径边界；检查运行时不发起 catalog/search 请求。
 - covers: `REQ-PBA-001`
-- Pass condition: canonical 源库快照完整且不混合 commit；对象级生成物只在 delete/move/stale 检查中读取，不进入快照与公开投影；运行时无公开导出读取；越界路径被拒绝。
+- Pass condition: canonical 源库快照完整且不混合 commit；对象级生成物只在 delete/move/stale 检查中读取，不进入快照与公开投影；`source` 模式无公开导出读取，`legacy` 仅经显式开关保留既有导出路径；越界路径被拒绝。
 
 ### VER-PBA-002
 
@@ -330,7 +330,7 @@
 
 - Method: 在公开/私有对象和资源上以 `visibility=all|public` 执行搜索与 RAG，切换 Playbook 版本后检查绑定。
 - covers: `REQ-PBA-016`
-- Pass condition: 非管理员强制公开；管理员默认 all 且可用 public 模拟；搜索与 RAG 绑定同一版本；公共结果不泄漏私有对象。
+- Pass condition: 非管理员强制公开；管理员默认 all 且可用 public 模拟；搜索与 RAG 绑定同一版本；公共结果不泄漏私有对象；私有命中给出管理员工作区定位而非公开路由。
 
 ### VER-PBA-017
 
@@ -349,3 +349,15 @@
 - Method: 在 1280、393 和 320px、明暗主题下检查统一工作区的对象树、编辑、元数据、资源、diff、冲突、单/多对象发布批次与状态；核对公开预览与草稿可见性。
 - covers: `REQ-PBA-019`
 - Pass condition: 所有对象可定位和编辑；私有/公开范围清晰；草稿不进入公开预览；批次可组织且状态可操作；无横向溢出。
+
+## Related ADRs
+
+- [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
+- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
+
+## References
+
+- [实现状态](./IMPLEMENTATION.md)
+- [主题历史](./HISTORY.md)
+- [Style Playbook 集成](../style-playbook-integration/SPEC.md)
+- [内容仓库同步](../content-git-sync/SPEC.md)

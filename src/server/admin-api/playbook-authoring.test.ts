@@ -421,6 +421,27 @@ describe("admin Playbook authoring API", () => {
     expect((await readBody(emptyPublish as Response)).status).toBe("invalid");
   });
 
+  test("rejects malformed JSON bodies instead of treating them as empty updates", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const malformed = (method: string, pathname: string) =>
+      handlePlaybookAuthoringRequest(
+        new Request(`http://localhost/api/admin${pathname}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: "{not json",
+        }),
+        pathname,
+        actor,
+        { service }
+      );
+
+    const patch = await malformed("PATCH", "/playbook/objects/topic/delivery");
+    expect(patch?.status).toBe(400);
+
+    const publish = await malformed("POST", "/playbook/publish");
+    expect(publish?.status).toBe(400);
+  });
+
   test("keeps public and private previews on their own projections", async () => {
     const { service, actor } = createPlaybookActionsHarness();
 

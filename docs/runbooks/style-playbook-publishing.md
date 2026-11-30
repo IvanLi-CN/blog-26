@@ -16,7 +16,7 @@ Existing public-export current versions remain readable until the first source a
 
 ## Sync, publish and retry
 
-Checks run at startup, every 300 seconds by default, and on administrator request. A source revision is the resolved commit; the projection identity is the hash of the generated public projection. A same-projection commit updates provenance without rebuilding content; a changed projection requires full validation and an atomic switch of content and lexical search, followed by asynchronous RAG preparation.
+Checks run at startup, every 300 seconds by default, and on administrator request. A source revision is the resolved commit; the projection identity is the hash of the generated public projection. A same-projection commit updates provenance only; a changed projection requires full validation and an atomic switch of content and lexical search, followed by asynchronous RAG preparation. A private-only source-snapshot change advances the Playbook version and the administrator index while the public projection hash and public caches stay unchanged; a changed public projection rebuilds the administrator index from the same adopted source snapshot.
 
 Drafts are administrator-only. Publishing validates the source snapshot, then commits the selected batch of one or more objects and their resources directly to `STYLE_PLAYBOOK_GITHUB_REF` through the Git Data API; no PR is created. Every object in the batch shares one commit and one batch ID; any validation or baseline failure rejects the whole batch. `move` updates all referenced files for one object in that commit. Ref updates use `force:false`; a moved ref returns a conflict and preserves the drafts. Source read or validation failure preserves current.
 
@@ -36,7 +36,7 @@ For an offline fixture build, run `bun tests/lib/playbook-fixture.ts`, set `PLAY
 
 ## Content and RAG recovery
 
-After applying forward migration 0015, console reconstructs current/previous versions and durable unfinished jobs before starting polling. Content adoption does not wait for embedding, and startup repair uses only adopted public versions and current public blog content. Do not delete old vector rows or infer orphan ownership from slugs. Earlier sync counts and adoption timestamps are unknown unless an atomic task checkpoint exists.
+After applying forward migration 0019 and 0041–0043, console reconstructs current/previous Playbook versions and durable unfinished jobs before starting polling; migration 0015 only adds the content-task and RAG coverage tables. Content adoption does not wait for embedding, and startup repair uses only adopted public versions and current public blog content. Do not delete old vector rows or infer orphan ownership from slugs. Earlier sync counts and adoption timestamps are unknown unless an atomic task checkpoint exists.
 
 The admin status endpoint separates collection totals from public RAG content/chunk coverage. For retained production vectors without configuration provenance, expect outdated targets; an empty Playbook projection still has an expected unindexed total. This code upgrade does not prove production data has been repaired. Read the actual status first, then explicitly authorize a production `repair` task for blog, Playbook or both. Repair preserves valid chunks and old compatible storage, returns durable task IDs and can be cancelled per task. A rebuild is a separate explicit operation covering every selected target.
 

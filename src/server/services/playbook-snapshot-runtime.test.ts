@@ -649,11 +649,11 @@ test("public search and reading use the public projection while admin search use
   ).toBe(false);
   const admin = administratorSearchEdition(current);
   if (!admin) throw new Error("Administrator projection was not stored");
-  expect(
-    searchPlaybookCandidates(admin, "secret research", { limit: 10 }).some(
-      (candidate) => candidate.slug === "secret-lab"
-    )
-  ).toBe(true);
+  const privateCandidate = searchPlaybookCandidates(admin, "secret research", {
+    limit: 10,
+  }).find((candidate) => candidate.slug === "secret-lab");
+  expect(privateCandidate?.visibility).toBe("private");
+  expect(privateCandidate?.href).toBe("/admin/playbook?key=project:secret-lab");
 
   const response = handlePlaybookRequest(
     new Request("http://localhost/playbook/search-index"),

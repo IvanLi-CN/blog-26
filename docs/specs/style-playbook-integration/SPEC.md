@@ -27,10 +27,11 @@
 | `/playbook/policies/<slug>/` | Policy Skill 指令、公开资源与安装指南 |
 | `/search` | 文章、Memo 和 Playbook 的统一搜索入口 |
 | `/admin/content-sync` | 管理员查看本地内容与 Playbook 的采用状态、进度、数量及同步记录 |
-| `/api/admin/playbook` | 管理员按项目、Topic 或搜索读取当前 Playbook 版本的公开与私有对象 |
+| `/api/admin/playbook/objects` | 管理员读取当前 Playbook 版本的公开与私有对象、草稿、资源与发布状态 |
+| `/api/admin/playbook/{publish,status}` | 管理员批次发布与对象/批次状态查询 |
 | `/api/admin/playbook/supplement` | 仅用于既有静态发布链路的受保护补充包接收；不属于当前源库读取路径 |
 
-动态公共面只消费 [源库读写主题](../style-playbook-authoring/SPEC.md) 生成的公开投影；管理员读模型使用同版完整源库快照。本主题不定义源库读取、公开导出或写回。`/api/admin/playbook/supplement` 仅保留为历史静态发布链路入口，不参与当前源库读取。
+动态公共面只消费 [源库读写主题](../style-playbook-authoring/SPEC.md) 生成的公开投影；管理员读模型使用同版完整源库快照，并统一通过 `/api/admin/playbook/objects`、`/api/admin/playbook/publish` 与 `/api/admin/playbook/status` 访问，不再提供合并运行时缓存的旧 `/api/admin/playbook` 浏览入口。本主题不定义源库读取、公开导出或写回。`/api/admin/playbook/supplement` 仅保留为历史静态发布链路入口，不参与当前源库读取。
 
 ```mermaid
 flowchart LR
@@ -327,7 +328,7 @@ Playbook 的自动与手动尝试必须进入同一可持久读取的来源历�
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
 - [GitHub 动态来源与数据库 Playbook 快照（历史）](../../adr/0030-github-source-and-database-playbook-snapshots.md)
 - [静态 Playbook 页面负载与发布体积](../../adr/0041-bounded-static-playbook-payloads.md)
-- [源库读写决策](../../adr/0046-source-library-playbook-authoring.md)
+- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
 - [源库读写 Spec](../style-playbook-authoring/SPEC.md)
 
 ## References

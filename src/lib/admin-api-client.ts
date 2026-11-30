@@ -43,11 +43,6 @@ import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
 import type { LlmModelOption, LlmModelSource } from "./llm-models";
 import type { PlaybookObjectKind } from "./playbook/authoring";
-import type {
-  PlaybookAdminCatalog,
-  PlaybookEditionIdentity,
-  PlaybookSearchDocument,
-} from "./playbook/types";
 import type { PublicMediaCollection } from "./public-media";
 import type {
   AdminSearchSettings,
@@ -135,22 +130,6 @@ export type {
   ProjectStatusOverviewResponse,
   ProjectStatusTriggerResponse,
 };
-
-export interface AdminPlaybookBrowseResponse {
-  source: PlaybookEditionIdentity["source"];
-  edition: string;
-  supplementAvailable: boolean;
-  catalog: {
-    index: PlaybookAdminCatalog["snapshot"]["index"];
-    projects: PlaybookAdminCatalog["snapshot"]["projects"];
-    topics: PlaybookAdminCatalog["snapshot"]["topics"];
-    private_source_metadata: PlaybookAdminCatalog["private_source_metadata"];
-    relation_edges: PlaybookAdminCatalog["relation_edges"];
-  };
-  project?: PlaybookAdminCatalog["project_details"][number];
-  topic?: PlaybookAdminCatalog["topic_details"][number];
-  results: Array<{ document: PlaybookSearchDocument; score: number }>;
-}
 
 export interface AdminApiErrorShape {
   error?: {
@@ -985,14 +964,6 @@ export const adminApi = {
       body: JSON.stringify(input),
     }),
   session: () => adminRequest<AdminSession>("/api/admin/session"),
-  getPlaybook: (
-    params: {
-      q?: string;
-      kind?: "all" | "project" | "topic" | "search";
-      slug?: string;
-      limit?: number;
-    } = {}
-  ) => adminRequest<AdminPlaybookBrowseResponse>(`/api/admin/playbook${buildSearch(params)}`),
   listPlaybookObjects: (params: { kind?: PlaybookObjectKind } = {}) =>
     adminRequest<{ objects: PlaybookObjectSummary[] }>(
       `/api/admin/playbook/objects${buildSearch(params)}`

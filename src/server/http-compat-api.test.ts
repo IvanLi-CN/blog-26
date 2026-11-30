@@ -613,47 +613,6 @@ describe("HTTP compatibility APIs", () => {
     expect(invalidDate.status).toBe(400);
   });
 
-  it("exposes the merged playbook only to administrators", async () => {
-    const publicBundle = makePublicBundle();
-    const supplementBundle = makeSupplementBundle();
-    const supplement = {
-      manifest: supplementBundle.manifest,
-      catalog: JSON.parse(supplementBundle.files[0].content),
-      search: JSON.parse(supplementBundle.files[1].content),
-    };
-    fs.mkdirSync(PLAYBOOK_TEST_PATH, { recursive: true });
-    const publicSeedPath = path.join(PLAYBOOK_TEST_PATH, "public.json");
-    const supplementSeedPath = path.join(PLAYBOOK_TEST_PATH, "supplement.json");
-    fs.writeFileSync(publicSeedPath, JSON.stringify(publicBundle.edition));
-    fs.writeFileSync(supplementSeedPath, JSON.stringify(supplement));
-    process.env.PLAYBOOK_SEED_PATH = publicSeedPath;
-    process.env.PLAYBOOK_SUPPLEMENT_SEED_PATH = supplementSeedPath;
-
-    const anonymous = await handleAdminApiRequest(buildRequest("/api/admin/playbook"), "/playbook");
-    expect(anonymous.status).toBe(401);
-    const member = await handleAdminApiRequest(
-      buildRequest("/api/admin/playbook", {}, USER_EMAIL),
-      "/playbook"
-    );
-    expect(member.status).toBe(403);
-
-    const response = await handleAdminApiRequest(
-      buildRequest("/api/admin/playbook?kind=search&q=私有&limit=10", {}, ADMIN_EMAIL),
-      "/playbook"
-    );
-    expect(response.status).toBe(200);
-    const payload = await readJson(response);
-    expect(payload.supplementAvailable).toBe(true);
-    expect(payload.catalog.private_source_metadata).toEqual([
-      expect.objectContaining({ project_slug: "private-project" }),
-    ]);
-    expect(payload.results).toEqual([
-      expect.objectContaining({
-        document: expect.objectContaining({ id: "page:topic:private-topic" }),
-      }),
-    ]);
-  });
-
   it("accepts a source-bound supplement through the protected receiver and persists it", async () => {
     const publicBundle = makePublicBundle();
     const nextBundle = makePublicBundle("v3.1.0", "101");

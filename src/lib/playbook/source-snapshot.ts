@@ -540,6 +540,7 @@ async function readSourceSnapshot(input: {
   if (tree.truncated) invalid("GitHub Playbook source tree is truncated");
 
   const slots = classifyTree(tree.entries);
+  if (slots.documents.length === 0) invalid("Playbook source tree contains no canonical documents");
   const blobEntries = new Map<string, PlaybookSourceTreeEntry>();
   for (const entry of tree.entries) if (entry.type === "blob") blobEntries.set(entry.path, entry);
   const blobShaFor = (path: string) => {
@@ -751,6 +752,12 @@ async function readGeneratedArtifact(
     kind: artifact.kind,
     path: artifact.path,
     file,
-    metadata: readTextValue(file, "Playbook source generated artifact"),
+    metadata: (() => {
+      try {
+        return readTextValue(file, "Playbook source generated artifact");
+      } catch {
+        return null;
+      }
+    })(),
   };
 }

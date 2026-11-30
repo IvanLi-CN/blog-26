@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a5f9e9ec-8001-434b-ac28-4b6b781276d7",
-  "prevId": "b17b4f1f-8db1-4a55-8857-721dd5bc7be9",
+  "id": "b17b4f1f-8db1-4a55-8857-721dd5bc7be9",
+  "prevId": "7c3e5d9b-f43b-4237-aa00-67c1a094edf4",
   "tables": {
     "admin_github_binding_events": {
       "name": "admin_github_binding_events",
@@ -3179,13 +3179,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "base_files": {
-          "name": "base_files",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "pushed_hash": {
           "name": "pushed_hash",
           "type": "text",
@@ -3879,7 +3872,13 @@
           "default": "''"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "posts_type_slug_unique": {
+          "name": "posts_type_slug_unique",
+          "columns": ["type", "slug"],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

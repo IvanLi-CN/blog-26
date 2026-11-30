@@ -46,7 +46,7 @@ import {
   Textarea,
 } from "~/components/ui";
 import { formatDateTime, getErrorMessage, PageHeader } from "~/pages/helpers";
-import { PlaybookProjectRecordPanel } from "./playbook-record-panel";
+import { effectiveProjectRecord, PlaybookProjectRecordPanel } from "./playbook-record-panel";
 
 const KIND_ORDER: PlaybookObjectKind[] = ["topic", "project", "policy"];
 
@@ -603,10 +603,10 @@ export function PlaybookObjectPanel({
           </Button>
         </div>
         <PlaybookProjectRecordPanel detail={detail} pending={pending} onSave={onSaveRecord} />
-        {detail.source?.record ? (
+        {effectiveProjectRecord(detail) ? (
           <Disclosure summary="项目记录 JSON">
             <pre className="max-h-64 overflow-auto rounded-2xl bg-muted/46 p-3 text-xs">
-              {JSON.stringify(detail.source.record, null, 2)}
+              {JSON.stringify(effectiveProjectRecord(detail), null, 2)}
             </pre>
           </Disclosure>
         ) : null}
@@ -615,12 +615,14 @@ export function PlaybookObjectPanel({
             {JSON.stringify(detail.source?.frontmatter ?? {}, null, 2)}
           </pre>
         </Disclosure>
-        <PlaybookResourcesPanel
-          resources={detail.source?.resources ?? []}
-          pending={pending}
-          onWrite={onWriteResource}
-          onDelete={onDeleteResource}
-        />
+        {detail.kind !== "project" ? (
+          <PlaybookResourcesPanel
+            resources={detail.source?.resources ?? []}
+            pending={pending}
+            onWrite={onWriteResource}
+            onDelete={onDeleteResource}
+          />
+        ) : null}
         <ConfirmDialog
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
@@ -1128,7 +1130,9 @@ function parseSelectedKey(key: string | null): { kind: PlaybookObjectKind; slug:
 
 export function PlaybookPage() {
   const queryClient = useQueryClient();
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("key")
+  );
   const [checkedKeys, setCheckedKeys] = useState<string[]>([]);
   const [documentText, setDocumentText] = useState("");
   const [previewMode, setPreviewMode] = useState<PlaybookPreviewMode>("public");
@@ -1146,8 +1150,14 @@ export function PlaybookPage() {
   const selection = parseSelectedKey(selected?.key ?? null);
 
   useEffect(() => {
+    if (!objectsQuery.isSuccess) return;
     if (selectedKey && !objects.some((object) => object.key === selectedKey)) setSelectedKey(null);
-  }, [objects, selectedKey]);
+  }, [objects, objectsQuery.isSuccess, selectedKey]);
+
+  useEffect(() => {
+    const available = new Set(objects.filter((object) => object.draft).map((object) => object.key));
+    setCheckedKeys((current) => current.filter((key) => available.has(key)));
+  }, [objects]);
 
   const detailQuery = useQuery({
     queryKey: ["playbook-authoring", "object", selection?.kind, selection?.slug],
@@ -1197,10 +1207,15 @@ export function PlaybookPage() {
     mutationFn: async () => {
       if (!selection) return null;
       const parsed = parsePlaybookDocument(documentText);
+      const frontmatter = { ...parsed.frontmatter };
+      if (selection.kind === "project") {
+        delete frontmatter.catalog_visibility;
+        delete frontmatter.source_visibility;
+      }
       return adminApi.updatePlaybookObject(selection.kind, selection.slug, {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
-        frontmatter: parsed.frontmatter,
+        frontmatter,
         body: parsed.body,
       });
     },
@@ -1266,16 +1281,20 @@ export function PlaybookPage() {
   const publish = () =>
     void run(async () => {
       const entries = checkedKeys
-        .map((key) => parseSelectedKey(key))
-        .filter((entry): entry is { kind: PlaybookObjectKind; slug: string } => entry !== null);
+        .map((key) => {
+          const parsed = parseSelectedKey(key);
+          return parsed ? { key, ...parsed } : null;
+        })
+        .filter(
+          (entry): entry is { key: string; kind: PlaybookObjectKind; slug: string } =>
+            entry !== null
+        );
       if (entries.length === 0) return;
       const result = await adminApi.publishPlaybook({
         objects: entries.map((entry) => ({
           ...entry,
           resolutions: (
-            publishResult?.objects.find(
-              (item) => item.kind === entry.kind && item.slug === entry.slug
-            )?.error?.conflicts ?? []
+            publishResult?.objects.find((item) => item.key === entry.key)?.error?.conflicts ?? []
           ).map((conflict) => ({
             conflictId: conflict.id,
             choice: resolutions[conflict.id] ?? "local",

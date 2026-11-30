@@ -3061,7 +3061,13 @@
           "default": "''"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "posts_type_slug_unique": {
+          "name": "posts_type_slug_unique",
+          "columns": ["type", "slug"],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

@@ -46,15 +46,22 @@ function parseKind(value: string | undefined): PlaybookObjectKind | null {
   return isPlaybookObjectKind(value) ? value : null;
 }
 
-async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
+async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
   try {
     const parsed: unknown = await request.json();
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
-      : {};
+      : null;
   } catch {
-    return {};
+    return null;
   }
+}
+
+function invalidJsonResponse(resHeaders?: Headers) {
+  return errorResponse(
+    { code: "validation", message: "Request body must be a JSON object" },
+    resHeaders
+  );
 }
 
 function optionalRecord(value: unknown): Record<string, unknown> | undefined {
@@ -146,6 +153,7 @@ export async function handlePlaybookAuthoringRequest(
     }
     if (request.method === "POST") {
       const body = await readJsonBody(request);
+      if (!body) return invalidJsonResponse(resHeaders);
       const kind = parseKind(textFrom(body.kind));
       if (!kind)
         return errorResponse({ code: "validation", message: "Unknown Playbook object kind" });
@@ -168,6 +176,7 @@ export async function handlePlaybookAuthoringRequest(
   if (pathname === "/playbook/publish") {
     if (request.method !== "POST") return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405);
     const body = await readJsonBody(request);
+    if (!body) return invalidJsonResponse(resHeaders);
     const entries = Array.isArray(body.objects) ? body.objects : [];
     const objects = entries.map((entry) => {
       const record = optionalRecord(entry) ?? {};
@@ -206,6 +215,7 @@ export async function handlePlaybookAuthoringRequest(
   const slug = decodeURIComponent(match[2] ?? "");
   const section = match[3] ?? "";
   const body = request.method === "GET" ? {} : await readJsonBody(request);
+  if (!body) return invalidJsonResponse(resHeaders);
 
   if (!section) {
     if (request.method === "GET")

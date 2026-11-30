@@ -444,6 +444,21 @@ describe("playbook action service", () => {
     expect(status.drafts).toEqual([]);
   });
 
+  test("rejects a stale caller base commit", async () => {
+    const { service } = createHarness();
+    const result = await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseCommit: "deadbeef",
+      body: "# Changed\n",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("base-conflict");
+    expect((await service.status()).drafts).toEqual([]);
+  });
+
   test("rejects duplicate identity, invalid resource paths and dangling relations before commit", async () => {
     const { service, writer } = createHarness();
     const duplicate = await service.create({
@@ -578,6 +593,23 @@ describe("playbook action service", () => {
       path: "assets/verify.sh",
     });
     expect(deleted.ok).toBe(true);
+    const afterDelete = await service.listResources({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+    });
+    expect(afterDelete.ok).toBe(true);
+    if (!afterDelete.ok) return;
+    expect(afterDelete.value.resources.map((entry) => entry.relativePath)).toEqual([
+      "assets/notes.md",
+    ]);
+    const staleRead = await service.readResource({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      path: "assets/verify.sh",
+    });
+    expect(staleRead.ok).toBe(false);
 
     const publish = await service.publish({
       actor,
