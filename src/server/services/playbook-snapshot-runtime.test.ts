@@ -371,6 +371,9 @@ test("recovery pins the persisted candidate source revision", async () => {
   const store = new PlaybookSnapshotStore();
   const current = snapshot("e".repeat(40));
   const candidate = snapshot("f".repeat(40));
+  candidate.catalog.snapshot.topics[0].token = "Changed topic";
+  candidate.catalog.topic_details[0].item.token = "Changed topic";
+  candidate.contentHash = computePlaybookContentHash(candidate);
   store.adopt(current, { expectedCurrent: null });
   const { task } = await beginContentTask({
     kind: "sync",

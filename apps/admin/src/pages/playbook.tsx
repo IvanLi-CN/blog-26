@@ -46,6 +46,7 @@ import {
   Textarea,
 } from "~/components/ui";
 import { formatDateTime, getErrorMessage, PageHeader } from "~/pages/helpers";
+import { PlaybookProjectRecordPanel } from "./playbook-record-panel";
 
 const KIND_ORDER: PlaybookObjectKind[] = ["topic", "project", "policy"];
 
@@ -156,9 +157,13 @@ export function PlaybookTree({
           variant="quiet"
           size="sm"
           disabled={draftKeys.length === 0}
-          onClick={() => {
-            for (const key of draftKeys) onToggleCheck(key);
-          }}
+          onClick={() =>
+            draftKeys
+              .filter((key) => !checkedKeys.includes(key))
+              .forEach((key) => {
+                onToggleCheck(key);
+              })
+          }
         >
           全选有草稿对象
         </Button>
@@ -258,7 +263,6 @@ export function PlaybookCreatePanel({
         slug,
         body: initialBody,
         frontmatter: {
-          token: title,
           catalog_visibility: visibility,
           catalog_categories: splitList(categories),
           related_projects: splitList(relatedProjects),
@@ -484,6 +488,7 @@ export function PlaybookObjectPanel({
   onSave,
   onMove,
   onDelete,
+  onSaveRecord,
   onWriteResource,
   onDeleteResource,
 }: {
@@ -495,6 +500,7 @@ export function PlaybookObjectPanel({
   onSave: () => void;
   onMove: (toSlug: string) => void;
   onDelete: () => void;
+  onSaveRecord: (record: Record<string, unknown>) => void;
   onWriteResource: (input: { path: string; text: string }) => void;
   onDeleteResource: (path: string) => void;
 }) {
@@ -596,6 +602,7 @@ export function PlaybookObjectPanel({
             移动
           </Button>
         </div>
+        <PlaybookProjectRecordPanel detail={detail} pending={pending} onSave={onSaveRecord} />
         {detail.source?.record ? (
           <Disclosure summary="项目记录 JSON">
             <pre className="max-h-64 overflow-auto rounded-2xl bg-muted/46 p-3 text-xs">
@@ -912,6 +919,9 @@ export function PlaybookBatchPanel({
                       <Badge tone={item.status === "pushed" ? "success" : "warning"}>
                         {item.status}
                       </Badge>
+                      {item.error ? (
+                        <p className="mt-1 text-xs text-destructive">{item.error.message}</p>
+                      ) : null}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       {shortIdentity(item.baseHash)} / {shortIdentity(item.baseCommit)}
@@ -1031,6 +1041,7 @@ export interface PlaybookWorkspaceProps {
   onSave: () => void;
   onMove: (toSlug: string) => void;
   onDelete: () => void;
+  onSaveRecord: (record: Record<string, unknown>) => void;
   onPublish: () => void;
   onResolve: (conflictId: string, choice: PlaybookMergeChoice) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
@@ -1080,6 +1091,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
               onSave={props.onSave}
               onMove={props.onMove}
               onDelete={props.onDelete}
+              onSaveRecord={props.onSaveRecord}
               onWriteResource={props.onWriteResource}
               onDeleteResource={props.onDeleteResource}
             />
@@ -1123,6 +1135,7 @@ export function PlaybookPage() {
   const [publishResult, setPublishResult] = useState<PlaybookPublishResult | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, PlaybookMergeChoice>>({});
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionPending, setActionPending] = useState(false);
 
   const objectsQuery = useQuery({
     queryKey: ["playbook-authoring", "objects"],
@@ -1169,11 +1182,14 @@ export function PlaybookPage() {
 
   const run = async (fn: () => Promise<unknown>) => {
     setActionError(null);
+    setActionPending(true);
     try {
       await fn();
       await refresh();
     } catch (error) {
       setActionError(getErrorMessage(error));
+    } finally {
+      setActionPending(false);
     }
   };
 
@@ -1196,6 +1212,7 @@ export function PlaybookPage() {
   });
 
   const pending =
+    actionPending ||
     saveMutation.isPending ||
     objectsQuery.isFetching ||
     previewQuery.isFetching ||
@@ -1234,6 +1251,16 @@ export function PlaybookPage() {
         baseCommit: detail?.baseCommit ?? undefined,
       });
       setSelectedKey(null);
+    });
+
+  const saveRecord = (record: Record<string, unknown>) =>
+    void run(async () => {
+      if (!selection) return;
+      await adminApi.updatePlaybookObject(selection.kind, selection.slug, {
+        baseHash: detail?.baseHash ?? undefined,
+        baseCommit: detail?.baseCommit ?? undefined,
+        record,
+      });
     });
 
   const publish = () =>
@@ -1314,6 +1341,7 @@ export function PlaybookPage() {
       onSave={() => saveMutation.mutate()}
       onMove={move}
       onDelete={remove}
+      onSaveRecord={saveRecord}
       onPublish={publish}
       onResolve={resolve}
       onCreate={create}

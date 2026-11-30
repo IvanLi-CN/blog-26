@@ -667,6 +667,46 @@ describe("playbook action service", () => {
     );
   });
 
+  test("moves a new topic draft and publishes it under the new identity", async () => {
+    const { service, writer } = createHarness();
+    const created = await service.create({
+      actor,
+      kind: "topic",
+      slug: "new-topic",
+      body: "# New Topic\n\n## Definition\n\nNew definition.",
+      frontmatter: {
+        catalog_visibility: "public",
+        catalog_categories: ["工程"],
+        related_projects: [],
+        routing: [{ group: "engineering", match: ["new"] }],
+      },
+    });
+    expect(created.ok).toBe(true);
+    const moved = await service.move({
+      actor,
+      kind: "topic",
+      slug: "new-topic",
+      toSlug: "renamed-topic",
+    });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.value.key).toBe("topic:renamed-topic");
+    expect(moved.value.draft?.effectiveSlug).toBe("renamed-topic");
+
+    const detail = await service.get({ kind: "topic", slug: "renamed-topic" });
+    expect(detail.ok).toBe(true);
+    if (!detail.ok) return;
+    expect(detail.value.documentText).toContain("New definition");
+
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "renamed-topic" }],
+    });
+    expect(publish.status).toBe("published");
+    expect(writer.files.has(`${PLAYBOOK_TOPIC_ROOT}new-topic/TOPIC.md`)).toBe(false);
+    expect(writer.files.has(`${PLAYBOOK_TOPIC_ROOT}renamed-topic/TOPIC.md`)).toBe(true);
+  });
+
   test("classifies GitHub failures as upstream and preserves the draft", async () => {
     const { service, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });

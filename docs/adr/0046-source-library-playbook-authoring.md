@@ -17,6 +17,8 @@ Blog 的 console 目前只消费上游生成的 `public/playbook/{manifest,catal
 - Console 不再在运行时读取 `public/playbook/catalog.json` 或 `search-documents.json`；这两个文件只保留为测试夹具/可选对照，以及上游自己的站点使用。静态站废弃不阻塞本决策。
 - 源库读取失败、解析失败或公开校验失败时保留 current 版本，不回退到公开导出。每次采用同时保存源库身份和公开投影身份；源文件 hash 用于编辑基线与变更检测，派生 hash 用于版本采用和 RAG 绑定。
 - 数据库保留 current/previous 两份完整 Playbook 版本（完整源库快照 + 公开投影 + 源库身份）；启动检查、五分钟轮询、管理员手动检查、原子切换与 RAG 异步准备沿用既有运行时结论。公开阅读边界由公开投影承担；版本同时保留管理员可见的完整源库快照。Playbook 版本不是对象级同步基线；content-git-sync 没有 edition 概念。
+- 管理员投影是完整源库快照的确定性派生读模型，包含公开与私有对象、完整关系与 tags；它随 Playbook 版本持久化，但不进入版本身份。版本身份只由完整源库快照 hash 与公开投影 hash 决定，commit/tree/ref 是 provenance；不同 commit 但源库快照 hash 相同只更新 provenance。
+- Topic 标题以正文 H1 的纯文本化结果为准；frontmatter 中未定义的字段不参与标题、身份、关系或发布校验。
 - MCP 是同一 action service 的薄入口，不另开写入语义；其契约现在锁定，实施可以晚于管理端。
 
 ## Consequences

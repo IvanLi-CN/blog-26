@@ -1219,7 +1219,7 @@ async function handleSystemShareRequest(
 
 async function normalizePublicSearchTitles<
   T extends { slug: string; type?: string; title?: string | null },
->(results: T[]) {
+>(results: T[], options: { includeUnpublished?: boolean } = {}) {
   return withClippingVisibilityLock(async () => {
     const memoSlugs = Array.from(
       new Set(results.filter((result) => result.type === "memo").map((result) => result.slug))
@@ -1249,7 +1249,12 @@ async function normalizePublicSearchTitles<
           ? { ...result, title: titleBySlug.get(result.slug) ?? null }
           : result
       )
-      .filter((result) => result.type !== "memo" || (publicBySlug.get(result.slug) ?? false));
+      .filter(
+        (result) =>
+          options.includeUnpublished ||
+          result.type !== "memo" ||
+          (publicBySlug.get(result.slug) ?? false)
+      );
   });
 }
 
@@ -1323,7 +1328,9 @@ function searchStreamResponse(
         onProgress: report,
         onKeywordResults: async (result) => {
           if (cancelled || request.signal.aborted) return;
-          const results = await normalizePublicSearchTitles(result.results);
+          const results = await normalizePublicSearchTitles(result.results, {
+            includeUnpublished: result.visibility === "all",
+          });
           send("keyword", {
             ...result,
             phase: "keyword",
@@ -1334,7 +1341,9 @@ function searchStreamResponse(
       })
         .then(async (result) => {
           if (cancelled || request.signal.aborted) return;
-          const results = await normalizePublicSearchTitles(result.results);
+          const results = await normalizePublicSearchTitles(result.results, {
+            includeUnpublished: result.visibility === "all",
+          });
           send("result", { ...result, results });
         })
         .catch((error: unknown) => {
@@ -1360,6 +1369,7 @@ function searchStreamResponse(
   headers.set("cache-control", "no-store, no-transform");
   headers.set("x-accel-buffering", "no");
   headers.set("Search-Visibility", resolveSearchVisibility(input, { isAdmin }));
+  headers.set("access-control-expose-headers", "Search-Visibility");
   appendPublicCorsHeaders(headers, request, PUBLIC_API_ALLOWED_METHODS);
   return new Response(stream, { status: 200, headers });
 }
@@ -1921,7 +1931,9 @@ export async function handlePublicApiRequest(
       resHeaders.set("cache-control", "no-store");
       return json(
         request,
-        await normalizePublicSearchTitles(result.results),
+        await normalizePublicSearchTitles(result.results, {
+          includeUnpublished: result.visibility === "all",
+        }),
         { status: 200 },
         resHeaders
       );

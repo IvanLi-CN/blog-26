@@ -248,6 +248,7 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     onSave: () => undefined,
     onMove: () => undefined,
     onDelete: () => undefined,
+    onSaveRecord: () => undefined,
     onPublish: () => undefined,
     onResolve: () => undefined,
     onCreate: () => undefined,
@@ -331,6 +332,7 @@ describe("PlaybookObjectPanel", () => {
         onSave={() => undefined}
         onMove={() => undefined}
         onDelete={() => undefined}
+        onSaveRecord={() => undefined}
         onWriteResource={() => undefined}
         onDeleteResource={() => undefined}
       />

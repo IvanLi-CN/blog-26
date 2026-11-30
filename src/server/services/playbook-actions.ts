@@ -37,7 +37,6 @@ import {
   createPlaybookSourceSnapshotCache,
   loadPlaybookSourceSnapshot,
   type PlaybookSourceObject,
-  type PlaybookSourceProject,
   type PlaybookSourceSnapshot,
   type PlaybookSourceSnapshotCache,
   type PlaybookSourceSnapshotConfig,
@@ -435,49 +434,11 @@ function stringArray(value: unknown): string[] | null {
 
 function topicBlockers(snapshot: PlaybookSourceSnapshot, topic: PlaybookSourceTopic): string[] {
   const blockers = new Set<string>();
-  const tokens = new Set<string>();
-  const token = topic.frontmatter.token;
-  if (typeof token === "string" && token.trim()) tokens.add(token.trim().toLowerCase());
-  const titleToken = /^Topic:\s*(.+)$/u.exec(topic.body.trimStart());
-  if (titleToken?.[1]) tokens.add(titleToken[1].trim().toLowerCase());
-  const slugify = (value: string) =>
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fa5]+/gu, "-")
-      .replace(/^-+|-+$/gu, "");
   for (const policy of snapshot.policies) {
     if (policy.frontmatter.primary_topic === topic.slug)
       blockers.add(playbookObjectKey("policy", policy.slug));
   }
-  for (const project of snapshot.projects) {
-    const tags = taxonomyTags(project)
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-    if (
-      tags.some(
-        (tag) =>
-          slugify(tag) === topic.slug ||
-          tokens.has(tag.toLowerCase()) ||
-          tag.toLowerCase() === topic.slug
-      )
-    )
-      blockers.add(playbookObjectKey("project", project.slug));
-  }
   return [...blockers].sort();
-}
-
-function taxonomyTags(project: PlaybookSourceProject): string[] {
-  const line = /^## Taxonomy\s*$([\s\S]*?)(?:^## |\s*$)/mu.exec(project.body)?.[1] ?? "";
-  for (const raw of line.split("\n")) {
-    const match = /^- Tags:\s*(.+)$/u.exec(raw.trim());
-    if (match?.[1]) return match[1].split(",").map((tag) => tag.trim());
-  }
-  const insights = project.recordMetadata.insights;
-  if (typeof insights === "object" && insights !== null && !Array.isArray(insights)) {
-    const tags = (insights as Record<string, unknown>).tags;
-    if (Array.isArray(tags)) return tags.filter((tag): tag is string => typeof tag === "string");
-  }
-  return [];
 }
 
 function deleteBlockers(
@@ -525,8 +486,6 @@ function validateCreateFrontmatter(
 ) {
   if (!body.trim()) invalid(`Playbook ${kind} body is required: ${slug}`);
   if (kind === "topic") {
-    if (typeof frontmatter.token !== "string" || !frontmatter.token.trim())
-      invalid(`Playbook topic token is required: ${slug}`);
     const visibility = frontmatter.catalog_visibility;
     if (visibility !== "public" && visibility !== "private")
       invalid(`Playbook topic catalog_visibility must be public or private: ${slug}`);
@@ -1131,10 +1090,14 @@ export class PlaybookActionService {
           writeJsonFile(moved, newPaths.record, record);
         }
         const now = this.clock.now().getTime();
+        const createDraft = draft?.operation === "create";
         const saved: PlaybookDraftRecord = {
-          key: playbookObjectKey(input.kind, draft?.slug ?? input.slug),
+          key: playbookObjectKey(
+            input.kind,
+            createDraft ? input.toSlug : (draft?.slug ?? input.slug)
+          ),
           kind: input.kind,
-          slug: draft?.slug ?? input.slug,
+          slug: createDraft ? input.toSlug : (draft?.slug ?? input.slug),
           operation: draft?.operation === "create" ? "create" : "move",
           targetSlug: draft?.operation === "create" ? null : input.toSlug,
           baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
@@ -2512,7 +2475,7 @@ function previewFromCatalog(
 function draftPreview(slug: string, text: string, updatedAt: number): PlaybookDraftPreview {
   const parsed = parsePlaybookDocumentText(text);
   const frontmatter = parsed.frontmatter;
-  const titleValue = frontmatter.name ?? frontmatter.project ?? frontmatter.token;
+  const titleValue = frontmatter.name ?? frontmatter.project;
   const title = typeof titleValue === "string" && titleValue.trim() ? titleValue : slug;
   const visibilityValue = frontmatter.catalog_visibility ?? frontmatter.visibility;
   return {

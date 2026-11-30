@@ -268,15 +268,32 @@ export function registerPlaybookTools(server: McpServer, options: PlaybookToolOp
     "Publish one batch of Playbook object drafts; a single object is a one-element batch",
     {
       objects: z
-        .array(z.object({ kind: kindSchema, slug: z.string().min(1) }))
+        .array(
+          z.object({
+            kind: kindSchema,
+            slug: z.string().min(1),
+            resolutions: z
+              .array(
+                z.object({
+                  conflictId: z.string().min(1),
+                  choice: z.enum(["local", "remote"]),
+                })
+              )
+              .optional(),
+          })
+        )
         .min(1)
         .max(50),
     },
     async (args) => {
       requireAdmin();
-      return textResult(
-        await service.publish({ actor: actorFromAuthContext(), objects: args.objects })
-      );
+      try {
+        return textResult(
+          await service.publish({ actor: actorFromAuthContext(), objects: args.objects })
+        );
+      } catch (error) {
+        return thrownResponse(error);
+      }
     }
   );
 

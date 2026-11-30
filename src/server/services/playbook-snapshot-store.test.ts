@@ -139,7 +139,7 @@ function sourceSnapshot(input: {
       token: "Topic One",
       catalog_categories: ["工程"],
       catalog_visibility: "public",
-      related_projects: ["alpha"],
+      related_projects: ["alpha", "beta-private"],
     },
     "# Topic: Topic One\n\nTopic preamble.\n\n## Definition\n\nTopic definition.\n"
   );
@@ -360,13 +360,21 @@ test("the same source content identity only refreshes provenance", () => {
   const adopted = store.adopt(candidate, { checkedAt: 100, adoptedAt: 100, taskId: "task-1" });
   expect(adopted.status).toBe("adopted");
 
-  const repeated = store.adopt(candidate, { checkedAt: 200, adoptedAt: 200, taskId: "task-2" });
+  const repeated = store.adopt(
+    {
+      ...candidate,
+      sourceRevision: { ...candidate.sourceRevision, commit: commitB },
+      sourceSnapshot: sourceSnapshot({ commit: commitB, tree: treeB }),
+    },
+    { checkedAt: 200, adoptedAt: 200, taskId: "task-2" }
+  );
   expect(repeated.status).toBe("unchanged");
   expect(store.previous).toBeNull();
   expect(store.current?.taskId).toBe("task-2");
   expect(store.current?.checkedAt).toBe(200);
   expect(store.current?.adoptedAt).toBe(100);
-  expect(store.current?.sourceSnapshot).toEqual(snapshot);
+  expect(store.current?.sourceRevision.commit).toBe(commitB);
+  expect(store.current?.sourceSnapshot?.sourceRevision.commit).toBe(commitB);
 });
 
 test("invalid administrator and source payloads are rejected", () => {

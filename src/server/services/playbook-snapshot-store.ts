@@ -324,8 +324,6 @@ function sameVersionIdentity(left: VersionIdentity, right: VersionIdentity) {
   return (
     left.sourceRevision.provider === right.sourceRevision.provider &&
     left.sourceRevision.repository === right.sourceRevision.repository &&
-    left.sourceRevision.commit === right.sourceRevision.commit &&
-    left.tree === right.tree &&
     left.sourceContentHash === right.sourceContentHash &&
     left.publicProjectionHash === right.publicProjectionHash
   );
@@ -460,20 +458,16 @@ export class PlaybookSnapshotStore {
         );
         if (sameVersionIdentity(candidateIdentity, currentIdentity)) {
           options.beforeCommit?.(tx);
-          const sourceIdentity =
-            candidate.sourceRevision.provider === "github" && current.sourceSnapshot
-              ? encodePlaybookSourceSnapshotIdentity({
-                  ...current.sourceIdentity,
-                  sourceRevision: { ...candidate.sourceRevision },
-                })
-              : null;
           tx.update(playbookSnapshots)
             .set({
               provider: candidate.sourceRevision.provider,
               repository: candidate.sourceRevision.repository,
               ref: candidate.sourceRevision.ref,
               commit: candidate.sourceRevision.commit,
-              sourceIdentity,
+              sourceSnapshot: next.sourceSnapshot ?? null,
+              sourceIdentity: next.sourceIdentity ?? null,
+              adminCatalog: next.adminCatalog ?? null,
+              adminSearch: next.adminSearch ?? null,
               checkedAt,
               taskId: options.taskId === undefined ? current.taskId : options.taskId,
             })

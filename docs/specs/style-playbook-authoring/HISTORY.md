@@ -17,6 +17,7 @@
 - 管理员统一搜索默认 `visibility=all`，非管理员强制 `visibility=public`；`public` 可用于模拟非管理员结果。可见性进入缓存身份与响应元信息。
 - 生产运行时不再使用镜像 seed 作为回退；没有 current 时等待源库读取。测试/开发 fixture 仍可使用 seed 构造数据。
 - 对象级上游生成物（Topic tag report、项目 fingerprint）不进入源库快照或公开投影，只在删除、移动和过期检查时按对象身份读取。
+- Topic 标题以正文 H1 的纯文本化结果为准；frontmatter 中未定义的字段不参与标题、身份、关系或发布校验。项目正文 `## Taxonomy` 的 `- Tags:` 暂时用于派生项目展示标签，但不是 Topic 引用，也不参与删除阻塞。
 
 ## Related Changes
 

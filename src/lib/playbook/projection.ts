@@ -151,7 +151,7 @@ interface ResolvedProject extends ResolvedProblem {
 }
 
 interface ResolvedTopic extends ResolvedProblem {
-  token: string;
+  title: string;
   description: string | null;
   categories: string[];
   visibility: PlaybookAdminVisibility;
@@ -224,6 +224,36 @@ function normalizeMetadataValue(value: string) {
   )
     return trimmed.slice(1, -1);
   return trimmed;
+}
+
+function decodeHeadingEntities(value: string) {
+  return value
+    .replace(/&#x([0-9a-f]+);?/giu, (_match, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);?/gu, (_match, decimal: string) =>
+      String.fromCodePoint(Number.parseInt(decimal, 10))
+    )
+    .replace(/&nbsp;/giu, " ")
+    .replace(/&amp;/giu, "&")
+    .replace(/&lt;/giu, "<")
+    .replace(/&gt;/giu, ">")
+    .replace(/&quot;/giu, '"')
+    .replace(/&#39;/giu, "'");
+}
+
+/** Inline Markdown is allowed in H1; the public title remains plain text. */
+function plainMarkdownText(value: string) {
+  let text = value;
+  text = text.replace(/!\[([^\]]*)\]\([^)]*\)/gu, "$1");
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1");
+  text = text.replace(/`+([^`]*)`+/gu, "$1");
+  text = text.replace(/(\*\*|__)(.*?)\1/gu, "$2");
+  text = text.replace(/(\*|_)(.*?)\1/gu, "$2");
+  text = text.replace(/~~(.*?)~~/gu, "$1");
+  text = text.replace(/\\([\\`*_{}[\]()#+\-.!~>])/gu, "$1");
+  text = text.replace(/<[^>]*>/gu, "");
+  return decodeHeadingEntities(text).replace(/\s+/gu, " ").trim();
 }
 
 function parseMetadataFields(lines: string[]): PlaybookDocMetadataField[] {
@@ -326,7 +356,7 @@ function parseDocumentText(text: string): ParsedDocument {
     const normalizedLine = withoutLineEnding(line);
     const insideFence = fence !== null;
     if (!title && !insideFence && normalizedLine.startsWith("# ")) {
-      title = normalizedLine.slice(2).trim();
+      title = plainMarkdownText(normalizedLine.slice(2));
       continue;
     }
     if (!insideFence && normalizedLine.startsWith("## ")) {
@@ -352,7 +382,7 @@ function parseDocumentText(text: string): ParsedDocument {
     seen.add(section.id);
   }
 
-  return { title, metadata, preamble: preambleLines.join(""), sections };
+  return { title, metadata, preamble: preambleLines.join("\n"), sections };
 }
 
 function readDocument(object: {
@@ -673,12 +703,12 @@ function resolveTopic(topic: PlaybookSourceTopic): ResolvedTopic {
   if (new Set(related).size !== related.length)
     invalid(`Topic ${topic.slug} has duplicate related projects`);
   for (const slug of related) assertSlug(slug, `Topic ${topic.slug} related project`);
-  const token = document.title.startsWith("Topic: ")
-    ? document.title.slice("Topic: ".length).trim()
-    : topic.slug.replaceAll("-", " ");
+  const title = document.title.trim();
+  if (!title) invalid(`Topic ${topic.slug} has no H1 title`);
+  const displayTitle = title.startsWith("Topic: ") ? title.slice("Topic: ".length).trim() : title;
   return {
     slug: topic.slug,
-    token,
+    title: displayTitle,
     description:
       firstParagraph(sectionMarkdown(document, "Definition")) ??
       firstParagraph(sectionMarkdown(document, "Habits / defaults")),
@@ -901,7 +931,7 @@ function publicTopicItem(
   const related = relatedRefs(topic, names, publicProjectSlugs);
   return {
     slug: topic.slug,
-    token: topic.token,
+    token: topic.title,
     description: topic.description,
     categories: topic.categories,
     project_count: related.length,
@@ -910,18 +940,11 @@ function publicTopicItem(
   };
 }
 
-function adminTopicItem(
-  topic: ResolvedTopic,
-  names: DisplayNames,
-  publicProjectSlugs: Set<string>
-): PlaybookAdminTopicListItem {
-  const related =
-    topic.visibility === "public"
-      ? relatedRefs(topic, names, publicProjectSlugs)
-      : relatedRefs(topic, names);
+function adminTopicItem(topic: ResolvedTopic, names: DisplayNames): PlaybookAdminTopicListItem {
+  const related = relatedRefs(topic, names);
   return {
     slug: topic.slug,
-    token: topic.token,
+    token: topic.title,
     description: topic.description,
     categories: topic.categories,
     project_count: related.length,
@@ -1144,33 +1167,11 @@ export function projectPlaybookSourceSnapshot(
 
   const adminProjectItems = new Map<string, PlaybookAdminProjectListItem>();
   for (const project of projects) {
-    const publicItem = publicProjectItems.get(project.slug);
-    adminProjectItems.set(
-      project.slug,
-      publicItem
-        ? {
-            ...publicItem,
-            description: publicItem.description ?? null,
-            created_at: publicItem.created_at ?? null,
-            updated_at: publicItem.updated_at ?? null,
-            catalog_visibility: "public",
-          }
-        : adminProjectItem(project, allNames, project.tags)
-    );
+    adminProjectItems.set(project.slug, adminProjectItem(project, allNames, project.tags));
   }
   const adminTopicItems = new Map<string, PlaybookAdminTopicListItem>();
   for (const topic of topics) {
-    const publicItem = publicTopicItems.get(topic.slug);
-    adminTopicItems.set(
-      topic.slug,
-      publicItem
-        ? {
-            ...publicItem,
-            description: publicItem.description ?? null,
-            catalog_visibility: "public",
-          }
-        : adminTopicItem(topic, allNames, publicProjectSlugs)
-    );
+    adminTopicItems.set(topic.slug, adminTopicItem(topic, allNames));
   }
 
   const adminCatalog: PlaybookAdminProjectionCatalog = {

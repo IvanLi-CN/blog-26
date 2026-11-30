@@ -92,7 +92,7 @@
 - 博客 MUST 从源库快照生成与现有公开读取契约兼容的目录、详情、章节、关系、Policy Skill 和公开资源投影。
 - 公开投影 MUST 应用可见性规则：`catalog_visibility=public` 的 Topic/项目才进入公开目录；`source_visibility=private` 的项目只输出 `source: private`；非公开 Policy 不进入公开目录。
 - 公开投影 MUST 过滤内部字段、私有 source URL、凭据和内部维护数据；MUST 复用现有 strict schema 与隐私检查的等价规则。
-- 派生字段 MUST 与上游一致或可证明等价：项目名/描述、tags、Topic token、categories、`related_projects` 名称、`project_count`、项目 stack、创建/更新时间、重复项目名消歧。
+- 派生字段 MUST 与上游一致或可证明等价：项目名/描述、tags、Topic H1 标题、categories、`related_projects` 名称、`project_count`、项目 stack、创建/更新时间、重复项目名消歧。Topic 标题 MUST 来自 H1 的纯文本化结果；frontmatter 中未定义的字段不参与投影。
 - 章节 MUST 从 Markdown 的 `#` 标题、preamble 和 `##` 章节派生；anchor MUST 稳定且唯一；代码块中的 `##` MUST NOT 被当作章节。
 - 公开投影 MUST 包含与目录一致的完整搜索文档，覆盖页面、章节、Policy 指令和公开资源正文；资源命中 MUST 归属于所属 Policy Skill。
 - 无效 slug、重复 slug、非法路径、悬空关系、重复 anchor、未通过隐私检查的对象 MUST 使候选无效，不得部分发布。
@@ -118,7 +118,7 @@
 
 ### REQ-PBA-006 — 创建对象
 
-- 创建 Topic MUST 要求 `slug`、`token`、`catalog_visibility`、`catalog_categories`、`related_projects`、`routing`（至少一个 group 与 match）和正文；slug MUST 通过路径校验且不得已存在。
+- 创建 Topic MUST 要求 `slug`、`catalog_visibility`、`catalog_categories`、`related_projects`、`routing`（至少一个 group 与 match）和正文；slug MUST 通过路径校验且不得已存在。Topic 标题由正文 H1 提供；不得要求未定义的 frontmatter 字段。
 - 创建项目实践 MUST 要求 `slug`、项目名、`source`、`catalog_visibility`、`source_visibility` 和 snapshot 正文；系统 MUST 同时生成 `data/projects/<slug>.json` 记录，stack/tags 可后续补充。
 - 创建 Policy Skill MUST 要求 `slug`、`name`、`description`、`primary_topic`、`visibility` 和指令正文；`policy_dependencies` 可选但必须引用已存在且可见的 Policy。
 - 创建草稿 MUST 保存对象源文件、资源目录（如有）和必要记录文件的变更；发布时这些文件 MUST 与该对象同属一个发布批次；MUST NOT 覆盖已存在路径。
@@ -127,7 +127,7 @@
 ### REQ-PBA-007 — 删除对象
 
 - 删除 MUST 先检查引用；存在阻塞引用时 MUST 返回 blockers 并拒绝删除，MUST NOT 级联删除。
-- Topic 的阻塞引用 MUST 至少包括：Policy 的 `primary_topic`、项目 Taxonomy 中引用该 Topic token、其他显式关系。
+- Topic 的阻塞引用 MUST 至少包括：Policy 的 `primary_topic` 和其他显式关系。项目正文 `## Taxonomy` 的 `- Tags:` 暂时只用于项目展示标签派生，不是 Topic 引用，也不参与阻塞。
 - 项目的阻塞引用 MUST 至少包括：Topic 的 `related_projects`。
 - Policy 的阻塞引用 MUST 至少包括：其他 Policy 的 `policy_dependencies`。
 - 删除成功时 MUST 在同一个 commit 中删除 canonical 文件、对象资源，以及仅属于该对象的签入生成物（Topic tag report、项目 fingerprint）；MUST NOT 删除全局 group 生成物。

@@ -403,6 +403,19 @@ describe("playbook projection", () => {
     );
   });
 
+  test("uses the plain H1 title and preserves multiline preamble", () => {
+    const topic = sourceTopic({
+      slug: "markdown-title",
+      frontmatter: { catalog_visibility: "public", related_projects: [] },
+      body: "# **Reliable** [Delivery](https://example.com)\n\nFirst line.\nSecond line.\n\n## Definition\n\nDefinition.",
+    });
+    const projected = projectPlaybookPublicSnapshot(snapshot({ topics: [topic] }), {
+      generatedAt: "2026-11-29T00:00:00.000Z",
+    });
+    expect(projected.catalog.topic_details[0]?.item.token).toBe("Reliable Delivery");
+    expect(projected.catalog.topic_details[0]?.preamble).toContain("First line.\nSecond line.");
+  });
+
   test("falls back to Topic and project records when resolved visibility is absent", () => {
     const topic = publicTopic({ related_projects: ["alpha"] });
     topic.visibility = null;

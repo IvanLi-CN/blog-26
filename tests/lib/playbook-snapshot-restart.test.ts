@@ -49,6 +49,8 @@ test("current and previous normalized snapshots survive a separate process resta
   const store = new PlaybookSnapshotStore();
   const first = snapshot("e".repeat(40));
   const second = snapshot("f".repeat(40));
+  second.catalog.snapshot.topics[0].token = "Changed topic";
+  second.contentHash = computePlaybookContentHash(second);
   store.adopt(first, { expectedCurrent: null });
   store.adopt(second, { expectedCurrent: store.current });
 
