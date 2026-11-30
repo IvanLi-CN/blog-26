@@ -2,14 +2,18 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ExecuteToolOptions, ToolDescriptor, ToolResult } from "@/lib/command/contracts";
+import type {
+  CommandToolDescriptor,
+  ExecuteToolOptions,
+  ToolResult,
+} from "@/lib/command/contracts";
 import CommandBox, { CommandBoxTrigger, memoHrefFromResult } from "./CommandBox";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 
 const MEMO_TOAST_KEY = "public-command-box:memo-created";
 
-const emptySurface = async (): Promise<ToolDescriptor[]> => [];
+const emptySurface = async (): Promise<CommandToolDescriptor[]> => [];
 
 beforeEach(() => {
   window.sessionStorage.clear();

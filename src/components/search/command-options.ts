@@ -1,5 +1,3 @@
-import type { ToolSurface } from "@/lib/command/contracts";
-
 export type CommandPrincipal = "admin" | "reader" | "visitor";
 
 export type CommandContentRef = {
@@ -237,11 +235,4 @@ export function buildCommandOptions({
 
 export function commandOptionId(option: CommandOption) {
   return `command-option-${option.id}`;
-}
-
-export function isCommandSurfaceMatch(
-  surfaces: readonly string[] | undefined,
-  surface: ToolSurface = "command"
-) {
-  return !surfaces || surfaces.includes(surface);
 }

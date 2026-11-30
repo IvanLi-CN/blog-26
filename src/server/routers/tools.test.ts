@@ -109,6 +109,7 @@ describe("tools router", () => {
       "project.get",
       "project.list",
       "search.query",
+      "tag.list",
     ]);
     const postGet = list.find((tool) => tool.name === "post.get");
     expect(postGet).toMatchObject({

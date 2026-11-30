@@ -161,7 +161,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
   const rawMemos = await db
     .select()
     .from(posts)
-    .where(and(eq(posts.type, "memo"), ...filters))
+    .where(and(eq(posts.type, "memo"), isNull(posts.archivedAt), ...filters))
     .orderBy(desc(posts.publishDate), desc(posts.id));
 
   const postList: PublicPostRecord[] = rawPosts

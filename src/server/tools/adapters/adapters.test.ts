@@ -53,6 +53,7 @@ describe("MCP adapter", () => {
       "project.get",
       "project.list",
       "search.query",
+      "tag.list",
     ]);
     expect(listMcpTools(emptyPat)).toEqual([]);
   });
@@ -73,6 +74,7 @@ describe("MCP adapter", () => {
       "project.get",
       "project.list",
       "search.query",
+      "tag.list",
     ]);
     expect(calls.map((call) => call.name)).toEqual(names);
     expect(calls[0].config.inputSchema).toBeDefined();
@@ -119,6 +121,7 @@ describe("Pi adapter", () => {
       "project.get",
       "project.list",
       "search.query",
+      "tag.list",
     ]);
     for (const tool of tools) {
       expect(tool.parameters).toMatchObject({ type: "object" });

@@ -18,9 +18,9 @@ import {
   listTools,
 } from "@/lib/command/client";
 import type {
+  CommandToolDescriptor,
   ExecuteToolOptions,
   ToolApproval,
-  ToolDescriptor,
   ToolResult,
 } from "@/lib/command/contracts";
 import { PUBLIC_ASSISTANT_OPEN_EVENT, PUBLIC_COMMAND_BOX_OPEN_EVENT } from "@/lib/command/events";
@@ -33,7 +33,6 @@ import {
   type CommandPrincipal,
   type ComposeMode,
   commandOptionId,
-  isCommandSurfaceMatch,
 } from "./command-options";
 import "./CommandBox.css";
 
@@ -43,7 +42,7 @@ type CommandBoxExecute = (
   options?: ExecuteToolOptions
 ) => Promise<ToolResult<unknown>>;
 
-type CommandBoxList = (options?: { signal?: AbortSignal }) => Promise<ToolDescriptor[]>;
+type CommandBoxList = (options?: { signal?: AbortSignal }) => Promise<CommandToolDescriptor[]>;
 
 export type CommandBoxProps = {
   open?: boolean;
@@ -343,9 +342,7 @@ export default function CommandBox({
     void list({ signal: controller.signal })
       .then((descriptors) => {
         if (controller.signal.aborted) return;
-        const names = descriptors
-          .filter((descriptor) => isCommandSurfaceMatch(descriptor.surfaces))
-          .map((descriptor) => descriptor.name);
+        const names = descriptors.map((descriptor) => descriptor.name);
         setCommandSurface(names.length > 0 ? new Set(names) : null);
       })
       .catch(() => {

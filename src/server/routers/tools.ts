@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import type { CommandToolDescriptor } from "@/lib/command/contracts";
 import type { Context } from "@/server/context";
 import { principalFromTrpcContext } from "@/server/tools/capabilities";
 import { executeTool, listTools } from "@/server/tools/registry";
@@ -28,7 +29,7 @@ function requireCommandPrincipal(ctx: Context) {
 export const toolsRouter = createTRPCRouter({
   list: publicProcedure.query(({ ctx }) => {
     const principal = requireCommandPrincipal(ctx);
-    return listTools(principal, "command").map((tool) => ({
+    const tools: CommandToolDescriptor[] = listTools(principal, "command").map((tool) => ({
       name: tool.name,
       title: tool.title,
       description: tool.description,
@@ -37,6 +38,7 @@ export const toolsRouter = createTRPCRouter({
       approval: tool.approval,
       readOnly: tool.readOnly,
     }));
+    return tools;
   }),
 
   execute: publicProcedure.input(executeInput).mutation(async ({ ctx, input }) => {

@@ -66,13 +66,22 @@ test("executeTool maps tRPC errors to the tool error envelope", async () => {
 
 test("listTools requests authorized command descriptors", async () => {
   const requests: string[] = [];
+  const descriptor = {
+    name: "memo.create",
+    title: "Create memo",
+    description: "Create a draft memo",
+    inputJsonSchema: { type: "object" },
+    capabilities: ["content.write"],
+    approval: "none" as const,
+    readOnly: false,
+  };
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     requests.push(String(input));
-    return jsonResponse([{ result: { data: [{ name: "memo.create", surfaces: ["command"] }] } }]);
+    return jsonResponse([{ result: { data: [descriptor] } }]);
   }) as typeof fetch;
 
   const tools = await listTools();
 
-  expect(tools).toEqual([{ name: "memo.create", surfaces: ["command"] }]);
+  expect(tools).toEqual([descriptor]);
   expect(requests[0]).toContain("/api/trpc/tools.list?batch=1&input=");
 });

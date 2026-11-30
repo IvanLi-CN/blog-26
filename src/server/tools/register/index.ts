@@ -7,6 +7,7 @@ import { contentTools } from "./content";
 import { mediaTools } from "./media";
 import { playbookTools } from "./playbook";
 import { searchTools } from "./search";
+import { tagTools } from "./tag";
 
 export const catalogTools: AnyToolDescriptor[] = [
   ...contentTools,
@@ -16,6 +17,7 @@ export const catalogTools: AnyToolDescriptor[] = [
   ...commentTools,
   ...playbookTools,
   ...mediaTools,
+  ...tagTools,
 ];
 
 // Importing this module is the catalog registration point for every adapter.

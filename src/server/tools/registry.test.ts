@@ -17,7 +17,7 @@ import {
   releaseToolIdempotency,
   TOOL_IDEMPOTENCY_TTL_MS,
 } from "./idempotency-store";
-import { createToolRegistry, defineTool, listTools } from "./registry";
+import { createToolRegistry, defineTool, getTool, listTools } from "./registry";
 import { ok } from "./result";
 import type { ToolCapability, ToolExecutionContext, ToolPrincipal, ToolSurface } from "./types";
 
@@ -192,6 +192,8 @@ describe("catalog registration", () => {
       "project.unpublish",
       "project.update",
       "search.query",
+      "tag.list",
+      "tag.set_group",
     ]);
     expect(listTools(reader, "command").map((tool) => tool.name)).toEqual([
       "ai.ask",
@@ -211,8 +213,11 @@ describe("catalog registration", () => {
       "project.get",
       "project.list",
       "search.query",
+      "tag.list",
     ]);
     expect(listTools({ kind: "pat", userId: "pat-1", scopes: [] }, "command")).toEqual([]);
+    expect(getTool("ai.web_search")).toBeUndefined();
+    expect(getTool("search.query")?.capabilities).toEqual(["content.read"]);
   });
 });
 

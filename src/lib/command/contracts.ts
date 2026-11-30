@@ -1,19 +1,18 @@
 /**
  * Client-side view of the internal tool contract. These types mirror
- * docs/specs/internal-tool-layer/SPEC.md and intentionally do not import the
- * server catalog so the browser bundle never pulls server-only modules.
+ * docs/specs/internal-tool-layer/SPEC.md and the `tools` tRPC router without
+ * importing server-only modules, so the browser bundle never pulls the catalog.
  */
 
-export const TOOL_SURFACES = ["mcp", "assistant", "command"] as const;
-export type ToolSurface = (typeof TOOL_SURFACES)[number];
-
-export type ToolDescriptor = {
+/** One authorized `tools.list` descriptor for the `command` surface. */
+export type CommandToolDescriptor = {
   name: string;
-  description?: string;
-  /** Surfaces that may invoke the tool. Missing means the catalog default. */
-  surfaces?: readonly string[];
-  readOnly?: boolean;
-  requiresApproval?: boolean;
+  title: string;
+  description: string;
+  inputJsonSchema: unknown;
+  capabilities: readonly string[];
+  approval: "none" | "required";
+  readOnly: boolean;
 };
 
 export type ToolApproval = {

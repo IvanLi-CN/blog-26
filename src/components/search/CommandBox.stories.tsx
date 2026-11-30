@@ -3,7 +3,11 @@ import { useState } from "react";
 import { expect, fireEvent, userEvent, within } from "storybook/test";
 import "@/styles/globals.css";
 import "@/styles/nature-restored.css";
-import type { ExecuteToolOptions, ToolDescriptor, ToolResult } from "@/lib/command/contracts";
+import type {
+  CommandToolDescriptor,
+  ExecuteToolOptions,
+  ToolResult,
+} from "@/lib/command/contracts";
 import CommandBox, { type CommandBoxProps } from "./CommandBox";
 
 const meta = {
@@ -32,7 +36,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const noSurface = async (): Promise<ToolDescriptor[]> => [];
+const noSurface = async (): Promise<CommandToolDescriptor[]> => [];
 const unexpectedExecute = async (): Promise<ToolResult> => ({
   status: "error",
   error: { code: "UNEXPECTED", message: "Storybook does not call tools." },

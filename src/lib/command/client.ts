@@ -2,16 +2,15 @@ import { toPublicApiUrl } from "@/lib/public-runtime-url";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
 import {
   CommandClientError,
+  type CommandToolDescriptor,
   type ExecuteToolOptions,
-  type ToolDescriptor,
   type ToolError,
   type ToolResult,
 } from "./contracts";
 
 /**
- * Small typed fetch wrapper for the untyped `tools` tRPC router. The existing
- * tRPC client is generated from `AppRouter`, which does not include the tools
- * route yet, so this stays isolated until the server slice lands.
+ * Small typed fetch wrapper for the `tools` tRPC router. It goes through
+ * `webDemoFetch` so the static Demo intercepts the same requests as live.
  */
 
 type BatchEnvelope = {
@@ -100,7 +99,9 @@ export async function executeTool<T = unknown>(
   }
 }
 
-export async function listTools(options: { signal?: AbortSignal } = {}): Promise<ToolDescriptor[]> {
+export async function listTools(
+  options: { signal?: AbortSignal } = {}
+): Promise<CommandToolDescriptor[]> {
   const input = encodeURIComponent(JSON.stringify({ "0": {} }));
   const response = await webDemoFetch(trpcUrl("tools.list", `batch=1&input=${input}`), {
     method: "GET",
@@ -108,14 +109,8 @@ export async function listTools(options: { signal?: AbortSignal } = {}): Promise
     headers: { accept: "application/json" },
     signal: options.signal,
   });
-  const data = (await readResponse(response)) as
-    | ToolDescriptor[]
-    | { tools?: ToolDescriptor[]; status?: string; data?: ToolDescriptor[] }
-    | null;
-  if (Array.isArray(data)) return data;
-  if (data && Array.isArray(data.tools)) return data.tools;
-  if (data && Array.isArray(data.data)) return data.data;
-  return [];
+  const data = (await readResponse(response)) as CommandToolDescriptor[] | null;
+  return Array.isArray(data) ? data : [];
 }
 
 export function createClientRequestId() {
