@@ -126,6 +126,7 @@ export function createToolRegistry(): ToolRegistry {
         surface: ctx.surface,
         tool: tool.name,
         inputHash,
+        input: options.input,
         summary: `${tool.title} requires confirmation`,
         preview: tool.preview ? tool.preview(input) : input,
       });

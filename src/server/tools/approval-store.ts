@@ -13,6 +13,8 @@ export interface CreateToolApprovalInput {
   surface: ToolSurface;
   tool: string;
   inputHash: string;
+  /** Raw validated request input, kept server-side for the single confirmed execution. */
+  input?: unknown;
   summary: string;
   preview: unknown;
   now?: number;
@@ -69,6 +71,7 @@ export async function createToolApproval(
     surface: input.surface,
     tool: input.tool,
     inputHash: input.inputHash,
+    input: serializeJson(input.input),
     summary: input.summary,
     preview,
     createdAt: now,
@@ -129,4 +132,10 @@ export async function completeToolApproval(id: string, result: ToolResult<unknow
     .update(toolApprovals)
     .set({ result: JSON.stringify(result) })
     .where(eq(toolApprovals.id, id));
+}
+
+/** Read one challenge without claiming it; callers still verify its binding. */
+export async function getToolApproval(id: string): Promise<ToolApprovalRow | null> {
+  await ensureDatabase();
+  return (await db.select().from(toolApprovals).where(eq(toolApprovals.id, id)).get()) ?? null;
 }

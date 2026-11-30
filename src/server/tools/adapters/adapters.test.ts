@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import "@/server/tools/register";
+import { ALL_TOOL_CAPABILITIES } from "../capabilities";
 import type { ToolPrincipal } from "../types";
 import { listMcpTools, registerMcpToolCatalog } from "./mcp";
 import { createPiTools } from "./pi";
@@ -132,5 +133,26 @@ describe("Pi adapter", () => {
 
   test("offers no tools to a principal without scopes", () => {
     expect(createPiTools(emptyPat)).toEqual([]);
+  });
+
+  test("offers writes only to administrators on the assistant surface", () => {
+    const admin: ToolPrincipal = {
+      kind: "admin",
+      userId: "admin-1",
+      scopes: [...ALL_TOOL_CAPABILITIES],
+    };
+    const reader = createPiTools({
+      kind: "reader",
+      userId: "reader-1",
+      scopes: ["content.read", "comment.create", "ai.invoke"],
+    }).map((tool) => tool.name);
+    const administrator = createPiTools(admin).map((tool) => tool.name);
+
+    expect(reader).toContain("search.query");
+    expect(reader).toContain("post.get");
+    expect(reader).not.toContain("post.publish");
+    expect(reader).not.toContain("config.llm.update");
+    expect(administrator).toEqual(expect.arrayContaining(["post.publish", "config.llm.update"]));
+    expect(administrator).not.toContain("tools.list");
   });
 });

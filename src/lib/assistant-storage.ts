@@ -8,6 +8,7 @@ import type {
   AssistantJobExecution,
   AssistantMessage,
   AssistantMessageStorage,
+  AssistantToolApproval,
   AssistantTurnScope,
   AssistantTurnSubmission,
   CreateAssistantConversationInput,
@@ -23,6 +24,7 @@ import {
   assistantMessageCitations,
   assistantMessages,
   assistantQuotaPolicies,
+  frontendIdentityLinks,
   frontendUsers,
 } from "@/lib/schema";
 
@@ -98,7 +100,27 @@ function mapMessage(
     updatedAt: row.updatedAt,
     completedAt: row.completedAt,
     citations,
+    approvals: parseApprovals(row.approvals),
   };
+}
+
+function parseApprovals(raw: string | null | undefined): AssistantToolApproval[] | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed)) return undefined;
+  return parsed.filter(
+    (item): item is AssistantToolApproval =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof (item as AssistantToolApproval).id === "string" &&
+      typeof (item as AssistantToolApproval).tool === "string" &&
+      typeof (item as AssistantToolApproval).status === "string"
+  );
 }
 
 function mapGenerationJob(
@@ -554,6 +576,42 @@ export function createAssistantStorage(
 
     async listMessages(conversationId: string, frontendUserId: string) {
       return (await this.getConversationMessages(conversationId, frontendUserId)) ?? [];
+    },
+
+    async updateMessageApprovals(
+      messageId: string,
+      conversationId: string,
+      frontendUserId: string,
+      approvals: AssistantToolApproval[],
+      now = Date.now()
+    ) {
+      const database = await getDatabase();
+      return database.transaction(
+        (tx) => {
+          const owned = tx
+            .select({ id: assistantMessages.id })
+            .from(assistantMessages)
+            .innerJoin(
+              assistantConversations,
+              eq(assistantMessages.conversationId, assistantConversations.id)
+            )
+            .where(
+              and(
+                eq(assistantMessages.id, messageId),
+                eq(assistantMessages.conversationId, conversationId),
+                eq(assistantConversations.frontendUserId, frontendUserId)
+              )
+            )
+            .get();
+          if (!owned) return false;
+          tx.update(assistantMessages)
+            .set({ approvals: JSON.stringify(approvals), updatedAt: now })
+            .where(eq(assistantMessages.id, messageId))
+            .run();
+          return true;
+        },
+        { behavior: "immediate" }
+      );
     },
 
     async getConversationMessages(conversationId: string, frontendUserId: string) {
@@ -1027,6 +1085,34 @@ export function createAssistantStorage(
       return Boolean(row?.isAdmin);
     },
 
+    async getFrontendToolIdentity(frontendUserId: string) {
+      const database = await getDatabase();
+      const row = await database
+        .select({
+          id: frontendUsers.id,
+          isAdmin: frontendUsers.isAdmin,
+          email: frontendUsers.email,
+          adminUserId: frontendUsers.adminUserId,
+        })
+        .from(frontendUsers)
+        .where(eq(frontendUsers.id, frontendUserId))
+        .get();
+      if (!row) return null;
+      const link = row.isAdmin
+        ? null
+        : await database
+            .select({ readerId: frontendIdentityLinks.readerId })
+            .from(frontendIdentityLinks)
+            .where(
+              and(
+                eq(frontendIdentityLinks.frontendUserId, row.id),
+                eq(frontendIdentityLinks.provider, "github")
+              )
+            )
+            .get();
+      return { ...row, readerId: link?.readerId ?? null };
+    },
+
     async recoverRunningGenerations(now = Date.now()) {
       const database = await getDatabase();
       return database.transaction(
@@ -1338,6 +1424,7 @@ export function createAssistantStorage(
                 completedAt: now,
               };
               if (input.content !== undefined) patch.content = input.content;
+              if (input.approvals !== undefined) patch.approvals = JSON.stringify(input.approvals);
               tx.update(assistantMessages)
                 .set(patch)
                 .where(eq(assistantMessages.id, current.job.assistantMessageId))

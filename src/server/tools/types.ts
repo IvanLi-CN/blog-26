@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { AiUsageContext } from "@/lib/ai-usage";
 
 /** Where a tool call originates. Surface shapes approval binding and audit records. */
 export type ToolSurface = "mcp" | "assistant" | "command";
@@ -48,6 +49,8 @@ export type ToolExecutionContext = {
   requestId: string;
   approvalId?: string;
   signal?: AbortSignal;
+  /** Surface-owned metering attribution for tools that call models or retrieval. */
+  metering?: AiUsageContext;
 };
 
 export type ToolApprovalChallenge = {

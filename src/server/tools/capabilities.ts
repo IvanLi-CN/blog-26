@@ -71,6 +71,13 @@ export function principalFromFrontend(
   frontend: FrontendPrincipal | null | undefined
 ): ToolPrincipal | null {
   if (!frontend) return null;
+  return principalFromFrontendUser(frontend);
+}
+
+/** Map the stable frontend user fields to a tool principal. */
+export function principalFromFrontendUser(
+  frontend: Pick<FrontendPrincipal, "id" | "isAdmin" | "adminUserId" | "readerId" | "email">
+): ToolPrincipal {
   if (frontend.isAdmin) {
     return {
       kind: "admin",

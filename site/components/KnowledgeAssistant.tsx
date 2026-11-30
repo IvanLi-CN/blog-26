@@ -17,6 +17,7 @@ import type {
   AssistantConversation,
   AssistantMessage,
   AssistantProcessStep,
+  AssistantToolApproval,
   FrontendAuthState,
 } from "@/lib/assistant-contracts";
 import {
@@ -55,6 +56,7 @@ import {
   getBuildDefaultAssistantLauncherEnabled,
   readSiteFeatureConfig,
 } from "../lib/site-feature-config";
+import { AssistantApprovalCard } from "./AssistantApprovalCard";
 import { AssistantMessageContent } from "./AssistantMessageContent";
 import "./KnowledgeAssistant.css";
 
@@ -746,10 +748,12 @@ function MessageStream({
   stateKey,
   snapshot,
   onRetry,
+  onApprovalResolved,
 }: {
   stateKey: string | null;
   snapshot: AssistantSnapshot | null;
   onRetry?: (message: AssistantMessage) => void;
+  onApprovalResolved?: (conversationId: string, approval: AssistantToolApproval) => void;
 }) {
   const presentationStore = useMemo(
     () => (stateKey ? createSessionPresentationStore(stateKey) : null),
@@ -898,6 +902,20 @@ function MessageStream({
                               </li>
                             ))}
                           </ul>
+                        ) : null}
+                        {message.role === "assistant" && message.approvals?.length ? (
+                          <div className="knowledge-assistant-approvals">
+                            {message.approvals.map((approval) => (
+                              <AssistantApprovalCard
+                                key={approval.id}
+                                conversationId={message.conversationId}
+                                approval={approval}
+                                onResolved={(next) =>
+                                  onApprovalResolved?.(message.conversationId, next)
+                                }
+                              />
+                            ))}
+                          </div>
                         ) : null}
                       </div>
                     )}
@@ -1900,6 +1918,25 @@ export default function KnowledgeAssistant({ fullPage = false }: Props) {
     if (userMessage) await send(userMessage.content);
   };
 
+  const applyApproval = (conversationId: string, approval: AssistantToolApproval) => {
+    setSnapshot((current) => {
+      if (!current || current.conversation.id !== conversationId) return current;
+      return {
+        ...current,
+        messages: current.messages.map((message) =>
+          message.approvals?.some((item) => item.id === approval.id)
+            ? {
+                ...message,
+                approvals: message.approvals.map((item) =>
+                  item.id === approval.id ? approval : item
+                ),
+              }
+            : message
+        ),
+      };
+    });
+  };
+
   const stop = async () => {
     const activeJob = snapshot?.activeGenerationJob;
     if (!selectedId || !activeJob || stoppingRef.current) return false;
@@ -2361,6 +2398,7 @@ export default function KnowledgeAssistant({ fullPage = false }: Props) {
               }
               snapshot={snapshot}
               onRetry={(message) => void retry(message)}
+              onApprovalResolved={applyApproval}
             />
             <div className="knowledge-assistant-compose">
               <button

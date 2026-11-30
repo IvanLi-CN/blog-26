@@ -257,6 +257,7 @@ export const assistantMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     completedAt: integer("completed_at"),
+    approvals: text("approvals"),
   },
   (table) => ({
     conversationSequenceUnique: uniqueIndex("assistant_messages_conversation_sequence_unique").on(
@@ -824,6 +825,8 @@ export const toolApprovals = sqliteTable(
     surface: text("surface").notNull(),
     tool: text("tool").notNull(),
     inputHash: text("input_hash").notNull(),
+    /** Canonical request input used to execute exactly once after confirmation. */
+    input: text("input"),
     summary: text("summary").notNull(),
     preview: text("preview").notNull(),
     createdAt: integer("created_at").notNull(),

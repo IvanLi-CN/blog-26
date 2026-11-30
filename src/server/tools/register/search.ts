@@ -52,7 +52,7 @@ export const searchTools: AnyToolDescriptor[] = [
           await executeSearchQuery(input, {
             isAdmin,
             signal: ctx.signal,
-            metering: searchQueryMetering(isAdmin),
+            metering: ctx.metering ?? searchQueryMetering(isAdmin),
           })
         );
       } catch (error) {

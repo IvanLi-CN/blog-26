@@ -16,6 +16,7 @@ import {
 import { AssistantStorageError, createAssistantStorage } from "@/lib/assistant-storage";
 import { db, initializeDB } from "@/lib/db";
 import { posts } from "@/lib/schema";
+import { type AssistantApprovalDecision, resolveAssistantApproval } from "./approvals";
 import {
   type AssistantRuntime,
   AssistantRuntimeClosedError,
@@ -309,6 +310,29 @@ export class AssistantService {
       stopped,
       generationJob: presentAssistantGenerationJob(generationJob, principal.isAdmin),
     };
+  }
+
+  async confirmApproval(
+    principal: FrontendPrincipal,
+    conversationId: string,
+    approvalId: string,
+    decision: AssistantApprovalDecision = "confirm"
+  ) {
+    const conversation = await this.storage.getConversationState(conversationId, principal.id);
+    if (!conversation)
+      throw new AssistantServiceError("not-found", "Assistant conversation not found");
+    if (
+      conversation.status !== "active" ||
+      (conversation.expiresAt !== null && conversation.expiresAt <= Date.now())
+    )
+      throw new AssistantServiceError("gone", "Assistant conversation has expired or been deleted");
+    return resolveAssistantApproval({
+      storage: this.storage,
+      principal,
+      conversation,
+      approvalId,
+      decision,
+    });
   }
 
   async delete(principal: FrontendPrincipal, conversationId: string) {
