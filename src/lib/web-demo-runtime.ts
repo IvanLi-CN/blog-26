@@ -38,6 +38,7 @@ export type WebDemoScene =
   | "memo-newest"
   | "memo-oldest"
   | "memo-network-fault"
+  | "memo-system-share-success"
   | "clipping-ready"
   | "clipping-processing"
   | "clipping-translation-failure"
@@ -72,11 +73,18 @@ export type WebDemoScene =
   | "admin-repo-legacy"
   | "admin-merge-batch"
   | "admin-sync-history"
+  | "system-share-loading"
   | "system-share-confirmation"
   | "system-share-publishing"
   | "system-share-success"
   | "system-share-error"
   | "system-share-response-loss"
+  | "system-share-empty"
+  | "system-share-auth-required"
+  | "system-share-storage-failure"
+  | "system-share-attachments"
+  | "system-share-clipping"
+  | "system-share-guest"
   | "mains-aegis-preview-ready"
   | "mains-aegis-preview-loading"
   | "mains-aegis-preview-error"
@@ -200,6 +208,7 @@ const scenes = [
   "memo-newest",
   "memo-oldest",
   "memo-network-fault",
+  "memo-system-share-success",
   "clipping-ready",
   "clipping-processing",
   "clipping-translation-failure",
@@ -234,11 +243,18 @@ const scenes = [
   "admin-repo-legacy",
   "admin-merge-batch",
   "admin-sync-history",
+  "system-share-loading",
   "system-share-confirmation",
   "system-share-publishing",
   "system-share-success",
   "system-share-error",
   "system-share-response-loss",
+  "system-share-empty",
+  "system-share-auth-required",
+  "system-share-storage-failure",
+  "system-share-attachments",
+  "system-share-clipping",
+  "system-share-guest",
   "mains-aegis-preview-ready",
   "mains-aegis-preview-loading",
   "mains-aegis-preview-error",
@@ -374,9 +390,17 @@ export function isClippingWebDemoPath(pathname: string) {
 }
 
 export function getDefaultWebDemoEnvironment(pathname = "", app: WebDemoApp = "public") {
+  // The console artifact also renders its product routes as the administrator:
+  // the memo data and the share API both default to the admin identity there, so a
+  // `guest` default would label private content as 未登录 and make the next publish
+  // fail with 403. The public artifact keeps the visitor default.
+  const consoleDemo =
+    app === "admin" ||
+    (typeof document !== "undefined" &&
+      document.documentElement.dataset.consoleWebDemoBuild === "true");
   return {
     ...defaultEnvironment,
-    persona: pathname.startsWith("/admin") || app === "admin" ? "admin" : "guest",
+    persona: pathname.startsWith("/admin") || consoleDemo ? "admin" : "guest",
   } satisfies WebDemoEnvironment;
 }
 
@@ -594,28 +618,232 @@ function runtimeFromLegacyState(
   };
 }
 
+/**
+ * The Inspector's first level: the surfaces the Demo can drive. Each entry owns
+ * one route the Demo can render, so an operator picks the page first and the
+ * preset data second. Order is the reading order of the product.
+ */
+export type WebDemoSurfaceId =
+  | "share"
+  | "memo-detail"
+  | "memo-list"
+  | "assistant"
+  | "search"
+  | "playbook"
+  | "admin"
+  | "home";
+
+/**
+ * The Demo ships as two artifacts: the public static site and the console bundle,
+ * which also serves the admin SPA. A surface only exists in the artifact that
+ * builds its route, so the list is derived from the active build instead of
+ * offering pages that resolve to the 404 document.
+ */
+export type WebDemoSurfaceBuild = "public" | "console";
+
+export type WebDemoSurface = {
+  id: WebDemoSurfaceId;
+  label: string;
+  /** Path the Demo navigates to for this surface. `null` means "stay put". */
+  path: Partial<Record<WebDemoSurfaceBuild, string>> | null;
+  description: string;
+};
+
+const WEB_DEMO_SURFACES: WebDemoSurface[] = [
+  {
+    id: "share",
+    label: "页面 · 系统分享确认",
+    // The public build renders `/share` as the 404 document: the route is the
+    // console's PWA share target.
+    path: { console: "/share" },
+    description: "控制台系统分享的确认与发布流程。",
+  },
+  {
+    id: "memo-detail",
+    label: "页面 · Memo 详情",
+    // Seeded per build: the console seeds its own Memos, the public artifact only
+    // builds the `memo-web-demo-*` records. A slug created by publishing does not
+    // exist until a publish happens, so it cannot be a navigation target.
+    path: {
+      console: "/memos/console-demo-public-weekly-notes/",
+      public: `/memos/${WEB_DEMO_CLIPPING_SLUG}/`,
+    },
+    description: "单条 Memo 的详情、评论与跨页成功提示。",
+  },
+  {
+    id: "memo-list",
+    label: "页面 · Memo 时间线",
+    path: { public: "/memos/", console: "/memos/" },
+    description: "时间线分页、快速编辑与网络故障。",
+  },
+  {
+    id: "assistant",
+    label: "页面 · 知识对话",
+    path: { public: "/chat", console: "/chat" },
+    description: "对话列表、生成过程与失败表面。",
+  },
+  {
+    id: "search",
+    label: "页面 · 搜索",
+    path: { public: "/search", console: "/search" },
+    description: "关键词、语义与 RAG 检索模式。",
+  },
+  {
+    id: "playbook",
+    label: "页面 · Playbook",
+    path: { public: "/playbook", console: "/playbook" },
+    description: "主题索引与固定版本主题详情。",
+  },
+  {
+    id: "admin",
+    label: "页面 · 控制台",
+    path: { console: "/admin" },
+    description: "后台仪表盘、内容同步与合并。",
+  },
+  {
+    id: "home",
+    label: "页面 · 站内其它",
+    path: { public: "/", console: "/" },
+    description: "首页、文章等剩余公共页面。",
+  },
+];
+
+/**
+ * A preset may imply the identity it is meant to be seen as: the login gate needs
+ * a signed-out visitor, and the guest view needs one too. Without this the page
+ * keeps whatever persona the previous preset left behind.
+ */
+export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | null {
+  if (scene === "system-share-auth-required") return "guest";
+  if (scene === "system-share-guest") return "guest";
+  // The share flow's remaining presets are authored for the admin form. Without
+  // this, choosing one after a visitor preset keeps `persona=guest` and renders
+  // the login gate under a label that promises the confirmation form.
+  if (
+    scene === "system-share-confirmation" ||
+    scene === "system-share-publishing" ||
+    scene === "system-share-success" ||
+    scene === "system-share-error" ||
+    scene === "system-share-response-loss" ||
+    scene === "system-share-clipping" ||
+    scene === "system-share-attachments"
+  ) {
+    return "admin";
+  }
+  return null;
+}
+
+export function getWebDemoSurfaceBuild(app: WebDemoApp): WebDemoSurfaceBuild {
+  // An admin Inspector only ever mounts in the console artifact (the admin SPA),
+  // and that document carries no console marker: it is a separate Vite entry that
+  // only sets `data-web-demo-build`. Trust `app` there instead of the marker.
+  if (app === "admin") return "console";
+  if (typeof document === "undefined") return "public";
+  // The console artifact also serves the public product routes, so the artifact
+  // marker decides; `app` only names which Inspector variant is mounted.
+  return document.documentElement.dataset.consoleWebDemoBuild === "true" ? "console" : "public";
+}
+
+/** Surfaces whose route exists in the given Demo artifact. */
+export function getWebDemoSurfaces(build: WebDemoSurfaceBuild): WebDemoSurface[] {
+  return WEB_DEMO_SURFACES.filter((surface) => Boolean(surface.path?.[build]));
+}
+
+/** Which surface the current path belongs to. */
+export function getWebDemoSurfaceId(pathname: string): WebDemoSurfaceId {
+  if (pathname.startsWith("/share")) return "share";
+  if (pathname.replace(/\/+$/, "") === "/memos") return "memo-list";
+  if (pathname.startsWith("/memos")) return "memo-detail";
+  if (pathname.startsWith("/chat")) return "assistant";
+  if (pathname.startsWith("/search")) return "search";
+  if (pathname.startsWith("/playbook")) return "playbook";
+  if (pathname.startsWith("/admin")) return "admin";
+  return "home";
+}
+
+export function getWebDemoSurface(id: WebDemoSurfaceId): WebDemoSurface | undefined {
+  return WEB_DEMO_SURFACES.find((surface) => surface.id === id);
+}
+
+/**
+ * The preset a surface opens with. A surface navigates to a bare path, so it must
+ * carry the state that demonstrates it; otherwise the page renders its default
+ * (empty) state while the Inspector claims that preset is selected.
+ */
+export function getWebDemoSurfaceScene(surface: WebDemoSurface): WebDemoScene | null {
+  if (surface.id === "share") return "system-share-confirmation";
+  return null;
+}
+
+export function getWebDemoSurfacePath(
+  surface: WebDemoSurface,
+  build: WebDemoSurfaceBuild
+): string | null {
+  return surface.path?.[build] ?? null;
+}
+
 export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDemoSceneOption[] {
   if (pathname.startsWith("/share")) {
     return [
       {
+        value: "system-share-loading",
+        label: "系统分享 · 读取中",
+        description: "页头、编辑 Memo 标题、忙状态与同构骨架，不出现整页加载位移。",
+      },
+      {
         value: "system-share-confirmation",
         label: "系统分享 · 确认",
-        description: "可编辑的系统分享确认表单，默认私有。",
+        description: "可编辑的系统分享确认表单，默认私有；切换后自动播种待处理分享。",
       },
       {
         value: "system-share-publishing",
         label: "系统分享 · 发布中",
-        description: "全局 Toast 告知正在提交，操作区暂时锁定。",
+        description: "顶部浮层 Toast 显示正在发布，页面几何不变，操作区只读。",
       },
       {
         value: "system-share-success",
         label: "系统分享 · 发布成功",
-        description: "成功提示保留一秒后进入新 Memo 详情。",
+        description: "立即跳转详情页，成功提示在目标页顶部出现并自动消失。",
       },
       {
         value: "system-share-error",
         label: "系统分享 · 失败重试",
-        description: "失败提示保留重试与关闭操作。",
+        description: "失败提示留在原地，提供重试与关闭，重试复用原内容。",
+      },
+      {
+        value: "system-share-response-loss",
+        label: "系统分享 · 响应丢失后重试",
+        description: "响应在服务端已落库后丢失，重试按同一提交身份恢复。",
+      },
+      {
+        value: "system-share-clipping",
+        label: "系统分享 · 剪藏内容",
+        description: "URL 分享进入单编辑器剪藏形态，保留目标链接与备注。",
+      },
+      {
+        value: "system-share-attachments",
+        label: "系统分享 · 带附件",
+        description: "附件区带一个文件，发布控制仍留在首屏。",
+      },
+      {
+        value: "system-share-empty",
+        label: "系统分享 · 没有待处理分享",
+        description: "槽位为空或已过期时的空态。",
+      },
+      {
+        value: "system-share-auth-required",
+        label: "系统分享 · 需要登录",
+        description: "分享已保存在本机，登录控制台后可继续。",
+      },
+      {
+        value: "system-share-storage-failure",
+        label: "系统分享 · 读取失败",
+        description: "浏览器无法保存或读取本次分享时的错误态。",
+      },
+      {
+        value: "system-share-guest",
+        label: "系统分享 · 访客视角",
+        description: "未登录访客打开确认页时看到的登录引导。",
       },
     ];
   }
@@ -784,7 +1012,10 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
   }
 
   if (pathname.startsWith("/memos")) {
-    return [
+    // The cross-page success notice is rendered by the console's Toast viewport,
+    // which the public artifact does not mount, so offering the preset there would
+    // advertise a state that can never appear.
+    const entries: WebDemoSceneOption[] = [
       {
         value: "memo-middle",
         label: "Memos · 中段窗口",
@@ -821,6 +1052,14 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         description: "头像 URL 失败时使用本地默认头像。",
       },
     ];
+    if (getWebDemoSurfaceBuild(app) === "console") {
+      entries.splice(entries.length - 2, 0, {
+        value: "memo-system-share-success",
+        label: "Memos · 系统分享成功提示",
+        description: "在详情页顶部显示跨页成功提示，并自动消失。",
+      });
+    }
+    return entries;
   }
 
   if (pathname.startsWith("/playbook/topics/")) {

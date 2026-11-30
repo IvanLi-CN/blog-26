@@ -250,11 +250,13 @@ const resolvedImage =
     {isConsoleBuild ? <SystemShareToastViewport client:load /> : null}
     {!isAssistantPage ? <KnowledgeAssistant client:only="react" /> : null}
     {isWebDemoBuild ? (
-      <WebDemoInspector
-        client:load
-        app={isConsoleBuild ? "admin" : "public"}
-        initialPathname={Astro.url.pathname}
-      />
+      // This layout renders product pages only. The console build also serves
+      // product routes (for example `/share` and the Memo detail page), and those
+      // keep the public Inspector: the admin surface is the SPA under `/admin`,
+      // which mounts its own `app="admin"` Inspector. Deriving the variant from
+      // the build target gave every product page in the console build the admin
+      // chrome.
+      <WebDemoInspector client:load app="public" initialPathname={Astro.url.pathname} />
     ) : null}
   </body>
 </html>
