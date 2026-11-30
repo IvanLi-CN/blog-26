@@ -296,6 +296,8 @@
 
 页面级验收 MUST 使用正式路由的独立 Web Demo 构建，不新增页面级 Storybook 副本。命令框证据 MUST 覆盖静态站与 SSR 前台、1440×1000 桌面与 393×852 小屏，并包含空状态、自然语言三选项、`>` 命令、审批预览、管理员/读者/访客与键盘焦点状态。证据 MUST 检查无横向溢出、无布局跳动、焦点返回与 live 产物不受 Demo 查询参数影响。
 
+已提交的截图与对应状态见 [IMPLEMENTATION.md#visual-evidence](./IMPLEMENTATION.md#visual-evidence)。
+
 ## Related ADRs
 
 - [ADR 0048: 站内工具能力由传输无关的工具目录统一提供](../../adr/0048-shared-tool-catalog-and-adapters.md)

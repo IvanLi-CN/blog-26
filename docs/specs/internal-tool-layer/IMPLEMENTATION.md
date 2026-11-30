@@ -10,7 +10,7 @@ Status: implemented for the catalog, MCP, command box, content lifecycle, config
 | Principals and scopes | Frontend principal, PAT scopes, capability checks | `src/server/tools/capabilities.ts`, `src/server/services/personal-access-tokens.ts`, `apps/admin/src/pages/pats.tsx` | `REQ-ITL-003` | `capabilities.test.ts`, `personal-access-tokens.test.ts` |
 | Content lifecycle | Archive column, transitions, archived exclusion in lists/search/RAG/tags, drafts remain drafts | `src/server/tools/register/content.ts`, `src/server/services/content-tool-service.ts`, `src/server/services/tag-content.ts`, Drizzle migrations | `REQ-ITL-004`, `REQ-ITL-006`, `REQ-ITL-008` | `register/{content,comment,media}.test.ts`, `services/content-search.test.ts` |
 | Playbook | Draft, update, batch publish, withdraw with base-hash conflicts | `src/server/tools/register/playbook.ts` | `REQ-ITL-005` | `register/playbook.test.ts` |
-| Tags | `tag.list` visibility aggregation and `tag.set_group` group moves | `src/server/tools/register/tag.ts` | `REQ-ITL-007` | `register/tag.test.ts` |
+| Tags | `tag.list` visibility aggregation, `tag.set_group` group moves, and `tag.rename` identity plus descendant renames across posts, projects, and memos with metadata moved in one transaction | `src/server/tools/register/tag.ts`, `src/server/services/tag-rename-service.ts` | `REQ-ITL-007` | `register/{tag,tag-rename}.test.ts` |
 | Configuration | Masked reads, write-only secrets, diff previews | `src/server/tools/register/config.ts` | `REQ-ITL-007` | `register/config.test.ts` |
 | Search and AI | `search.query`, `ai.*`, metering attribution, PAT AI limits | `src/server/tools/register/{search,ai}.ts`, `src/server/services/ai-tool-service.ts` | `REQ-ITL-009`, `REQ-ITL-010`, `REQ-ITL-020` | `register/{search,ai}.test.ts` |
 | Assistant tools and approvals | Catalog toolset wired into Pi, principal/surface scoping, persisted challenges, confirm/cancel endpoint, in-conversation approval card | `src/server/tools/adapters/pi.ts`, `src/server/assistant/{pi-answer,approvals,runtime,api,service}.ts`, `src/lib/{assistant-contracts,assistant-storage}.ts`, `site/components/{AssistantApprovalCard,KnowledgeAssistant}.tsx` | `REQ-ITL-010`, `REQ-ITL-011` | `adapters/{adapters,pi}.test.ts`, `assistant/{pi-answer,approvals}.test.ts`, `tests/components/KnowledgeAssistant.test.tsx` |
@@ -27,23 +27,37 @@ Status: implemented for the catalog, MCP, command box, content lifecycle, config
 - Archived memos are excluded from the tag aggregation alongside posts, so tag counts, tag timelines, and tag-based reading match list/search/RAG visibility.
 - The assistant uses the catalog directly: `createPiTools` exposes read/search/AI tools to readers and write/config tools to administrators, `search.query` supplies site evidence with numbered citations, and `web_search` stays an internal Pi step. `ai.web_search` is not in the catalog.
 
+## Visual Evidence
+
+`tests/e2e/web-demo/command-box.spec.ts` builds these states against the official Web Demo artifact through the product routes, then screenshots them at 1440×1000 and 393×852. The committed copies live in [assets](./assets/); the spec regenerates them at `/tmp/command-box-evidence/`.
+
+| State | Desktop | Mobile |
+| --- | --- | --- |
+| Visitor search: only the AI-search option, Enter navigates to `/search?q=…&mode=rag` | [visitor-search-desktop.png](./assets/visitor-search-desktop.png) | [visitor-search-mobile.png](./assets/visitor-search-mobile.png) |
+| Reader search: only the AI-search option | [reader-search-desktop.png](./assets/reader-search-desktop.png) | [reader-search-mobile.png](./assets/reader-search-mobile.png) |
+| Admin natural-language input: AI search, create memo, create post | [admin-three-options-desktop.png](./assets/admin-three-options-desktop.png) | [admin-three-options-mobile.png](./assets/admin-three-options-mobile.png) |
+| Admin curated `>` commands: publish, archive, site features | [admin-curated-commands-desktop.png](./assets/admin-curated-commands-desktop.png) | [admin-curated-commands-mobile.png](./assets/admin-curated-commands-mobile.png) |
+| Admin approval preview for `post.publish`, with confirm and cancel | [admin-approval-preview-desktop.png](./assets/admin-approval-preview-desktop.png) | [admin-approval-preview-mobile.png](./assets/admin-approval-preview-mobile.png) |
+
+The same spec also asserts the `Cmd/Ctrl+K` entry, Escape-to-close, option counts per principal, and that confirming the preview closes the dialog. It runs against the static Web Demo build; the live artifact keeps the real tRPC route.
+
 ## Verification
 
 Commands run from the repository root:
 
 | Command | Result |
 | --- | --- |
-| `bun run check` | Pass; Biome reports pre-existing warnings only, Admin UI and semantic-token checks pass |
-| `bun test src/server/tools src/server/routers/tools.test.ts src/server/mcp-http.test.ts src/server/services/personal-access-tokens.test.ts src/server/services/content-search.test.ts src/lib/command src/components/search tests/lib/web-demo-fetch.test.ts` | 154 pass, 43 skip, 0 fail |
-| `bun test --isolate src/server/tools src/server/routers/tools.test.ts src/server/mcp-http.test.ts src/server/services/personal-access-tokens.test.ts src/server/services/content-search.test.ts src/lib/command src/components/search tests/lib/web-demo-fetch.test.ts tests/components/KnowledgeAssistant.test.tsx` | 209 pass, 43 skip, 0 fail |
-| `bun test src/server/assistant` | 27 pass, 0 fail |
+| `bun run check` | Pass; Biome reports only pre-existing warnings, Admin UI boundary and semantic-token checks pass |
+| `bun test --isolate src/server/tools src/server/routers/tools.test.ts src/server/mcp-http.test.ts src/server/services/personal-access-tokens.test.ts src/server/services/content-search.test.ts src/lib/command src/components/search tests/lib/web-demo-fetch.test.ts tests/components/KnowledgeAssistant.test.tsx` | 182 pass, 43 skip, 0 fail |
+| `bun test --isolate src/server/tools/register/tag-rename.test.ts src/server/tools/register/tag.test.ts` | 9 pass, 0 fail |
 | `bun test --isolate src/server/assistant` | 33 pass, 0 fail |
-| `bun run web-demo:build` | Success; static and console artifacts built |
-| `WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 4 pass on the 1440×1000 desktop viewport and 4 pass on the 393×852 mobile viewport |
-
-The command-box browser spec covers visitor/reader/admin principals, the three natural-language options, curated `>` commands, the publish approval preview and confirmation, Enter-to-RAG-search, and the `Cmd/Ctrl+K` entry. It writes screenshots per viewport.
+| `bun test --isolate src/server/tools/adapters src/server/mcp-http.test.ts src/server/mcp.test.ts` | 19 pass, 0 fail |
+| `bun run web-demo:build` | Success; `web-demo-site-dist`, `web-demo-console-site-dist`, and `web-demo-admin-dist` built |
+| `WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 4 pass at 1440×1000 |
+| `WEB_DEMO_VIEWPORT=mobile WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 4 pass at 393×852 |
+| `RUN_MCP_TESTS=1 MCP_PORT=<port> bun test tests/mcp/sdk-smoke.test.ts` | Blocked in `beforeAll`; see the environment gap below |
 
 ## Remaining gaps
 
-- `tag.rename` is not exposed. The site has no domain operation that renames a tag identity across content frontmatter, the code-defined project `techTags`, the `tags` metadata table, and tag groups; doing it in the tool layer would desynchronize references. `tag.list` and `tag.set_group` are implemented and verified. Adding `tag.rename` requires a content-rewrite service outside this integration task.
+- The enabled MCP SDK smoke (`RUN_MCP_TESTS=1`) and the MCP e2e specs need a linux/amd64 host: their `bun run build` step stops at `backend:dist` with "Missing embedded search module; run bun run search:native:build on linux/amd64 first". The adapter and `/mcp` HTTP suites cover catalog-only registration, scope filtering, envelopes, `isError`, and structured errors on any platform.
 - The main `bun run test:e2e` suite has no focused command-box project; the browser evidence uses the Web Demo suite instead. Running the full project suite was therefore not the verification path for this feature.
