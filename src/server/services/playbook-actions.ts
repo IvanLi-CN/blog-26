@@ -1114,6 +1114,7 @@ export class PlaybookActionService {
           updatedAt: now,
         };
         this.store.saveDraft(saved);
+        if (draft && draft.key !== saved.key) this.store.deleteDraft(draft.key);
         return { value: this.summary(snapshot, input.kind, input.toSlug, saved) };
       }
     );
