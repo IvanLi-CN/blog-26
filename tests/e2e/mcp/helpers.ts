@@ -39,7 +39,6 @@ export async function initializeMcpSession(authToken?: string): Promise<McpCallR
       capabilities: {},
       clientInfo: { name: "playwright-mcp-e2e", version: "1.0.0" },
     },
-    authToken,
   });
   return initialized;
 }
