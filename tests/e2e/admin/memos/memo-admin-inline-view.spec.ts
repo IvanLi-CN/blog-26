@@ -34,12 +34,6 @@ function isMemoListRequest(request: { url: () => string; method: () => string })
 test.describe("Inline memo admin view", () => {
   test.describe.configure({ timeout: 150_000 });
 
-  test.beforeEach(async ({ page }) => {
-    await page.route("https://fonts.googleapis.com/**", (route) =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" })
-    );
-  });
-
   // A latest-page SSR visit has no unloaded newer edge. Both-edge request races
   // are exercised with a middle-window fixture at the real component boundary.
 

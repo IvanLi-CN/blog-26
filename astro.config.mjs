@@ -158,6 +158,13 @@ export default defineConfig({
       },
       tailwindcss(),
     ],
+    build: {
+      // Font files are async presentation assets. Inlining the small CJK
+      // unicode-range slices as base64 would bloat the render-blocking CSS.
+      assetsInlineLimit(filePath) {
+        return filePath.endsWith(".woff2") ? false : undefined;
+      },
+    },
     cacheDir: viteCacheDir,
     server: {
       hmr: {

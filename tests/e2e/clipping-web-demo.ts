@@ -20,12 +20,10 @@ const errors: string[] = [];
 page.on("pageerror", (error) => errors.push(error.message));
 await page.route("**/*", async (route) => {
   const url = new URL(route.request().url());
-  // Fonts are presentation assets in the shipped shell, not a Demo data transport.
-  // Block their CDN during offline validation without allowing any API fallback.
-  if (
-    ["fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname) &&
-    ["stylesheet", "font"].includes(route.request().resourceType())
-  ) {
+  // Fonts are local presentation assets in the shipped shell. Any external
+  // font request is a regression and must fail the run like any other origin.
+  if (["fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname)) {
+    unexpected.push(url.href);
     await route.abort();
     return;
   }
@@ -186,7 +184,7 @@ try {
   expect(unexpected).toEqual([]);
   expect(errors).toEqual([]);
   console.log(
-    "PASS: official routes; language state; three cards; conversation/save/retry; no history/restore controls; 7 widths; focus/draft; network/persona; zero live API/model requests (font CDN blocked)"
+    "PASS: official routes; language state; three cards; conversation/save/retry; no history/restore controls; 7 widths; focus/draft; network/persona; zero live API/model requests; fonts local"
   );
 } finally {
   await browser.close();
