@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7c3e5d9b-f43b-4237-aa00-67c1a094edf4",
-  "prevId": "85876bd1-45ab-44d6-805f-7e4c38a6a240",
+  "id": "995d5346-2d38-4b0f-9ea8-91c6d00a21ef",
+  "prevId": "7c3e5d9b-f43b-4237-aa00-67c1a094edf4",
   "tables": {
     "admin_github_binding_events": {
       "name": "admin_github_binding_events",
