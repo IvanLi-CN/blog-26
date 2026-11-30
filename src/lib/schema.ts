@@ -541,6 +541,9 @@ export const posts = sqliteTable(
     updateDate: integer("update_date"),
     draft: integer("draft", { mode: "boolean" }).notNull().default(false),
     public: integer("public", { mode: "boolean" }).notNull().default(false),
+    // Archived content keeps its identity and body but leaves every default list,
+    // public reading surface, search, and RAG corpus (ADR 0050).
+    archivedAt: integer("archived_at"),
     category: text("category"),
     tags: text("tags"), // JSON 字符串存储标签数组
     author: text("author"),

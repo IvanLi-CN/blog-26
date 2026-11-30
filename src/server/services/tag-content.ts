@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import {
   buildClippingResourceBaseUrl,
@@ -155,7 +155,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
   const rawPosts = await db
     .select()
     .from(posts)
-    .where(and(eq(posts.type, "post"), ...filters))
+    .where(and(eq(posts.type, "post"), isNull(posts.archivedAt), ...filters))
     .orderBy(desc(posts.publishDate), desc(posts.id));
 
   const rawMemos = await db

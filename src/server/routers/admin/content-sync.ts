@@ -18,12 +18,15 @@ import { triggerRagIndex } from "../../services/rag-index";
 
 import { EventEmitter, on } from "node:events";
 import { TRPCError } from "@trpc/server";
+import { isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
 import { ensureContentSourcesRegistered } from "@/lib/content-sources/register";
 import { SYSTEM_CONFIG } from "../../../config/paths";
 import { getContentSourceManager } from "../../../lib/content-sources";
+import { db } from "../../../lib/db";
 import { getPlaybookPolicies } from "../../../lib/playbook/navigation";
+import { posts } from "../../../lib/schema";
 import { syncEventManager } from "../../../lib/sync-events";
 import { getPlaybookSnapshotStore } from "../../services/playbook-snapshot-store";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
@@ -266,10 +269,6 @@ export const adminContentSyncRouter = createTRPCRouter({
    */
   getContentStats: adminProcedure.query(async () => {
     try {
-      const { db } = await import("../../../lib/db");
-      const { posts } = await import("../../../lib/schema");
-      const { sql } = await import("drizzle-orm");
-
       // 查询 posts 表统计
       const postsStats = await db
         .select({
@@ -278,6 +277,7 @@ export const adminContentSyncRouter = createTRPCRouter({
           count: sql<number>`count(*)`.as("count"),
         })
         .from(posts)
+        .where(isNull(posts.archivedAt))
         .groupBy(posts.type, posts.source);
 
       // 使用 posts 表的统计结果
@@ -378,13 +378,10 @@ export const adminContentSyncRouter = createTRPCRouter({
       const sourcesStatus = await manager.getAllSourcesStatus();
 
       // 数据量从数据库 posts 表统计，而非扫描源目录
-      const { db } = await import("../../../lib/db");
-      const { posts } = await import("../../../lib/schema");
-      const { sql } = await import("drizzle-orm");
-
       const dbCounts = await db
         .select({ source: posts.source, count: sql<number>`count(*)`.as("count") })
         .from(posts)
+        .where(isNull(posts.archivedAt))
         .groupBy(posts.source);
 
       const countMap = new Map<string, number>();

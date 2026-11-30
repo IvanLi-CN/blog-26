@@ -38,6 +38,7 @@ export function contentVersion(row: Post) {
 export async function authorizeContent(row: Post, publishedOnly: boolean) {
   return (
     (row.type === "post" || row.type === "memo") &&
+    row.archivedAt === null &&
     (!publishedOnly || (!row.draft && row.public && (await isClippingRowPublic(row))))
   );
 }

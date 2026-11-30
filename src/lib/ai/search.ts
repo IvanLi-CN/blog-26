@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { AiUsageContext } from "@/lib/ai-usage";
 import { uniqueRankedContent } from "@/lib/search/content-identity";
 import { isClippingRowPublic } from "@/server/clipping/projection";
@@ -255,6 +255,7 @@ async function computeSemantic(input: SemanticSearchInput): Promise<SemanticExec
     inArray(postEmbeddings.type, targetTypes),
     eq(posts.type, postEmbeddings.type),
     isNotNull(postEmbeddings.vector),
+    isNull(posts.archivedAt),
   ];
   if (input.publishedOnly !== false) {
     vectorConditions.push(eq(posts.draft, false), eq(posts.public, true));
@@ -323,6 +324,7 @@ async function computeSemantic(input: SemanticSearchInput): Promise<SemanticExec
   const slugs = Array.from(scoreBySlug.keys());
   if (slugs.length === 0) return fallback();
   const postConditions = [inArray(posts.slug, slugs), inArray(posts.type, targetTypes)];
+  postConditions.push(isNull(posts.archivedAt));
   if (input.publishedOnly !== false) {
     postConditions.push(eq(posts.draft, false), eq(posts.public, true));
   }
@@ -411,7 +413,8 @@ export async function filterPublishedClippingResults(results: SearchResult[]) {
             eq(posts.type, "memo"),
             inArray(posts.id, memoIds),
             eq(posts.draft, false),
-            eq(posts.public, true)
+            eq(posts.public, true),
+            isNull(posts.archivedAt)
           )
         )
     : [];

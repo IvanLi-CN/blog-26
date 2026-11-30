@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db, initializeDB } from "../db";
@@ -90,7 +90,7 @@ export async function vectorizeAll(params: {
       public: posts.public,
     })
     .from(posts)
-    .where(inArray(posts.type, targetTypes as unknown as string[]));
+    .where(and(inArray(posts.type, targetTypes as unknown as string[]), isNull(posts.archivedAt)));
 
   const total = allPosts.length;
   let processed = 0;

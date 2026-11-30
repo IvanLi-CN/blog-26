@@ -1058,6 +1058,36 @@ export class PlaybookActionService {
     );
   }
 
+  /**
+   * Withdraw an unpublished draft. The published object (if any) is untouched;
+   * this discards pending changes and keeps the existing audit trail.
+   */
+  async withdraw(
+    input: PlaybookObjectRef
+  ): Promise<PlaybookActionResult<{ key: string; kind: PlaybookObjectKind; slug: string }>> {
+    return this.runAction(
+      {
+        action: "withdraw",
+        actor: input.actor,
+        kind: input.kind,
+        slug: input.slug,
+        baseHash: input.baseHash ?? null,
+      },
+      async () => {
+        const draft = this.store.findDraft(input.kind, input.slug);
+        if (!draft) notFound(`Playbook object has no draft: ${input.kind}:${input.slug}`);
+        checkBaseRef(
+          input,
+          { hash: draft.baseHash, commit: draft.baseCommit },
+          `${input.kind}:${input.slug}`
+        );
+        const slug = effectiveDraftSlug(draft);
+        this.store.deleteDraft(draft.key);
+        return { value: { key: draft.key, kind: input.kind, slug } };
+      }
+    );
+  }
+
   async move(input: PlaybookMoveInput): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {

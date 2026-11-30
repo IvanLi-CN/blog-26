@@ -91,14 +91,27 @@ describe("tools router", () => {
   test("lists command tools with JSON Schema for a frontend reader", async () => {
     const list = await caller(frontend(false)).tools.list();
 
-    expect(list.map((tool) => tool.name)).toEqual(["post.get", "post.list"]);
-    expect(list[0]).toMatchObject({
+    expect(list.map((tool) => tool.name)).toEqual([
+      "comment.create",
+      "comment.list",
+      "media.list",
+      "memo.get",
+      "memo.list",
+      "playbook.get",
+      "playbook.list",
+      "post.get",
+      "post.list",
+      "project.get",
+      "project.list",
+    ]);
+    const postGet = list.find((tool) => tool.name === "post.get");
+    expect(postGet).toMatchObject({
       title: "Get post",
       approval: "none",
       readOnly: true,
       capabilities: ["content.read"],
     });
-    expect(list[0].inputJsonSchema).toMatchObject({ type: "object" });
+    expect(postGet?.inputJsonSchema).toMatchObject({ type: "object" });
   });
 
   test("requires a frontend principal even when the backend admin flag is set", async () => {

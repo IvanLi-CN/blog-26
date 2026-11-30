@@ -1057,13 +1057,14 @@ export class ClippingService {
     const authored = await readAuthoredMemo(manifest.memoId);
     await this.assertAssistantConversationBinding(execution, manifest, version);
     const post = await db
-      .select({ public: posts.public, draft: posts.draft })
+      .select({ public: posts.public, draft: posts.draft, archivedAt: posts.archivedAt })
       .from(posts)
       .where(eq(posts.id, manifest.memoId))
       .get();
     const publiclyReadable =
       Boolean(post?.public) &&
       !post?.draft &&
+      post?.archivedAt === null &&
       authored.frontmatter.public !== false &&
       authored.frontmatter.draft !== true;
     if (!owner.isAdmin && !publiclyReadable)
