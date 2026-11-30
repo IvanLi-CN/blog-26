@@ -37,6 +37,7 @@ import {
 } from "@/server/services/content-search";
 import { getPostsByTag, getTagSummaries, groupPostsByTag } from "@/server/services/tag-service";
 import { getMcpAuthContext, requireAdmin } from "./mcp-auth-context";
+import { registerPlaybookTools } from "./mcp-playbook";
 
 const MCP_CREATED_VIA = "mcp";
 const MCP_UPDATED_VIA = "mcp";
@@ -1191,14 +1192,20 @@ async function buildConnectedServer<TTransport>(nextTransport: TTransport) {
       inputSchema: contentSearchInputObjectSchema
         .extend({
           topK: z.number().int().min(1).max(50).default(20),
-          publishedOnly: z.boolean().default(true),
+          publishedOnly: z.boolean().optional(),
         })
         .strict(),
     },
     async (args) => {
       const { publishedOnly, ...input } = args;
-      requireAdminForUnpublished(publishedOnly);
-      const result = await executeContentModes(input, { publishedOnly });
+      const isAdmin = getMcpAuthContext().isAdmin;
+      if (publishedOnly === false) requireAdminForUnpublished(false);
+      const visibility =
+        publishedOnly === true ? "public" : publishedOnly === false ? "all" : input.visibility;
+      const result = await executeContentModes(
+        { ...input, ...(visibility ? { visibility } : {}) },
+        { isAdmin }
+      );
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     }
   );
@@ -1220,6 +1227,8 @@ async function buildConnectedServer<TTransport>(nextTransport: TTransport) {
       return { content: [{ type: "text", text: JSON.stringify(items, null, 2) }] };
     }
   );
+
+  registerPlaybookTools(server);
 
   await server.connect(nextTransport as any);
   return { server, transport: nextTransport };

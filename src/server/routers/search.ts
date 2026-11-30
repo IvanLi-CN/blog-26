@@ -48,9 +48,9 @@ export const aiSearchRouter = createTRPCRouter({
 
 export const searchRouter = createTRPCRouter({
   ai: aiSearchRouter,
-  content: publicProcedure.input(contentSearchInputSchema).query(async ({ input }) => {
+  content: publicProcedure.input(contentSearchInputSchema).query(async ({ ctx, input }) => {
     try {
-      return await executeContentModes(input, { publishedOnly: true });
+      return await executeContentModes(input, { isAdmin: ctx.isAdmin });
     } catch (error) {
       if (error instanceof ContentSearchError)
         throw new TRPCError({ code: error.code, message: error.message });

@@ -266,7 +266,13 @@ test("Playbook current and previous projections retain content identity across r
   expect((await completed(job.taskId)).status).toBe("success");
   expect((await ragCoverage({ source: "playbook" })).status.contents.indexed).toBe(3);
   const second = snapshotFor(makePublicBundle("v3.0.1", "101"));
+  second.sourceRevision = { ...second.sourceRevision, commit: "c".repeat(40) };
+  second.catalog.snapshot.topics[0].token = "Changed topic";
+  second.catalog.topic_details[0].item.token = "Changed topic";
+  second.contentHash = computePlaybookContentHash(second);
   store.adopt(second, { expectedCurrent: snapshotIdentity(first) });
+  const refresh = await runRagIndex({ source: "playbook" }, "repair");
+  expect((await completed(refresh.taskId)).status).toBe("success");
   expect((await ragCoverage({ source: "playbook" })).status.contents.indexed).toBe(3);
   expect(
     (await ragCoverage({ source: "playbook", edition: "previous" })).status.contents.indexed
@@ -319,11 +325,16 @@ test("Playbook adoption queues RAG preparation after the sync task completes", a
   const store = new PlaybookSnapshotStore();
   const current = snapshotFor(makePublicBundle("v3.2.0", "120"));
   const next = snapshotFor(makePublicBundle("v3.2.1", "121"));
+  next.sourceRevision = { ...next.sourceRevision, commit: "c".repeat(40) };
+  next.catalog.snapshot.topics[0].token = "Changed topic";
+  next.catalog.topic_details[0].item.token = "Changed topic";
+  next.contentHash = computePlaybookContentHash(next);
   store.adopt(current, { expectedCurrent: null });
 
   try {
     expect(
       await checkPlaybook("manual", undefined, {
+        mode: "legacy",
         store,
         sourceLoader: async () => ({ status: "ready", snapshot: next }),
       })
@@ -370,6 +381,7 @@ test("Playbook adoption retries RAG after an older task releases its source lock
     while (!release) await Bun.sleep(5);
     expect(
       await checkPlaybook("manual", undefined, {
+        mode: "legacy",
         store,
         sourceLoader: async () => ({ status: "ready", snapshot: next }),
       })
@@ -438,13 +450,18 @@ test("summary includes both sources, unique current parents and disabled cached 
   new PlaybookSnapshotStore().adopt(snapshotFor(bundle), { expectedCurrent: null });
   await db.insert(posts).values(Array.from({ length: 324 }, (_, i) => fixture(`content-${i}`)));
   const manager = getContentSourceManager();
-  if (!manager.getSources().length) {
+  const local = manager.getSource("local");
+  if (!local) {
     const config = LocalContentSource.createDefaultConfig("local", 50, { contentPath: root });
     config.enabled = false;
     await manager.registerSource(new LocalContentSource(config));
   }
   const status = await contentSyncStatus();
-  expect(status.summary).toMatchObject({ registeredSources: 2, enabledSources: 0, total: 404 });
+  expect(status.summary).toMatchObject({
+    registeredSources: 2,
+    enabledSources: local?.enabled === true ? 1 : 0,
+    total: 404,
+  });
   expect(Object.values(status.content.byType).reduce((n, x) => n + x, 0)).toBe(404);
   expect(status.content.bySource).toMatchObject({ local: 324, playbook: 80 });
 });
@@ -785,7 +802,7 @@ test("superseded content recovery preserves the later adopted edition", async ()
     { preconnect: originalFetch.preconnect }
   );
   try {
-    await expect(checkPlaybook("recovery", task.id)).rejects.toThrow(
+    await expect(checkPlaybook("recovery", task.id, { mode: "legacy" })).rejects.toThrow(
       "Recovery adoption superseded"
     );
     expect((await getContentTask(task.id))?.status).toBe("failed");
@@ -956,6 +973,7 @@ test("an interrupted unadopted target can commit when its adoption base is uncha
   delete process.env.OPENAI_API_KEY;
   try {
     await checkPlaybook("recovery", task.id, {
+      mode: "legacy",
       store,
       sourceLoader: async () => ({ status: "ready", snapshot: next }),
     });
@@ -1546,6 +1564,7 @@ test("durable remote cancellation fences Playbook adoption without a local abort
   store.adopt(old, { expectedCurrent: null });
   try {
     const result = await checkPlaybook("manual", undefined, {
+      mode: "legacy",
       store,
       sourceLoader: async () => {
         const task = db

@@ -11,7 +11,6 @@ test.skipIf(process.platform !== "linux")(
       const env = {
         PATH: process.env.PATH,
         DB_PATH: join(root, "db.sqlite"),
-        PLAYBOOK_CACHE_DIR: join(root, "playbook"),
         SEARCH_INDEX_PATH: join(root, "search"),
         LOCAL_CONTENT_BASE_PATH: join(root, "local"),
         OPENAI_API_BASE_URL: "https://synthetic-restart.example.test",
@@ -65,7 +64,6 @@ for (const phases of [
               env: {
                 PATH: process.env.PATH,
                 DB_PATH: join(root, "db.sqlite"),
-                PLAYBOOK_CACHE_DIR: join(root, "playbook"),
                 SEARCH_INDEX_PATH: join(root, "search"),
                 LOCAL_CONTENT_BASE_PATH: join(root, "local"),
                 OPENAI_API_BASE_URL: "https://synthetic-restart.example.test",
@@ -92,7 +90,6 @@ for (const phases of [
           }
           if (phase === "upgrade") {
             expect(receipt.legacyVectorPreserved).toBe(true);
-            expect(receipt.snapshotPreserved).toBe(true);
           }
           console.log(JSON.stringify(receipt));
         }
@@ -113,7 +110,6 @@ test("Admin coverage reads adopted snapshots and persisted projections without r
         env: {
           PATH: process.env.PATH,
           DB_PATH: join(root, "db.sqlite"),
-          PLAYBOOK_CACHE_DIR: join(root, "playbook"),
           SEARCH_INDEX_PATH: join(root, "search"),
           LOCAL_CONTENT_BASE_PATH: join(root, "local"),
           OPENAI_API_BASE_URL: "https://synthetic-restart.example.test",

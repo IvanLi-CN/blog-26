@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { encodeJson, parseEditionIdentity, sha256 } from "../../src/lib/playbook/manifest";
 
@@ -39,7 +39,6 @@ const searchPayload = JSON.parse(searchBytes.toString("utf8")) as { documents?: 
 if (!Array.isArray(searchPayload.documents)) throw new Error("Static search output is invalid");
 const runtimeEditionMarker = `data-playbook-edition="${"0".repeat(64)}"`;
 await mkdir(".tmp", { recursive: true });
-const cacheRoot = await mkdtemp(resolve(".tmp/smoke-playbook-"));
 const child = Bun.spawn(["bun", "scripts/start-console.ts"], {
   env: {
     ...process.env,
@@ -47,7 +46,6 @@ const child = Bun.spawn(["bun", "scripts/start-console.ts"], {
     PORT: "0",
     BIND_HOST: "127.0.0.1",
     PLAYBOOK_SYNC_ENABLED: "false",
-    PLAYBOOK_CACHE_DIR: cacheRoot,
   },
   stdout: "pipe",
   stderr: "inherit",
@@ -71,7 +69,6 @@ reader.releaseLock();
 if (!port) {
   child.kill("SIGTERM");
   await child.exited;
-  await rm(cacheRoot, { recursive: true, force: true });
   throw new Error(`Console did not expose a listening port: ${output}`);
 }
 let shutdownStatus = 0;
@@ -115,6 +112,5 @@ try {
 } finally {
   child.kill("SIGTERM");
   shutdownStatus = await child.exited;
-  await rm(cacheRoot, { recursive: true, force: true });
 }
 if (shutdownStatus !== 0) throw new Error("Console did not shut down cleanly after SIGTERM");

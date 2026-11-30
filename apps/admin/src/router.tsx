@@ -9,6 +9,7 @@ import { EditorPage } from "~/pages/editor";
 import { GithubBindingPage } from "~/pages/github-binding";
 import { LlmSettingsPage } from "~/pages/llm-settings";
 import { PatsPage } from "~/pages/pats";
+import { PlaybookPage } from "~/pages/playbook";
 import { PostsPage } from "~/pages/posts";
 import { MemoPreviewPage, PostPreviewPage } from "~/pages/preview";
 import { ProjectStatusPage } from "~/pages/project-status";
@@ -78,6 +79,11 @@ const contentSyncRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "content-sync",
   component: ContentSyncPage,
+});
+const playbookRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "playbook",
+  component: PlaybookPage,
 });
 const schedulesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -170,6 +176,7 @@ export const routeTree = rootRoute.addChildren([
   githubBindingRoute,
   contentMergeRoute,
   contentSyncRoute,
+  playbookRoute,
   schedulesRoute,
   projectStatusRoute,
   scheduleDetailRoute,

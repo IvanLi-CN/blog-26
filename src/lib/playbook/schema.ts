@@ -194,21 +194,20 @@ export const catalogSchema = z.strictObject({
     })
   ),
 });
+const searchDocumentSchema = z.strictObject({
+  id: text.min(1),
+  kind: z.enum(["command", "page", "section"]),
+  title: text,
+  subtitle: nullableText,
+  body: text,
+  route: text,
+  section_id: nullableText,
+  keywords: z.array(text),
+  command_id: nullableText,
+});
 export const searchSchema = z.strictObject({
   generated_at: z.string().datetime({ offset: true }),
-  documents: z.array(
-    z.strictObject({
-      id: text.min(1),
-      kind: z.enum(["command", "page", "section"]),
-      title: text,
-      subtitle: nullableText,
-      body: text,
-      route: text,
-      section_id: nullableText,
-      keywords: z.array(text),
-      command_id: nullableText,
-    })
-  ),
+  documents: z.array(searchDocumentSchema),
 });
 export const sourceSchema = z.strictObject({
   repository: z.literal(PLAYBOOK_REPOSITORY),
@@ -572,6 +571,138 @@ export function assertSupplementCatalog(value: unknown) {
   return catalog;
 }
 
+const adminProjectSchema = projectSchema.extend({
+  catalog_visibility: z.enum(["public", "private"]),
+});
+const adminTopicSchema = topicSchema.extend({
+  catalog_visibility: z.enum(["public", "private"]),
+});
+const adminPolicySchema = policySchema.extend({
+  visibility: z.enum(["public", "private"]),
+});
+const adminProjectDetailSchema = z.strictObject({
+  item: adminProjectSchema,
+  title: text,
+  doc_metadata: z.array(metadataSchema),
+  stack: z.unknown(),
+  preamble: text,
+  sections: z.array(sectionSchema),
+});
+const adminTopicDetailSchema = z.strictObject({
+  item: adminTopicSchema,
+  doc_metadata: z.array(metadataSchema),
+  preamble: text,
+  sections: z.array(sectionSchema),
+  policy_skills: z.array(adminPolicySchema),
+});
+
+export const adminCatalogSchema = z.strictObject({
+  snapshot: z.strictObject({
+    index: z.strictObject({
+      generated_at: z.string().datetime({ offset: true }),
+      project_count: z.number().int().nonnegative(),
+      topic_count: z.number().int().nonnegative(),
+    }),
+    projects: z.array(adminProjectSchema),
+    topics: z.array(adminTopicSchema),
+  }),
+  project_details: z.array(adminProjectDetailSchema),
+  topic_details: z.array(adminTopicDetailSchema),
+  private_source_metadata: z.array(supplementSourceMetadataSchema),
+  relation_edges: z.array(relationEdgeSchema),
+});
+
+export const adminSearchSchema = z.strictObject({
+  generated_at: z.string().datetime({ offset: true }),
+  documents: z.array(searchDocumentSchema.extend({ visibility: z.enum(["public", "private"]) })),
+});
+
+export function assertAdminCatalog(value: unknown) {
+  const catalog = adminCatalogSchema.parse(value);
+  unique(catalog.snapshot.projects.map((item) => item.slug));
+  unique(catalog.snapshot.topics.map((item) => item.slug));
+  unique(catalog.project_details.map((item) => item.item.slug));
+  unique(catalog.topic_details.map((item) => item.item.slug));
+  unique(catalog.private_source_metadata.map((item) => item.project_slug));
+  unique(catalog.relation_edges.map((edge) => `${edge.topic_slug}\0${edge.project_slug}`));
+  if (
+    catalog.snapshot.index.project_count !== catalog.snapshot.projects.length ||
+    catalog.snapshot.index.topic_count !== catalog.snapshot.topics.length ||
+    catalog.project_details.length !== catalog.snapshot.projects.length ||
+    catalog.topic_details.length !== catalog.snapshot.topics.length
+  )
+    throw new Error("Admin catalog counts or details are incomplete");
+  const projects = new Map(catalog.snapshot.projects.map((item) => [item.slug, item]));
+  const topics = new Map(catalog.snapshot.topics.map((item) => [item.slug, item]));
+  for (const project of catalog.snapshot.projects) {
+    if (
+      (project.source_visibility === "private" && project.source !== "private") ||
+      (project.source_visibility === "public" && project.source === "private")
+    )
+      throw new Error("Admin project source visibility mismatch");
+  }
+  for (const detail of catalog.project_details) {
+    if (JSON.stringify(projects.get(detail.item.slug)) !== JSON.stringify(detail.item))
+      throw new Error("Admin project detail identity mismatch");
+    unique(detail.sections.map((section) => section.id));
+  }
+  const policySlugs = catalog.topic_details.flatMap((detail) =>
+    detail.policy_skills.map((policy) => policy.summary.slug)
+  );
+  unique(policySlugs);
+  const knownPolicies = new Set(policySlugs);
+  for (const detail of catalog.topic_details) {
+    if (JSON.stringify(topics.get(detail.item.slug)) !== JSON.stringify(detail.item))
+      throw new Error("Admin topic detail identity mismatch");
+    unique(detail.sections.map((section) => section.id));
+    unique(detail.item.related_projects.map((project) => project.slug));
+    if (
+      detail.item.project_count !== detail.item.related_projects.length ||
+      detail.item.related_projects.some(
+        (project) => projects.get(project.slug)?.name !== project.name
+      )
+    )
+      throw new Error("Admin topic has invalid project references");
+    for (const policy of detail.policy_skills) {
+      if (policy.summary.primary_topic !== detail.item.slug)
+        throw new Error("Admin policy has an invalid primary topic");
+      if (policy.summary.policy_dependencies.some((slug) => !knownPolicies.has(slug)))
+        throw new Error("Admin policy has invalid dependencies");
+      unique(policy.resources.map((resource) => resource.path));
+    }
+  }
+  const topicDetails = new Map(
+    catalog.topic_details.map((detail) => [detail.item.slug, detail.item])
+  );
+  for (const edge of catalog.relation_edges) {
+    const topic = topicDetails.get(edge.topic_slug);
+    const related = topic?.related_projects.find((project) => project.slug === edge.project_slug);
+    if (!related || related.name !== edge.project_name)
+      throw new Error("Admin relation does not match Topic related_projects");
+  }
+  for (const metadata of catalog.private_source_metadata) {
+    const project = projects.get(metadata.project_slug);
+    if (!project || project.source_visibility !== "private")
+      throw new Error("Admin source metadata is not private");
+  }
+  return catalog;
+}
+
+export function assertAdminSearch(value: unknown) {
+  const search = adminSearchSchema.parse(value);
+  unique(search.documents.map((document) => document.id));
+  return search;
+}
+
+export function assertPlaybookAdministratorProjection(value: unknown) {
+  const projection = z
+    .strictObject({ catalog: adminCatalogSchema, search: adminSearchSchema })
+    .parse(value);
+  assertAdminCatalog(projection.catalog);
+  assertAdminSearch(projection.search);
+  return projection;
+}
+
 function unique(values: string[]) {
   if (new Set(values).size !== values.length) throw new Error("Duplicate playbook identity");
 }
@@ -605,15 +736,19 @@ const internalRecordKeys = new Set([
   "secret",
 ]);
 
+/** Shared public-boundary key test for field stripping and validation. */
+export function isInternalPlaybookKey(key: string) {
+  return (
+    internalRecordKeys.has(normalizedKey(key)) ||
+    privateMetadataKeys.has(normalizedKey(key)) ||
+    isCredentialKey(key)
+  );
+}
+
 function rejectInternalFields(value: unknown) {
   if (!value || typeof value !== "object") return;
   for (const [key, nested] of Object.entries(value)) {
-    if (
-      internalRecordKeys.has(normalizedKey(key)) ||
-      privateMetadataKeys.has(normalizedKey(key)) ||
-      isCredentialKey(key)
-    )
-      throw new Error(`Internal field in public playbook: ${key}`);
+    if (isInternalPlaybookKey(key)) throw new Error(`Internal field in public playbook: ${key}`);
     rejectInternalFields(nested);
   }
 }

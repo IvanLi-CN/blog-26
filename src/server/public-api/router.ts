@@ -74,6 +74,7 @@ import {
   type ContentSearchInput,
   contentSearchInputSchema,
   executeContentModes,
+  resolveSearchVisibility,
   type SearchProgressPhase,
 } from "@/server/services/content-search";
 import { suggestPublicSearchTerms } from "@/server/services/search-suggestions";
@@ -1218,7 +1219,7 @@ async function handleSystemShareRequest(
 
 async function normalizePublicSearchTitles<
   T extends { slug: string; type?: string; title?: string | null },
->(results: T[]) {
+>(results: T[], options: { includeUnpublished?: boolean } = {}) {
   return withClippingVisibilityLock(async () => {
     const memoSlugs = Array.from(
       new Set(results.filter((result) => result.type === "memo").map((result) => result.slug))
@@ -1248,7 +1249,12 @@ async function normalizePublicSearchTitles<
           ? { ...result, title: titleBySlug.get(result.slug) ?? null }
           : result
       )
-      .filter((result) => result.type !== "memo" || (publicBySlug.get(result.slug) ?? false));
+      .filter(
+        (result) =>
+          options.includeUnpublished ||
+          result.type !== "memo" ||
+          (publicBySlug.get(result.slug) ?? false)
+      );
   });
 }
 
@@ -1266,6 +1272,7 @@ function readPublicSearchInput(url: URL): unknown {
       | "topic"
       | "experience"
       | "policy",
+    visibility: url.searchParams.get("visibility") ?? undefined,
   };
 }
 
@@ -1273,7 +1280,12 @@ function sseEvent(encoder: TextEncoder, event: string, data: unknown) {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function searchStreamResponse(request: Request, input: ContentSearchInput, resHeaders: Headers) {
+function searchStreamResponse(
+  request: Request,
+  input: ContentSearchInput,
+  resHeaders: Headers,
+  isAdmin: boolean
+) {
   const encoder = new TextEncoder();
   const executionController = new AbortController();
   const executionSignal = AbortSignal.any([request.signal, executionController.signal]);
@@ -1310,13 +1322,15 @@ function searchStreamResponse(request: Request, input: ContentSearchInput, resHe
       request.signal.addEventListener("abort", abortHandler, { once: true });
 
       void executeContentModes(input, {
-        publishedOnly: true,
+        isAdmin,
         signal: executionSignal,
         transport: "sse",
         onProgress: report,
         onKeywordResults: async (result) => {
           if (cancelled || request.signal.aborted) return;
-          const results = await normalizePublicSearchTitles(result.results);
+          const results = await normalizePublicSearchTitles(result.results, {
+            includeUnpublished: result.visibility === "all",
+          });
           send("keyword", {
             ...result,
             phase: "keyword",
@@ -1327,7 +1341,9 @@ function searchStreamResponse(request: Request, input: ContentSearchInput, resHe
       })
         .then(async (result) => {
           if (cancelled || request.signal.aborted) return;
-          const results = await normalizePublicSearchTitles(result.results);
+          const results = await normalizePublicSearchTitles(result.results, {
+            includeUnpublished: result.visibility === "all",
+          });
           send("result", { ...result, results });
         })
         .catch((error: unknown) => {
@@ -1352,6 +1368,8 @@ function searchStreamResponse(request: Request, input: ContentSearchInput, resHe
   headers.set("content-type", "text/event-stream; charset=utf-8");
   headers.set("cache-control", "no-store, no-transform");
   headers.set("x-accel-buffering", "no");
+  headers.set("Search-Visibility", resolveSearchVisibility(input, { isAdmin }));
+  headers.set("access-control-expose-headers", "Search-Visibility");
   appendPublicCorsHeaders(headers, request, PUBLIC_API_ALLOWED_METHODS);
   return new Response(stream, { status: 200, headers });
 }
@@ -1886,6 +1904,7 @@ export async function handlePublicApiRequest(
         "topK",
         "source",
         "type",
+        "visibility",
         "edition",
         "sourceReleaseId",
         "sourceTag",
@@ -1904,14 +1923,17 @@ export async function handlePublicApiRequest(
       resHeaders.set("Search-Requested-Mode", result.requestedMode);
       resHeaders.set("Search-Effective-Mode", result.effectiveMode);
       if (result.reason) resHeaders.set("Search-Reason", result.reason);
+      resHeaders.set("Search-Visibility", result.visibility);
       resHeaders.set(
         "access-control-expose-headers",
-        "Search-Requested-Mode, Search-Effective-Mode, Search-Reason"
+        "Search-Requested-Mode, Search-Effective-Mode, Search-Reason, Search-Visibility"
       );
       resHeaders.set("cache-control", "no-store");
       return json(
         request,
-        await normalizePublicSearchTitles(result.results),
+        await normalizePublicSearchTitles(result.results, {
+          includeUnpublished: result.visibility === "all",
+        }),
         { status: 200 },
         resHeaders
       );
@@ -1925,6 +1947,7 @@ export async function handlePublicApiRequest(
         "topK",
         "source",
         "type",
+        "visibility",
         "edition",
         "sourceReleaseId",
         "sourceTag",
@@ -1952,7 +1975,7 @@ export async function handlePublicApiRequest(
           resHeaders
         );
       }
-      return searchStreamResponse(request, parsed.data, resHeaders);
+      return searchStreamResponse(request, parsed.data, resHeaders, callerIsAdmin);
     }
 
     if (pathname === "/search/suggestions") {

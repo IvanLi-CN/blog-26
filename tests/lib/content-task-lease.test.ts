@@ -11,7 +11,6 @@ test.skipIf(process.platform !== "linux")(
     const env = {
       PATH: process.env.PATH,
       DB_PATH: join(root, "db.sqlite"),
-      PLAYBOOK_CACHE_DIR: join(root, "playbook"),
     };
     const child = Bun.spawn([process.execPath, "tests/lib/content-task-lease-fixture.ts", "hold"], {
       env,
