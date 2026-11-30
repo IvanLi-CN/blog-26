@@ -59,5 +59,5 @@ Commands run from the repository root:
 
 ## Remaining gaps
 
-- The enabled MCP SDK smoke (`RUN_MCP_TESTS=1`) and the MCP e2e specs need a linux/amd64 host: their `bun run build` step stops at `backend:dist` with "Missing embedded search module; run bun run search:native:build on linux/amd64 first". The adapter and `/mcp` HTTP suites cover catalog-only registration, scope filtering, envelopes, `isError`, and structured errors on any platform.
+- The enabled MCP SDK smoke (`RUN_MCP_TESTS=1`) needs a linux/amd64 host because its `beforeAll` runs `bun run build`: `scripts/prepare-backend-dist.sh` requires `native/search/search.linux-x64.node`, and `scripts/build-native-search.sh` only builds that N-API module on Linux/x86_64. The MCP e2e spec itself does not build; it needs a running gateway, and the repository's standard gateway path uses the same production build, so it inherits the same host requirement (a manually started dev gateway was not verified on macOS). The adapter and `/mcp` HTTP suites cover catalog-only registration, scope filtering, envelopes, `isError`, and structured errors on any platform.
 - The main `bun run test:e2e` suite has no focused command-box project; the browser evidence uses the Web Demo suite instead. Running the full project suite was therefore not the verification path for this feature.
