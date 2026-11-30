@@ -8,6 +8,14 @@ import {
 
 let mcpSessionId: string | undefined;
 
+export type McpCallResult = {
+  error?: { code?: number; message?: string };
+  result?: {
+    isError?: boolean;
+    content?: Array<{ type: string; text?: string }>;
+  };
+};
+
 function readMcpUrl() {
   return new URL("/mcp", readE2EBaseUrl()).toString();
 }
@@ -20,7 +28,7 @@ export function readMcpSessionId() {
   return mcpSessionId;
 }
 
-export async function initializeMcpSession() {
+export async function initializeMcpSession(authToken?: string): Promise<McpCallResult> {
   clearMcpSession();
   const initialized = await callMcpRpc({
     jsonrpc: "2.0",
@@ -31,11 +39,12 @@ export async function initializeMcpSession() {
       capabilities: {},
       clientInfo: { name: "playwright-mcp-e2e", version: "1.0.0" },
     },
+    authToken,
   });
   return initialized;
 }
 
-export async function callMcpRpc<T = any>(body: unknown, authToken?: string): Promise<T> {
+export async function callMcpRpc<T = McpCallResult>(body: unknown, authToken?: string): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",

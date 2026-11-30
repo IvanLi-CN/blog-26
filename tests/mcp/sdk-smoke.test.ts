@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, test } from "bun:test";
 import { spawn } from "node:child_process";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { eq } from "drizzle-orm";
-import matter from "gray-matter";
 import { db, initializeDB } from "@/lib/db";
 import { hashPersonalAccessToken } from "@/lib/personal-access-token";
 import { personalAccessTokens, posts, users } from "@/lib/schema";
+import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 
 const ENABLE = process.env.RUN_MCP_TESTS === "1";
 const INTEGRATED_PORT = Number(process.env.MCP_PORT || 25110);
@@ -23,7 +22,34 @@ const LOCAL_CONTENT = path.resolve(
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@example.com";
 const PROTOCOL_VERSION = "2025-03-26";
 const TEST_PAT = process.env.MCP_TEST_PAT_TOKEN || "blog-test-pat-mcp-admin-seed-token-smoke";
+const TEST_READ_PAT =
+  process.env.MCP_TEST_READ_PAT_TOKEN || "blog-test-pat-mcp-read-seed-token-smoke";
 let mcpSessionId: string | undefined;
+
+type ToolEnvelope<T> =
+  | { status: "ok"; data: T }
+  | { status: "error"; error: { code: string; message: string } }
+  | { status: "approval_required" };
+
+type ToolCallResult = {
+  error?: { code?: number; message?: string };
+  result?: {
+    isError?: boolean;
+    content?: Array<{ type: string; text?: string }>;
+  };
+};
+
+type ContentView = {
+  slug: string;
+  title: string;
+  body: string;
+  tags: string[];
+  draft: boolean;
+  public: boolean;
+  archivedAt: string | null;
+  status: string;
+  createdVia: string | null;
+};
 
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -44,7 +70,7 @@ async function waitFor(url: string, timeoutMs = 30000) {
   throw new Error(`Timeout waiting for ${url}: ${String(lastErr || "unknown error")}`);
 }
 
-async function rpc<T = any>(body: any, auth?: string): Promise<T> {
+async function rpc<T = unknown>(body: unknown, auth?: string): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -98,7 +124,7 @@ async function runStep(command: string, args: string[], env: Record<string, stri
   });
 }
 
-async function seedAdminPat() {
+async function seedAdminPats() {
   process.env.DB_PATH = TEST_DB;
   process.env.BLOG_PAT_ENV = "test";
   await initializeDB(true);
@@ -118,16 +144,30 @@ async function seedAdminPat() {
     name: "MCP Admin",
     createdAt: now,
   });
-  await db.insert(personalAccessTokens).values({
-    id: "mcp-admin-token",
-    userId,
-    label: "MCP smoke PAT",
-    tokenHash: hashPersonalAccessToken(TEST_PAT),
-    createdAt: now,
-    updatedAt: now,
-    revokedAt: null,
-    lastUsedAt: null,
-  });
+  await db.insert(personalAccessTokens).values([
+    {
+      id: "mcp-admin-token",
+      userId,
+      label: "MCP smoke PAT",
+      tokenHash: hashPersonalAccessToken(TEST_PAT),
+      scopes: JSON.stringify([...ALL_TOOL_CAPABILITIES]),
+      createdAt: now,
+      updatedAt: now,
+      revokedAt: null,
+      lastUsedAt: null,
+    },
+    {
+      id: "mcp-read-token",
+      userId,
+      label: "MCP read-only PAT",
+      tokenHash: hashPersonalAccessToken(TEST_READ_PAT),
+      scopes: JSON.stringify(["content.read"]),
+      createdAt: now,
+      updatedAt: now,
+      revokedAt: null,
+      lastUsedAt: null,
+    },
+  ]);
 }
 
 let serverProc: Bun.Subprocess | ReturnType<typeof spawn> | undefined;
@@ -167,86 +207,58 @@ async function closeOfficialMcpClient(client: Client, transport: StreamableHTTPC
   }
 }
 
-async function expectCreatedViaMarker(title: string, type: "memo" | "post") {
-  const row = await db
-    .select()
-    .from(posts)
-    .where(eq(posts.title, title))
-    .limit(1)
-    .then((rows) => rows[0]);
-
-  expect(row).toBeDefined();
-  expect(row.type).toBe(type);
-  expect(row.createdVia).toBe("mcp");
-  expect(row.source).toBe("local");
-
-  const raw = await fs.readFile(path.join(LOCAL_CONTENT, row.filePath), "utf-8");
-  const parsed = matter(raw);
-  expect(parsed.data.createdVia).toBe("mcp");
+function sdkEnvelope<T>(result: unknown): ToolEnvelope<T> {
+  if (!result || typeof result !== "object" || !("content" in result)) {
+    throw new Error("MCP tool result carries no content");
+  }
+  const content = result.content;
+  if (!Array.isArray(content)) throw new Error("MCP tool result content is not an array");
+  for (const item of content) {
+    if (!item || typeof item !== "object" || !("type" in item) || item.type !== "text") continue;
+    if (!("text" in item) || typeof item.text !== "string") continue;
+    return JSON.parse(item.text) as ToolEnvelope<T>;
+  }
+  throw new Error("MCP tool result carries no text envelope");
 }
 
-async function getContentRowByTitle(title: string) {
-  return db
-    .select()
-    .from(posts)
-    .where(eq(posts.title, title))
-    .limit(1)
-    .then((rows) => rows[0]);
+function parseEnvelope<T>(call: ToolCallResult): ToolEnvelope<T> {
+  expect(call.error).toBeUndefined();
+  const text = call.result?.content?.find((item) => item.type === "text")?.text;
+  if (!text) throw new Error("MCP tool returned no text envelope");
+  return JSON.parse(text) as ToolEnvelope<T>;
 }
 
-async function expectDeletedContent(title: string, filePath: string) {
-  const row = await getContentRowByTitle(title);
-  expect(row).toBeUndefined();
-  await expect(fs.access(path.join(LOCAL_CONTENT, filePath))).rejects.toThrow();
+function expectOk<T>(call: ToolCallResult): T {
+  const envelope = parseEnvelope<T>(call);
+  if (envelope.status !== "ok") throw new Error(`expected ok, got ${JSON.stringify(envelope)}`);
+  return envelope.data;
 }
 
-async function readCreatedMarkdown(title: string, type: "memo" | "post") {
-  await expectCreatedViaMarker(title, type);
-  const row = await getContentRowByTitle(title);
-  expect(row).toBeDefined();
-  expect(row.filePath).toBeTruthy();
-  if (!row?.filePath) throw new Error(`Created ${type} row missing filePath`);
-  return fs.readFile(path.join(LOCAL_CONTENT, row.filePath), "utf-8");
+function expectError(call: ToolCallResult, code: string) {
+  const envelope = parseEnvelope(call);
+  expect(envelope).toMatchObject({ status: "error", error: { code } });
 }
 
-async function seedLegacyMarkdownContent(input: {
-  type: "memo" | "post";
-  slug: string;
-  title: string;
-  body: string;
-  tags?: string[];
-  category?: string | null;
-}) {
-  const filePath = input.type === "memo" ? `Memos/${input.slug}.md` : `blog/${input.slug}.md`;
-  await fs.mkdir(path.dirname(path.join(LOCAL_CONTENT, filePath)), { recursive: true });
-  await fs.writeFile(path.join(LOCAL_CONTENT, filePath), input.body, "utf-8");
+async function callTool(name: string, args: Record<string, unknown>, id = name) {
+  return rpc<ToolCallResult>(
+    {
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name, arguments: args },
+    },
+    TEST_PAT
+  );
+}
 
-  const now = Date.now();
-  await db.insert(posts).values({
-    id: filePath,
-    slug: input.slug,
-    type: input.type,
-    title: input.title,
-    excerpt: input.body.slice(0, 80),
-    body: input.body,
-    publishDate: now,
-    updateDate: null,
-    draft: false,
-    public: true,
-    category: input.category ?? null,
-    tags: JSON.stringify(input.tags ?? []),
-    author: null,
-    image: null,
-    metadata: null,
-    dataSource: "local",
-    createdVia: null,
-    contentHash: `legacy-${now}-${input.slug}`,
-    lastModified: now,
-    source: "local",
-    filePath,
-  });
-
-  return { filePath };
+async function findContent(kind: "memo" | "post", title: string) {
+  const list = await callTool(
+    `${kind}.list`,
+    { page: 1, limit: 20, search: title },
+    `find-${kind}`
+  );
+  const data = expectOk<{ items: ContentView[] }>(list);
+  return data.items.find((item) => item.title === title);
 }
 
 if (!ENABLE) {
@@ -267,7 +279,7 @@ if (!ENABLE) {
       };
 
       await runStep("bun", ["run", "test-env:reset-fs-only"], sharedEnv);
-      await seedAdminPat();
+      await seedAdminPats();
       await runStep("bun", ["run", "build"], sharedEnv);
 
       serverProc = spawn("bun", ["run", "gateway:start"], {
@@ -284,16 +296,20 @@ if (!ENABLE) {
       });
 
       await waitFor(HEALTH_URL, 60000);
-      const init = await rpc({
-        jsonrpc: "2.0",
-        id: "init",
-        method: "initialize",
-        params: {
-          protocolVersion: PROTOCOL_VERSION,
-          capabilities: {},
-          clientInfo: { name: "bun-test", version: "1.0.0" },
+      // Tools are registered per session from the PAT scopes at initialize time.
+      const init = await rpc(
+        {
+          jsonrpc: "2.0",
+          id: "init",
+          method: "initialize",
+          params: {
+            protocolVersion: PROTOCOL_VERSION,
+            capabilities: {},
+            clientInfo: { name: "bun-test", version: "1.0.0" },
+          },
         },
-      });
+        TEST_PAT
+      );
       expect(init).toBeDefined();
     }, 300000);
 
@@ -305,58 +321,51 @@ if (!ENABLE) {
       }
     });
 
-    it("should deny write without PAT", async () => {
-      const call = await rpc({
-        jsonrpc: "2.0",
-        id: "w1",
-        method: "tools/call",
-        params: {
-          name: "memos_create",
-          arguments: {
-            content: "deny-without-pat",
-            title: "deny-without-pat",
-            isPublic: true,
-            tags: [],
-          },
-        },
-      });
-      expect(call.error).toBeUndefined();
-      expect(call.result?.isError).toBe(true);
-      expect(call.result?.content?.[0]?.text).toContain("Admin privileges required");
+    it("should filter tools by PAT scopes and reject write tools for read-only tokens", async () => {
+      const { client, transport } = await createOfficialMcpClient(TEST_READ_PAT);
+      try {
+        const tools = await client.listTools();
+        const toolNames = tools.tools.map((tool) => tool.name);
+        expect(toolNames).toContain("memo.list");
+        expect(toolNames).toContain("post.get");
+        expect(toolNames).toContain("search.query");
+        expect(toolNames).not.toContain("memo.create");
+        expect(toolNames).not.toContain("post.update");
+        expect(toolNames.some((name) => name.includes("_"))).toBe(false);
+
+        await expect(
+          client.callTool({
+            name: "memo.create",
+            arguments: { body: "deny-without-write-scope" },
+          })
+        ).rejects.toThrow();
+      } finally {
+        await closeOfficialMcpClient(client, transport);
+      }
     });
 
-    it("should create memo with PAT and list it through /mcp", async () => {
+    it("should create a memo draft, publish it, and list it through /mcp", async () => {
       const title = `sdk-smoke-${Date.now()}`;
-      const created = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "w2",
-          method: "tools/call",
-          params: {
-            name: "memos_create",
-            arguments: { content: "hello from sdk smoke", title, isPublic: true, tags: [] },
-          },
-        },
-        TEST_PAT
-      );
-      expect(created.error).toBeUndefined();
-
-      const listed = await rpc({
-        jsonrpc: "2.0",
-        id: "l1",
-        method: "tools/call",
-        params: {
-          name: "memos_list",
-          arguments: { limit: 10, publicOnly: false, search: title },
-        },
+      const created = await callTool("memo.create", {
+        body: "hello from sdk smoke",
+        title,
+        tags: ["sdk-smoke"],
       });
-      const items = JSON.parse(listed.result?.content?.[0]?.text || "{}").items || [];
-      const has = items.some((item: any) => item.title?.includes(title));
-      expect(has).toBe(true);
-      await expectCreatedViaMarker(title, "memo");
+      const draft = expectOk<ContentView>(created);
+      expect(draft).toMatchObject({ title, draft: true, public: false });
+
+      const hidden = await callTool("memo.list", { page: 1, limit: 10, search: title });
+      const hiddenItems = expectOk<{ items: ContentView[] }>(hidden).items;
+      expect(hiddenItems.some((item) => item.slug === draft.slug)).toBe(false);
+
+      const published = expectOk<ContentView>(await callTool("memo.publish", { slug: draft.slug }));
+      expect(published).toMatchObject({ draft: false, public: true, status: "published" });
+
+      const visible = await findContent("memo", title);
+      expect(visible?.slug).toBe(draft.slug);
     });
 
-    it("should exclude draft memos from public memo search", async () => {
+    it("should exclude draft memos from the public memo list", async () => {
       const marker = `mcp-public-memo-filter-${Date.now()}`;
       const now = Date.now();
       await db.insert(posts).values([
@@ -408,428 +417,131 @@ if (!ENABLE) {
         },
       ]);
 
-      const listed = await rpc({
-        jsonrpc: "2.0",
-        id: "l-public-memo-filter",
-        method: "tools/call",
-        params: {
-          name: "memos_list",
-          arguments: { limit: 10, publicOnly: true, search: marker },
-        },
-      });
-      const items = JSON.parse(listed.result?.content?.[0]?.text || "{}").items || [];
-      expect(items.some((item: any) => item.slug === `${marker}-published`)).toBe(true);
-      expect(items.some((item: any) => item.slug === `${marker}-draft`)).toBe(false);
+      const listed = await callTool("memo.list", { page: 1, limit: 10, search: marker });
+      const items = expectOk<{ items: ContentView[] }>(listed).items;
+      expect(items.some((item) => item.slug === `${marker}-published`)).toBe(true);
+      expect(items.some((item) => item.slug === `${marker}-draft`)).toBe(false);
     });
 
-    it("should create post with PAT and preserve MCP origin markers", async () => {
+    it("should create, publish, and update a post through canonical tools", async () => {
       const title = `sdk-post-${Date.now()}`;
-      const created = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "p1",
-          method: "tools/call",
-          params: {
-            name: "posts_create",
-            arguments: {
-              content: "hello from sdk post smoke",
-              title,
-              isPublic: true,
-              tags: ["mcp-smoke"],
-            },
-          },
-        },
-        TEST_PAT
+      const draft = expectOk<ContentView>(
+        await callTool("post.create", {
+          body: "hello from sdk post smoke",
+          title,
+          tags: ["mcp-smoke"],
+        })
       );
-      expect(created.error).toBeUndefined();
+      expect(draft).toMatchObject({ draft: true, public: false });
 
-      const listed = await rpc({
-        jsonrpc: "2.0",
-        id: "p2",
-        method: "tools/call",
-        params: {
-          name: "posts_list",
-          arguments: { page: 1, limit: 10, search: title, published: true },
-        },
-      });
-      const items = JSON.parse(listed.result?.content?.[0]?.text || "{}").items || [];
-      expect(items.some((item: any) => item.title === title && item.createdVia === "mcp")).toBe(
-        true
+      const published = expectOk<ContentView>(await callTool("post.publish", { slug: draft.slug }));
+      expect(published.public).toBe(true);
+
+      const updated = expectOk<ContentView>(
+        await callTool("post.update", {
+          slug: draft.slug,
+          body: "## Updated\n\n| A | B |\n| - | - |\n| 1 | 2 |",
+          tags: ["mcp-smoke", "updated"],
+        })
       );
-      await expectCreatedViaMarker(title, "post");
+      expect(updated.body).toContain("## Updated");
+      expect(updated.tags).toEqual(["mcp-smoke", "updated"]);
+      expect(updated).toMatchObject({ draft: false, public: true });
+
+      const visible = await findContent("post", title);
+      expect(visible?.slug).toBe(draft.slug);
     });
 
-    it("should format MCP-created and updated markdown bodies", async () => {
-      const stamp = Date.now();
-      const postTitle = `sdk-format-post-${stamp}`;
-      const memoTitle = `sdk-format-memo-${stamp}`;
+    it("should archive, restore, and republish without silently making content public", async () => {
+      const title = `sdk-lifecycle-${Date.now()}`;
+      const draft = expectOk<ContentView>(
+        await callTool("post.create", { body: "lifecycle smoke", title })
+      );
+      expectOk(await callTool("post.publish", { slug: draft.slug }));
 
-      const postCreated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "fp1",
-          method: "tools/call",
-          params: {
-            name: "posts_create",
-            arguments: {
-              content: "# Title\nParagraph\n- one\n- two",
-              title: postTitle,
-              isPublic: true,
-              tags: ["mcp-format"],
-            },
-          },
-        },
-        TEST_PAT
-      );
-      expect(postCreated.error).toBeUndefined();
-      const createdPostMarkdown = await readCreatedMarkdown(postTitle, "post");
-      expect(createdPostMarkdown).toContain("# Title\n\nParagraph\n\n- one\n- two\n");
+      const archived = expectOk<ContentView>(await callTool("post.archive", { slug: draft.slug }));
+      expect(archived).toMatchObject({ status: "archived", public: false });
+      expect(archived.archivedAt).toBeTruthy();
 
-      const postRow = await getContentRowByTitle(postTitle);
-      expect(postRow).toBeDefined();
-      if (!postRow) throw new Error("Created post row missing");
-      const postUpdated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "fp2",
-          method: "tools/call",
-          params: {
-            name: "posts_update_content",
-            arguments: {
-              slug: postRow.slug,
-              content: "## Updated\n|A|B|\n|-|-|\n|1|2|",
-              title: postTitle,
-              isPublic: true,
-              tags: ["mcp-format", "updated"],
-            },
-          },
-        },
-        TEST_PAT
-      );
-      expect(postUpdated.error).toBeUndefined();
-      const postUpdatePayload = JSON.parse(postUpdated.result?.content?.[0]?.text || "{}");
-      expect(postUpdatePayload.ok).toBe(true);
-      expect(postUpdatePayload.frontmatterAdded).toBe(false);
-      const updatedPostMarkdown = await readCreatedMarkdown(postTitle, "post");
-      expect(updatedPostMarkdown).toContain("## Updated\n\n| A | B |\n| - | - |\n| 1 | 2 |\n");
+      expectError(await callTool("post.get", { slug: draft.slug }), "NOT_FOUND");
 
-      const memoCreated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "fm1",
-          method: "tools/call",
-          params: {
-            name: "memos_create",
-            arguments: {
-              content: "# Memo\nText\n- a\n- b",
-              title: memoTitle,
-              isPublic: true,
-              tags: ["mcp-format"],
-            },
-          },
-        },
-        TEST_PAT
-      );
-      expect(memoCreated.error).toBeUndefined();
-      const createdMemoMarkdown = await readCreatedMarkdown(memoTitle, "memo");
-      expect(createdMemoMarkdown).toContain("# Memo\n\nText\n\n- a\n- b\n");
+      const restored = expectOk<ContentView>(await callTool("post.restore", { slug: draft.slug }));
+      expect(restored).toMatchObject({ archivedAt: null, public: false });
+      expectError(await callTool("post.get", { slug: draft.slug }), "NOT_FOUND");
 
-      const memoRow = await getContentRowByTitle(memoTitle);
-      expect(memoRow).toBeDefined();
-      if (!memoRow) throw new Error("Created memo row missing");
-      const memoUpdated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "fm2",
-          method: "tools/call",
-          params: {
-            name: "memos_update",
-            arguments: {
-              slug: memoRow.slug,
-              content: "## Memo Updated\n- [x] done\n```ts\nconst value = 1\n```",
-              title: memoTitle,
-              isPublic: true,
-              tags: ["mcp-format", "updated"],
-            },
-          },
-        },
-        TEST_PAT
+      const republished = expectOk<ContentView>(
+        await callTool("post.publish", { slug: draft.slug })
       );
-      expect(memoUpdated.error).toBeUndefined();
-      const memoUpdatePayload = JSON.parse(memoUpdated.result?.content?.[0]?.text || "{}");
-      expect(memoUpdatePayload.ok).toBe(true);
-      expect(memoUpdatePayload.frontmatterAdded).toBe(false);
-      const updatedMemoMarkdown = await readCreatedMarkdown(memoTitle, "memo");
-      expect(matter(updatedMemoMarkdown).data.createdVia).toBe("mcp");
-      expect(matter(updatedMemoMarkdown).data.updatedVia).toBe("mcp");
-      expect(updatedMemoMarkdown).toContain(
-        "## Memo Updated\n\n- [x] done\n\n```ts\nconst value = 1\n```\n"
-      );
+      expect(republished.public).toBe(true);
+      expect((await findContent("post", title))?.slug).toBe(draft.slug);
     });
 
-    it("should add minimal MCP frontmatter guidance when updating legacy files", async () => {
-      const stamp = Date.now();
-      const postSlug = `legacy-no-frontmatter-post-${stamp}`;
-      const postTitle = `Legacy No Frontmatter Post ${stamp}`;
-      const legacyPostBody = "# Legacy Post\nText\n- a\n- b";
-      const { filePath: postFilePath } = await seedLegacyMarkdownContent({
-        type: "post",
-        slug: postSlug,
-        title: postTitle,
-        body: legacyPostBody,
-        tags: ["legacy"],
-      });
-
-      const listedBefore = await rpc({
-        jsonrpc: "2.0",
-        id: "lfm-list-before",
-        method: "tools/call",
-        params: {
-          name: "posts_list",
-          arguments: { page: 1, limit: 10, search: postTitle, published: true },
-        },
-      });
-      const beforeItems = JSON.parse(listedBefore.result?.content?.[0]?.text || "{}").items || [];
-      const beforeItem = beforeItems.find((item: any) => item.slug === postSlug);
-      expect(beforeItem?.hasFrontmatter).toBe(false);
-      expect(beforeItem?.missingRecommendedMetadata).toContain("publishDate");
-
-      const postUpdated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "lfm-update-post",
-          method: "tools/call",
-          params: {
-            name: "posts_update_content",
-            arguments: {
-              slug: postSlug,
-              content: "## Updated Legacy\nParagraph\n- one\n- two",
-            },
-          },
-        },
-        TEST_PAT
-      );
-      expect(postUpdated.error).toBeUndefined();
-      const updatePayload = JSON.parse(postUpdated.result?.content?.[0]?.text || "{}");
-      expect(updatePayload.ok).toBe(true);
-      expect(updatePayload.frontmatterAdded).toBe(true);
-      expect(updatePayload.warnings.join("\n")).toContain("no YAML frontmatter");
-      expect(updatePayload.recommendedMetadata.publishDate).toBeTruthy();
-
-      const updatedRaw = await fs.readFile(path.join(LOCAL_CONTENT, postFilePath), "utf-8");
-      const updatedParsed = matter(updatedRaw);
-      expect(updatedRaw.startsWith("---\n")).toBe(true);
-      expect(updatedParsed.data.title).toBe(postTitle);
-      expect(updatedParsed.data.public).toBe(true);
-      expect(updatedParsed.data.tags).toEqual(["legacy"]);
-      expect(updatedParsed.data.updatedVia).toBe("mcp");
-      expect(updatedParsed.data.createdVia).toBeUndefined();
-      expect(updatedParsed.content.trimStart()).toBe(
-        "## Updated Legacy\n\nParagraph\n\n- one\n- two\n"
-      );
-
-      const metadataOnlySlug = `legacy-metadata-only-${stamp}`;
-      const metadataOnlyTitle = `Legacy Metadata Only ${stamp}`;
-      const metadataOnlyBody = "Paragraph\n- cramped\n- list";
-      const { filePath: metadataOnlyFilePath } = await seedLegacyMarkdownContent({
-        type: "post",
-        slug: metadataOnlySlug,
-        title: metadataOnlyTitle,
-        body: metadataOnlyBody,
-      });
-      const visibilityUpdated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "lfm-visibility",
-          method: "tools/call",
-          params: {
-            name: "posts_update_visibility",
-            arguments: { slug: metadataOnlySlug, isPublic: false },
-          },
-        },
-        TEST_PAT
-      );
-      expect(visibilityUpdated.error).toBeUndefined();
-      const visibilityPayload = JSON.parse(visibilityUpdated.result?.content?.[0]?.text || "{}");
-      expect(visibilityPayload.frontmatterAdded).toBe(true);
-
-      const metadataOnlyRaw = await fs.readFile(
-        path.join(LOCAL_CONTENT, metadataOnlyFilePath),
-        "utf-8"
-      );
-      const metadataOnlyParsed = matter(metadataOnlyRaw);
-      expect(metadataOnlyParsed.data.updatedVia).toBe("mcp");
-      expect(metadataOnlyParsed.data.public).toBe(false);
-      expect(metadataOnlyParsed.content.trimStart()).toBe(metadataOnlyBody);
-    });
-
-    it("should delete local memo and post files plus indexed rows", async () => {
-      const stamp = Date.now();
-      const memoTitle = `sdk-delete-memo-${stamp}`;
-      const postTitle = `sdk-delete-post-${stamp}`;
-
-      const memoCreated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "dm1",
-          method: "tools/call",
-          params: {
-            name: "memos_create",
-            arguments: { content: "delete memo smoke", title: memoTitle, isPublic: true, tags: [] },
-          },
-        },
-        TEST_PAT
-      );
-      expect(memoCreated.error).toBeUndefined();
-      await expectCreatedViaMarker(memoTitle, "memo");
-      const memoRow = await getContentRowByTitle(memoTitle);
-      expect(memoRow).toBeDefined();
-      expect(memoRow.filePath).toBeTruthy();
-      if (!memoRow?.filePath) throw new Error("Created memo row missing filePath");
-
-      const postCreated = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "dp1",
-          method: "tools/call",
-          params: {
-            name: "posts_create",
-            arguments: { content: "delete post smoke", title: postTitle, isPublic: true, tags: [] },
-          },
-        },
-        TEST_PAT
-      );
-      expect(postCreated.error).toBeUndefined();
-      await expectCreatedViaMarker(postTitle, "post");
-      const postRow = await getContentRowByTitle(postTitle);
-      expect(postRow).toBeDefined();
-      expect(postRow.filePath).toBeTruthy();
-      if (!postRow?.filePath) throw new Error("Created post row missing filePath");
-
-      const memoDeleted = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "dm2",
-          method: "tools/call",
-          params: {
-            name: "memos_delete",
-            arguments: { slug: memoRow.slug },
-          },
-        },
-        TEST_PAT
-      );
-      expect(memoDeleted.error).toBeUndefined();
-      expect(memoDeleted.result?.isError).toBeFalsy();
-
-      const postDeleted = await rpc(
-        {
-          jsonrpc: "2.0",
-          id: "dp2",
-          method: "tools/call",
-          params: {
-            name: "posts_delete",
-            arguments: { slug: postRow.slug },
-          },
-        },
-        TEST_PAT
-      );
-      expect(postDeleted.error).toBeUndefined();
-      expect(postDeleted.result?.isError).toBeFalsy();
-
-      await expectDeletedContent(memoTitle, memoRow.filePath);
-      await expectDeletedContent(postTitle, postRow.filePath);
-    });
-
-    it("should work through the official MCP SDK Streamable HTTP client", async () => {
+    it("should expose canonical tools only and no hard-delete capability", async () => {
       const { client, transport } = await createOfficialMcpClient(TEST_PAT);
       try {
         const tools = await client.listTools();
         const toolNames = tools.tools.map((tool) => tool.name);
-        expect(toolNames).toContain("memos_create");
-        expect(toolNames).toContain("memos_list");
-        expect(toolNames).toContain("posts_create");
-        expect(toolNames).toContain("posts_list");
-
-        const title = `official-sdk-${Date.now()}`;
-        const created = await client.callTool({
-          name: "memos_create",
-          arguments: {
-            content: "hello from official MCP SDK client",
-            title,
-            isPublic: true,
-            tags: ["official-sdk"],
-          },
-        });
-        expect(created.isError).toBeFalsy();
-
-        const listed = await client.callTool({
-          name: "memos_list",
-          arguments: { limit: 10, publicOnly: false, search: title },
-        });
-        const text = listed.content.find((item) => item.type === "text")?.text || "{}";
-        const items = JSON.parse(text).items || [];
-        expect(items.some((item: any) => item.title?.includes(title))).toBe(true);
-
-        await expectCreatedViaMarker(title, "memo");
+        expect(toolNames).toEqual(
+          expect.arrayContaining([
+            "memo.create",
+            "memo.list",
+            "memo.update",
+            "post.create",
+            "post.list",
+            "post.update",
+            "search.query",
+          ])
+        );
+        for (const legacy of [
+          "posts_list",
+          "posts_create",
+          "memos_create",
+          "memos_list",
+          "tags.list",
+          "search_content",
+        ]) {
+          expect(toolNames).not.toContain(legacy);
+        }
+        for (const deletion of ["post.delete", "memo.delete", "project.delete", "media.delete"]) {
+          expect(toolNames).not.toContain(deletion);
+        }
       } finally {
         await closeOfficialMcpClient(client, transport);
       }
     });
 
-    it("should list tags and fetch posts via MCP", async () => {
-      const tagsRes = await rpc({
-        jsonrpc: "2.0",
-        id: "t1",
-        method: "tools/call",
-        params: {
-          name: "tags.list",
-          arguments: {},
-        },
-      });
-
-      expect(tagsRes.error).toBeUndefined();
-      const tagPayload = JSON.parse(tagsRes.result?.content?.[0]?.text || "{}");
-      expect(Array.isArray(tagPayload.items)).toBe(true);
-      expect(
-        tagPayload.items.find((item: { name: string }) => item.name === "Harness")?.projectCount
-      ).toBeGreaterThan(0);
-      expect(
-        tagPayload.items.find((item: { name: string }) => item.name === "React")?.projectCount
-      ).toBe(10);
-
-      if (tagPayload.items.length > 0) {
-        const tagName = tagPayload.items[0]?.name;
-        expect(typeof tagName).toBe("string");
-
-        const postsRes = await rpc({
-          jsonrpc: "2.0",
-          id: "t2",
-          method: "tools/call",
-          params: {
-            name: "tags.listPosts",
-            arguments: { tag: tagName },
+    it("should work through the official MCP SDK Streamable HTTP client", async () => {
+      const { client, transport } = await createOfficialMcpClient(TEST_PAT);
+      try {
+        const title = `official-sdk-${Date.now()}`;
+        const created = await client.callTool({
+          name: "memo.create",
+          arguments: {
+            body: "hello from official MCP SDK client",
+            title,
+            tags: ["official-sdk"],
           },
         });
+        expect(created.isError).toBeFalsy();
+        const envelope = sdkEnvelope<ContentView>(created);
+        if (envelope.status !== "ok") throw new Error("memo.create did not return ok");
+        expect(envelope.data.title).toBe(title);
 
-        expect(postsRes.error).toBeUndefined();
-        const postsPayload = JSON.parse(postsRes.result?.content?.[0]?.text || "{}");
-        expect(postsPayload.tag).toBe(tagName);
-        expect(Array.isArray(postsPayload.items)).toBe(true);
+        await client.callTool({
+          name: "memo.publish",
+          arguments: { slug: envelope.data.slug },
+        });
+
+        const listed = await client.callTool({
+          name: "memo.list",
+          arguments: { page: 1, limit: 10, search: title },
+        });
+        const payload = sdkEnvelope<{ items: ContentView[] }>(listed);
+        if (payload.status !== "ok") throw new Error("memo.list did not return ok");
+        expect(payload.data.items.some((item) => item.title === title)).toBe(true);
+      } finally {
+        await closeOfficialMcpClient(client, transport);
       }
-
-      const bundlesRes = await rpc({
-        jsonrpc: "2.0",
-        id: "t3",
-        method: "tools/call",
-        params: {
-          name: "tags.listAllPosts",
-          arguments: { limitPerTag: 2 },
-        },
-      });
-
-      expect(bundlesRes.error).toBeUndefined();
-      const bundlesPayload = JSON.parse(bundlesRes.result?.content?.[0]?.text || "{}");
-      expect(Array.isArray(bundlesPayload.items)).toBe(true);
     });
   });
 }
