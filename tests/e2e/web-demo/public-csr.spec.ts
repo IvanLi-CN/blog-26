@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { settlePublicFonts } from "../font-settle";
 
 // The console answers on demand through `/api/public/page`; the static Demo reads
 // the route payload the build wrote next to each page. Both are one page read.
@@ -169,6 +170,7 @@ test("public header stays on one row beside the open Web Demo Inspector", async 
   await ready(page);
 
   await expect(page.locator('body[data-web-demo-inspector-open="true"]')).toHaveCount(1);
+  await settlePublicFonts(page);
   for (const { width, compactHeader } of [
     { width: 1200, compactHeader: true },
     { width: 1280, compactHeader: true },
@@ -181,6 +183,9 @@ test("public header stays on one row beside the open Web Demo Inspector", async 
     { width: 1600, compactHeader: false },
   ]) {
     await page.setViewportSize({ width, height: 1000 });
+    // Crossing 1590 un-hides the search field, whose placeholder is the first
+    // text this page lays out. Settle again before measuring that breakpoint.
+    await settlePublicFonts(page);
     await expect
       .poll(
         () =>

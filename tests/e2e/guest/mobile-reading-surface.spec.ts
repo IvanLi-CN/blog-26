@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import sharp from "sharp";
+import { settlePublicFonts } from "../font-settle";
 
 type Theme = "light" | "dark" | "system";
 const pagesWithReadingSurfaceInit = new WeakSet<Page>();
@@ -34,6 +35,9 @@ async function gotoWithTheme(page: Page, route: string, theme: Theme) {
   } else {
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", theme);
   }
+  // Contrast sampling reads pixels under the text nodes; sample the settled
+  // faces so a mid-swap frame cannot pull an unrelated background colour in.
+  await settlePublicFonts(page);
 }
 
 async function addLongReadingFixture(surface: Locator) {

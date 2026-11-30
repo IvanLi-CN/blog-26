@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { settlePublicFonts } from "../font-settle";
 
 async function ready(page: import("@playwright/test").Page) {
   await page.waitForFunction(
     () =>
       !document.querySelector('astro-island[component-url*="PublicRouter"]')?.hasAttribute("ssr")
   );
+  // The router can claim the route while the fallback font still measures the
+  // page; scroll restoration reads the settled layout.
+  await settlePublicFonts(page);
 }
 
 async function linkTo(page: import("@playwright/test").Page, href: string) {
