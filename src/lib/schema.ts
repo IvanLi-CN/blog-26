@@ -797,6 +797,8 @@ export const personalAccessTokens = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     label: text("label"),
     tokenHash: text("token_hash").notNull(),
+    // JSON array of ToolCapability values chosen at creation time (ADR 0049).
+    scopes: text("scopes").notNull().default('["content.read"]'),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revokedAt: integer("revoked_at"),
@@ -806,6 +808,77 @@ export const personalAccessTokens = sqliteTable(
     tokenUnique: uniqueIndex("pat_token_unique").on(t.tokenHash),
     userIdx: index("pat_user_idx").on(t.userId),
     revokedIdx: index("pat_revoked_idx").on(t.revokedAt),
+  })
+);
+
+// One-time interactive approval challenges for assistant/command mutations (ADR 0049).
+export const toolApprovals = sqliteTable(
+  "tool_approvals",
+  {
+    id: text("id").primaryKey(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    surface: text("surface").notNull(),
+    tool: text("tool").notNull(),
+    inputHash: text("input_hash").notNull(),
+    summary: text("summary").notNull(),
+    preview: text("preview").notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    result: text("result"),
+  },
+  (t) => ({
+    expiryIdx: index("tool_approvals_expiry_idx").on(t.expiresAt),
+    principalIdx: index("tool_approvals_principal_idx").on(t.principalKind, t.principalId),
+  })
+);
+
+// Append-only audit trail for mutation attempts (ADR 0049).
+export const toolAudit = sqliteTable(
+  "tool_audit",
+  {
+    id: text("id").primaryKey(),
+    createdAt: integer("created_at").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    surface: text("surface").notNull(),
+    tool: text("tool").notNull(),
+    inputDigest: text("input_digest").notNull(),
+    status: text("status").notNull(),
+    errorCode: text("error_code"),
+    requestId: text("request_id").notNull(),
+    approvalId: text("approval_id"),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => ({
+    createdAtIdx: index("tool_audit_created_at_idx").on(t.createdAt),
+    toolIdx: index("tool_audit_tool_idx").on(t.tool),
+    requestIdx: index("tool_audit_request_idx").on(t.requestId),
+  })
+);
+
+// Short-lived replay cache for client-supplied mutation request ids (REQ-ITL-018).
+export const toolIdempotency = sqliteTable(
+  "tool_idempotency",
+  {
+    id: text("id").primaryKey(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    tool: text("tool").notNull(),
+    clientRequestId: text("client_request_id").notNull(),
+    result: text("result"),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => ({
+    keyUnique: uniqueIndex("tool_idempotency_key_unique").on(
+      t.principalKind,
+      t.principalId,
+      t.tool,
+      t.clientRequestId
+    ),
+    expiryIdx: index("tool_idempotency_expiry_idx").on(t.expiresAt),
   })
 );
 
@@ -1137,6 +1210,10 @@ export type NewPost = typeof posts.$inferInsert;
 export type SystemShareSubmission = typeof systemShareSubmissions.$inferSelect;
 
 export type PersonalAccessToken = typeof personalAccessTokens.$inferSelect;
+export type NewPersonalAccessToken = typeof personalAccessTokens.$inferInsert;
+export type ToolApprovalRow = typeof toolApprovals.$inferSelect;
+export type ToolAuditRow = typeof toolAudit.$inferSelect;
+export type ToolIdempotencyRow = typeof toolIdempotency.$inferSelect;
 
 export type FrontendUser = typeof frontendUsers.$inferSelect;
 export type NewFrontendUser = typeof frontendUsers.$inferInsert;
@@ -1398,6 +1475,5 @@ export const ragIndexConfigs = sqliteTable("rag_index_configs", {
   dim: integer("dim").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
-export type NewPersonalAccessToken = typeof personalAccessTokens.$inferInsert;
 
 export * from "./schema-content-authority";

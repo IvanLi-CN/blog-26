@@ -38,6 +38,8 @@ import {
 import { getPostsByTag, getTagSummaries, groupPostsByTag } from "@/server/services/tag-service";
 import { getMcpAuthContext, requireAdmin } from "./mcp-auth-context";
 import { registerPlaybookTools } from "./mcp-playbook";
+import { registerMcpToolCatalog } from "./tools/adapters/mcp";
+import { principalFromMcpAuth } from "./tools/capabilities";
 
 const MCP_CREATED_VIA = "mcp";
 const MCP_UPDATED_VIA = "mcp";
@@ -1229,6 +1231,7 @@ async function buildConnectedServer<TTransport>(nextTransport: TTransport) {
   );
 
   registerPlaybookTools(server);
+  registerMcpToolCatalog(server, principalFromMcpAuth(getMcpAuthContext()));
 
   await server.connect(nextTransport as any);
   return { server, transport: nextTransport };

@@ -1,9 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { ToolCapability } from "./tools/types";
+
 export interface McpAuthContext {
   isAdmin: boolean;
   userEmail?: string;
   userId?: string;
+  /** Capabilities granted by the personal access token for this MCP session. */
+  scopes?: ToolCapability[];
 }
 
 const storage = new AsyncLocalStorage<McpAuthContext>();

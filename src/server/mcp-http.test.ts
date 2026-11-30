@@ -220,6 +220,7 @@ describe("MCP HTTP request helpers", () => {
       isAdmin: true,
       userEmail: adminEmail,
       userId,
+      scopes: ["content.read"],
     });
 
     const deleteResponse = await handleMcpHttpRequest(
