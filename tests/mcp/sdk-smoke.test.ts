@@ -333,12 +333,16 @@ if (!ENABLE) {
         expect(toolNames).not.toContain("post.update");
         expect(toolNames.some((name) => name.includes("_"))).toBe(false);
 
-        await expect(
-          client.callTool({
+        const denied = await client
+          .callTool({
             name: "memo.create",
             arguments: { body: "deny-without-write-scope" },
           })
-        ).rejects.toThrow();
+          .catch((error) => error);
+        // The SDK may throw for an unknown tool or resolve with an error result;
+        // both mean the read-only token could not execute the write.
+        if (denied instanceof Error) return;
+        expect(denied.isError).toBe(true);
       } finally {
         await closeOfficialMcpClient(client, transport);
       }
