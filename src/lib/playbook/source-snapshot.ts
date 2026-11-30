@@ -229,6 +229,19 @@ function isUnderPrefix(path: string) {
   ].some((prefix) => path.startsWith(prefix));
 }
 
+/**
+ * VCS placeholders keep an otherwise empty directory tracked. They carry no content and
+ * must never fail classification: upstream checks in `.gitkeep` for empty topic, project,
+ * record and fingerprint roots.
+ */
+const VCS_PLACEHOLDER_PATTERN = /(^|\/)(\.gitkeep|\.keep|\.gitignore|\.DS_Store)$/u;
+
+/**
+ * Directory-level index files are documentation for the source library, not content
+ * objects: upstream emits `topics/index.md` alongside the per-topic directories.
+ */
+const PREFIX_INDEX_PATTERN = /(^|\/)index\.md$/u;
+
 function parseDocumentPath(
   path: string,
   prefix: string,
@@ -282,6 +295,8 @@ function classifyTree(entries: PlaybookSourceTreeEntry[]): ClassifiedTree {
       invalid(`Playbook source tree contains a duplicate path: ${entry.path}`);
     seenPaths.add(entry.path);
     if (entry.type === "tree") continue;
+    if (VCS_PLACEHOLDER_PATTERN.test(entry.path)) continue;
+    if (PREFIX_INDEX_PATTERN.test(entry.path)) continue;
     if (entry.type === "commit")
       invalid(`Playbook source path must be a file, not a submodule: ${entry.path}`);
     if (!COMMIT_PATTERN.test(entry.sha))

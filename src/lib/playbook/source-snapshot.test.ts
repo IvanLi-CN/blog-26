@@ -437,6 +437,50 @@ describe("playbook source snapshot", () => {
     );
   });
 
+  test("ignores VCS placeholders in otherwise empty canonical prefixes", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles(), {
+      extraEntries: [
+        {
+          path: `${PLAYBOOK_SOURCE_ARTIFACT_PREFIXES.projectFingerprints}.gitkeep`,
+          sha: gitBlobSha("k1"),
+          type: "blob",
+        },
+        {
+          path: `${PLAYBOOK_SOURCE_ARTIFACT_PREFIXES.topicReports}.gitkeep`,
+          sha: gitBlobSha("k2"),
+          type: "blob",
+        },
+        {
+          path: `${PLAYBOOK_SOURCE_PREFIXES.projectRecords}.gitkeep`,
+          sha: gitBlobSha("k3"),
+          type: "blob",
+        },
+        {
+          path: `${PLAYBOOK_SOURCE_PREFIXES.projects}.gitkeep`,
+          sha: gitBlobSha("k4"),
+          type: "blob",
+        },
+        {
+          path: `${PLAYBOOK_SOURCE_PREFIXES.topics}index.md`,
+          sha: gitBlobSha("idx"),
+          type: "blob",
+        },
+      ],
+    });
+    const snapshot = expectReady(await load(harness.transport));
+
+    // Placeholders never become artifacts, records or documents, and never enter the snapshot.
+    const placeholderPaths = snapshot.files
+      .map((file) => file.path)
+      .filter((path) => path.endsWith(".gitkeep"));
+    expect(placeholderPaths).toEqual([]);
+    expect(snapshot.artifacts.every((artifact) => !artifact.path.endsWith(".gitkeep"))).toBe(true);
+    expect(snapshot.projects.map((project) => project.slug)).not.toContain(".gitkeep");
+    expect(snapshot.topics.map((topic) => topic.slug)).not.toContain("index");
+    expect(snapshot.files.some((file) => file.path.endsWith("/reference-index.md"))).toBe(false);
+  });
+
   test("rejects a canonical path whose frontmatter slug disagrees", async () => {
     const harness = createHarness();
     harness.addTree(treeA, {
