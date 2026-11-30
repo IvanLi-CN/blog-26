@@ -167,7 +167,7 @@
 
 ### REQ-SSM-021
 
-- A successful submission MUST navigate to the Publish Detail Page without waiting for the success notice to be perceived; the only permitted delay is a bounded pending-slot cleanup of at most 250 ms.
+- A successful submission MUST navigate to the Publish Detail Page without waiting for the success notice to be perceived. Cleanup of the finished pending slot MAY precede the navigation but MUST NOT block it: the navigation MUST proceed whether or not cleanup completes.
 - The success Publish State Toast MUST be shown on the destination page whenever the one-shot handoff was written, so the confirmation is still perceivable after navigation, and it MUST dismiss itself without blocking reading or scrolling. A failed handoff MUST NOT block navigation.
 - The client MUST navigate to `/memos/:slug` using the returned Memo slug; it MUST NOT navigate only to the Memo list.
 - Inputs: a successful system-share response containing Memo detail identity.
@@ -280,7 +280,7 @@
 
 - Method: browser interaction tests for publish state Toasts, retry actions, detail navigation, and completed-submission replay.
 - covers: `REQ-SSM-020`, `REQ-SSM-021`, `REQ-SSM-022`, `REQ-SSM-023`, `REQ-SSM-024`
-- Pass condition: progress is a global Toast; success navigates to the created detail page without an artificial hold and the success Toast is shown there; failures expose an in-Toast retry that reuses the same identity and edited values; first success and replay both land on one Memo detail page; the pending slot is cleared by a bounded write of at most 250 ms that cannot delay navigation, and a reload of the detail page cannot reopen the published share; no duplicate Memo is created.
+- Pass condition: progress is a global Toast; success navigates to the created detail page without an artificial hold and the success Toast is shown there; failures expose an in-Toast retry that reuses the same identity and edited values; first success and replay both land on one Memo detail page; the pending slot is cleared without delaying navigation, and a reload of the detail page cannot reopen the published share; no duplicate Memo is created.
 
 ### VER-SSM-007
 
