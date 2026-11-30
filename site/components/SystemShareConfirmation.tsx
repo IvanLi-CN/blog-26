@@ -595,25 +595,6 @@ export default function SystemShareConfirmation() {
     );
   }
 
-  if (!pending) {
-    return (
-      <main
-        className="nature-container system-share-page max-w-2xl"
-        data-testid="system-share-empty"
-      >
-        <SharePageHeader />
-        <div className="nature-panel system-share-state-panel system-share-empty-panel">
-          <SystemShareEmptyArt />
-          <h2 className="nature-title text-2xl">没有待处理分享</h2>
-          <p className="system-share-state-copy">
-            这里还没有可以发布的分享。用系统分享把内容发到本站，它会先在这里等你确认，再发布成
-            Memo。
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   if (!user?.isAdmin) {
     return (
       <main
@@ -637,6 +618,28 @@ export default function SystemShareConfirmation() {
           >
             取消分享
           </button>
+        </div>
+      </main>
+    );
+  }
+
+  // Nothing is waiting and the visitor is signed in: this is the empty state. It
+  // follows the auth gate so a signed-out visitor is told to sign in rather than
+  // that nothing is waiting, which would hide the share already stored locally.
+  if (!pending) {
+    return (
+      <main
+        className="nature-container system-share-page max-w-2xl"
+        data-testid="system-share-empty"
+      >
+        <SharePageHeader />
+        <div className="nature-panel system-share-state-panel system-share-empty-panel">
+          <SystemShareEmptyArt />
+          <h2 className="nature-title text-2xl">没有待处理分享</h2>
+          <p className="system-share-state-copy">
+            这里还没有可以发布的分享。用系统分享把内容发到本站，它会先在这里等你确认，再发布成
+            Memo。
+          </p>
         </div>
       </main>
     );

@@ -197,7 +197,7 @@
 ### REQ-SSM-025
 
 - The confirmation page MUST render the submit action as the filled primary button defined by the Nature UI system, with visible hover, focus, disabled, and publishing states.
-- The official `/share` route MUST provide owner-reviewable visual evidence at mobile and desktop sizes for the populated confirmation state, publishing Toast, success Toast, retryable failure Toast, and the resulting detail navigation.
+- The official `/share` flow MUST provide owner-reviewable visual evidence at mobile and desktop sizes for the populated confirmation state, publishing Toast, success Toast, retryable failure Toast, and the resulting detail navigation.
 - The evidence MUST come from the implementation candidate and MUST be presented to the owner for review before production release; production release MUST wait until the owner confirms the visual result.
 - Inputs: the shipped console confirmation flow.
 - Outputs: accessible, visually reviewable publish controls and state feedback without a separate page-level Demo route.
@@ -238,8 +238,9 @@
 
 - While the pending share and session are being read, the confirmation route MUST render a structured reading state inside the normal page frame instead of a bare line of text: the `发布 Memo` page heading, a text status, and a skeleton that mirrors the editor, attachments, and publish-control layout.
 - The reading state MUST expose its busy status to assistive technology and MUST NOT announce the skeleton as content.
-- The Publish State Toast MUST obey the global feedback contract in [UX.md](../../../UX.md): it is a layout-neutral floating notice anchored to this page's top chrome, it stays out of the scrollable editor and away from the publish controls and attachment controls, and it keeps its semantics across the navigation to the Publish Detail Page.
-- This feature defines no placement rule of its own: placement comes from [UX.md](../../../UX.md), and each page docks the notice under its own top chrome rather than copying the previous page's coordinates.
+- When there is no pending share, the route MUST render the empty state with an illustration and an explanation of what to do next, not a bare error line. When the pending share cannot be read, it MUST render the read-failure state with a recovery action that retries the read.
+- The Publish State Toast MUST obey the global feedback contract in [UX.md](../../../UX.md): it stays layout-neutral, out of the scrollable editor, and clear of the publish and attachment controls, and it keeps its semantics across the navigation to the Publish Detail Page.
+- This feature defines no placement rule of its own; placement and docking come from [UX.md](../../../UX.md).
 - Inputs: route load and any publish-state Toast.
 - Outputs: an informatively staged loading surface and a Toast that never displaces page content.
 
@@ -318,7 +319,7 @@
 
 ## Visual Evidence
 
-- Required after candidate implementation and before production release: owner-reviewable captures from the official `/share` route at 390x844 and 1440x1000, covering populated, publishing, success, retryable failure, and resulting detail states. The current candidate's visual evidence for this change was recollected and confirmed by the owner; real-device keyboard, safe-area, and gesture acceptance remains tracked as a separate empirical requirement.
+- Required after candidate implementation and before production release: owner-reviewable captures from the official `/share` route at 390x844 and 1440x1000, covering populated, publishing, success, retryable failure, and resulting detail states. The current candidate's visual evidence for this change was recollected; owner confirmation of those recollected captures remains the release gate. Real-device keyboard, safe-area, and gesture acceptance is tracked as a separate empirical requirement.
 - Mobile layout evidence MUST additionally cover the compact initial state at `360x740` and `393x852`, a content-overflow state, and attachment-origin touch scrolling as defined by `VER-SSM-008..010`. Earlier populated-state captures do not establish these layout and gesture pass conditions.
 - The current compact initial-state captures are `assets/system-share-mobile-layout-360.png` and `assets/system-share-mobile-layout-393.png`; both are from the formal `/share` Web Demo and include the compact `返回首页` escape control.
 - `REQ-SSM-030` evidence: `assets/system-share-mobile-loading.png` and `assets/system-share-desktop-loading.png` capture the staged reading state; `assets/system-share-mobile-publishing.png`, `assets/system-share-desktop-publishing.png`, `assets/system-share-mobile-success.png`, and `assets/system-share-desktop-success.png` show the floating Toast over unchanged page geometry, with the success notice rendered on the destination detail page.

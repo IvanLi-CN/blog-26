@@ -240,7 +240,59 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("web-demo-inspector-scene-select")).toContainText("系统分享");
   });
 
+  // Walking eleven presets, each with its own document load, exceeds the default
+  // per-test budget; the assertions themselves are all bounded.
+  test("reaches every share preset surface from its own URL", async ({ page }) => {
+    test.setTimeout(180_000);
+    // The Inspector advertises twelve share presets. Each one names a state, so a
+    // preset that renders a different surface than its label promises is a defect
+    // the Inspector cannot show. This walks them without waiting for the two that
+    // publish, which the dedicated tests below cover in full.
+    const expected = [
+      { scene: "system-share-loading", surface: "system-share-loading" },
+      { scene: "system-share-confirmation", surface: "system-share-page" },
+      { scene: "system-share-error", surface: "system-share-page" },
+      { scene: "system-share-response-loss", surface: "system-share-page" },
+      { scene: "system-share-clipping", surface: "system-share-page" },
+      { scene: "system-share-attachments", surface: "system-share-page" },
+      { scene: "system-share-empty", surface: "system-share-empty" },
+      { scene: "system-share-storage-failure", surface: "system-share-error" },
+      // These two presets are authored for a signed-out visitor: under an admin
+      // identity the pending branch wins and they render the form instead. The
+      // Inspector switches the persona with them; a URL must do the same.
+      {
+        scene: "system-share-auth-required",
+        surface: "system-share-auth-required",
+        persona: "guest",
+      },
+      { scene: "system-share-guest", surface: "system-share-auth-required", persona: "guest" },
+    ] as const;
+    for (const entry of expected) {
+      const { scene, surface } = entry;
+      const persona = "persona" in entry ? entry.persona : "admin";
+      await clearPendingShare(page);
+      await page.goto(`/share?d_persona=${persona}&d_scene=${scene}`, {
+        waitUntil: "domcontentloaded",
+      });
+      // The preset seeds (or deliberately does not seed) the slot after the read
+      // settles, so wait for the surface rather than sampling once.
+      await expect(page.getByTestId(surface)).toBeVisible({ timeout: 20_000 });
+      // And it must not quietly resolve to a different state.
+      const others = [
+        "system-share-empty",
+        "system-share-error",
+        "system-share-auth-required",
+      ].filter((id) => id !== surface);
+      for (const other of others) {
+        await expect(page.getByTestId(other)).toHaveCount(0);
+      }
+    }
+  });
+
   test("shows a structured reading state while the pending share loads", async ({ page }) => {
+    // Two slow document loads (the seeded form, then the delayed read) plus the
+    // geometry assertions exceed the default budget under parallel workers.
+    test.setTimeout(120_000);
     await clearPendingShare(page);
     await page.goto("/share?d_persona=admin&d_share=url&d_delay=slow", {
       waitUntil: "domcontentloaded",
@@ -344,6 +396,8 @@ test.describe("Console system share Web Demo", () => {
   });
 
   test("docks the publish notice under the page header at every width", async ({ page }) => {
+    // Four viewports, each with its own cleared slot, slow load and publish.
+    test.setTimeout(180_000);
     for (const size of [
       { width: 1440, height: 1000 },
       { width: 768, height: 1024 },
@@ -527,10 +581,9 @@ test.describe("Console system share Web Demo", () => {
       requestAnimationFrame(tick);
     });
     await page.getByTestId("system-share-submit").click();
-    await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
-      waitUntil: "domcontentloaded",
-      timeout: 15_000,
-    });
+    // `toHaveURL` retries against the live URL; `waitForURL` races the navigation
+    // under parallel load and reports a timeout after the document already moved.
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 20_000 });
     // The success notice was never rendered on the confirmation document, so the
     // navigation did not wait for it to be perceived.
     expect(await page.evaluate(() => sessionStorage.getItem("e2e-success-on-share"))).toBeNull();

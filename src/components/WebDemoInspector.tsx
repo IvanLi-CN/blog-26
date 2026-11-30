@@ -366,7 +366,10 @@ export default function WebDemoInspector({
     // Some presets are only meaningful under a specific identity; switch it with
     // the preset instead of leaving the previous one in place. The mapping is
     // bidirectional, so leaving a visitor preset restores the form it belongs to.
-    const implied = getWebDemoScenePersona(nextSceneState.scene);
+    // Only a scene change re-derives it: a data-scale change must not silently
+    // override an identity the operator chose afterwards.
+    const implied =
+      partial.scene === undefined ? null : getWebDemoScenePersona(nextSceneState.scene);
     const nextEnvironment = implied
       ? normalizeWebDemoEnvironment({ ...environment, persona: implied }, pathname, app)
       : environment;

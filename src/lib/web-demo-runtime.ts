@@ -390,9 +390,17 @@ export function isClippingWebDemoPath(pathname: string) {
 }
 
 export function getDefaultWebDemoEnvironment(pathname = "", app: WebDemoApp = "public") {
+  // The console artifact also renders its product routes as the administrator:
+  // the memo data and the share API both default to the admin identity there, so a
+  // `guest` default would label private content as 未登录 and make the next publish
+  // fail with 403. The public artifact keeps the visitor default.
+  const consoleDemo =
+    app === "admin" ||
+    (typeof document !== "undefined" &&
+      document.documentElement.dataset.consoleWebDemoBuild === "true");
   return {
     ...defaultEnvironment,
-    persona: pathname.startsWith("/admin") || app === "admin" ? "admin" : "guest",
+    persona: pathname.startsWith("/admin") || consoleDemo ? "admin" : "guest",
   } satisfies WebDemoEnvironment;
 }
 
@@ -726,7 +734,11 @@ export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | nu
 }
 
 export function getWebDemoSurfaceBuild(app: WebDemoApp): WebDemoSurfaceBuild {
-  if (typeof document === "undefined") return app === "admin" ? "console" : "public";
+  // An admin Inspector only ever mounts in the console artifact (the admin SPA),
+  // and that document carries no console marker: it is a separate Vite entry that
+  // only sets `data-web-demo-build`. Trust `app` there instead of the marker.
+  if (app === "admin") return "console";
+  if (typeof document === "undefined") return "public";
   // The console artifact also serves the public product routes, so the artifact
   // marker decides; `app` only names which Inspector variant is mounted.
   return document.documentElement.dataset.consoleWebDemoBuild === "true" ? "console" : "public";
