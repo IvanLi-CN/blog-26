@@ -36,8 +36,15 @@ import {
   getDefaultWebDemoSceneState,
   getWebDemoRuntimeState,
   getWebDemoSceneOptions,
+  getWebDemoScenePersona,
   getWebDemoShareUrl,
   getWebDemoStateChangeKeys,
+  getWebDemoSurface,
+  getWebDemoSurfaceBuild,
+  getWebDemoSurfaceId,
+  getWebDemoSurfacePath,
+  getWebDemoSurfaceScene,
+  getWebDemoSurfaces,
   initializeWebDemoEnvironment,
   normalizeWebDemoEnvironment,
   normalizeWebDemoSceneState,
@@ -61,6 +68,7 @@ import {
   type WebDemoRuntimeState,
   type WebDemoSceneState,
   type WebDemoStateChangeDetail,
+  type WebDemoSurfaceId,
   type WebDemoThemeSelection,
 } from "../lib/web-demo-runtime";
 import { Button } from "./ui/button";
@@ -181,6 +189,12 @@ export default function WebDemoInspector({
   const activeScene = sceneOptions.some((option) => option.value === sceneState.scene)
     ? sceneState.scene
     : sceneOptions[0]?.value;
+  // Level one only offers pages this Demo artifact actually builds; the other
+  // artifact's routes resolve to the 404 document.
+  const surfaceBuild = getWebDemoSurfaceBuild(app);
+  const surfaces = useMemo(() => getWebDemoSurfaces(surfaceBuild), [surfaceBuild]);
+  const activeSurfaceId = getWebDemoSurfaceId(pathname);
+  const activeSurface = getWebDemoSurface(activeSurfaceId);
   const activeSceneDescription =
     sceneOptions.find((option) => option.value === activeScene)?.description ??
     "当前页面使用固定的 Demo 模拟输入。";
@@ -324,9 +338,42 @@ export default function WebDemoInspector({
     setRuntime({ sceneState, environment: nextEnvironment });
   };
 
+  const selectSurface = (surfaceId: WebDemoSurfaceId) => {
+    const surface = getWebDemoSurface(surfaceId);
+    if (!surface) return;
+    const path = getWebDemoSurfacePath(surface, surfaceBuild);
+    if (!path) return;
+    // Level one picks the page, and the page carries the preset that demonstrates
+    // it: a bare path would render the route's default state while the Inspector
+    // reports the surface's preset as selected.
+    const scene = getWebDemoSurfaceScene(surface);
+    const url = new URL(path, window.location.origin);
+    if (scene) {
+      const persona = getWebDemoScenePersona(scene);
+      // Normalise against the destination, not the page being left: the clamp
+      // rules are per-path (a clipping route rejects every non-clipping scene),
+      // so the current path would rewrite the preset being navigated to.
+      const nextState = normalizeWebDemoSceneState({ ...sceneState, scene }, path, app);
+      url.searchParams.set("d_scene", nextState.scene);
+      url.searchParams.set("d_persona", persona ?? environment.persona);
+      url.searchParams.set("d_data", nextState.data);
+    }
+    window.location.assign(url.toString());
+  };
+
   const updateScene = (partial: Partial<WebDemoSceneState>) => {
     const nextSceneState = normalizeWebDemoSceneState({ ...sceneState, ...partial }, pathname, app);
-    setRuntime({ sceneState: nextSceneState, environment });
+    // Some presets are only meaningful under a specific identity; switch it with
+    // the preset instead of leaving the previous one in place. The mapping is
+    // bidirectional, so leaving a visitor preset restores the form it belongs to.
+    // Only a scene change re-derives it: a data-scale change must not silently
+    // override an identity the operator chose afterwards.
+    const implied =
+      partial.scene === undefined ? null : getWebDemoScenePersona(nextSceneState.scene);
+    const nextEnvironment = implied
+      ? normalizeWebDemoEnvironment({ ...environment, persona: implied }, pathname, app)
+      : environment;
+    setRuntime({ sceneState: nextSceneState, environment: nextEnvironment });
   };
 
   const commitCustomDelay = () => {
@@ -742,10 +789,56 @@ export default function WebDemoInspector({
                 className="web-demo-inspector-group-heading"
               >
                 <SlidersHorizontal aria-hidden="true" size={15} />
-                Scene
+                功能与预设
               </h3>
+              <label className="web-demo-inspector-field" htmlFor="web-demo-inspector-surface">
+                <span>功能页面</span>
+                <SelectPrimitive.Root
+                  value={activeSurfaceId}
+                  onValueChange={(value) => selectSurface(value as WebDemoSurfaceId)}
+                >
+                  <SelectPrimitive.Trigger
+                    id="web-demo-inspector-surface"
+                    className="web-demo-inspector-select-trigger"
+                    aria-label="选择 Demo 功能页面"
+                    data-testid="web-demo-inspector-surface-select"
+                  >
+                    <SelectPrimitive.Value>
+                      {activeSurface?.label ?? "选择功能页面"}
+                    </SelectPrimitive.Value>
+                    <SelectPrimitive.Icon asChild>
+                      <ChevronDown aria-hidden="true" size={15} />
+                    </SelectPrimitive.Icon>
+                  </SelectPrimitive.Trigger>
+                  <SelectPrimitive.Portal>
+                    <SelectPrimitive.Content
+                      className="web-demo-inspector-select-content"
+                      position="popper"
+                      sideOffset={6}
+                      align="start"
+                    >
+                      <SelectPrimitive.Viewport>
+                        {surfaces.map((surface) => (
+                          <SelectPrimitive.Item
+                            key={surface.id}
+                            value={surface.id}
+                            className="web-demo-inspector-select-item"
+                          >
+                            <SelectPrimitive.ItemText>{surface.label}</SelectPrimitive.ItemText>
+                            <SelectPrimitive.ItemIndicator className="web-demo-inspector-select-item-indicator">
+                              <Check aria-hidden="true" size={14} />
+                            </SelectPrimitive.ItemIndicator>
+                          </SelectPrimitive.Item>
+                        ))}
+                      </SelectPrimitive.Viewport>
+                    </SelectPrimitive.Content>
+                  </SelectPrimitive.Portal>
+                </SelectPrimitive.Root>
+                <small>{activeSurface?.description}</small>
+              </label>
+
               <label className="web-demo-inspector-field" htmlFor="web-demo-inspector-scene">
-                <span>场景</span>
+                <span>预设数据</span>
                 <SelectPrimitive.Root
                   value={activeScene}
                   onValueChange={(value) =>
@@ -755,7 +848,7 @@ export default function WebDemoInspector({
                   <SelectPrimitive.Trigger
                     id="web-demo-inspector-scene"
                     className="web-demo-inspector-select-trigger"
-                    aria-label="选择 Demo 场景"
+                    aria-label="选择 Demo 预设数据"
                     data-testid="web-demo-inspector-scene-select"
                   >
                     <SelectPrimitive.Value>{activeSceneLabel}</SelectPrimitive.Value>

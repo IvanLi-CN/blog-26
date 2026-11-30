@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+declare global {
+  interface Window {
+    recordSystemShareSuccessToast: (geometry: {
+      noticeTop: number;
+      noticeBottom: number;
+      headerBottom: number | null;
+    }) => void;
+    /** Written by the destination-page measurement script, read by the assertion. */
+    __destinationNoticeGeometry?: { noticeTop: number; headerBottom: number };
+  }
+}
+
 async function clearPendingShare(page: import("@playwright/test").Page) {
   await page.goto("/share?d_persona=admin&d_share=text", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("system-share-page")).toBeVisible({ timeout: 15_000 });
@@ -211,6 +223,230 @@ async function synthesizeTouchScroll(
 test.describe("Console system share Web Demo", () => {
   test.describe.configure({ timeout: 60_000 });
 
+  test("offers the share scenes on the product Inspector, not the admin one", async ({ page }) => {
+    await page.goto("/share?d_persona=admin&d_scene=system-share-confirmation", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.locator('body[data-web-demo-inspector-app="public"]')).toHaveAttribute(
+      "data-web-demo-inspector-open",
+      /^(true|false)$/
+    );
+    // `/share` is a product route even in the console build, so the branded admin
+    // Inspector must not appear here.
+    await expect(page.locator('body[data-web-demo-inspector-app="admin"]')).toHaveCount(0);
+    await expect(page.getByTestId("system-share-page")).toBeVisible({ timeout: 15_000 });
+    const trigger = page.getByTestId("web-demo-inspector-trigger");
+    if (await trigger.isVisible()) await trigger.click();
+    await expect(page.getByTestId("web-demo-inspector-scene-select")).toContainText("系统分享");
+  });
+
+  // Walking eleven presets, each with its own document load, exceeds the default
+  // per-test budget; the assertions themselves are all bounded.
+  test("reaches every share preset surface from its own URL", async ({ page }) => {
+    test.setTimeout(180_000);
+    // The Inspector advertises twelve share presets. Each one names a state, so a
+    // preset that renders a different surface than its label promises is a defect
+    // the Inspector cannot show. This walks them without waiting for the two that
+    // publish, which the dedicated tests below cover in full.
+    const expected = [
+      { scene: "system-share-loading", surface: "system-share-loading" },
+      { scene: "system-share-confirmation", surface: "system-share-page" },
+      { scene: "system-share-error", surface: "system-share-page" },
+      { scene: "system-share-response-loss", surface: "system-share-page" },
+      { scene: "system-share-clipping", surface: "system-share-page" },
+      { scene: "system-share-attachments", surface: "system-share-page" },
+      { scene: "system-share-empty", surface: "system-share-empty" },
+      { scene: "system-share-storage-failure", surface: "system-share-error" },
+      // These two presets are authored for a signed-out visitor: under an admin
+      // identity the pending branch wins and they render the form instead. The
+      // Inspector switches the persona with them; a URL must do the same.
+      {
+        scene: "system-share-auth-required",
+        surface: "system-share-auth-required",
+        persona: "guest",
+      },
+      { scene: "system-share-guest", surface: "system-share-auth-required", persona: "guest" },
+    ] as const;
+    for (const entry of expected) {
+      const { scene, surface } = entry;
+      const persona = "persona" in entry ? entry.persona : "admin";
+      await clearPendingShare(page);
+      await page.goto(`/share?d_persona=${persona}&d_scene=${scene}`, {
+        waitUntil: "domcontentloaded",
+      });
+      // The preset seeds (or deliberately does not seed) the slot after the read
+      // settles, so wait for the surface rather than sampling once.
+      await expect(page.getByTestId(surface)).toBeVisible({ timeout: 20_000 });
+      // And it must not quietly resolve to a different state.
+      const others = [
+        "system-share-empty",
+        "system-share-error",
+        "system-share-auth-required",
+      ].filter((id) => id !== surface);
+      for (const other of others) {
+        await expect(page.getByTestId(other)).toHaveCount(0);
+      }
+    }
+  });
+
+  test("shows a structured reading state while the pending share loads", async ({ page }) => {
+    // Two slow document loads (the seeded form, then the delayed read) plus the
+    // geometry assertions exceed the default budget under parallel workers.
+    test.setTimeout(120_000);
+    await clearPendingShare(page);
+    await page.goto("/share?d_persona=admin&d_share=url&d_delay=slow", {
+      waitUntil: "domcontentloaded",
+    });
+    const loading = page.getByTestId("system-share-loading");
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveAttribute("aria-busy", "true");
+    await expect(loading.getByRole("heading", { name: "发布 Memo" })).toBeVisible();
+    await expect(loading.getByRole("status")).toContainText("正在读取待处理分享…");
+    await expect(loading.locator(".nature-spinner")).toHaveCount(1);
+    // The placeholder mirrors the populated form: the editor surface and its
+    // attachment column exist already, so the page does not reshuffle on load.
+    await expect(loading.getByRole("heading", { name: "编辑 Memo" })).toBeVisible();
+    await expect(loading.locator(".system-share-reading-editor")).toBeVisible();
+    await expect(loading.locator(".system-share-memo-attachments")).toBeVisible();
+    await expect(loading.locator(".system-share-reading-footer")).toBeVisible();
+    await expect(loading.locator(".system-share-reading-body")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    );
+    await expectSharePage(page);
+    // The populated page reuses the same two structural regions.
+    await expect(page.getByRole("heading", { name: "编辑 Memo" })).toBeVisible();
+    await expect(page.locator(".system-share-memo-attachments")).toBeVisible();
+  });
+
+  test("keeps the page layout fixed while the publish notice appears", async ({ page }) => {
+    await clearPendingShare(page);
+    await page.goto("/share?d_persona=admin&d_share=text&d_delay=slow", {
+      waitUntil: "domcontentloaded",
+    });
+    await expectSharePage(page);
+    const before = await page.getByTestId("system-share-memo-editor").boundingBox();
+    const headerBefore = await page.locator(".system-share-page-header").boundingBox();
+    if (!before || !headerBefore) throw new Error("Missing confirmation layout");
+    const paddingBefore = await page
+      .getByTestId("system-share-page")
+      .evaluate((element) => getComputedStyle(element).paddingTop);
+    const heightBefore = await page.evaluate(
+      () => (document.scrollingElement ?? document.documentElement).scrollHeight
+    );
+    await page.getByTestId("system-share-submit").click();
+    await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
+    const during = await page.getByTestId("system-share-memo-editor").boundingBox();
+    const headerDuring = await page.locator(".system-share-page-header").boundingBox();
+    if (!during || !headerDuring) throw new Error("Missing layout after the notice appeared");
+    // A layout-neutral notice cannot move the page; the panel's own 2px hover
+    // lift is unrelated to the notice.
+    expect(Math.abs(during.y - before.y)).toBeLessThanOrEqual(3);
+    expect(Math.abs(headerDuring.y - headerBefore.y)).toBeLessThanOrEqual(3);
+    const heightDuring = await page.evaluate(
+      () => (document.scrollingElement ?? document.documentElement).scrollHeight
+    );
+    expect(heightDuring).toBe(heightBefore);
+    const paddingDuring = await page
+      .getByTestId("system-share-page")
+      .evaluate((element) => getComputedStyle(element).paddingTop);
+    expect(paddingDuring).toBe(paddingBefore);
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 15_000 });
+  });
+
+  test("publishes the failure preset once and stays on the failure", async ({ page }) => {
+    await clearPendingShare(page);
+    // No `d_submission`: this is the preset driving itself, which is exactly the
+    // path where a second automatic publish would turn the failure into a success.
+    await page.goto("/share?d_persona=admin&d_scene=system-share-error", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("system-share-toast-error")).toBeVisible({ timeout: 15_000 });
+    // Hold past the auto-publish delay plus the scene's fetch delay; the failure
+    // must not resolve into a navigation on its own.
+    await page.waitForTimeout(6_000);
+    await expect(page).toHaveURL(/\/share\?/);
+    await expect(page.getByTestId("system-share-toast-error")).toBeVisible();
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0);
+  });
+
+  test("keeps the publish notice fixed on screen while the page scrolls", async ({ page }) => {
+    // A short viewport guarantees real scroll range; the form fits 393x852.
+    await page.setViewportSize({ width: 393, height: 600 });
+    await clearPendingShare(page);
+    await page.goto(
+      `/share?d_persona=admin&d_share=text&d_scene=system-share-response-loss&d_delay=slow`,
+      { waitUntil: "domcontentloaded" }
+    );
+    await expectSharePage(page);
+    await page.getByTestId("system-share-submit").click();
+    const notice = page.getByTestId("system-share-toast-error");
+    await expect(notice).toBeVisible();
+    const before = await page.locator(".system-share-toast").boundingBox();
+    if (!before) throw new Error("Missing notice box");
+    const beforeScroll = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(beforeScroll);
+    const after = await page.locator(".system-share-toast").boundingBox();
+    if (!after) throw new Error("Missing notice box after scrolling");
+    // Scrolling must not move the notice relative to the user.
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator(".system-share-toast")).toHaveCount(1);
+  });
+
+  test("docks the publish notice under the page header at every width", async ({ page }) => {
+    // Four viewports, each with its own cleared slot, slow load and publish.
+    test.setTimeout(180_000);
+    for (const size of [
+      { width: 1440, height: 1000 },
+      { width: 768, height: 1024 },
+      { width: 393, height: 852 },
+      { width: 360, height: 740 },
+    ]) {
+      await page.setViewportSize(size);
+      await clearPendingShare(page);
+      await page.goto("/share?d_persona=admin&d_share=url&d_delay=slow", {
+        waitUntil: "domcontentloaded",
+      });
+      await expectSharePage(page);
+      await page.getByTestId("system-share-submit").click();
+      await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
+      // Measure the settled box; the zoom transition scales the card briefly.
+      await expect
+        .poll(
+          () =>
+            page
+              .locator(".system-share-toast")
+              .first()
+              .evaluate((element) => getComputedStyle(element).transform),
+          { timeout: 5_000 }
+        )
+        .toBe("none");
+      const geometry = await page.evaluate(() => {
+        const rect = (selector: string) => {
+          const element = document.querySelector<HTMLElement>(selector);
+          if (!element) throw new Error(`Missing element: ${selector}`);
+          const box = element.getBoundingClientRect();
+          return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+        };
+        return {
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          notice: rect(".system-share-toast"),
+          header: rect(".system-share-page-header"),
+          submit: rect('[data-testid="system-share-submit"]'),
+        };
+      });
+      expect(geometry.notice.top).toBeGreaterThanOrEqual(geometry.header.bottom);
+      expect(geometry.notice.top).toBeLessThanOrEqual(geometry.header.bottom + 20);
+      expect(geometry.notice.bottom).toBeLessThan(geometry.viewport.height / 2);
+      const center = (geometry.notice.left + geometry.notice.right) / 2;
+      expect(Math.abs(center - geometry.viewport.width / 2)).toBeLessThanOrEqual(2);
+      expect(geometry.notice.bottom).toBeLessThan(geometry.submit.top);
+      await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 15_000 });
+    }
+  });
+
   test("persists edits through refresh and publishes into the returned detail", async ({
     page,
   }) => {
@@ -252,10 +488,12 @@ test.describe("Console system share Web Demo", () => {
     await page.getByTestId("system-share-submit").click();
     await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
     await expect(editor).toHaveAttribute("contenteditable", "false");
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
-    await expect(page).toHaveURL(/\/share\?/);
-    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 5_000 });
-    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0);
+    // The notice is delivered across the navigation instead of holding the
+    // confirmation page open. Assert the notice before the URL so its bounded
+    // auto-dismiss cannot race the navigation assertions under parallel load.
+    await expect(page.getByTestId("system-share-toast-success")).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
+    await expect(page.getByTestId("system-share-toast-success")).toContainText("发布成功");
   });
 
   test("keeps a clipping URL in the single Memo content field", async ({ page }) => {
@@ -274,9 +512,7 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("system-share-memo-editor-surface")).toContainText("#剪藏");
   });
 
-  test("retains the submission identity when refreshed during the success notice", async ({
-    page,
-  }) => {
+  test("clears the pending slot before navigating to the created Memo", async ({ page }) => {
     await clearPendingShare(page);
     const submissionId = randomUUID();
     await page.goto(`/share?d_persona=admin&d_share=url&d_submission=${submissionId}`, {
@@ -286,34 +522,34 @@ test.describe("Console system share Web Demo", () => {
     const editor = page.getByTestId("system-share-memo-editor").locator(".ProseMirror");
     await expect(editor).toContainText("#剪藏");
     expect(await readPendingIdentity(page)).toBe(submissionId);
-    await page.clock.install();
+    // The finished slot is cleared before leaving, so a reload of the detail
+    // page cannot reopen the published share.
     await page.getByTestId("system-share-submit").click();
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
-    expect(await readPendingIdentity(page)).toBe(submissionId);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expectSharePage(page);
-    await expect(editor).toContainText("https://example.com/reading-note");
-    expect(await readPendingIdentity(page)).toBe(submissionId);
-    await expect(page).toHaveURL(/\/share\?/);
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
+    expect(await readPendingIdentity(page)).toBeNull();
   });
 
-  test("holds the success notice for one second before navigating to detail", async ({ page }) => {
+  test("navigates immediately and carries the notice to the detail page", async ({ page }) => {
     await clearPendingShare(page);
-    let successToastShownAt = 0;
-    await page.exposeFunction("recordSystemShareSuccessToast", () => {
-      successToastShownAt = performance.now();
-    });
     await page.addInitScript(() => {
+      // Record only that the notice appeared on the destination document: it
+      // auto-dismisses, so a later locator query can legitimately miss it.
       const observer = new MutationObserver(() => {
         if (!document.querySelector('[data-testid="system-share-toast-success"]')) return;
-        void (
-          window as unknown as { recordSystemShareSuccessToast: () => void }
-        ).recordSystemShareSuccessToast();
-        observer.disconnect();
+        if (!window.location.pathname.startsWith("/memos/")) return;
+        void window.recordSystemShareSuccessToast({
+          noticeTop: 0,
+          noticeBottom: 0,
+          headerBottom: null,
+        });
       });
       observer.observe(document, { childList: true, subtree: true });
     });
     const submissionId = randomUUID();
+    let noticeSeen = false;
+    await page.exposeBinding("recordSystemShareSuccessToast", () => {
+      noticeSeen = true;
+    });
     await page.goto(
       `/share?d_persona=admin&d_share=text&d_submission=${submissionId}&d_delay=slow`,
       {
@@ -321,15 +557,101 @@ test.describe("Console system share Web Demo", () => {
       }
     );
     await expectSharePage(page);
+    // The old implementation held this document open for 1.15 s after the response
+    // arrived. Measure that hold directly instead of the total click-to-URL time:
+    // the scene's own fetch delay and CI scheduling would otherwise dominate, and a
+    // wall-clock bound either misses the hold or flakes under parallel load.
+    // Install the probe on the confirmation document right before submitting. The
+    // removed hold kept this document open so the administrator could read a success
+    // notice here; asserting the notice never appears on `/share` is deterministic,
+    // unlike a wall-clock budget that the fetch delay and CI scheduling both move.
+    await page.evaluate(() => {
+      sessionStorage.removeItem("e2e-success-on-share");
+      const check = () => {
+        if (!window.location.pathname.startsWith("/share")) return;
+        const toast = document.querySelector('[data-testid="system-share-toast-success"]');
+        if (!toast) return;
+        sessionStorage.setItem("e2e-success-on-share", "true");
+      };
+      const tick = () => {
+        check();
+        if (!sessionStorage.getItem("e2e-success-on-share")) requestAnimationFrame(tick);
+      };
+      new MutationObserver(check).observe(document, { childList: true, subtree: true });
+      requestAnimationFrame(tick);
+    });
     await page.getByTestId("system-share-submit").click();
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
-    expect(page.url()).toMatch(/\/share\?/);
-    await page.waitForURL(/\/memos\/console-demo-created-\d+$/, { timeout: 5_000 });
-    expect(successToastShownAt).toBeGreaterThan(0);
-    const successNoticeDuration = performance.now() - successToastShownAt;
-    expect(successNoticeDuration).toBeGreaterThanOrEqual(800);
-    expect(successNoticeDuration).toBeLessThan(1_400);
-    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0);
+    // `toHaveURL` retries against the live URL; `waitForURL` races the navigation
+    // under parallel load and reports a timeout after the document already moved.
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/, { timeout: 20_000 });
+    // The success notice was never rendered on the confirmation document, so the
+    // navigation did not wait for it to be perceived.
+    expect(await page.evaluate(() => sessionStorage.getItem("e2e-success-on-share"))).toBeNull();
+    // The confirmation page did not hold the navigation to display the notice.
+    expect(page.url()).toMatch(/\/memos\/console-demo-created-\d+$/);
+    // And the notice was delivered to that destination document.
+    await expect.poll(() => noticeSeen, { timeout: 15_000 }).toBe(true);
+    // It does not linger: the auto-dismiss removes it without user action.
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
+  });
+
+  test("docks the destination notice below the public site header", async ({ page }) => {
+    // Publish, then let the destination consume the real handoff: this exercises
+    // the same path a real publish takes, and needs no fixture slug.
+    await clearPendingShare(page);
+    await page.addInitScript(() => {
+      // Keep re-measuring while the notice exists, so the recorded value is a
+      // settled one rather than the first frame of the zoom transition.
+      const measure = () => {
+        const notice = document.querySelector<HTMLElement>(".system-share-toast");
+        const header = document.querySelector<HTMLElement>(
+          ".nature-site-header[data-public-header]"
+        );
+        if (!notice || !header) return;
+        if (!window.location.pathname.startsWith("/memos/")) return;
+        if (getComputedStyle(notice).transform !== "none") return;
+        window.__destinationNoticeGeometry = {
+          noticeTop: notice.getBoundingClientRect().top,
+          headerBottom: header.getBoundingClientRect().bottom,
+        };
+      };
+      const observer = new MutationObserver(measure);
+      observer.observe(document, { childList: true, subtree: true });
+      window.addEventListener("resize", measure);
+      const tick = () => {
+        measure();
+        window.requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    await page.goto("/share?d_persona=admin&d_share=text&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await expectSharePage(page);
+    await page.getByTestId("system-share-submit").click();
+    await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
+      waitUntil: "domcontentloaded",
+      timeout: 15_000,
+    });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __destinationNoticeGeometry?: unknown })
+                .__destinationNoticeGeometry ?? null
+          ),
+        { timeout: 15_000 }
+      )
+      .not.toBeNull();
+    const geometry = (await page.evaluate(
+      () =>
+        (window as unknown as { __destinationNoticeGeometry?: unknown }).__destinationNoticeGeometry
+    )) as { noticeTop: number; headerBottom: number };
+    expect(geometry.noticeTop).toBeGreaterThanOrEqual(geometry.headerBottom);
+    expect(geometry.noticeTop).toBeLessThanOrEqual(geometry.headerBottom + 24);
+    // And it does not linger: the auto-dismiss removes it without user action.
+    await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
   });
 
   test("keeps a guest share local and preserves the return path for login", async ({ page }) => {
@@ -400,8 +722,12 @@ test.describe("Console system share Web Demo", () => {
       .click();
     await expect(page.getByTestId("system-share-toast-progress")).toBeVisible();
     await expect(page.getByTestId("system-share-toast-progress")).toBeFocused();
-    await expect(page.getByTestId("system-share-toast-success")).toBeVisible();
     await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
+    // Anchor on the destination document itself: a bare `body` locator can resolve
+    // to the outgoing document while the navigation is still settling.
+    await expect(page.locator('[data-testid="public-site-shell"]')).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator("body")).toContainText("重试后仍然保留的编辑内容");
   });
 
@@ -421,10 +747,10 @@ test.describe("Console system share Web Demo", () => {
       .getByTestId("system-share-toast-error")
       .getByRole("button", { name: "重试" })
       .click();
+    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
     await expect(page.getByTestId("system-share-toast-success")).toContainText("恢复此前发布", {
       timeout: 15_000,
     });
-    await expect(page).toHaveURL(/\/memos\/console-demo-created-\d+$/);
   });
 
   test("does not publish a stale confirmation after another share replaces the slot", async ({

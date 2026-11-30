@@ -12,7 +12,9 @@ import {
   validateSystemShareFiles,
 } from "@/lib/system-share";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
+import type { WebDemoStateChangeDetail } from "@/lib/web-demo-runtime";
 import { toPublicApiUrl } from "../lib/runtime-urls";
+import { queueSystemShareSuccessNotice } from "../lib/system-share-notice";
 import {
   clearPendingSystemShare,
   ensurePendingSystemShareOriginal,
@@ -21,11 +23,8 @@ import {
   replacePendingSystemShare,
   updatePendingSystemShare,
 } from "../lib/system-share-store";
-import {
-  showSystemShareError,
-  showSystemShareProgress,
-  showSystemShareSuccess,
-} from "./SystemShareToast";
+import SystemShareEmptyArt from "./SystemShareEmptyArt";
+import { showSystemShareError, showSystemShareProgress } from "./SystemShareToast";
 import "./SystemShareConfirmation.css";
 
 type AuthUser = { isAdmin?: boolean } | null;
@@ -49,7 +48,6 @@ type PublishResponse = {
 };
 
 const SYSTEM_SHARE_RETURN_PATH = "/share";
-const SYSTEM_SHARE_SUCCESS_HOLD_MS = 1150;
 
 function adminContinuationHref() {
   return `/admin/?returnTo=${encodeURIComponent(SYSTEM_SHARE_RETURN_PATH)}`;
@@ -71,9 +69,39 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
+/** Demo scenes that seed a pending share, mapped to the legacy `d_share` modes. */
+const DEMO_SCENE_SHARE_MODE: Record<string, string> = {
+  "system-share-loading": "text",
+  "system-share-confirmation": "text",
+  "system-share-publishing": "text",
+  "system-share-success": "text",
+  "system-share-error": "error",
+  "system-share-response-loss": "text",
+  "system-share-clipping": "url",
+  "system-share-attachments": "file",
+  // The login gate and the visitor view describe the route with no usable share
+  // for this identity. Seeding one would let the pending branch win and render
+  // the admin form under a label that promises a signed-out state.
+};
+
+/** Demo presets that describe a page with no usable pending share. */
+const DEMO_EMPTY_STATE_SCENES = ["system-share-empty", "system-share-storage-failure"];
+
+/** Presets that exist to show a publish stage, so they publish on arrival. */
+const DEMO_AUTO_SUBMIT_SCENES = [
+  "system-share-publishing",
+  "system-share-success",
+  "system-share-error",
+  "system-share-response-loss",
+];
+
+function demoShareScene(search: string) {
+  return new URLSearchParams(search).get("d_scene") ?? "";
+}
+
 function demoPending(search: string): PendingSystemShare | null {
   const params = new URLSearchParams(search);
-  const mode = params.get("d_share");
+  const mode = params.get("d_share") ?? DEMO_SCENE_SHARE_MODE[demoShareScene(search)];
   if (!mode) return null;
   const now = Date.now();
   const submissionIds: Record<string, string> = {
@@ -143,6 +171,25 @@ function projectPendingForEditor(value: PendingSystemShare): PendingSystemShare 
   };
 }
 
+function SharePageHeader() {
+  return (
+    <header className="system-share-page-header flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="nature-title mt-2 text-3xl sm:text-4xl">发布 Memo</h1>
+      </div>
+      <a
+        className="nature-icon-button inline-flex shrink-0"
+        href="/"
+        aria-label="返回首页"
+        title="返回首页"
+        data-testid="system-share-home"
+      >
+        <House className="size-5" aria-hidden="true" />
+      </a>
+    </header>
+  );
+}
+
 export default function SystemShareConfirmation() {
   const [pending, setPending] = useState<PendingSystemShare | null>(null);
   const [originalPending, setOriginalPending] = useState<PendingSystemShare | null>(null);
@@ -153,26 +200,60 @@ export default function SystemShareConfirmation() {
   const [originalOpen, setOriginalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitLock = useRef(false);
-  const redirectTimer = useRef<number | null>(null);
   const submitRef = useRef<() => Promise<void>>(async () => undefined);
   const memoEditorRef = useRef<MilkdownEditorRef>(null);
   const initializedSubmissionId = useRef<string | null>(null);
+  // A preset may publish on arrival to show its stage, but the operator (or a
+  // test) taking over must cancel that: two publishes would turn the intended
+  // failure into a duplicate success and navigate away.
+  const manualSubmit = useRef(false);
+  // The preset publishes once, on arrival. Without this, the effect re-runs when
+  // `submitting` flips back to false after a failure and publishes a second time;
+  // the Demo injects its failure only once, so that retry would succeed and turn
+  // the intended failure state into a success navigation.
+  const presetSubmitted = useRef(false);
 
   const [text, setText] = useState("");
   const [isPublic, setIsPublic] = useState(false);
+  // A Demo scene names a page state, so it is read once per document load; the
+  // listener below reloads the page when the Inspector switches scenes.
+  const demoScene = typeof window === "undefined" ? "" : demoShareScene(window.location.search);
 
   useEffect(() => {
     let active = true;
+    // The reading scene exists to inspect the staged surface itself, so it must
+    // not race the load it is meant to show, and the loading flag must stay on.
+    const isReadingScene =
+      document.documentElement.dataset.webDemoBuild === "true" &&
+      demoScene === "system-share-loading";
     const load = async () => {
-      if (new URLSearchParams(window.location.search).get("error") === "storage") {
+      const isWebDemoBuild = document.documentElement.dataset.webDemoBuild === "true";
+      if (
+        new URLSearchParams(window.location.search).get("error") === "storage" ||
+        (isWebDemoBuild &&
+          demoShareScene(window.location.search) === "system-share-storage-failure")
+      ) {
         setError("浏览器无法保存这次分享，请检查存储权限后重新发起系统分享。");
       }
+      const isWebDemo = document.documentElement.dataset.webDemoBuild === "true";
+      // Switching scenes reloads the document, which re-evaluates this gate.
+      if (isReadingScene) return;
       let nextPending = await readPendingSystemShare();
-      if (!nextPending && document.documentElement.dataset.webDemoBuild === "true") {
-        const seeded = demoPending(window.location.search);
-        if (seeded) {
-          await replacePendingSystemShare(seeded);
-          nextPending = { ...seeded, original: seeded };
+      if (isWebDemo) {
+        // These presets are about the surface when there is no share at all, so
+        // an older demo slot must not leak into them.
+        if (DEMO_EMPTY_STATE_SCENES.includes(demoScene)) {
+          await clearPendingSystemShare();
+          nextPending = null;
+        } else {
+          // Otherwise the scene decides the demo data, so a reload under a
+          // different scene must reseed even when a slot already exists. The
+          // same identity keeps the slot, so a refresh keeps the operator's edits.
+          const seeded = demoPending(window.location.search);
+          if (seeded && nextPending?.submissionId !== seeded.submissionId) {
+            await replacePendingSystemShare(seeded);
+            nextPending = { ...seeded, original: seeded };
+          }
         }
       }
       if (nextPending && !nextPending.original) {
@@ -209,13 +290,44 @@ export default function SystemShareConfirmation() {
           setError(nextError instanceof Error ? nextError.message : "无法读取待处理分享。");
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !isReadingScene) setLoading(false);
       });
     return () => {
       active = false;
-      if (redirectTimer.current !== null) window.clearTimeout(redirectTimer.current);
     };
+  }, [demoScene]);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    const handleStateChange = (event: Event) => {
+      const detail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
+      if (!detail?.changed?.includes("scene")) return;
+      // A scene names a page state, and the URL already carries it by the time
+      // this event fires. Reload so the page is rebuilt from that state instead
+      // of layering a new flow over the previous scene's slot, timers, and toast.
+      window.location.reload();
+    };
+    // The literal (not the exported constant) keeps this listener reachable:
+    // importing a re-exported `const` lets the bundler drop the subscription.
+    window.addEventListener("web-demo:state-change", handleStateChange);
+    return () => window.removeEventListener("web-demo:state-change", handleStateChange);
   }, []);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    if (!pending || !user?.isAdmin || successLocked || submitting) return;
+    if (!DEMO_AUTO_SUBMIT_SCENES.includes(demoScene)) return;
+    // An explicit `d_submission` means the caller drives this one by hand, so the
+    // preset must stay out of the way instead of consuming the staged response.
+    if (new URLSearchParams(window.location.search).has("d_submission")) return;
+    if (manualSubmit.current || presetSubmitted.current) return;
+    presetSubmitted.current = true;
+    const timer = window.setTimeout(() => {
+      if (manualSubmit.current) return;
+      void submitRef.current();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [pending, user, successLocked, submitting, demoScene]);
 
   useEffect(() => {
     if (!pending) {
@@ -359,19 +471,28 @@ export default function SystemShareConfirmation() {
         body: form,
       });
       setSuccessLocked(true);
-      showSystemShareSuccess(result.duplicate ? "已恢复此前发布的内容" : "发布成功", () => {
-        redirectTimer.current = window.setTimeout(async () => {
-          try {
-            await clearPendingSystemShare(pending.submissionId);
-          } catch (cleanupError) {
-            console.warn(
-              "[system-share] failed to clear the published pending share",
-              cleanupError
-            );
-          }
-          window.location.replace(`/memos/${encodeURIComponent(result.memo.slug)}`);
-        }, SYSTEM_SHARE_SUCCESS_HOLD_MS);
+      // UX.md: results arrive immediately and the success notice is delivered
+      // once across the navigation, so the confirmation page never stalls to
+      // display it. Clearing the slot is bounded so slow storage cannot delay
+      // the navigation the administrator already completed.
+      const detailPath = `/memos/${encodeURIComponent(result.memo.slug)}`;
+      queueSystemShareSuccessNotice(
+        result.duplicate ? "已恢复此前发布的内容" : "发布成功",
+        detailPath
+      );
+      let releaseCleanup: () => void = () => undefined;
+      const cleanupDeadline = new Promise<void>((resolve) => {
+        releaseCleanup = resolve;
       });
+      const timer = window.setTimeout(releaseCleanup, 250);
+      await Promise.race([
+        clearPendingSystemShare(pending.submissionId).catch((cleanupError) => {
+          console.warn("[system-share] failed to clear the published pending share", cleanupError);
+        }),
+        cleanupDeadline,
+      ]);
+      window.clearTimeout(timer);
+      window.location.replace(detailPath);
     } catch (nextError) {
       if (nextError instanceof SystemShareHttpError && [401, 403].includes(nextError.status)) {
         showSystemShareError(
@@ -394,25 +515,82 @@ export default function SystemShareConfirmation() {
 
   if (loading) {
     return (
-      <main className="nature-container px-4 py-12" data-testid="system-share-loading">
-        正在读取待处理分享…
+      <main
+        className="nature-container system-share-page max-w-4xl"
+        data-testid="system-share-loading"
+        aria-busy="true"
+      >
+        <SharePageHeader />
+        <div className="nature-panel system-share-reading-panel">
+          <div className="quick-memo-edit-header system-share-memo-editor-header">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="quick-memo-edit-title">编辑 Memo</h2>
+              <p className="system-share-reading-status" role="status">
+                <span className="nature-spinner system-share-reading-spinner" aria-hidden="true" />
+                <span className="system-share-reading-title">正在读取待处理分享…</span>
+              </p>
+              <p className="system-share-reading-copy">正在校验登录状态并恢复这次分享，请稍候。</p>
+            </div>
+          </div>
+          <div className="system-share-reading-body" aria-hidden="true">
+            <div className="system-share-memo-editor-body">
+              <div className="system-share-memo-editor-content-column min-w-0">
+                <section className="system-share-memo-editor-content-section">
+                  <span className="block text-sm font-medium">Memo 内容</span>
+                  <div className="system-share-reading-editor">
+                    <span className="nature-skeleton system-share-reading-line" />
+                    <span className="nature-skeleton system-share-reading-line" />
+                    <span className="nature-skeleton system-share-reading-line system-share-reading-line-short" />
+                  </div>
+                  <div className="system-share-reading-meta">
+                    <span className="nature-skeleton system-share-reading-hint" />
+                    <span className="nature-skeleton system-share-reading-hint" />
+                  </div>
+                </section>
+              </div>
+              <aside className="system-share-memo-attachments">
+                <section>
+                  <div className="system-share-attachments-header">
+                    <span className="block text-sm font-medium">附件</span>
+                    <span className="nature-skeleton system-share-reading-action" />
+                  </div>
+                  <div className="system-share-reading-row" />
+                </section>
+              </aside>
+            </div>
+          </div>
+          <div className="system-share-reading-footer" aria-hidden="true">
+            <span className="nature-skeleton system-share-reading-switch" />
+            <div className="system-share-reading-actions">
+              <span className="nature-skeleton system-share-reading-action" />
+              <span className="nature-skeleton system-share-reading-action" />
+            </div>
+          </div>
+        </div>
       </main>
     );
   }
 
   if (error && !pending) {
     return (
-      <main className="nature-container px-4 py-12" data-testid="system-share-error">
-        <p role="alert">{error}</p>
-      </main>
-    );
-  }
-
-  if (!pending) {
-    return (
-      <main className="nature-container px-4 py-12" data-testid="system-share-empty">
-        <h1 className="nature-title text-3xl">没有待处理分享</h1>
-        <p className="nature-muted mt-3">分享内容不存在，或已经过期。</p>
+      <main
+        className="nature-container system-share-page max-w-2xl"
+        data-testid="system-share-error"
+      >
+        <SharePageHeader />
+        <div className="nature-panel system-share-state-panel">
+          <h2 className="nature-title text-2xl">无法读取待处理分享</h2>
+          <p className="system-share-state-copy" role="alert">
+            {error}
+          </p>
+          <button
+            className="nature-button nature-button-primary"
+            type="button"
+            onClick={() => window.location.reload()}
+          >
+            重新加载
+          </button>
+        </div>
       </main>
     );
   }
@@ -445,24 +623,33 @@ export default function SystemShareConfirmation() {
     );
   }
 
+  // Nothing is waiting and the visitor is signed in: this is the empty state. It
+  // follows the auth gate so a signed-out visitor is told to sign in rather than
+  // that nothing is waiting, which would hide the share already stored locally.
+  if (!pending) {
+    return (
+      <main
+        className="nature-container system-share-page max-w-2xl"
+        data-testid="system-share-empty"
+      >
+        <SharePageHeader />
+        <div className="nature-panel system-share-state-panel system-share-empty-panel">
+          <SystemShareEmptyArt />
+          <h2 className="nature-title text-2xl">没有待处理分享</h2>
+          <p className="system-share-state-copy">
+            这里还没有可以发布的分享。用系统分享把内容发到本站，它会先在这里等你确认，再发布成
+            Memo。
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const rawShare = originalPending ?? pending;
 
   return (
     <main className="nature-container system-share-page max-w-4xl" data-testid="system-share-page">
-      <header className="system-share-page-header flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="nature-title mt-2 text-3xl sm:text-4xl">发布 Memo</h1>
-        </div>
-        <a
-          className="nature-icon-button inline-flex shrink-0"
-          href="/"
-          aria-label="返回首页"
-          title="返回首页"
-          data-testid="system-share-home"
-        >
-          <House className="size-5" aria-hidden="true" />
-        </a>
-      </header>
+      <SharePageHeader />
 
       <details
         className="nature-panel system-share-original mb-3 overflow-hidden"
@@ -552,6 +739,7 @@ export default function SystemShareConfirmation() {
         className="nature-panel system-share-memo-form"
         onSubmit={(event) => {
           event.preventDefault();
+          manualSubmit.current = true;
           void submitCurrent();
         }}
         data-testid="system-share-memo-editor"

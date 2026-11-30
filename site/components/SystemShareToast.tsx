@@ -2,13 +2,25 @@
 
 import { Check, LoaderCircle, LogIn, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
-import { type Id, ToastContainer, type ToastOptions, toast } from "react-toastify";
+import { type Id, ToastContainer, type ToastOptions, toast, Zoom } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import { WEB_DEMO_STATE_EVENT, type WebDemoStateChangeDetail } from "@/lib/web-demo-runtime";
+import { consumeSystemShareSuccessNotice } from "../lib/system-share-notice";
 import "./SystemShareToast.css";
 
 export const SYSTEM_SHARE_TOAST_ID = "system-share-publish";
 
 type ToastTone = "progress" | "success" | "error";
+
+/**
+ * The notice docks under the chrome that owns the top of the current page: the
+ * `发布 Memo` header on the confirmation route, the public site header on the
+ * destination Memo page. Measuring the rendered chrome lets the device safe
+ * area be inherited instead of restated. Once that chrome scrolls away the
+ * notice stays at the top safe area, so scrolling never moves the notice
+ * relative to the user. See UX.md.
+ */
+const NOTICE_GAP_PX = 8;
 
 function focusToastTestId(testId: string) {
   if (typeof document === "undefined") return;
@@ -30,20 +42,14 @@ function ToastBody({
   onRetry,
   actionLabel = "重试",
   onClose,
-  onMount,
 }: {
   tone: ToastTone;
   message: ReactNode;
   onRetry?: () => void;
   actionLabel?: string;
   onClose?: () => void;
-  onMount?: () => void;
 }) {
   const Icon = tone === "progress" ? LoaderCircle : tone === "success" ? Check : TriangleAlert;
-
-  useEffect(() => {
-    onMount?.();
-  }, [onMount]);
 
   function handleRetry() {
     onRetry?.();
@@ -115,57 +121,121 @@ function ToastBody({
 
 export function SystemShareToastViewport() {
   useEffect(() => {
-    if (typeof document === "undefined" || typeof ResizeObserver === "undefined") return;
-    const container = document.querySelector<HTMLElement>(".system-share-toast-container");
-    if (!container) return;
+    // The confirmation document hands its success notice to the destination;
+    // only the destination path consumes it, once.
+    const message = consumeSystemShareSuccessNotice(window.location.pathname);
+    if (message) {
+      showSystemShareSuccess(message);
+      return;
+    }
+    // The Demo needs this surface on demand: a scene names the destination state
+    // instead of requiring the operator to publish first. Only the Web Demo build
+    // honours it, so the live product cannot fabricate a success notice.
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    const showForScene = () => {
+      const scene = new URLSearchParams(window.location.search).get("d_scene");
+      if (scene === "memo-system-share-success") showSystemShareSuccess("发布成功");
+    };
+    showForScene();
+    // The Inspector switches scenes through history.replaceState, which does not
+    // reload the document. This island lives outside the routed content, so it
+    // cannot rely on the route refetch and must follow the state event itself.
+    const handleStateChange = (event: Event) => {
+      const changed = (event as CustomEvent<WebDemoStateChangeDetail>).detail?.changed;
+      if (!changed?.includes("scene")) return;
+      showForScene();
+    };
+    window.addEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
+    return () => window.removeEventListener(WEB_DEMO_STATE_EVENT, handleStateChange);
+  }, []);
 
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement;
     let frame = 0;
-    const updateHeight = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const toastElement = container.querySelector<HTMLElement>(".system-share-toast");
-        if (!toastElement) {
-          root.style.removeProperty("--system-share-toast-height");
-          return;
-        }
-        root.style.setProperty(
-          "--system-share-toast-height",
-          `${Math.ceil(toastElement.getBoundingClientRect().height)}px`
-        );
-      });
+    // A notice is docked once, when it appears, and then holds that screen
+    // position until it is dismissed, so scrolling neither drags it along nor
+    // lets it fall into the content. With no notice on screen the inline offset
+    // is withdrawn, letting the stylesheet default — which carries
+    // `env(safe-area-inset-top)` — own the safe area. See UX.md.
+    let docked = false;
+
+    const removeOffset = () => root.style.removeProperty("--system-share-notice-top");
+
+    const measureAndDock = () => {
+      const anchor =
+        document.querySelector<HTMLElement>(".system-share-page-header") ??
+        document.querySelector<HTMLElement>(".nature-site-header[data-public-header]");
+      const anchorBottom = anchor?.getBoundingClientRect().bottom;
+      // Chrome that already scrolled off cannot be docked against; fall back to
+      // the stylesheet default rather than inventing an offset.
+      if (typeof anchorBottom !== "number" || anchorBottom <= 0) {
+        removeOffset();
+        return;
+      }
+      root.style.setProperty(
+        "--system-share-notice-top",
+        `${Math.round(anchorBottom + NOTICE_GAP_PX)}px`
+      );
     };
 
-    const resizeObserver = new ResizeObserver(updateHeight);
-    const mutationObserver = new MutationObserver(updateHeight);
-    resizeObserver.observe(container);
-    mutationObserver.observe(container, { childList: true, subtree: true });
-    updateHeight();
+    const updateOffset = () => {
+      const hasNotice = Boolean(
+        document.querySelector(".system-share-toast-container .system-share-toast")
+      );
+      if (hasNotice) {
+        if (!docked) {
+          docked = true;
+          measureAndDock();
+        }
+        return;
+      }
+      docked = false;
+      removeOffset();
+    };
+
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateOffset);
+    };
+
+    // The toast container is created by Toastify after this effect runs, so
+    // observe the document body rather than a node captured here, and never
+    // miss the insertion that needs docking.
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    // A viewport change invalidates the measurement.
+    const redock = () => {
+      docked = false;
+      schedule();
+    };
+    window.addEventListener("resize", redock);
+    schedule();
 
     return () => {
       cancelAnimationFrame(frame);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      root.style.removeProperty("--system-share-toast-height");
+      observer.disconnect();
+      window.removeEventListener("resize", redock);
+      removeOffset();
     };
   }, []);
 
   return (
     <ToastContainer
       containerId={SYSTEM_SHARE_TOAST_ID}
-      position="top-right"
+      position="bottom-center"
+      transition={Zoom}
       newestOnTop
       closeOnClick={false}
-      pauseOnFocusLoss
-      pauseOnHover
+      pauseOnFocusLoss={false}
+      pauseOnHover={false}
       draggable={false}
       limit={1}
       icon={false}
       closeButton={false}
       toastClassName={() => "system-share-toast"}
       className="system-share-toast-container"
-      toastStyle={{ pointerEvents: "auto" }}
-      theme="colored"
+      theme="light"
     />
   );
 }
@@ -191,23 +261,22 @@ export function showSystemShareProgress(message = "正在发布…") {
   return id;
 }
 
-export function showSystemShareSuccess(message = "发布成功", onMount?: () => void) {
+export function showSystemShareSuccess(message = "发布成功") {
   const options: ToastOptions = {
     containerId: SYSTEM_SHARE_TOAST_ID,
     toastId: SYSTEM_SHARE_TOAST_ID,
     closeButton: false,
-    autoClose: false,
+    autoClose: 3200,
     closeOnClick: false,
     type: "success",
     role: "status",
     delay: 0,
   };
-  const render = <ToastBody tone="success" message={message} onMount={onMount} />;
+  const render = (
+    <ToastBody tone="success" message={message} onClose={() => dismissSystemShareToast()} />
+  );
   if (toast.isActive(SYSTEM_SHARE_TOAST_ID)) {
-    toast.update(SYSTEM_SHARE_TOAST_ID, {
-      ...options,
-      render,
-    });
+    toast.update(SYSTEM_SHARE_TOAST_ID, { ...options, render });
     return SYSTEM_SHARE_TOAST_ID;
   }
   return toast(render, options);
@@ -228,9 +297,7 @@ export function showSystemShareError(message: string, onRetry: () => void, actio
       tone="error"
       message={message}
       actionLabel={actionLabel}
-      onRetry={() => {
-        onRetry();
-      }}
+      onRetry={onRetry}
       onClose={() => dismissSystemShareToast()}
     />
   );
