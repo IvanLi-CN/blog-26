@@ -15,7 +15,6 @@ import { makePublicBundle } from "../../../tests/lib/playbook-fixture";
 let directory: string;
 const oldDbPath = process.env.DB_PATH;
 const oldContentPath = process.env.LOCAL_CONTENT_BASE_PATH;
-const oldPlaybookCache = process.env.PLAYBOOK_CACHE_DIR;
 const oldPlaybookSeed = process.env.PLAYBOOK_SEED_PATH;
 
 describe("public search SSE transport", () => {
@@ -23,7 +22,6 @@ describe("public search SSE transport", () => {
     directory = mkdtempSync(path.join(os.tmpdir(), "blog-search-stream-"));
     process.env.DB_PATH = path.join(directory, "content.sqlite");
     process.env.LOCAL_CONTENT_BASE_PATH = path.join(directory, "local");
-    process.env.PLAYBOOK_CACHE_DIR = path.join(directory, "playbook-cache");
     process.env.PLAYBOOK_SEED_PATH = path.join(directory, "missing-playbook-seed.json");
     const sqlite = new Database(process.env.DB_PATH);
     migrate(drizzle(sqlite), { migrationsFolder: path.resolve("drizzle") });
@@ -36,8 +34,6 @@ describe("public search SSE transport", () => {
     else process.env.DB_PATH = oldDbPath;
     if (oldContentPath === undefined) delete process.env.LOCAL_CONTENT_BASE_PATH;
     else process.env.LOCAL_CONTENT_BASE_PATH = oldContentPath;
-    if (oldPlaybookCache === undefined) delete process.env.PLAYBOOK_CACHE_DIR;
-    else process.env.PLAYBOOK_CACHE_DIR = oldPlaybookCache;
     if (oldPlaybookSeed === undefined) delete process.env.PLAYBOOK_SEED_PATH;
     else process.env.PLAYBOOK_SEED_PATH = oldPlaybookSeed;
     rmSync(directory, { recursive: true, force: true });

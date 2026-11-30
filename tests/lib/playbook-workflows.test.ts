@@ -110,7 +110,6 @@ describe("playbook deployment boundaries", () => {
         "scripts/prepare-console-playbook-seed.ts",
         "options.manifestUrl || PLAYBOOK_PUBLIC_POINTER_URL",
       ],
-      ["src/lib/playbook/cache.ts", "manifestUrl = PLAYBOOK_PUBLIC_POINTER_URL"],
     ]) {
       const source = await readFile(file, "utf8");
       expect(source).toContain(expectedConsumer);

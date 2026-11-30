@@ -84,9 +84,6 @@ if (phase === "upgrade") {
       1,
     ]
   );
-  const { getRuntimePlaybookStore } = await import("../../src/lib/playbook/cache");
-  const { makePublicBundle } = await import("./playbook-fixture");
-  await getRuntimePlaybookStore().adopt(makePublicBundle("v2.9.9", "299").edition);
 }
 migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
 if (phase === "upgrade") {
@@ -101,7 +98,6 @@ sqlite.close();
 const databaseModule = await import("../../src/lib/db");
 await databaseModule.initializeDB(true);
 const db = databaseModule.db;
-const { getRuntimePlaybookStore } = await import("../../src/lib/playbook/cache");
 const { posts } = await import("../../src/lib/schema");
 const { ragCoverage, runRagIndex } = await import("../../src/server/services/rag-index");
 const { getContentTask } = await import("../../src/server/services/content-tasks");
@@ -113,7 +109,6 @@ async function adoptPlaybookFixture(tag: string, releaseId: string) {
     "../../src/server/services/playbook-snapshot-store"
   );
   const bundle = makePublicBundle(tag, releaseId);
-  await getRuntimePlaybookStore().adopt(bundle.edition);
   const normalized = { catalog: bundle.edition.catalog, search: bundle.edition.search };
   const store = getPlaybookSnapshotStore();
   const current = store.getCurrent();
@@ -245,8 +240,10 @@ if (phase === "coverage-status") {
   process.exit(0);
 }
 if (phase === "upgrade") {
-  await getRuntimePlaybookStore().load();
-  if (getRuntimePlaybookStore().current?.edition.source.tag !== "v2.9.9")
+  const { getPlaybookSnapshotStore } = await import(
+    "../../src/server/services/playbook-snapshot-store"
+  );
+  if (getPlaybookSnapshotStore().getCurrent()?.sourceRevision.ref !== "v2.9.9")
     throw new Error("Upgrade lost snapshot");
   console.log(
     JSON.stringify({ phase, mock: true, legacyVectorPreserved: true, snapshotPreserved: true })
@@ -370,7 +367,6 @@ if (phase === "recover" || phase === "cancel-read") {
   if (!prior || prior.target !== receipt.target || prior.processed !== receipt.processed)
     throw new Error("Recovery changed persisted identity/progress");
   // Make the interrupted edition previous: recovery must keep its full identity.
-  await getRuntimePlaybookStore().load();
   await adoptPlaybookFixture("v3.0.2", "302");
   const { cancelContentTask } = await import("../../src/server/services/content-tasks");
   if (phase === "cancel-read") {

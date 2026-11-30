@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
 import { withForwardedProtocol } from "@/lib/forwarded-protocol";
-import { getRuntimePlaybookStore } from "@/lib/playbook/cache";
 import { startAssistantRuntime, stopAssistantRuntime } from "@/server/assistant/runtime";
 import { startClippingRuntime, stopClippingRuntime } from "@/server/clipping/runtime";
 import { startJobsRuntime, stopJobsRuntime } from "@/server/jobs/runtime";
@@ -211,8 +210,6 @@ async function serveAdmin(
 const astro = await import("../console-dist/server/entry.mjs");
 await startClippingRuntime();
 await startSearchIndexRuntime();
-const playbook = getRuntimePlaybookStore();
-await playbook.load();
 await startAssistantRuntime();
 const { startContentSyncRuntime } = await import("../src/server/services/content-sync-runtime");
 await startContentSyncRuntime();
@@ -243,7 +240,6 @@ const server = createServer(async (request, response) => {
 
 async function shutdown() {
   stopJobsRuntime();
-  playbook.stop();
   const deadline = setTimeout(() => process.exit(1), 5000);
   deadline.unref();
   await stopAssistantRuntime();

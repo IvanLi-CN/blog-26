@@ -62,7 +62,6 @@ const envNames = [
   "CHAT_COMPLETION_MODEL",
   "EMBEDDING_MODEL_NAME",
   "LOCAL_CONTENT_BASE_PATH",
-  "PLAYBOOK_CACHE_DIR",
   "LLM_SETTINGS_MASTER_KEY",
 ] as const;
 const oldEnv = Object.fromEntries(envNames.map((key) => [key, process.env[key]]));

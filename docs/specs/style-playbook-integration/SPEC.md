@@ -29,9 +29,8 @@
 | `/admin/content-sync` | 管理员查看本地内容与 Playbook 的采用状态、进度、数量及同步记录 |
 | `/api/admin/playbook/objects` | 管理员读取当前 Playbook 版本的公开与私有对象、草稿、资源与发布状态 |
 | `/api/admin/playbook/{publish,status}` | 管理员批次发布与对象/批次状态查询 |
-| `/api/admin/playbook/supplement` | 仅用于既有静态发布链路的受保护补充包接收；不属于当前源库读取路径 |
 
-动态公共面只消费 [源库读写主题](../style-playbook-authoring/SPEC.md) 生成的公开投影；管理员读模型使用同版完整源库快照，并统一通过 `/api/admin/playbook/objects`、`/api/admin/playbook/publish` 与 `/api/admin/playbook/status` 访问，不再提供合并运行时缓存的旧 `/api/admin/playbook` 浏览入口。本主题不定义源库读取、公开导出或写回。`/api/admin/playbook/supplement` 仅保留为历史静态发布链路入口，不参与当前源库读取。
+动态公共面只消费 [源库读写主题](../style-playbook-authoring/SPEC.md) 生成的公开投影；管理员读模型使用同版完整源库快照，并统一通过 `/api/admin/playbook/objects`、`/api/admin/playbook/publish` 与 `/api/admin/playbook/status` 访问，不再提供合并运行时缓存的旧 `/api/admin/playbook` 浏览入口。本主题不定义源库读取、公开导出或写回。原 `/api/admin/playbook/supplement` 接收端与运行时补充包 overlay 已随管理员读模型迁移一并移除；静态站构建仍可按自身发布合同读取上游补充包。
 
 ```mermaid
 flowchart LR
