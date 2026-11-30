@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- Implementation: implemented in the working tree; release and EdgeOne preview verification pending
+- Implementation: implemented and merged into the public build pipeline; EdgeOne preview and production deployment verification pending
 - Lifecycle: active
 - Catalog note: Public-only font delivery; no runtime font CDN.
 
