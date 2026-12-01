@@ -185,6 +185,13 @@ html[data-ui-theme="light"] {
 .admin-scrollbar::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.admin-scrollbar::-webkit-scrollbar-thumb:hover {
+  border-width: 0;
+  background-clip: border-box;
 }
 
 .admin-sidebar-resize-handle {
@@ -206,7 +213,7 @@ html[data-ui-theme="light"] {
 [data-sidebar-density="compact"] {
   --admin-sidebar-frame-pad: 0.5rem;
   --admin-sidebar-pad: 0.75rem;
-  --admin-sidebar-pad-right: 0.75rem;
+  --admin-sidebar-pad-right: 0.875rem;
   --admin-sidebar-gap: 0.75rem;
   --admin-sidebar-gap-lg: 0.75rem;
   --admin-sidebar-inner-pr: 0;
