@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import {
+  AdminApiError,
   adminApi,
   type PlaybookCreateRequest,
   type PlaybookMergeChoice,
@@ -186,6 +187,20 @@ function visibilityLabel(visibility: string) {
 
 function statusLabel(labels: Record<string, string>, value: string) {
   return labels[value] ?? value;
+}
+
+const PLAYBOOK_UNCONFIGURED_MESSAGE =
+  "尚未配置 Style Playbook 源库凭据（STYLE_PLAYBOOK_GITHUB_TOKEN），配置后才能读取对象。";
+
+function getPlaybookErrorMessage(error: unknown) {
+  if (error instanceof AdminApiError && error.code === "unconfigured") {
+    return PLAYBOOK_UNCONFIGURED_MESSAGE;
+  }
+  return getErrorMessage(error);
+}
+
+function formatPlaybookSourceError(message: string) {
+  return message.includes("STYLE_PLAYBOOK_GITHUB_TOKEN") ? PLAYBOOK_UNCONFIGURED_MESSAGE : message;
 }
 
 function splitList(value: string) {
@@ -1002,7 +1017,9 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
             ；已采用内容不受影响。
           </Alert>
         ) : null}
-        {status?.sourceError ? <Alert tone="warning">{status.sourceError}</Alert> : null}
+        {status?.sourceError ? (
+          <Alert tone="warning">{formatPlaybookSourceError(status.sourceError)}</Alert>
+        ) : null}
         <div className="space-y-1.5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             草稿
@@ -1526,7 +1543,7 @@ export function PlaybookPage() {
         await fn();
         await refresh();
       } catch (error) {
-        setActionError(getErrorMessage(error));
+        setActionError(getPlaybookErrorMessage(error));
       } finally {
         setActionPending(false);
       }
@@ -1565,7 +1582,7 @@ export function PlaybookPage() {
       );
       setActiveTabId(key);
     } catch (error) {
-      setActionError(getErrorMessage(error));
+      setActionError(getPlaybookErrorMessage(error));
     } finally {
       setOpeningKey(null);
     }
@@ -1796,6 +1813,9 @@ export function PlaybookPage() {
     statusQuery.isFetching ||
     Boolean(openingKey);
 
+  const objectsUnconfigured =
+    objectsQuery.error instanceof AdminApiError && objectsQuery.error.code === "unconfigured";
+
   return (
     <PlaybookWorkspace
       objects={objects}
@@ -1814,8 +1834,10 @@ export function PlaybookPage() {
       pending={pending}
       error={
         actionError ??
-        (objectsQuery.isError ? getErrorMessage(objectsQuery.error) : null) ??
-        (detailQuery.isError ? getErrorMessage(detailQuery.error) : null)
+        (objectsQuery.isError && !objectsUnconfigured
+          ? getPlaybookErrorMessage(objectsQuery.error)
+          : null) ??
+        (detailQuery.isError ? getPlaybookErrorMessage(detailQuery.error) : null)
       }
       publishResult={publishResult}
       sourceProgress={sourceProgress}

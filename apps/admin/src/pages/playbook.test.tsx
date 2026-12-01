@@ -142,7 +142,7 @@ function publishResult(): PlaybookPublishResult {
   };
 }
 
-function status(): PlaybookStatusResult {
+function status(overrides: Partial<PlaybookStatusResult> = {}): PlaybookStatusResult {
   return {
     drafts: [draft()],
     batches: [
@@ -192,6 +192,7 @@ function status(): PlaybookStatusResult {
       checkedAt: now,
     },
     drift: { state: "none", candidateCommit: "a".repeat(40), checkedAt: now, message: null },
+    ...overrides,
   };
 }
 
@@ -637,5 +638,15 @@ describe("PlaybookBatchPanel and status", () => {
   test("does not claim a missing adopted version before status loads", () => {
     const { queryByText } = render(<PlaybookStatusPanel status={null} />);
     expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
+  });
+
+  test("translates the unconfigured source error", () => {
+    const { getByText, queryByText } = render(
+      <PlaybookStatusPanel
+        status={status({ sourceError: "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured" })}
+      />
+    );
+    expect(getByText(/尚未配置 Style Playbook 源库凭据/)).toBeTruthy();
+    expect(queryByText("STYLE_PLAYBOOK_GITHUB_TOKEN is not configured")).toBeNull();
   });
 });
