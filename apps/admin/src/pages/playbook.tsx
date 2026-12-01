@@ -190,7 +190,7 @@ function statusLabel(labels: Record<string, string>, value: string) {
 }
 
 const PLAYBOOK_UNCONFIGURED_MESSAGE =
-  "尚未配置 Style Playbook 源库凭据（STYLE_PLAYBOOK_GITHUB_TOKEN），配置后才能读取对象。";
+  "尚未配置 Style Playbook 源库凭据（STYLE_PLAYBOOK_GITHUB_TOKEN），访问上游源库的操作暂不可用。";
 
 function getPlaybookErrorMessage(error: unknown) {
   if (error instanceof AdminApiError && error.code === "unconfigured") {
@@ -1169,7 +1169,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
     props.objects.length === 0 ? (
       <EmptyState
         title="还没有可用的 Playbook 对象"
-        description="确认 STYLE_PLAYBOOK_GITHUB_TOKEN 已配置，或先创建一个对象草稿。"
+        description="对象树只读取已采用的 Playbook 版本；具体原因与同步状态见「历史」。"
         action={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="size-4" />
@@ -1813,9 +1813,6 @@ export function PlaybookPage() {
     statusQuery.isFetching ||
     Boolean(openingKey);
 
-  const objectsUnconfigured =
-    objectsQuery.error instanceof AdminApiError && objectsQuery.error.code === "unconfigured";
-
   return (
     <PlaybookWorkspace
       objects={objects}
@@ -1834,9 +1831,7 @@ export function PlaybookPage() {
       pending={pending}
       error={
         actionError ??
-        (objectsQuery.isError && !objectsUnconfigured
-          ? getPlaybookErrorMessage(objectsQuery.error)
-          : null) ??
+        (objectsQuery.isError ? getPlaybookErrorMessage(objectsQuery.error) : null) ??
         (detailQuery.isError ? getPlaybookErrorMessage(detailQuery.error) : null)
       }
       publishResult={publishResult}
