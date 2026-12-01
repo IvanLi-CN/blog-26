@@ -579,12 +579,15 @@ export function PlaybookTree({
   };
 
   const expandDirectory = (item: FileItem) => {
+    const expanded = expandedPaths.includes(item.path);
     setExpandedPaths((current) =>
-      current.includes(item.path) ? current : [...current, item.path]
+      current.includes(item.path)
+        ? current.filter((path) => path !== item.path)
+        : [...current, item.path]
     );
     setBrowserPath(item.path);
     const object = objectByBasePath.get(item.path);
-    if (object) void loadObject(object);
+    if (object && !expanded) void loadObject(object);
   };
 
   const activeObject = objects.find((object) => object.key === selectedKey) ?? null;
