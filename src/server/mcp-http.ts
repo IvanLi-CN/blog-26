@@ -3,12 +3,15 @@ import { createMcpWebTransport } from "@/server/mcp";
 import { runWithMcpAuth } from "@/server/mcp-auth-context";
 import { resolveMcpSessionPersistenceKey } from "@/server/mcp-session";
 import { resolveUserByPersonalAccessToken } from "@/server/services/personal-access-tokens";
+import { parseStoredPatScopes } from "@/server/tools/capabilities";
+import type { ToolCapability } from "@/server/tools/types";
 
 type McpWebTransportState = Awaited<ReturnType<typeof createMcpWebTransport>>;
 type McpSessionAuth = {
   isAdmin: boolean;
   userEmail?: string;
   userId?: string;
+  scopes?: ToolCapability[];
 };
 
 const mcpWebTransportSessions = new Map<
@@ -131,6 +134,7 @@ export async function handleMcpHttpRequest(request: Request) {
         if (resolved) {
           requestAuth.userEmail = resolved.user.email;
           requestAuth.userId = resolved.user.id;
+          requestAuth.scopes = parseStoredPatScopes(resolved.token.scopes);
           const adminEmail = getAdminEmail();
           requestAuth.isAdmin = !!adminEmail && requestAuth.userEmail === adminEmail;
         }

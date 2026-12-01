@@ -605,11 +605,23 @@ export interface AdminUsersResponse {
   };
 }
 
+export type PersonalAccessTokenScope =
+  | "content.read"
+  | "content.write"
+  | "content.publish"
+  | "comment.create"
+  | "comment.moderate"
+  | "config.read"
+  | "config.write"
+  | "media.upload"
+  | "ai.invoke";
+
 export interface PersonalAccessTokenListRow {
   token: {
     id: string;
     userId: string;
     label: string | null;
+    scopes: PersonalAccessTokenScope[];
     createdAt: number;
     updatedAt: number;
     revokedAt: number | null;
@@ -1436,10 +1448,18 @@ export const adminApi = {
     }),
   listPersonalAccessTokens: (includeRevoked = false) =>
     adminRequest<PersonalAccessTokenListRow[]>(`/api/admin/pats${buildSearch({ includeRevoked })}`),
-  createPersonalAccessToken: (label?: string) =>
-    adminRequest<{ token: string; record: Record<string, unknown> }>("/api/admin/pats", {
+  createPersonalAccessToken: (label?: string, scopes?: PersonalAccessTokenScope[]) =>
+    adminRequest<{
+      token: string;
+      record: {
+        id: string;
+        userId: string;
+        label: string | null;
+        scopes: PersonalAccessTokenScope[];
+      };
+    }>("/api/admin/pats", {
       method: "POST",
-      body: JSON.stringify({ label }),
+      body: JSON.stringify({ label, ...(scopes ? { scopes } : {}) }),
     }),
   revokePersonalAccessToken: (tokenId: string) =>
     adminRequest<{ success: boolean }>(`/api/admin/pats/${encodeURIComponent(tokenId)}/revoke`, {

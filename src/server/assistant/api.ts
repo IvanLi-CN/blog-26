@@ -12,6 +12,7 @@ import {
   assertAssistantServiceEnabled,
   SiteFeatureDisabledError,
 } from "@/server/services/site-features";
+import { AssistantApprovalError } from "./approvals";
 import { AssistantRuntimeClosedError } from "./runtime";
 import { type AssistantService, AssistantServiceError, getAssistantService } from "./service";
 
@@ -34,6 +35,7 @@ const submitSchema = z
     clippingVersionId: z.string().trim().max(200).nullable().optional(),
   })
   .strict();
+const approvalSchema = z.object({ decision: z.enum(["confirm", "cancel"]).optional() }).strict();
 
 class AssistantApiError extends Error {
   constructor(
@@ -77,6 +79,15 @@ function routeError(error: unknown): AssistantApiError {
     return new AssistantApiError(error.status, error.code, error.message);
   if (error instanceof AssistantRuntimeClosedError)
     return new AssistantApiError(409, "CONFLICT", "Assistant runtime is stopping");
+  if (error instanceof AssistantApprovalError) {
+    const status =
+      error.code === "approval-not-found" ? 404 : error.code === "approval-expired" ? 410 : 409;
+    return new AssistantApiError(
+      status,
+      error.code.toUpperCase().replace(/-/gu, "_"),
+      error.message
+    );
+  }
   if (error instanceof AssistantServiceError) {
     const status =
       error.code === "not-found"
@@ -429,6 +440,31 @@ export async function handleAssistantRequest(
           ...result,
           generationJob: normalizeGenerationJob(result.generationJob, principal.isAdmin),
         },
+        200,
+        undefined,
+        resHeaders
+      );
+    }
+
+    const approvalMatch = pathname.match(
+      /^\/chat\/conversations\/([^/]+)\/approvals\/([^/]+)\/confirm$/u
+    );
+    if (approvalMatch) {
+      if (request.method !== "POST") return methodNotAllowed(request);
+      const parsed = approvalSchema.safeParse(await body(request));
+      if (!parsed.success)
+        throw new AssistantApiError(400, "BAD_REQUEST", "Invalid approval request");
+      const conversationId = decodeURIComponent(approvalMatch[1]);
+      const approvalId = decodeURIComponent(approvalMatch[2]);
+      await requireConversation(service, principal, conversationId);
+      return response(
+        request,
+        await service.confirmApproval(
+          principal,
+          conversationId,
+          approvalId,
+          parsed.data.decision ?? "confirm"
+        ),
         200,
         undefined,
         resHeaders

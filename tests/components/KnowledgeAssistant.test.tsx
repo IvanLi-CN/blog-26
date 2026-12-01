@@ -1196,4 +1196,138 @@ describe.serial("KnowledgeAssistant interaction boundaries", () => {
     expect(processToggle.getAttribute("aria-expanded")).toBe("true");
     expect(view.getByText("已整理 1 个可定位来源。")).toBeTruthy();
   });
+
+  test("shows a pending approval card, confirms it, and reports the executed result", async () => {
+    const selected = conversation("approval-conversation", "general", null);
+    const approval = {
+      id: "approval-1",
+      tool: "post.publish",
+      title: "Publish post",
+      summary: "Publish post requires confirmation",
+      preview: { slug: "release-notes", action: "publish" },
+      status: "pending" as const,
+      expiresAt: Date.now() + 300_000,
+    };
+    const confirmCalls: Array<{ pathname: string; body: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/frontend-auth/me") return json(auth);
+      if (url.pathname === "/api/public/chat/quota") return json(quota);
+      if (url.pathname.includes("/approvals/")) {
+        confirmCalls.push({
+          pathname: url.pathname,
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+        });
+        return json({
+          messageId: "approval-message",
+          approval: {
+            ...approval,
+            status: "confirmed",
+            result: { status: "ok", data: { slug: "release-notes" } },
+          },
+          result: { status: "ok", data: { slug: "release-notes" } },
+        });
+      }
+      if (url.pathname === "/api/public/chat" && url.searchParams.has("conversation")) {
+        return json({
+          conversation: selected,
+          messages: [
+            {
+              id: "approval-message",
+              conversationId: selected.id,
+              sequence: 1,
+              role: "assistant",
+              content: "准备发布。",
+              status: "completed",
+              clientRequestId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              completedAt: 1,
+              citations: [],
+              approvals: [approval],
+            },
+          ],
+          generationJobs: [],
+          activeGenerationJob: null,
+        });
+      }
+      if (url.pathname === "/api/public/chat") return json({ conversations: [selected], quota });
+      throw new Error(`Unexpected request: ${url.pathname} ${init?.method ?? "GET"}`);
+    }) as typeof fetch;
+
+    window.history.replaceState({}, "", "/chat?conversation=approval-conversation");
+    const view = render(<KnowledgeAssistant fullPage />);
+    const card = await waitFor(() => view.getByTestId("assistant-approval-card"));
+    expect(within(card).getAllByText(/Publish post/).length).toBeGreaterThan(0);
+    expect(view.getAllByTestId("assistant-approval-card")).toHaveLength(1);
+    expect(within(card).getByText("release-notes")).toBeTruthy();
+    expect(within(card).getByTestId("assistant-approval-cancel")).toBeTruthy();
+
+    fireEvent.click(within(card).getByTestId("assistant-approval-confirm"));
+    await waitFor(() => expect(view.getByTestId("assistant-approval-status")).toBeTruthy());
+    expect(view.getByTestId("assistant-approval-status").textContent).toContain("已执行完成");
+    expect(confirmCalls).toHaveLength(1);
+    expect(confirmCalls[0].pathname).toContain("/approval-1/confirm");
+    expect(confirmCalls[0].body).toEqual({ decision: "confirm" });
+  });
+
+  test("renders an execution failure on the approval card", async () => {
+    const selected = conversation("approval-failure", "general", null);
+    const approval = {
+      id: "approval-2",
+      tool: "post.publish",
+      title: "Publish post",
+      summary: "Publish post requires confirmation",
+      preview: { slug: "release-notes" },
+      status: "pending" as const,
+      expiresAt: Date.now() + 300_000,
+    };
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/frontend-auth/me") return json(auth);
+      if (url.pathname === "/api/public/chat/quota") return json(quota);
+      if (url.pathname.includes("/approvals/"))
+        return json({
+          messageId: "approval-message",
+          approval: {
+            ...approval,
+            status: "failed",
+            result: { status: "error", error: { code: "CONFLICT", message: "发布冲突" } },
+          },
+          result: { status: "error", error: { code: "CONFLICT", message: "发布冲突" } },
+        });
+      if (url.pathname === "/api/public/chat" && url.searchParams.has("conversation")) {
+        return json({
+          conversation: selected,
+          messages: [
+            {
+              id: "approval-message",
+              conversationId: selected.id,
+              sequence: 1,
+              role: "assistant",
+              content: "准备发布。",
+              status: "completed",
+              clientRequestId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              completedAt: 1,
+              citations: [],
+              approvals: [approval],
+            },
+          ],
+          generationJobs: [],
+          activeGenerationJob: null,
+        });
+      }
+      if (url.pathname === "/api/public/chat") return json({ conversations: [selected], quota });
+      throw new Error(`Unexpected request: ${url.pathname} ${init?.method ?? "GET"}`);
+    }) as typeof fetch;
+
+    window.history.replaceState({}, {}, "/chat?conversation=approval-failure");
+    const view = render(<KnowledgeAssistant fullPage />);
+    const card = await waitFor(() => view.getByTestId("assistant-approval-card"));
+    fireEvent.click(within(card).getByTestId("assistant-approval-confirm"));
+    await waitFor(() => expect(view.getByRole("alert")).toBeTruthy());
+    expect(view.getByRole("alert").textContent).toContain("执行失败：发布冲突");
+  });
 });

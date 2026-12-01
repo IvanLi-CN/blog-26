@@ -129,9 +129,11 @@ Page-level evidence uses the official Web Demo routes. Storybook is reserved for
 ## More docs
 
 - [Product vision and goals](./PRODUCT.md): product purpose, users, goals, shared-knowledge constraints, and non-goals.
+- [Product requirements (PRD)](./docs/PRD.md): the full capability inventory, roles, new tool-layer and command-box scope, non-goals, and success criteria.
 - [Context](./CONTEXT.md) and [Glossary](./GLOSSARY.md): stable domain language and public-runtime terminology.
 - [Specs index](./docs/specs/README.md): spec hierarchy and the roles of `SPEC.md`, `IMPLEMENTATION.md`, and `HISTORY.md`.
-- [Remote MCP Spec](./docs/specs/remote-mcp/SPEC.md): Agent tools, authentication, and content-operation boundaries.
+- [Internal tool layer Spec](./docs/specs/internal-tool-layer/SPEC.md): shared tool catalog, capability scopes, content lifecycle, approval, audit, MCP, and the public command box.
+- [Remote MCP Spec](./docs/specs/remote-mcp/SPEC.md): Agent tools, authentication, and content-operation boundaries; the tool contract is being replaced by the internal tool layer.
 - [Search Spec](./docs/specs/search-relevance/SPEC.md) and [implementation](./docs/specs/search-relevance/IMPLEMENTATION.md): search modes, fallback, visibility, and coverage.
 - [Memo clipping Spec](./docs/specs/memo-clipping/SPEC.md) and [implementation](./docs/specs/memo-clipping/IMPLEMENTATION.md): source capture, summary, translation, discussion, and publication boundaries.
 - [Content sync HTTP contract](./docs/specs/style-playbook-integration/contracts/content-sync-status.md): asynchronous indexing tasks, progress, cancellation, and terminal states.

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { buildEmbeddingInput, cosineSimilarity, hashEmbeddingInput } from "@/lib/ai/embeddings";
 import type { SearchResult } from "@/lib/ai/search";
@@ -174,6 +174,7 @@ async function vectorCandidates(
     inArray(posts.type, targetTypes),
     eq(posts.type, postEmbeddings.type),
     isNotNull(postEmbeddings.vector),
+    isNull(posts.archivedAt),
   ];
   if (publishedOnly) conditions.push(eq(posts.draft, false), eq(posts.public, true));
   const count = await db

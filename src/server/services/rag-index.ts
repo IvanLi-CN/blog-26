@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { embeddingChunks, projectionDigest, validEmbedding } from "@/lib/ai/embedding-target";
 import { buildEmbeddingInput, hashEmbeddingInput, withEmbeddingSlot } from "@/lib/ai/embeddings";
 import { db } from "@/lib/db";
@@ -113,13 +113,17 @@ export async function ragCatalog(scope: RagScope = {}) {
       .select()
       .from(posts)
       .where(
-        inArray(
-          posts.type,
-          type === "post"
-            ? ["post"]
-            : type === "memo" || type === "clipping"
-              ? ["memo"]
-              : [...vectorizedContentTypes]
+        and(
+          inArray(
+            posts.type,
+            type === "post"
+              ? ["post"]
+              : type === "memo" || type === "clipping"
+                ? ["memo"]
+                : [...vectorizedContentTypes]
+          ),
+          // Archived content never enters the RAG corpus.
+          isNull(posts.archivedAt)
         )
       );
     for (const row of rows) {

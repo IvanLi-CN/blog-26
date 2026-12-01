@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { SITE } from "@/config/site";
+import { PUBLIC_COMMAND_BOX_NAVIGATE_EVENT } from "@/lib/command/events";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
 import {
   getWebDemoSceneState,
@@ -303,6 +304,15 @@ export default function PublicRouter({
       target.search = params.toString();
       navigateRef.current(target, "push");
     };
+    const commandNavigate = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const href = (event.detail as { href?: unknown } | null)?.href;
+      if (typeof href !== "string" || !href) return;
+      const target = new URL(href, window.location.href);
+      if (target.origin !== window.location.origin || !matchPublicRoute(target.pathname)) return;
+      event.preventDefault();
+      navigateRef.current(target, "push");
+    };
     const previousScrollRestoration = window.history.scrollRestoration;
     window.history.scrollRestoration = "manual";
     const markUserScrollIntent = (event: Event) => {
@@ -348,6 +358,7 @@ export default function PublicRouter({
     document.addEventListener("click", click);
     window.addEventListener("popstate", pop);
     document.addEventListener("submit", submit);
+    window.addEventListener(PUBLIC_COMMAND_BOX_NAVIGATE_EVENT, commandNavigate);
     window.addEventListener(WEB_DEMO_STATE_EVENT, environment);
     void import("../lib/public-page-behaviors").then(() =>
       document.dispatchEvent(new Event("astro:page-load"))
@@ -363,6 +374,7 @@ export default function PublicRouter({
       document.removeEventListener("click", click);
       window.removeEventListener("popstate", pop);
       document.removeEventListener("submit", submit);
+      window.removeEventListener(PUBLIC_COMMAND_BOX_NAVIGATE_EVENT, commandNavigate);
       window.removeEventListener(WEB_DEMO_STATE_EVENT, environment);
     };
   }, []);

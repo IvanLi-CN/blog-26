@@ -1,0 +1,211 @@
+import { z } from "zod";
+import { SlugConflictError } from "@/lib/content-slug";
+import {
+  ContentToolError,
+  type ContentToolKind,
+  type ContentToolView,
+  createContent,
+  getContent,
+  listContent,
+  transitionContent,
+  updateContent,
+} from "@/server/services/content-tool-service";
+import { defineTool } from "../registry";
+import { ok, toolError } from "../result";
+import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../types";
+
+function failure<T>(error: unknown): ToolResult<T> {
+  if (error instanceof ContentToolError) return toolError(error.code, error.message, error.details);
+  if (error instanceof SlugConflictError) return toolError("CONFLICT", error.message);
+  return toolError("INTERNAL", "Content operation failed");
+}
+
+function principalKind(ctx: ToolExecutionContext): "admin" | "reader" | "pat" {
+  return ctx.principal.kind;
+}
+
+const listInputShape = {
+  page: z.number().int().min(1).default(1),
+  limit: z.number().int().min(1).max(50).default(10),
+  search: z.string().min(1).max(500).optional(),
+  category: z.string().min(1).max(100).optional(),
+  tag: z.string().min(1).max(100).optional(),
+  // Honoured only for the frontend administrator; readers stay on the public set.
+  includeArchived: z.boolean().default(false),
+};
+
+const getInputShape = {
+  slug: z.string().min(1).max(200),
+  includeArchived: z.boolean().default(false),
+};
+
+const createInputShape = {
+  title: z.string().min(1).max(300).optional(),
+  body: z.string().min(1).max(1_000_000),
+  slug: z.string().min(1).max(200).optional(),
+  tags: z.array(z.string().min(1).max(100)).max(50).optional(),
+  category: z.string().max(100).nullable().optional(),
+  author: z.string().max(200).nullable().optional(),
+  image: z.string().max(2000).nullable().optional(),
+  publishDate: z.union([z.string().min(1), z.number().int()]).optional(),
+};
+
+const updateInputShape = {
+  slug: z.string().min(1).max(200),
+  slugTo: z.string().min(1).max(200).optional(),
+  title: z.string().min(1).max(300).optional(),
+  body: z.string().min(1).max(1_000_000).optional(),
+  tags: z.array(z.string().min(1).max(100)).max(50).optional(),
+  category: z.string().max(100).nullable().optional(),
+  author: z.string().max(200).nullable().optional(),
+  image: z.string().max(2000).nullable().optional(),
+  publishDate: z.union([z.string().min(1), z.number().int()]).optional(),
+};
+
+const lifecycleInputSchema = z.object({ slug: z.string().min(1).max(200) });
+
+const listSchema = z.object(listInputShape);
+const getSchema = z.object(getInputShape);
+const createSchema = z.object(createInputShape);
+const updateSchema = z.object(updateInputShape);
+
+const KINDS: Array<{ kind: ContentToolKind; label: string; plural: string }> = [
+  { kind: "post", label: "post", plural: "Posts" },
+  { kind: "project", label: "project", plural: "Projects" },
+  { kind: "memo", label: "memo", plural: "Memos" },
+];
+
+function lifecycleAction(
+  kind: ContentToolKind,
+  action: "publish" | "unpublish" | "archive" | "restore"
+): string {
+  switch (action) {
+    case "publish":
+      return `Publish a ${kind}; it enters public reading, search, and RAG`;
+    case "unpublish":
+      return `Return a ${kind} to draft and remove it from every public surface`;
+    case "archive":
+      return `Archive a ${kind}; it keeps its body, slug, comments, and history but leaves every default list, public reading, search, and RAG`;
+    case "restore":
+      return `Clear the archived state of a ${kind} without republishing it`;
+  }
+}
+
+function contentToolsFor(
+  kind: ContentToolKind,
+  label: string,
+  plural: string
+): AnyToolDescriptor[] {
+  return [
+    defineTool<
+      z.infer<typeof listSchema>,
+      { items: Omit<ContentToolView, "body">[]; page: number; limit: number; hasMore: boolean }
+    >({
+      name: `${label}.list`,
+      title: `List ${plural.toLowerCase()}`,
+      description: `List ${plural.toLowerCase()} with stable pagination. Readers only see the public set; archived content is hidden unless an administrator asks for it.`,
+      input: listSchema,
+      capabilities: ["content.read"],
+      approval: "none",
+      readOnly: true,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          const result = await listContent(principalKind(ctx), { kind, ...input });
+          return ok({
+            items: result.items.map(({ body: _body, ...item }) => item),
+            page: result.page,
+            limit: result.limit,
+            hasMore: result.hasMore,
+          });
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof getSchema>, ContentToolView>({
+      name: `${label}.get`,
+      title: `Get ${label}`,
+      description: `Read one ${label} by slug. Readers only see the public set; archived content requires an explicit administrator request.`,
+      input: getSchema,
+      capabilities: ["content.read"],
+      approval: "none",
+      readOnly: true,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          return ok(await getContent(principalKind(ctx), { kind, ...input }));
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof createSchema>, ContentToolView>({
+      name: `${label}.create`,
+      title: `Create ${label} draft`,
+      description: `Create a ${label} draft. New content is unpublished until an explicit publish.`,
+      input: createSchema,
+      capabilities: ["content.write"],
+      approval: "none",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          return ok(
+            await createContent(ctx.principal.userId ?? ctx.principal.email ?? null, {
+              kind,
+              ...input,
+            })
+          );
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof updateSchema>, ContentToolView>({
+      name: `${label}.update`,
+      title: `Update ${label}`,
+      description: `Update a ${label}'s body or metadata. The stored lifecycle is preserved.`,
+      input: updateSchema,
+      capabilities: ["content.write"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(_ctx, input) {
+        try {
+          return ok(await updateContent({ kind, ...input }));
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+
+    ...(["publish", "unpublish", "archive", "restore"] as const).map(
+      (action: "publish" | "unpublish" | "archive" | "restore") =>
+        defineTool<z.infer<typeof lifecycleInputSchema>, ContentToolView>({
+          name: `${label}.${action}`,
+          title: `${action[0]?.toUpperCase() ?? ""}${action.slice(1)} ${label}`,
+          description: lifecycleAction(kind, action),
+          input: lifecycleInputSchema,
+          capabilities: ["content.publish"],
+          approval: "required",
+          readOnly: false,
+          surfaces: ["mcp", "assistant", "command"],
+          async execute(_ctx, input) {
+            try {
+              return ok(await transitionContent({ kind, slug: input.slug }, action));
+            } catch (error) {
+              return failure(error);
+            }
+          },
+        })
+    ),
+  ];
+}
+
+export const contentTools: AnyToolDescriptor[] = KINDS.flatMap(({ kind, label, plural }) =>
+  contentToolsFor(kind, label, plural)
+);

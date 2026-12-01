@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
@@ -18,7 +18,8 @@ const getPostsSchema = z.object({
   page: z.number().min(1).default(1),
   limit: z.number().min(1).max(100).default(20),
   search: z.string().refine(isSearchQueryWithinBudget).optional(),
-  status: z.enum(["all", "published", "draft"]).default("all"),
+  status: z.enum(["all", "published", "draft", "archived"]).default("all"),
+  includeArchived: z.boolean().default(false),
   sortBy: z.enum(["publishDate", "updateDate", "title"]).default("publishDate"),
   sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
@@ -69,7 +70,7 @@ const uploadImageSchema = z.object({
 export const adminPostsRouter = createTRPCRouter({
   // 获取文章列表
   list: adminProcedure.input(getPostsSchema).query(async ({ input }) => {
-    const { page, limit, search, status, sortBy, sortOrder } = input;
+    const { page, limit, search, status, includeArchived, sortBy, sortOrder } = input;
     const offset = (page - 1) * limit;
 
     try {
@@ -86,10 +87,16 @@ export const adminPostsRouter = createTRPCRouter({
       }
 
       // 状态过滤
-      if (status === "published") {
-        conditions.push(and(eq(posts.draft, false), eq(posts.public, true)));
-      } else if (status === "draft") {
-        conditions.push(eq(posts.draft, true));
+      if (status === "archived") {
+        conditions.push(isNotNull(posts.archivedAt));
+      } else {
+        // Archived content leaves every default list unless explicitly requested.
+        if (!includeArchived) conditions.push(isNull(posts.archivedAt));
+        if (status === "published") {
+          conditions.push(and(eq(posts.draft, false), eq(posts.public, true)));
+        } else if (status === "draft") {
+          conditions.push(eq(posts.draft, true));
+        }
       }
 
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;

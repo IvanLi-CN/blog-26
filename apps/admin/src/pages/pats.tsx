@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { PersonalAccessTokenScope } from "@/lib/admin-api-client";
 import { adminApi } from "@/lib/admin-api-client";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
+  Checkbox,
   ConfirmDialog,
   Dialog,
   DialogContent,
@@ -26,10 +29,41 @@ import {
 } from "~/components/ui";
 import { formatDateTime, getErrorMessage, PageHeader } from "~/pages/helpers";
 
+const SCOPE_OPTIONS: Array<{
+  value: PersonalAccessTokenScope;
+  label: string;
+  description: string;
+}> = [
+  { value: "content.read", label: "读取内容", description: "公开内容、标签、媒体与 Playbook" },
+  {
+    value: "content.write",
+    label: "创建与修改草稿",
+    description: "文章、项目、Memo 与 Playbook 草稿",
+  },
+  { value: "content.publish", label: "发布与归档", description: "发布、取消发布、归档与恢复内容" },
+  { value: "comment.create", label: "创建评论", description: "创建调用者本人的评论" },
+  { value: "comment.moderate", label: "审核评论", description: "编辑、审核与归档评论" },
+  {
+    value: "config.read",
+    label: "读取配置",
+    description: "站点功能、搜索、配额与 LLM 配置（密钥脱敏）",
+  },
+  {
+    value: "config.write",
+    label: "修改配置",
+    description: "更新站点功能、搜索、配额、LLM 与标签分组",
+  },
+  { value: "media.upload", label: "上传媒体", description: "上传新的图片资源" },
+  { value: "ai.invoke", label: "调用 AI", description: "问答、摘要、翻译、改写与标签建议" },
+];
+
+const DEFAULT_SCOPES: PersonalAccessTokenScope[] = ["content.read"];
+
 export function PatsPage() {
   const queryClient = useQueryClient();
   const [includeRevoked, setIncludeRevoked] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [scopes, setScopes] = useState<PersonalAccessTokenScope[]>(DEFAULT_SCOPES);
   const [label, setLabel] = useState("");
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -41,11 +75,12 @@ export function PatsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () => adminApi.createPersonalAccessToken(label.trim() || undefined),
+    mutationFn: () => adminApi.createPersonalAccessToken(label.trim() || undefined, scopes),
     onSuccess: (data) => {
       setIssuedToken(data.token);
       setCreateOpen(false);
       setLabel("");
+      setScopes(DEFAULT_SCOPES);
       setNotice("访问令牌已生成。\n请立刻复制并妥善保管。\n它不会再次完整显示。");
       queryClient.invalidateQueries({ queryKey: ["admin-pats"] });
     },
@@ -115,6 +150,38 @@ export function PatsPage() {
                 placeholder="例如：CI、脚本、调试"
               />
             </div>
+            <div className="space-y-2">
+              <FieldLabel>权限范围</FieldLabel>
+              <p className="text-xs text-muted-foreground">
+                默认只读；写、发布、配置与 AI 能力需要逐项勾选。MCP 工具列表会按这些范围过滤。
+              </p>
+              <div className="space-y-2">
+                {SCOPE_OPTIONS.map((option) => (
+                  <div
+                    key={option.value}
+                    className="flex items-start gap-3 rounded-md border border-border/64 px-3 py-2"
+                  >
+                    <Checkbox
+                      checked={scopes.includes(option.value)}
+                      onCheckedChange={(checked) =>
+                        setScopes((current) =>
+                          checked
+                            ? [...new Set([...current, option.value])]
+                            : current.filter((scope) => scope !== option.value)
+                        )
+                      }
+                      aria-label={option.label}
+                    />
+                    <span className="space-y-0.5 text-sm">
+                      <span className="block font-medium">{option.label}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </CardContent>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
@@ -138,6 +205,7 @@ export function PatsPage() {
               <TableRow>
                 <TableHead>标签</TableHead>
                 <TableHead>用户</TableHead>
+                <TableHead>范围</TableHead>
                 <TableHead>创建时间</TableHead>
                 <TableHead>最近使用</TableHead>
                 <TableHead className="text-right">操作</TableHead>
@@ -150,6 +218,19 @@ export function PatsPage() {
                   <TableCell>
                     <div className="font-medium">{row.user.name || row.user.email}</div>
                     <div className="text-xs text-muted-foreground">{row.user.email}</div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {row.token.scopes.length ? (
+                        row.token.scopes.map((scope) => (
+                          <Badge key={scope} tone="muted">
+                            {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">无</span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {formatDateTime(row.token.createdAt)}

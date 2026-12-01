@@ -21,7 +21,7 @@ import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clip
 import { contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
 
-export type AuthoredKind = "post" | "memo";
+export type AuthoredKind = "post" | "project" | "memo";
 export type ContentRow = typeof posts.$inferSelect;
 
 export interface SaveAuthoredContentInput {

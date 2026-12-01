@@ -187,15 +187,27 @@ function checkPosts(sqlite: Database): void {
 
     // 检查发布状态
     const published = (
-      sqlite.query("SELECT COUNT(*) as count FROM posts WHERE draft = 0 AND public = 1").get() as {
+      sqlite
+        .query(
+          "SELECT COUNT(*) as count FROM posts WHERE draft = 0 AND public = 1 AND archived_at IS NULL"
+        )
+        .get() as {
         count: number;
       }
     ).count;
     const drafts = (
-      sqlite.query("SELECT COUNT(*) as count FROM posts WHERE draft = 1").get() as { count: number }
+      sqlite
+        .query("SELECT COUNT(*) as count FROM posts WHERE draft = 1 AND archived_at IS NULL")
+        .get() as { count: number }
+    ).count;
+    const archived = (
+      sqlite.query("SELECT COUNT(*) as count FROM posts WHERE archived_at IS NOT NULL").get() as {
+        count: number;
+      }
     ).count;
     console.log(`   已发布: ${published}`);
     console.log(`   草稿: ${drafts}`);
+    console.log(`   已归档: ${archived}`);
 
     // 检查空标题
     const emptyTitle = (

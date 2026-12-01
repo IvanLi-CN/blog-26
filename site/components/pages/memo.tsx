@@ -49,6 +49,7 @@ export default function MemoPage(data: Awaited<ReturnType<typeof loadmemo>>) {
           className={`nature-reading-measure space-y-8${
             clippingArticle ? "" : " memo-detail-main"
           }`}
+          data-memo-slug={memo.slug}
         >
           {process.env.BLOG_BUILD_TARGET === "console" || process.env.WEB_DEMO_BUILD === "true" ? (
             <PublicMemoDetailControlsIsland

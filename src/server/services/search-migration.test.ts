@@ -44,7 +44,11 @@ test.each([10, 11])(
       const before = sqlite.query("SELECT * FROM posts WHERE id='historical'").get();
       migrate(database, { migrationsFolder: "drizzle" });
       migrate(database, { migrationsFolder: "drizzle" });
-      expect(sqlite.query("SELECT * FROM posts WHERE id='historical'").get()).toEqual(before);
+      // 0045 adds a nullable archive column; existing rows keep every value.
+      expect(sqlite.query("SELECT * FROM posts WHERE id='historical'").get()).toEqual({
+        ...(before as Record<string, unknown>),
+        archived_at: null,
+      });
       expect(sqlite.query("SELECT count(*) AS n FROM search_content_versions").get()).toEqual({
         n: 0,
       });

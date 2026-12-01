@@ -1,0 +1,313 @@
+/**
+ * Tag identity rename.
+ *
+ * A tag identity is data-owned: `posts.tags` for posts, projects, and memos,
+ * the `tags` metadata row (icon, description, group, counts), and the derived
+ * search/tag projections. Renaming therefore rewrites the stored assignments
+ * and moves the metadata row in one transaction. The project catalog is
+ * build-time source, so a rename that would leave it inconsistent is rejected
+ * instead of being applied partially.
+ */
+import { asc, eq } from "drizzle-orm";
+import { clearSearchCache } from "@/lib/ai/search-cache";
+import { buildCanonicalDocument } from "@/lib/content-repo/canonical";
+import { db, initializeDB } from "@/lib/db";
+import { projectCatalog } from "@/lib/project-catalog";
+import { memoClippings, type Post, posts, tags as tagsTable } from "@/lib/schema";
+import { normalizeTagPath, normalizeTags } from "@/lib/tag-directory";
+import { toContentRecord } from "./content-authority-writer";
+
+export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT";
+
+export class TagRenameError extends Error {
+  readonly code: TagRenameErrorCode;
+  readonly details?: unknown;
+
+  constructor(code: TagRenameErrorCode, message: string, details?: unknown) {
+    super(message);
+    this.name = "TagRenameError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface TagRenameInput {
+  from: string;
+  to: string;
+}
+
+export interface TagRenameGroupSummary {
+  key: string;
+  title: string;
+}
+
+export interface TagRenameSkippedReference {
+  tag: string;
+  projects: string[];
+}
+
+export interface TagRenameSummary {
+  from: string;
+  to: string;
+  /** Content rows whose stored tag assignments changed. */
+  contentRows: number;
+  /** `tags` metadata rows moved to the new identity. */
+  tagRows: number;
+  /** Groups that gained the renamed identity through the moved metadata row. */
+  groups: TagRenameGroupSummary[];
+  /** Code-defined references the rename left untouched; always empty on success. */
+  skippedCodeDefined: TagRenameSkippedReference[];
+}
+
+type RenameFn = (tag: string) => string | null;
+
+/**
+ * Exact identity and descendants move together: `from` becomes `to`, and
+ * `from/...` becomes `to/...`. Unrelated tags keep their value.
+ */
+function renameInSubtree(tag: string, from: string, to: string): string | null {
+  if (tag === from) return to;
+  if (tag.startsWith(`${from}/`)) return `${to}${tag.slice(from.length)}`;
+  return null;
+}
+
+function mappedTags(tags: string[], rename: RenameFn): { changed: boolean; tags: string[] } {
+  const next: string[] = [];
+  const seen = new Set<string>();
+  let changed = false;
+  for (const tag of tags) {
+    const mapped = rename(tag);
+    const value = mapped ?? tag;
+    if (mapped !== null && mapped !== tag) changed = true;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    next.push(value);
+  }
+  return { changed, tags: next };
+}
+
+function metadataTagsChanged(metadata: string | null, rename: RenameFn): string[] | null {
+  if (!metadata) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(metadata);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (!Array.isArray(record.tags)) return null;
+  const current = record.tags.filter((tag): tag is string => typeof tag === "string");
+  if (current.length === 0) return null;
+  const { changed, tags } = mappedTags(current, rename);
+  return changed ? tags : null;
+}
+
+function patchMetadataTags(metadata: string | null, tags: string[]): string {
+  const record: Record<string, unknown> = {};
+  if (metadata) {
+    try {
+      const parsed: unknown = JSON.parse(metadata);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        Object.assign(record, parsed);
+      }
+    } catch {
+      /* Rebuildable projection; the caller only needs the tag list patched. */
+    }
+  }
+  record.tags = tags;
+  return JSON.stringify(record);
+}
+
+/** Every identity owned by stored assignments, metadata rows, or the project catalog. */
+function collectKnownIdentities(contentRows: Post[], tagIds: string[]): Set<string> {
+  const identities = new Set<string>();
+  const add = (value: string) => {
+    const path = normalizeTagPath(value);
+    if (!path) return;
+    const segments = path.split("/");
+    for (let length = 1; length <= segments.length; length += 1) {
+      identities.add(segments.slice(0, length).join("/"));
+    }
+  };
+  for (const row of contentRows) for (const tag of normalizeTags(row.tags)) add(tag);
+  for (const id of tagIds) add(id);
+  for (const project of projectCatalog) {
+    for (const tag of project.techTags) add(tag);
+    for (const tag of project.featuredTags ?? []) add(tag);
+  }
+  return identities;
+}
+
+function catalogReferences(from: string): TagRenameSkippedReference[] {
+  const references = new Map<string, string[]>();
+  const add = (tag: string, slug: string) => {
+    const path = normalizeTagPath(tag);
+    if (!path) return;
+    if (path !== from && !path.startsWith(`${from}/`)) return;
+    const projects = references.get(path) ?? [];
+    if (!projects.includes(slug)) projects.push(slug);
+    references.set(path, projects);
+  };
+  for (const project of projectCatalog) {
+    for (const tag of project.techTags) add(tag, project.slug);
+    for (const tag of project.featuredTags ?? []) add(tag, project.slug);
+  }
+  return [...references.entries()].map(([tag, projects]) => ({ tag, projects }));
+}
+
+function validatePaths(input: TagRenameInput): { from: string; to: string } {
+  const from = normalizeTagPath(input.from);
+  const to = normalizeTagPath(input.to);
+  if (!from || !to) {
+    throw new TagRenameError("VALIDATION", "Tag paths must not be empty");
+  }
+  if (from === to) {
+    throw new TagRenameError("VALIDATION", "Source and target tags must differ");
+  }
+  if (to.startsWith(`${from}/`)) {
+    throw new TagRenameError("VALIDATION", "Target tag cannot be a descendant of the source tag");
+  }
+  return { from, to };
+}
+
+/**
+ * Rename one tag identity and its descendants across every data-owned
+ * reference. Throws `TagRenameError` before writing when the identity is
+ * unknown, the target already exists, or the project catalog owns the tag.
+ */
+export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenameSummary> {
+  await initializeDB();
+  const { from, to } = validatePaths(input);
+
+  const contentRows = await db.select().from(posts).orderBy(asc(posts.id));
+  const metadataRows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
+  const clippingTargets = new Map(
+    (
+      await db
+        .select({ memoId: memoClippings.memoId, targetUrl: memoClippings.targetUrl })
+        .from(memoClippings)
+    )
+      .filter((row) => Boolean(row.targetUrl))
+      .map((row) => [row.memoId, row.targetUrl as string])
+  );
+
+  const knownIdentities = collectKnownIdentities(
+    contentRows,
+    metadataRows.map((row) => row.id)
+  );
+  if (!knownIdentities.has(from)) {
+    throw new TagRenameError("NOT_FOUND", `Unknown tag: ${from}`);
+  }
+  if (knownIdentities.has(to)) {
+    throw new TagRenameError("CONFLICT", `Target tag already exists: ${to}`, { tag: to });
+  }
+  const codeDefined = catalogReferences(from);
+  if (codeDefined.length > 0) {
+    const tags = codeDefined.map((reference) => reference.tag).join(", ");
+    throw new TagRenameError(
+      "CONFLICT",
+      `The project catalog defines ${tags} as build-time source. Update src/lib/project-catalog.ts in code instead of renaming this tag at runtime.`,
+      { references: codeDefined }
+    );
+  }
+
+  const rename: RenameFn = (tag) => renameInSubtree(tag, from, to);
+  const now = Date.now();
+  const contentUpdates: Array<{
+    id: string;
+    tags?: string;
+    metadata?: string;
+    contentHash?: string;
+    lastModified: number;
+  }> = [];
+
+  for (const row of contentRows) {
+    const currentTags = normalizeTags(row.tags);
+    const nextTags = mappedTags(currentTags, rename);
+    const nextMetadataTags = metadataTagsChanged(row.metadata, rename);
+    if (!nextTags.changed && !nextMetadataTags) continue;
+
+    const tags = JSON.stringify(nextTags.tags);
+    const metadata = nextMetadataTags ? patchMetadataTags(row.metadata, nextMetadataTags) : null;
+    const patch: (typeof contentUpdates)[number] = {
+      id: row.id,
+      lastModified: now,
+      ...(nextTags.changed ? { tags } : {}),
+      ...(metadata ? { metadata } : {}),
+    };
+    if (row.type === "post" || row.type === "memo") {
+      const clipping = row.type === "memo" ? (clippingTargets.get(row.id) ?? null) : null;
+      const record = toContentRecord({
+        ...row,
+        tags: nextTags.changed ? tags : row.tags,
+        metadata: metadata ?? row.metadata,
+      });
+      patch.contentHash = buildCanonicalDocument(record, {
+        clipping: clipping ? { targetUrl: clipping } : null,
+      }).contentHash;
+    }
+    contentUpdates.push(patch);
+  }
+
+  const tagMoves = metadataRows
+    .map((row) => ({ row, path: normalizeTagPath(row.id) }))
+    .filter(({ path }) => path === from || path.startsWith(`${from}/`))
+    .map(({ row, path }) => ({
+      oldId: row.id,
+      nextId: `${to}${path.slice(from.length)}`,
+      row,
+    }));
+
+  const groups = new Map<string, TagRenameGroupSummary>();
+  for (const move of tagMoves) {
+    const key = move.row.categoryKey;
+    if (!key) continue;
+    groups.set(key, { key, title: move.row.categoryTitle ?? key });
+  }
+
+  // Content assignments first, then the metadata identity. Any failure rolls
+  // back both, so readers never observe a half-renamed tag.
+  db.transaction((tx) => {
+    for (const update of contentUpdates) {
+      tx.update(posts)
+        .set({
+          ...(update.tags !== undefined ? { tags: update.tags } : {}),
+          ...(update.metadata !== undefined ? { metadata: update.metadata } : {}),
+          ...(update.contentHash !== undefined ? { contentHash: update.contentHash } : {}),
+          lastModified: update.lastModified,
+        })
+        .where(eq(posts.id, update.id))
+        .run();
+    }
+    for (const move of tagMoves) {
+      tx.insert(tagsTable)
+        .values({
+          id: move.nextId,
+          categoryKey: move.row.categoryKey,
+          categoryTitle: move.row.categoryTitle,
+          icon: move.row.icon,
+          description: move.row.description,
+          postCount: move.row.postCount,
+          memoCount: move.row.memoCount,
+          createdAt: move.row.createdAt,
+          updatedAt: Math.floor(now / 1000),
+        })
+        .run();
+      tx.delete(tagsTable).where(eq(tagsTable.id, move.oldId)).run();
+    }
+  });
+
+  // Same projection refresh as every content write: the SQLite triggers queue
+  // the search index, and the AI/query cache must not serve stale identities.
+  clearSearchCache();
+
+  return {
+    from,
+    to,
+    contentRows: contentUpdates.length,
+    tagRows: tagMoves.length,
+    groups: [...groups.values()].sort((left, right) => left.key.localeCompare(right.key)),
+    skippedCodeDefined: [],
+  };
+}

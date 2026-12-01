@@ -2,6 +2,8 @@ import type {
   AssistantConversation,
   AssistantGenerationJob,
   AssistantMessage,
+  AssistantToolApproval,
+  AssistantToolApprovalResult,
   FrontendAuthState,
 } from "@/lib/assistant-contracts";
 import type { AssistantGenerationJobView } from "@/lib/assistant-generation-failure";
@@ -188,5 +190,26 @@ export function restoreAssistantConversation(conversationId: string) {
   return request<{ restored: true; conversationId: string }>(
     `/chat/conversations/${encodeURIComponent(conversationId)}/restore`,
     { method: "POST" }
+  );
+}
+
+export type AssistantApprovalResolution = {
+  messageId: string;
+  approval: AssistantToolApproval;
+  result: AssistantToolApprovalResult | null;
+};
+
+export function confirmAssistantApproval(
+  conversationId: string,
+  approvalId: string,
+  decision: "confirm" | "cancel" = "confirm"
+) {
+  return request<AssistantApprovalResolution>(
+    `/chat/conversations/${encodeURIComponent(conversationId)}/approvals/${encodeURIComponent(approvalId)}/confirm`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision }),
+    }
   );
 }

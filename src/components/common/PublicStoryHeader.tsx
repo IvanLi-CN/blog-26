@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "react";
+import { CommandBoxTrigger } from "../search/CommandBox";
 import Icon from "../ui/Icon";
 import ThemeToggle from "./ThemeToggle";
 import "@/lib/public-header-scroll";
@@ -58,24 +59,8 @@ export function PublicStoryHeader({
           </nav>
 
           <div className="nature-header-tools order-2 ml-0 flex items-center gap-1 sm:ml-auto sm:gap-3 md:order-3">
-            <form action="/search" method="get" className="hidden items-center xl:flex">
-              <label className="nature-input-shell nature-header-search min-w-[18rem] 2xl:min-w-[20rem]">
-                <Icon
-                  name="tabler:search"
-                  className="h-5 w-5 text-[color:var(--nature-text-faint)]"
-                />
-                <input type="text" name="q" placeholder="搜索文章..." className="nature-input" />
-              </label>
-            </form>
-            {activeHref !== "/search" && (
-              <a
-                href="/search"
-                className="nature-icon-button inline-flex xl:hidden"
-                aria-label="搜索"
-              >
-                <Icon name="tabler:search" className="nature-header-tool-icon h-5 w-5" />
-              </a>
-            )}
+            <CommandBoxTrigger variant="header" className="hidden xl:flex" />
+            {activeHref !== "/search" && <CommandBoxTrigger variant="icon" className="xl:hidden" />}
             <ThemeToggle compactOnMobile iconClass="h-4 w-4" />
             <a
               className="nature-header-rss-button nature-icon-button inline-flex"

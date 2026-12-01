@@ -1326,17 +1326,15 @@ test.describe("Nature frontend public coverage", () => {
     await gotoWithTheme(page, "/", "light");
 
     const shellInstanceId = await page.locator("html").getAttribute("data-public-session-id");
-    const searchEntry = page.getByRole("link", { name: "搜索" });
+    const searchEntry = page.getByTestId("command-box-trigger-icon");
     await expect(searchEntry).toBeVisible();
     await searchEntry.click();
-    await expect(page).toHaveURL(/\/search\/$/);
-
-    const searchInput = page.getByRole("textbox").first();
+    const searchInput = page.getByTestId("command-box-input");
     await expect(searchInput).toBeVisible();
     await searchInput.fill("Vue");
     await searchInput.press("Enter");
 
-    await expect(page).toHaveURL(/\/search\/\?q=Vue/);
+    await expect(page).toHaveURL(/\/search\/?\?q=Vue(?:&mode=rag)?$/);
     await expect(page.getByRole("heading", { name: "搜索内容" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute(
       "data-public-session-id",

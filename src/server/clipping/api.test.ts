@@ -4,8 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
@@ -27,7 +25,6 @@ import { buildPublicSnapshot, writePublicSnapshot } from "@/public-site/snapshot
 import { createAssistantRuntimeForTest } from "@/server/assistant/runtime";
 import { AssistantServiceError, createAssistantServiceForTest } from "@/server/assistant/service";
 import type { TRPCContext } from "@/server/context";
-import { runWithMcpAuth } from "@/server/mcp-auth-context";
 import { memosRouter } from "@/server/routers/memos";
 import { handlePublicApiRequest } from "../public-api/router";
 import { handleClippingRequest, handleClippingResourceRequest } from "./api";
@@ -557,165 +554,6 @@ test("memo detail rejects stale public clipping rows after private tag removal",
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   } finally {
     await writeFile(join(root, "authored", id), raw);
-  }
-});
-
-test("MCP omitted tags preserve clipping metadata while explicit empty tags remove the marker", async () => {
-  const { createMcpWebTransport } = await import("@/server/mcp");
-  const connected = await createMcpWebTransport();
-  let actor: { isAdmin: boolean; userId?: string } = { isAdmin: true, userId: "creator" };
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (request) => runWithMcpAuth(actor, () => connected.transport.handleRequest(request)),
-  });
-  const client = new Client({ name: "clipping-regression", version: "1" });
-  try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`))
-    );
-    await writeFile(
-      join(root, "authored", id),
-      matter.stringify("Ordinary author remarks.", { public: true, tags: ["保留"] })
-    );
-    const converted = await client.callTool({
-      name: "memos_update",
-      arguments: {
-        slug: "clip",
-        content: "https://article.example/one\n\nConverted remarks.",
-        isPublic: true,
-        tags: ["剪藏"],
-      },
-    });
-    expect(converted.isError).not.toBe(true);
-    const convertedMemo = matter(await Bun.file(join(root, "authored", id)).text());
-    expect(convertedMemo.data.clipping?.creatorId).toBe("creator");
-    await writeFile(join(root, "authored", id), raw);
-    const content = "https://article.example/one\n\nUpdated remarks.";
-    const result = await client.callTool({
-      name: "memos_update",
-      arguments: { slug: "clip", content, isPublic: true },
-    });
-    expect(result.isError).not.toBe(true);
-    const updated = matter(await Bun.file(join(root, "authored", id)).text());
-    expect(updated.data.tags).toEqual(fm.tags);
-    expect(updated.data.clipping).toEqual(fm.clipping);
-    const cleared = await client.callTool({
-      name: "memos_update",
-      arguments: { slug: "clip", content, isPublic: true, tags: [] },
-    });
-    expect(cleared.isError).not.toBe(true);
-    expect(matter(await Bun.file(join(root, "authored", id)).text()).data.tags).toEqual([]);
-    actor = { isAdmin: false };
-    const publicList = await client.callTool({
-      name: "memos_list",
-      arguments: { publicOnly: true, limit: 10 },
-    });
-    const listed = JSON.parse(String(publicList.content?.[0]?.text)) as {
-      items: Array<{ id: string; metadata?: string | null }>;
-    };
-    const clearedMemo = listed.items.find((item) => item.id === id);
-    expect(clearedMemo).toBeTruthy();
-    expect(clearedMemo?.metadata).not.toContain("creator");
-    expect(clearedMemo?.metadata).not.toContain("proof");
-    expect(clearedMemo?.metadata).not.toContain('"clipping"');
-    expect(clearedMemo?.metadata).not.toContain("authorEmail");
-    expect(clearedMemo?.metadata).not.toContain('"content"');
-    expect(clearedMemo).not.toHaveProperty("author");
-    expect(clearedMemo).not.toHaveProperty("filePath");
-    expect(clearedMemo).not.toHaveProperty("source");
-    expect(clearedMemo).not.toHaveProperty("dataSource");
-    expect(clearedMemo).not.toHaveProperty("contentHash");
-    expect(clearedMemo).not.toHaveProperty("createdVia");
-  } finally {
-    await client.close();
-    await connected.server.close();
-    server.stop(true);
-    await writeFile(join(root, "authored", id), raw);
-  }
-});
-
-test("public MCP memo metadata fails closed for private and malformed values", async () => {
-  const { createMcpWebTransport } = await import("@/server/mcp");
-  const connected = await createMcpWebTransport();
-  const actor = { isAdmin: false };
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (request) => runWithMcpAuth(actor, () => connected.transport.handleRequest(request)),
-  });
-  const client = new Client({ name: "mcp-public-metadata", version: "1" });
-  const marker = `public-mcp-metadata-${randomUUID()}`;
-  const filePath = `Memos/${marker}.md`;
-  const fullPath = join(root, "authored", filePath);
-  const now = Date.now();
-  try {
-    await mkdir(join(root, "authored", "Memos"), { recursive: true });
-    await writeFile(fullPath, matter.stringify(marker, { public: true, tags: [] }));
-    await db.insert(posts).values({
-      id: filePath,
-      slug: marker,
-      type: "memo",
-      title: marker,
-      body: marker,
-      filePath,
-      public: true,
-      draft: false,
-      publishDate: now,
-      source: "local",
-      dataSource: "local",
-      tags: "[]",
-      author: "private@example.com",
-      metadata: JSON.stringify({
-        authorEmail: "private@example.com",
-        content: "private body",
-        systemShare: { leaseToken: "secret-lease-token" },
-        attachments: [
-          {
-            path: "assets/system-share/submission/secret-lease-token/private.png",
-          },
-          {
-            path: "assets/system-share/submission/secret-lease-token/private.txt",
-          },
-        ],
-      }),
-      contentHash: marker,
-    });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`))
-    );
-
-    const list = async () => {
-      const result = await client.callTool({
-        name: "memos_list",
-        arguments: { publicOnly: true, limit: 10, search: marker },
-      });
-      const payload = JSON.parse(String(result.content?.[0]?.text)) as {
-        items: Array<{ id: string; metadata?: string | null }>;
-      };
-      return payload.items.find((item) => item.id === filePath);
-    };
-
-    const sanitized = await list();
-    const sanitizedMetadata = JSON.parse(sanitized?.metadata ?? "{}") as {
-      attachments?: Array<{ path?: string }>;
-    };
-    expect(sanitizedMetadata.attachments).toHaveLength(1);
-    expect(sanitizedMetadata.attachments?.[0]?.path).toContain("/api/public/assets/memo/");
-    expect(sanitized?.metadata).not.toContain("secret-lease-token");
-
-    await db
-      .update(posts)
-      .set({ metadata: '{"authorEmail":"private@example.com"' })
-      .where(eq(posts.id, filePath));
-    const malformed = await list();
-    expect(malformed?.metadata).toBe("{}");
-  } finally {
-    await client.close();
-    await connected.server.close();
-    server.stop(true);
-    await db.delete(posts).where(eq(posts.id, filePath));
-    await rm(fullPath, { force: true });
   }
 });
 

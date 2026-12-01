@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { SearchResult, SemanticSearchInput } from "@/lib/ai/search";
 import { buildSearchSnippet } from "@/lib/ai/search-snippet";
 import { db } from "@/lib/db";
@@ -172,6 +172,8 @@ function buildPostFilters(input: SemanticSearchInput): SQL[] {
   } else {
     conditions.push(inArray(posts.type, ["post", "memo"]));
   }
+  // Archived content keeps its row but never appears in default search.
+  conditions.push(isNull(posts.archivedAt));
   if (input.publishedOnly !== false) {
     conditions.push(eq(posts.draft, false), eq(posts.public, true));
   }
@@ -183,6 +185,7 @@ function buildRawPostFilters(input: SemanticSearchInput) {
   if (input.type && input.type !== "all") {
     conditions.push(sql`p.type = ${input.type}`);
   }
+  conditions.push(sql`p.archived_at IS NULL`);
   if (input.publishedOnly !== false) {
     conditions.push(sql`p.draft = 0`, sql`p.public = 1`);
   }

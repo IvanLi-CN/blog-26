@@ -3835,6 +3835,7 @@ function createPat(
       id,
       userId: "demo-user",
       label,
+      scopes: ["content.read"],
       createdAt,
       updatedAt: createdAt,
       revokedAt,
@@ -3856,6 +3857,12 @@ function createPatFromBody(body: Record<string, unknown>) {
     Date.now(),
     null
   );
+  if (Array.isArray(body.scopes)) {
+    row.token.scopes = body.scopes.filter(
+      (scope): scope is PersonalAccessTokenListRow["token"]["scopes"][number] =>
+        typeof scope === "string"
+    );
+  }
   pats = [row, ...pats];
   return { token: "blog_demo_pat_once_visible_token", record: row.token };
 }

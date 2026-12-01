@@ -4,11 +4,15 @@ import type {
   AssistantConversationKind,
   AssistantJobExecution,
   AssistantMessageStorage,
+  AssistantToolApproval,
 } from "@/lib/assistant-contracts";
 import { isAssistantFailureCode } from "@/lib/assistant-generation-failure";
 import { type AssistantDatabase, createAssistantStorage } from "@/lib/assistant-storage";
 import { initializeDB } from "@/lib/db";
 import { AgentAnswerError } from "@/server/clipping/agent-runtime";
+import { principalFromFrontendUser } from "@/server/tools/capabilities";
+import { getTool } from "@/server/tools/registry";
+import type { ToolApprovalChallenge, ToolPrincipal } from "@/server/tools/types";
 import { generatePiAnswer } from "./pi-answer";
 
 const DEFAULT_LEASE_MS = 45_000;
@@ -25,8 +29,10 @@ export type AssistantAnswerResult = {
 export type AssistantAnswerGenerator = (input: {
   execution: AssistantJobExecution;
   isAdmin: boolean;
+  principal?: ToolPrincipal | null;
   signal: AbortSignal;
   onDelta: (content: string) => Promise<boolean>;
+  onApprovalRequired?: (challenge: ToolApprovalChallenge, toolName: string) => void | Promise<void>;
 }) => Promise<AssistantAnswerResult>;
 
 export type AssistantAnswerContext = {
@@ -281,11 +287,31 @@ export class AssistantRuntime {
       Math.max(1000, Math.floor(this.leaseMs / 2))
     );
     let content = execution.assistantMessage.content;
+    const approvals: AssistantToolApproval[] = [];
     try {
+      const identity = await this.storage.getFrontendToolIdentity(
+        execution.conversation.frontendUserId
+      );
       const result = await this.generate({
         execution,
-        isAdmin: await this.storage.getFrontendUserIsAdmin(execution.conversation.frontendUserId),
+        isAdmin:
+          identity?.isAdmin ??
+          (await this.storage.getFrontendUserIsAdmin(execution.conversation.frontendUserId)),
+        principal: identity ? principalFromFrontendUser(identity) : null,
         signal: controller.signal,
+        onApprovalRequired: (challenge, toolName) => {
+          if (approvals.some((approval) => approval.id === challenge.id)) return;
+          const expiresAt = Date.parse(challenge.expiresAt);
+          approvals.push({
+            id: challenge.id,
+            tool: toolName,
+            title: getTool(toolName)?.title ?? toolName,
+            summary: challenge.summary,
+            preview: challenge.preview,
+            status: "pending",
+            expiresAt: Number.isFinite(expiresAt) ? expiresAt : this.now() + 5 * 60_000,
+          });
+        },
         onDelta: async (nextContent) => {
           content = nextContent;
           return this.storage.appendGenerationDelta(
@@ -301,6 +327,7 @@ export class AssistantRuntime {
         status: "completed",
         content,
         citations: result.citations,
+        ...(approvals.length ? { approvals } : {}),
         now: this.now(),
       });
     } catch (error) {
@@ -311,6 +338,7 @@ export class AssistantRuntime {
           status: cancelled ? "cancelled" : "failed",
           content,
           errorCode: cancelled ? "cancelled" : errorCode(error),
+          ...(approvals.length ? { approvals } : {}),
           now: this.now(),
         });
       } catch {

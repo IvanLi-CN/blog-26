@@ -1122,6 +1122,165 @@
   text-underline-offset: 0.15em;
 }
 
+.knowledge-assistant-approvals {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.knowledge-assistant-approval {
+  display: grid;
+  gap: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--nature-accent-strong) 38%, var(--nature-line));
+  border-radius: 0.9rem;
+  padding: 0.8rem 0.85rem;
+  background: color-mix(in srgb, var(--nature-accent) 9%, var(--nature-surface-inset));
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.knowledge-assistant-approval.is-confirmed {
+  border-color: color-mix(in srgb, var(--nature-success) 48%, var(--nature-line));
+  background: color-mix(in srgb, var(--nature-success) 10%, var(--nature-surface-inset));
+}
+
+.knowledge-assistant-approval.is-failed {
+  border-color: color-mix(in srgb, var(--nature-danger) 45%, var(--nature-line));
+  background: color-mix(in srgb, var(--nature-danger) 9%, var(--nature-surface-inset));
+}
+
+.knowledge-assistant-approval-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.knowledge-assistant-approval-mark {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nature-accent-strong) 18%, transparent);
+  color: var(--nature-accent-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.knowledge-assistant-approval.is-confirmed .knowledge-assistant-approval-mark {
+  background: color-mix(in srgb, var(--nature-success) 20%, transparent);
+  color: var(--nature-success);
+}
+
+.knowledge-assistant-approval.is-failed .knowledge-assistant-approval-mark {
+  background: color-mix(in srgb, var(--nature-danger) 18%, transparent);
+  color: var(--nature-danger);
+}
+
+.knowledge-assistant-approval-title {
+  min-inline-size: 0;
+}
+
+.knowledge-assistant-approval-kicker {
+  margin: 0;
+  color: var(--nature-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-assistant-approval-summary {
+  margin: 0.15rem 0 0;
+  color: var(--nature-text-soft);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-assistant-approval-preview {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  border: 1px solid var(--nature-line);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in srgb, var(--nature-surface-strong) 65%, transparent);
+  font-size: 0.75rem;
+}
+
+.knowledge-assistant-approval-preview div {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.knowledge-assistant-approval-preview dt {
+  color: var(--nature-text-faint);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-assistant-approval-preview dd {
+  margin: 0;
+  color: var(--nature-text-soft);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.knowledge-assistant-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.knowledge-assistant-approval-actions button {
+  min-block-size: 44px;
+  border-radius: 999px;
+  padding: 0.45rem 1rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.knowledge-assistant-approval-confirm {
+  border: 1px solid color-mix(in srgb, var(--nature-accent-strong) 55%, transparent);
+  background: var(--nature-accent-strong);
+  color: var(--nature-surface-strong);
+}
+
+.knowledge-assistant-approval-confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nature-accent-strong) 85%, black);
+}
+
+.knowledge-assistant-approval-cancel {
+  border: 1px solid var(--nature-line-strong);
+  background: transparent;
+  color: var(--nature-text-soft);
+}
+
+.knowledge-assistant-approval-cancel:hover:not(:disabled) {
+  color: var(--nature-text);
+}
+
+.knowledge-assistant-approval-actions button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.knowledge-assistant-approval-actions button:focus-visible {
+  outline: 2px solid var(--nature-accent-strong);
+  outline-offset: 2px;
+}
+
+.knowledge-assistant-approval-status {
+  margin: 0;
+  color: var(--nature-text-soft);
+}
+
+.knowledge-assistant-approval.is-confirmed .knowledge-assistant-approval-status {
+  color: var(--nature-success);
+}
+
+.knowledge-assistant-approval.is-failed .knowledge-assistant-approval-status {
+  color: var(--nature-danger);
+}
+
 .knowledge-assistant-compose {
   position: relative;
   flex-shrink: 0;

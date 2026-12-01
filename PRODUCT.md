@@ -10,7 +10,7 @@ web
 
 Ivan's Blog 的产品方向是一个由个人掌握、供人类与 AI Agent 共同使用和持续积累的个人知识库。它承载记录、资料、思考、项目经验与实践规则，让这些知识能在阅读、写作和实际任务中被找到、理解和复用。
 
-本文是项目愿景、定位、目标和产品边界的统一入口。愿景与目标描述产品要达成的状态；当前已有基础单独列出，具体能力的需求与验收由对应专题 Spec 定义。
+本文是项目愿景、定位、目标和产品边界的统一入口。愿景与目标描述产品要达成的状态；产品需求全集见 [PRD](docs/PRD.md)；当前已有基础单独列出，具体能力的需求与验收由对应专题 Spec 定义。
 
 ## Vision
 
@@ -130,6 +130,7 @@ Ivan's Blog 的产品方向是一个由个人掌握、供人类与 AI Agent 共�
 ## Evidence on Hand
 
 - [README](README.md)：当前工程组成、本地内容工作流与运行方式。
+- [PRD](docs/PRD.md)：产品需求全集，覆盖已有能力与统一工具层、命令框的规划。
 - [Remote MCP Spec](docs/specs/remote-mcp/SPEC.md)：Agent 工具入口、鉴权和内容操作边界。
 - [Search Spec](docs/specs/search-full-text-fallback/SPEC.md)：全文与语义检索、可见性和降级行为。
 - [Memo Clipping Spec](docs/specs/memo-clipping/SPEC.md)：资料剪藏、内容加工与讨论链路。

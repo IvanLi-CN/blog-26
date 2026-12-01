@@ -15,6 +15,7 @@ import type {
   FrontendPrincipal,
 } from "./assistant-contracts";
 import { presentAssistantGenerationJob } from "./assistant-generation-failure";
+import { WEB_DEMO_COMMAND_TOOLS } from "./command/web-demo-command-tools";
 import {
   createConsoleWebDemoStore,
   getConsoleWebDemoClippingArticle,
@@ -252,6 +253,24 @@ function demoFrontendAuth(environment: WebDemoEnvironment): FrontendAuthState {
     loggedOut: false,
     canStartAdmin: environment.persona === "admin",
   };
+}
+
+const READER_COMMAND_CAPABILITIES: Record<string, true> = {
+  "content.read": true,
+  "comment.create": true,
+  "ai.invoke": true,
+};
+
+function demoCommandToolDescriptors(isAdmin: boolean) {
+  const tools = isAdmin
+    ? WEB_DEMO_COMMAND_TOOLS
+    : WEB_DEMO_COMMAND_TOOLS.filter((tool) =>
+        tool.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])
+      );
+  return tools.map((tool) => ({
+    ...tool,
+    capabilities: [...tool.capabilities],
+  }));
 }
 
 function demoAssistantQuota(environment: WebDemoEnvironment, scene: WebDemoScene) {
@@ -1945,6 +1964,142 @@ async function getDemoPublicResponse(
 
   if (url.pathname === "/api/public/frontend-auth/me" && method === "GET") {
     return jsonResponse(demoFrontendAuth(environment));
+  }
+
+  const toolsTrpcMatch = url.pathname.match(/^\/api\/trpc\/tools\.(list|execute)$/u);
+  if (toolsTrpcMatch) {
+    const headers = { "cache-control": "private, no-store" };
+    const principal = demoFrontendPrincipal(environment);
+    if (!principal) {
+      return jsonResponse(
+        [
+          {
+            error: {
+              message: "Frontend session required",
+              code: "FORBIDDEN",
+              data: { code: "FORBIDDEN", httpStatus: 403 },
+            },
+          },
+        ],
+        403,
+        headers
+      );
+    }
+    if (toolsTrpcMatch[1] === "list" && method === "GET") {
+      return jsonResponse(
+        [{ result: { data: demoCommandToolDescriptors(principal.isAdmin) } }],
+        200,
+        headers
+      );
+    }
+    if (toolsTrpcMatch[1] === "execute" && method === "POST") {
+      const request = readDemoRequestBody(init)["0"];
+      const call =
+        request && typeof request === "object" ? (request as Record<string, unknown>) : {};
+      const name = String(call.name ?? "");
+      const input =
+        call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
+      if (!principal.isAdmin) {
+        const tool = WEB_DEMO_COMMAND_TOOLS.find((item) => item.name === name);
+        if (
+          !tool ||
+          !tool.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])
+        ) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: { code: "FORBIDDEN", message: "Administrator confirmation required" },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+      }
+      if (name === "memo.create") {
+        const body = String(input.body ?? "");
+        return jsonResponse(
+          [
+            {
+              result: {
+                data: {
+                  status: "ok",
+                  data: {
+                    id: "memo-web-demo-0001",
+                    slug: "memo-web-demo-0001",
+                    title: body.slice(0, 60),
+                  },
+                },
+              },
+            },
+          ],
+          200,
+          headers
+        );
+      }
+      if (/^(?:post|memo)\.(?:publish|archive)$/u.test(name)) {
+        if (typeof call.approvalId !== "string") {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "approval_required",
+                    approval: {
+                      id: "demo-approval",
+                      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+                      summary: `${name} 需要确认`,
+                      preview: {
+                        tool: name,
+                        target: input.slug ?? null,
+                        before: "draft",
+                        after: name.endsWith("publish") ? "public" : "archived",
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+        return jsonResponse(
+          [{ result: { data: { status: "ok", data: { slug: input.slug ?? null } } } }],
+          200,
+          headers
+        );
+      }
+      if (WEB_DEMO_COMMAND_TOOLS.some((tool) => tool.name === name)) {
+        return jsonResponse(
+          [
+            {
+              result: {
+                data: { status: "ok", data: { demo: true, tool: name, input } },
+              },
+            },
+          ],
+          200,
+          headers
+        );
+      }
+      return jsonResponse(
+        [
+          {
+            result: {
+              data: { status: "error", error: { code: "NOT_FOUND", message: "Unknown tool" } },
+            },
+          },
+        ],
+        200,
+        headers
+      );
+    }
   }
 
   if (url.pathname === "/api/public/frontend-auth/bootstrap" && method === "POST") {

@@ -1,4 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Code2,
@@ -787,20 +788,21 @@ export function EditorPage() {
     });
   }, [activeEditorContext, availableSources]);
 
-  const createEmptyDraft = useCallback(() => {
+  const createEmptyDraft = useCallback((initialTitle = "") => {
     const seed = Date.now();
     const slug = "";
     const tabId = `draft:${seed}`;
+    const title = initialTitle.trim();
     const tab: EditorTab = {
       id: tabId,
-      label: "未命名文章",
+      label: title || "未命名文章",
       kind: "database",
       mode: "wysiwyg",
       dirty: true,
       database: {
         postId: tabId,
         slug,
-        title: "",
+        title,
         excerpt: "",
         content: "",
         draft: true,
@@ -814,6 +816,18 @@ export function EditorPage() {
     setTabs((current) => insertEditorTabAtStart(current, tab));
     setActiveTabId(tabId);
   }, []);
+
+  const queryTitle = useSearch({
+    strict: false,
+    select: (search) => (search as { title?: unknown }).title,
+  });
+  const appliedQueryTitleRef = useRef(false);
+  useEffect(() => {
+    if (appliedQueryTitleRef.current) return;
+    appliedQueryTitleRef.current = true;
+    if (typeof queryTitle !== "string" || !queryTitle.trim()) return;
+    createEmptyDraft(queryTitle);
+  }, [createEmptyDraft, queryTitle]);
 
   const updateActiveTab = useCallback(
     (updater: (tab: EditorTab) => EditorTab) => {
@@ -1711,7 +1725,11 @@ export function EditorPage() {
               </a>
             </Button>
             {activeEditorSurface === "article" ? (
-              <Button variant="outline" onClick={createEmptyDraft} data-testid="editor-create-post">
+              <Button
+                variant="outline"
+                onClick={() => createEmptyDraft()}
+                data-testid="editor-create-post"
+              >
                 <FilePlus2 className="size-4" />
                 {editorHeaderCopy.newLabel}
               </Button>
@@ -1784,7 +1802,7 @@ export function EditorPage() {
                   description={editorHeaderCopy.emptyDescription}
                   action={
                     editorHeaderCopy.emptyActionLabel ? (
-                      <Button onClick={createEmptyDraft}>
+                      <Button onClick={() => createEmptyDraft()}>
                         <FilePlus2 className="size-4" />
                         {editorHeaderCopy.emptyActionLabel}
                       </Button>

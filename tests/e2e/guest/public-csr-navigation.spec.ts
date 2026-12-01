@@ -322,10 +322,11 @@ test("search query survives client navigation and a direct prerendered entry", a
     () =>
       !document.querySelector('astro-island[component-url*="PublicRouter"]')?.hasAttribute("ssr")
   );
-  const form = page.locator("header form");
-  await form.locator("input").fill("fixture");
-  await form.locator("input").press("Enter");
-  await expect(page).toHaveURL(/\/search\/?\?q=fixture$/);
+  await page.getByTestId("command-box-trigger-header").click();
+  const searchInput = page.getByTestId("command-box-input");
+  await searchInput.fill("fixture");
+  await searchInput.press("Enter");
+  await expect(page).toHaveURL(/\/search\/?\?q=fixture(?:&mode=rag)?$/);
   await expect(page.getByRole("textbox", { name: "搜索关键词", exact: true })).toHaveValue(
     "fixture"
   );
