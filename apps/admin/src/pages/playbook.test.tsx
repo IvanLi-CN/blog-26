@@ -296,9 +296,9 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
 }
 
 describe("PlaybookTree", () => {
-  test("groups objects and exposes batch selection", () => {
+  test("renders the shared file browser and expands object groups", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { getAllByText, getByLabelText, getByRole } = render(
+    const { getAllByText, getByText } = render(
       <QueryClientProvider client={client}>
         <PlaybookTree
           objects={[
@@ -312,21 +312,17 @@ describe("PlaybookTree", () => {
             }),
           ]}
           selectedKey="topic:delivery"
-          checkedKeys={["topic:delivery"]}
           onSelect={() => undefined}
-          onToggleCheck={() => undefined}
-          onCreate={() => undefined}
           onRefresh={() => undefined}
         />
       </QueryClientProvider>
     );
 
+    expect(getByText("文件浏览器")).toBeTruthy();
     expect(getAllByText("主题").length).toBeGreaterThan(0);
     expect(getAllByText("规则").length).toBeGreaterThan(0);
+    fireEvent.click(getByText("主题"));
     expect(getAllByText("delivery").length).toBeGreaterThan(0);
-    expect(getAllByText("private-policy").length).toBeGreaterThan(0);
-    fireEvent.click(getByRole("button", { name: "切换批量选择模式" }));
-    expect((getByLabelText("选择 policy:private-policy") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

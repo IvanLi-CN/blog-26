@@ -492,6 +492,8 @@ function DirectoryPickerTree({
   onSelect,
   onDirectoryExpand,
 }: {
+  title?: string;
+  description?: string;
   selectedSource: "local";
   rootItems: FileItem[];
   directoryItemsByPath: Record<string, FileItem[]>;
@@ -877,6 +879,8 @@ function SidebarSelectionFloatingFooter({
 }
 
 export function EditorFileBrowser({
+  title = "文件浏览器",
+  description = "浏览内容源，打开要编辑的文件。",
   selectedSource,
   browserPath,
   onNavigateUp,
@@ -907,6 +911,8 @@ export function EditorFileBrowser({
   onCopyEntries,
   onDeleteEntries,
 }: {
+  title?: string;
+  description?: string;
   selectedSource: "local";
   browserPath: string;
   onNavigateUp: () => void;
@@ -2225,8 +2231,8 @@ export function EditorFileBrowser({
         >
           <div className="flex shrink-0 items-center justify-between border-b border-border/54 py-3">
             <div>
-              <div className="font-medium">文件浏览器</div>
-              <div className="text-xs text-muted-foreground">浏览内容源，打开要编辑的文件。</div>
+              <div className="font-medium">{title}</div>
+              <div className="text-xs text-muted-foreground">{description}</div>
             </div>
           </div>
 
