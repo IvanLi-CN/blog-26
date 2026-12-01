@@ -119,10 +119,30 @@ export interface PlaybookSourceSnapshotCache {
   findLatest(input: { repository: string; ref: string }): PlaybookSourceSnapshot | undefined;
 }
 
-export interface PlaybookSourceSnapshotReaderOptions {
+export type PlaybookSourceProgress =
+  | { phase: "revision" }
+  | { phase: "tree" }
+  | { phase: "files"; done: number; total: number }
+  | { phase: "parse"; done: number; total: number };
+
+export interface PlaybookSourceControl {
+  /** Aborts the read. An aborted read rejects instead of returning a failure result. */
+  signal?: AbortSignal;
+  /** Reports read stages; concurrent readers of the same commit all observe the progress. */
+  onProgress?: (progress: PlaybookSourceProgress) => void;
+}
+
+export interface PlaybookSourceSnapshotReaderOptions extends PlaybookSourceControl {
   transport: PlaybookSourceSnapshotTransport;
   cache?: PlaybookSourceSnapshotCache;
   clock?: PlaybookSourceSnapshotClock;
+}
+
+/** True for AbortSignal cancellation surfaces (DOMException or reason object). */
+export function isPlaybookSourceAbort(error: unknown): boolean {
+  return (
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
+  );
 }
 
 export type PlaybookSourceSnapshotConfig = PlaybookGitHubSourceConfig;
@@ -511,9 +531,16 @@ export async function loadPlaybookSourceSnapshot(
     return { status: "unconfigured", repository, ref, checkedAt: checkedAt() };
 
   try {
-    const snapshot = await readSourceSnapshot({ transport, cache, repository, ref });
+    const snapshot = await readSourceSnapshot({
+      transport,
+      cache,
+      repository,
+      ref,
+      control: options,
+    });
     return { status: "ready", snapshot, checkedAt: checkedAt() };
   } catch (error) {
+    if (options.signal?.aborted || isPlaybookSourceAbort(error)) throw error;
     const message =
       error instanceof Error ? error.message : "Playbook source snapshot could not be read";
     const status = error instanceof PlaybookSourceSnapshotInvalidError ? "invalid" : "failed";
@@ -526,13 +553,22 @@ async function readSourceSnapshot(input: {
   cache: PlaybookSourceSnapshotCache;
   repository: string;
   ref: string;
+  control?: PlaybookSourceControl;
 }): Promise<PlaybookSourceSnapshot> {
-  const { transport, cache, repository, ref } = input;
+  const { transport, cache, repository, ref, control } = input;
+  const signal = control?.signal;
+  try {
+    control?.onProgress?.({ phase: "revision" });
+  } catch {
+    // A progress sink must never fail the source read.
+  }
+  signal?.throwIfAborted();
 
   let revision: { commit: string; tree: string };
   try {
-    revision = await transport.resolveRevision({ repository, ref });
+    revision = await transport.resolveRevision({ repository, ref, signal });
   } catch (error) {
+    if (signal?.aborted || isPlaybookSourceAbort(error)) throw error;
     if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
     throw new PlaybookSourceSnapshotReadError("GitHub ref resolution failed", { cause: error });
   }
@@ -545,10 +581,152 @@ async function readSourceSnapshot(input: {
       ? cached
       : { ...cached, sourceRevision: { ...cached.sourceRevision, ref } };
 
+  const snapshot = await shareSnapshotLoad({
+    cache,
+    key: `${repository}\u0000${revision.commit}`,
+    control,
+    run: (flightSignal, report) =>
+      readCommitSnapshot({
+        transport,
+        cache,
+        repository,
+        ref,
+        revision,
+        signal: flightSignal,
+        report,
+      }),
+  });
+  return snapshot.sourceRevision.ref === ref
+    ? snapshot
+    : { ...snapshot, sourceRevision: { ...snapshot.sourceRevision, ref } };
+}
+
+interface SnapshotFlightSubscriber {
+  onProgress?: (progress: PlaybookSourceProgress) => void;
+}
+
+interface SnapshotFlight {
+  controller: AbortController;
+  subscribers: Set<SnapshotFlightSubscriber>;
+  promise: Promise<PlaybookSourceSnapshot>;
+  settled: boolean;
+}
+
+const flightsByCache = new WeakMap<PlaybookSourceSnapshotCache, Map<string, SnapshotFlight>>();
+
+/**
+ * One canonical read per commit, shared by concurrent callers. Every subscriber observes the same
+ * progress; the read stops only after the last subscriber detaches.
+ */
+function shareSnapshotLoad(input: {
+  cache: PlaybookSourceSnapshotCache;
+  key: string;
+  control?: PlaybookSourceControl;
+  run: (
+    signal: AbortSignal,
+    report: (progress: PlaybookSourceProgress) => void
+  ) => Promise<PlaybookSourceSnapshot>;
+}): Promise<PlaybookSourceSnapshot> {
+  let flights = flightsByCache.get(input.cache);
+  if (!flights) {
+    flights = new Map<string, SnapshotFlight>();
+    flightsByCache.set(input.cache, flights);
+  }
+  const signal = input.control?.signal;
+  if (signal?.aborted)
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException("Playbook source load cancelled", "AbortError")
+    );
+  const existing = flights.get(input.key);
+  if (existing && !existing.controller.signal.aborted)
+    return subscribeToFlight(existing, input.control);
+
+  const controller = new AbortController();
+  const created: SnapshotFlight = {
+    controller,
+    subscribers: new Set(),
+    promise: Promise.resolve(),
+    settled: false,
+  }; // replaced immediately below; the placeholder keeps the object graph acyclic
+  const report = (progress: PlaybookSourceProgress) => {
+    for (const subscriber of [...created.subscribers]) {
+      try {
+        subscriber.onProgress?.(progress);
+      } catch {
+        // A progress sink must never fail the shared read.
+      }
+    }
+  };
+  created.promise = Promise.resolve()
+    .then(() => input.run(controller.signal, report))
+    .finally(() => {
+      created.settled = true;
+      if (flights.get(input.key) === created) flights.delete(input.key);
+    });
+  created.promise.catch(() => undefined);
+  flights.set(input.key, created);
+  return subscribeToFlight(created, input.control);
+}
+
+function subscribeToFlight(
+  flight: SnapshotFlight,
+  control: PlaybookSourceControl | undefined
+): Promise<PlaybookSourceSnapshot> {
+  const subscriber: SnapshotFlightSubscriber = { onProgress: control?.onProgress };
+  flight.subscribers.add(subscriber);
+  const detach = () => {
+    flight.subscribers.delete(subscriber);
+    if (flight.subscribers.size === 0 && !flight.settled)
+      flight.controller.abort(new DOMException("Playbook source load cancelled", "AbortError"));
+  };
+  const signal = control?.signal;
+  if (!signal) return flight.promise;
+  const { promise, resolve, reject } = Promise.withResolvers<PlaybookSourceSnapshot>();
+  const onAbort = () => {
+    signal.removeEventListener("abort", onAbort);
+    detach();
+    reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException("Playbook source load cancelled", "AbortError")
+    );
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  flight.promise.then(
+    (snapshot) => {
+      signal.removeEventListener("abort", onAbort);
+      detach();
+      resolve(snapshot);
+    },
+    (error: unknown) => {
+      signal.removeEventListener("abort", onAbort);
+      detach();
+      reject(error);
+    }
+  );
+  return promise;
+}
+
+async function readCommitSnapshot(input: {
+  transport: PlaybookSourceSnapshotTransport;
+  cache: PlaybookSourceSnapshotCache;
+  repository: string;
+  ref: string;
+  revision: { commit: string; tree: string };
+  signal: AbortSignal;
+  report: (progress: PlaybookSourceProgress) => void;
+}): Promise<PlaybookSourceSnapshot> {
+  const { transport, cache, repository, ref, revision, signal, report } = input;
+  report({ phase: "tree" });
+  signal.throwIfAborted();
+
   let tree: { truncated: boolean; entries: PlaybookSourceTreeEntry[] };
   try {
-    tree = await transport.readTree({ repository, tree: revision.tree });
+    tree = await transport.readTree({ repository, tree: revision.tree, signal });
   } catch (error) {
+    if (signal.aborted || isPlaybookSourceAbort(error)) throw error;
     if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
     throw new PlaybookSourceSnapshotReadError("GitHub tree read failed", { cause: error });
   }
@@ -591,8 +769,9 @@ async function readSourceSnapshot(input: {
       };
     let bytes: Uint8Array;
     try {
-      bytes = await transport.readBlob({ repository, blobSha });
+      bytes = await transport.readBlob({ repository, blobSha, signal });
     } catch (error) {
+      if (signal.aborted || isPlaybookSourceAbort(error)) throw error;
       if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
       throw new PlaybookSourceSnapshotReadError(`GitHub blob read failed: ${entry.path}`, {
         cause: error,
@@ -618,8 +797,6 @@ async function readSourceSnapshot(input: {
       sha: blobShaFor(entry.path),
     })),
   ].sort((left, right) => compareText(left.path, right.path));
-  for (const entry of canonicalEntries) fileByPath.set(entry.path, await readFile(entry));
-
   const topicArtifacts = new Map<string, ArtifactEntry>();
   const projectArtifacts = new Map<string, ArtifactEntry>();
   for (const artifact of slots.artifacts) {
@@ -628,8 +805,36 @@ async function readSourceSnapshot(input: {
       invalid(`Playbook source generated artifact is duplicated: ${artifact.path}`);
     target.set(artifact.slug, artifact);
   }
+  const artifactEntries = slots.artifacts.filter((artifact) =>
+    artifact.kind === "topic-report"
+      ? groups.topics.has(artifact.slug)
+      : groups.projects.has(artifact.slug)
+  );
+  const fileTotal = canonicalEntries.length + artifactEntries.length;
+  let filesDone = 0;
+  const reportFiles = () => report({ phase: "files", done: filesDone, total: fileTotal });
+  reportFiles();
+  for (const entry of canonicalEntries) {
+    signal.throwIfAborted();
+    fileByPath.set(entry.path, await readFile(entry));
+    filesDone += 1;
+    reportFiles();
+  }
+  const artifactFileByPath = new Map<string, PlaybookSourceFile>();
+  for (const artifact of artifactEntries) {
+    signal.throwIfAborted();
+    artifactFileByPath.set(
+      artifact.path,
+      await readFile({ path: artifact.path, sha: blobShaFor(artifact.path) })
+    );
+    filesDone += 1;
+    reportFiles();
+  }
 
   const topics: PlaybookSourceTopic[] = [];
+  const parseTotal = groups.topics.size + groups.projects.size + groups.policies.size;
+  let parseDone = 0;
+  const reportParse = () => report({ phase: "parse", done: parseDone, total: parseTotal });
   for (const slug of [...groups.topics.keys()].sort(compareText)) {
     const group = groups.topics.get(slug);
     if (!group?.document) invalid(`Playbook topic is incomplete: ${slug}`);
@@ -645,9 +850,13 @@ async function readSourceSnapshot(input: {
       });
     const files = [document, ...resources.map((resource) => resource.file)];
     const topicArtifact = topicArtifacts.get(slug);
-    const generatedArtifacts = topicArtifact
-      ? [await readGeneratedArtifact(topicArtifact, blobShaFor(topicArtifact.path), readFile)]
-      : [];
+    const topicArtifactFile = topicArtifact
+      ? artifactFileByPath.get(topicArtifact.path)
+      : undefined;
+    const generatedArtifacts =
+      topicArtifact && topicArtifactFile
+        ? [readGeneratedArtifact(topicArtifact, topicArtifactFile)]
+        : [];
     topics.push({
       kind: "topic",
       slug,
@@ -660,6 +869,8 @@ async function readSourceSnapshot(input: {
       generatedArtifacts,
       visibility: readVisibility(parsed.frontmatter.catalog_visibility),
     });
+    parseDone += 1;
+    reportParse();
   }
 
   const projects: PlaybookSourceProject[] = [];
@@ -675,9 +886,13 @@ async function readSourceSnapshot(input: {
     const recordMetadata = readRecord(recordFile);
     const files = [document, recordFile];
     const projectArtifact = projectArtifacts.get(slug);
-    const generatedArtifacts = projectArtifact
-      ? [await readGeneratedArtifact(projectArtifact, blobShaFor(projectArtifact.path), readFile)]
-      : [];
+    const projectArtifactFile = projectArtifact
+      ? artifactFileByPath.get(projectArtifact.path)
+      : undefined;
+    const generatedArtifacts =
+      projectArtifact && projectArtifactFile
+        ? [readGeneratedArtifact(projectArtifact, projectArtifactFile)]
+        : [];
     projects.push({
       kind: "project",
       slug,
@@ -697,6 +912,8 @@ async function readSourceSnapshot(input: {
         readVisibility(recordMetadata.source_visibility) ??
         readVisibility(parsed.frontmatter.source_visibility),
     });
+    parseDone += 1;
+    reportParse();
   }
 
   const policies: PlaybookSourcePolicy[] = [];
@@ -726,6 +943,8 @@ async function readSourceSnapshot(input: {
       generatedArtifacts: [],
       visibility: readVisibility(parsed.frontmatter.visibility),
     });
+    parseDone += 1;
+    reportParse();
   }
 
   const files = [...fileByPath.values()].sort((left, right) => compareText(left.path, right.path));
@@ -754,15 +973,10 @@ async function readSourceSnapshot(input: {
   return snapshot;
 }
 
-async function readGeneratedArtifact(
+function readGeneratedArtifact(
   artifact: ArtifactEntry,
-  blobSha: string,
-  readFile: (entry: { path: string; sha?: string }) => Promise<PlaybookSourceFile>
-): Promise<PlaybookSourceGeneratedArtifact> {
-  const file = await readFile({
-    path: artifact.path,
-    sha: blobSha,
-  });
+  file: PlaybookSourceFile
+): PlaybookSourceGeneratedArtifact {
   return {
     kind: artifact.kind,
     path: artifact.path,

@@ -1,4 +1,5 @@
 import { isPlaybookObjectKind, type PlaybookObjectKind } from "@/lib/playbook/authoring";
+import { isPlaybookSourceAbort, type PlaybookSourceControl } from "@/lib/playbook/source-snapshot";
 import {
   getPlaybookActionService,
   type PlaybookActionError,
@@ -10,6 +11,13 @@ import {
 } from "@/server/services/playbook-actions";
 
 const OBJECT_PATH = /^\/playbook\/objects\/([^/]+)\/([^/]+)(?:\/(move|resources|preview))?$/u;
+const EVENT_STREAM_ACCEPT = /text\/event-stream/iu;
+const HEARTBEAT_MS = 2_000;
+
+interface PlaybookRouteResult {
+  status: number;
+  body: unknown;
+}
 
 function json(data: unknown, status = 200, resHeaders?: Headers) {
   const headers = new Headers(resHeaders);
@@ -33,13 +41,13 @@ function errorStatus(error: PlaybookActionError): number {
   }
 }
 
-function errorResponse(error: PlaybookActionError, resHeaders?: Headers) {
-  return json({ error }, errorStatus(error), resHeaders);
+function errorOf(error: PlaybookActionError): PlaybookRouteResult {
+  return { status: errorStatus(error), body: { error } };
 }
 
-function resultResponse<T>(result: PlaybookActionResult<T>, resHeaders?: Headers) {
-  if (!result.ok) return errorResponse(result.error, resHeaders);
-  return json(result.value, 200, resHeaders);
+function resultOf<T>(result: PlaybookActionResult<T>): PlaybookRouteResult {
+  if (!result.ok) return errorOf(result.error);
+  return { status: 200, body: result.value };
 }
 
 function parseKind(value: string | undefined): PlaybookObjectKind | null {
@@ -57,11 +65,12 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown> |
   }
 }
 
-function invalidJsonResponse(resHeaders?: Headers) {
-  return errorResponse(
-    { code: "validation", message: "Request body must be a JSON object" },
-    resHeaders
-  );
+function invalidJsonResult(): PlaybookRouteResult {
+  return errorOf({ code: "validation", message: "Request body must be a JSON object" });
+}
+
+function methodNotSupported(): PlaybookRouteResult {
+  return { status: 405, body: { error: { code: "METHOD_NOT_SUPPORTED" } } };
 }
 
 function optionalRecord(value: unknown): Record<string, unknown> | undefined {
@@ -117,6 +126,102 @@ function baseCommitFrom(value: Record<string, unknown>, url: URL): string | null
   return url.searchParams.get("baseCommit");
 }
 
+function normalizePath(subPath: string) {
+  return subPath.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+}
+
+function matchesPlaybookRoute(pathname: string) {
+  return (
+    pathname === "/playbook/objects" ||
+    pathname === "/playbook/publish" ||
+    pathname === "/playbook/status" ||
+    OBJECT_PATH.test(pathname)
+  );
+}
+
+function wantsEventStream(request: Request) {
+  return EVENT_STREAM_ACCEPT.test(request.headers.get("accept") ?? "");
+}
+
+function sseEvent(encoder: TextEncoder, event: string, data: unknown) {
+  return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+/**
+ * Streams one Playbook action: an immediate `progress` event, periodic SSE heartbeats, then
+ * `result` or a structured `error`. The HTTP status stays 200 because the first byte was sent
+ * before the action outcome is known; failures travel as an `error` event.
+ */
+function streamPlaybookResponse(
+  request: Request,
+  resHeaders: Headers | undefined,
+  execute: (control: PlaybookSourceControl) => Promise<PlaybookRouteResult | null>
+): Response {
+  const encoder = new TextEncoder();
+  const executionController = new AbortController();
+  const executionSignal = AbortSignal.any([request.signal, executionController.signal]);
+  let cancelled = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let abortHandler: (() => void) | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (event: string, data: unknown) => {
+        if (cancelled || request.signal.aborted) return;
+        controller.enqueue(sseEvent(encoder, event, data));
+      };
+      const finish = () => {
+        clearInterval(heartbeat);
+        if (abortHandler) request.signal.removeEventListener("abort", abortHandler);
+        try {
+          controller.close();
+        } catch {
+          // The client may have cancelled between the final event and close.
+        }
+      };
+      abortHandler = () => {
+        cancelled = true;
+        executionController.abort(request.signal.reason);
+        finish();
+      };
+      request.signal.addEventListener("abort", abortHandler, { once: true });
+      send("progress", { phase: "revision" });
+      heartbeat = setInterval(() => {
+        if (cancelled || request.signal.aborted) return;
+        controller.enqueue(encoder.encode(": heartbeat\n\n"));
+      }, HEARTBEAT_MS);
+      void execute({
+        signal: executionSignal,
+        onProgress: (progress) => send("progress", progress),
+      })
+        .then((result) => {
+          if (!result) {
+            send("error", {
+              error: { code: "not-found", message: "Unknown admin Playbook route" },
+            });
+            return;
+          }
+          send(result.status >= 400 ? "error" : "result", result.body);
+        })
+        .catch((error: unknown) => {
+          if (cancelled || request.signal.aborted) return;
+          send("error", { error: toPlaybookActionError(error) });
+        })
+        .finally(finish);
+    },
+    cancel() {
+      cancelled = true;
+      executionController.abort(new DOMException("Playbook stream cancelled", "AbortError"));
+      clearInterval(heartbeat);
+      if (abortHandler) request.signal.removeEventListener("abort", abortHandler);
+    },
+  });
+  const headers = new Headers(resHeaders);
+  headers.set("content-type", "text/event-stream; charset=utf-8");
+  headers.set("cache-control", "no-store, no-transform");
+  headers.set("x-accel-buffering", "no");
+  return new Response(stream, { status: 200, headers });
+}
+
 /**
  * Administrator authoring surface for Playbook objects.
  *
@@ -134,49 +239,65 @@ export async function handlePlaybookAuthoringRequest(
   } = {}
 ): Promise<Response | null> {
   const service = options.service ?? getPlaybookActionService();
-  const resHeaders = options.resHeaders;
+  const pathname = normalizePath(subPath);
+  if (wantsEventStream(request) && matchesPlaybookRoute(pathname))
+    return streamPlaybookResponse(request, options.resHeaders, (control) =>
+      executePlaybookRoute(request, pathname, actor, service, control)
+    );
+  const result = await executePlaybookRoute(request, pathname, actor, service, {});
+  return result ? json(result.body, result.status, options.resHeaders) : null;
+}
+
+async function executePlaybookRoute(
+  request: Request,
+  pathname: string,
+  actor: PlaybookActor,
+  service: PlaybookActionService,
+  control: PlaybookSourceControl
+): Promise<PlaybookRouteResult | null> {
   const url = new URL(request.url);
-  const pathname = subPath.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
 
   if (pathname === "/playbook/objects") {
     if (request.method === "GET") {
       try {
         const kind = parseKind(url.searchParams.get("kind") ?? undefined);
         if (url.searchParams.has("kind") && !kind) {
-          return errorResponse({ code: "validation", message: "Unknown Playbook object kind" });
+          return errorOf({ code: "validation", message: "Unknown Playbook object kind" });
         }
-        const objects = await service.list(kind ? { kind } : {});
-        return json({ objects }, 200, resHeaders);
+        const objects = await service.list(kind ? { kind } : {}, control);
+        return { status: 200, body: { objects } };
       } catch (error) {
-        return errorResponse(toPlaybookActionError(error), resHeaders);
+        if (isPlaybookSourceAbort(error)) throw error;
+        return errorOf(toPlaybookActionError(error));
       }
     }
     if (request.method === "POST") {
       const body = await readJsonBody(request);
-      if (!body) return invalidJsonResponse(resHeaders);
+      if (!body) return invalidJsonResult();
       const kind = parseKind(textFrom(body.kind));
-      if (!kind)
-        return errorResponse({ code: "validation", message: "Unknown Playbook object kind" });
-      return resultResponse(
-        await service.create({
-          actor,
-          kind,
-          slug: textFrom(body.slug) ?? "",
-          frontmatter: optionalRecord(body.frontmatter),
-          body: textFrom(body.body) ?? "",
-          record: optionalRecord(body.record),
-          resources: optionalResources(body.resources),
-        }),
-        resHeaders
+      if (!kind) return errorOf({ code: "validation", message: "Unknown Playbook object kind" });
+      return resultOf(
+        await service.create(
+          {
+            actor,
+            kind,
+            slug: textFrom(body.slug) ?? "",
+            frontmatter: optionalRecord(body.frontmatter),
+            body: textFrom(body.body) ?? "",
+            record: optionalRecord(body.record),
+            resources: optionalResources(body.resources),
+          },
+          control
+        )
       );
     }
-    return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405, resHeaders);
+    return methodNotSupported();
   }
 
   if (pathname === "/playbook/publish") {
-    if (request.method !== "POST") return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405);
+    if (request.method !== "POST") return methodNotSupported();
     const body = await readJsonBody(request);
-    if (!body) return invalidJsonResponse(resHeaders);
+    if (!body) return invalidJsonResult();
     const entries = Array.isArray(body.objects) ? body.objects : [];
     const objects = entries.map((entry) => {
       const record = optionalRecord(entry) ?? {};
@@ -186,12 +307,12 @@ export async function handlePlaybookAuthoringRequest(
         resolutions: resolutionsFrom(record.resolutions),
       };
     });
-    const result = await service.publish({ actor, objects });
-    return json(result, 200, resHeaders);
+    const result = await service.publish({ actor, objects }, control);
+    return { status: 200, body: result };
   }
 
   if (pathname === "/playbook/status") {
-    if (request.method !== "GET") return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405);
+    if (request.method !== "GET") return methodNotSupported();
     const kind = parseKind(url.searchParams.get("kind") ?? undefined);
     const input: PlaybookStatusInput = {
       batchId: url.searchParams.get("batchId") ?? undefined,
@@ -202,116 +323,125 @@ export async function handlePlaybookAuthoringRequest(
         : undefined,
     };
     try {
-      return json(await service.status(input), 200, resHeaders);
+      return { status: 200, body: await service.status(input, control) };
     } catch (error) {
-      return errorResponse(toPlaybookActionError(error), resHeaders);
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
     }
   }
 
   const match = OBJECT_PATH.exec(pathname);
   if (!match) return null;
   const kind = parseKind(match[1]);
-  if (!kind) return errorResponse({ code: "not-found", message: "Unknown Playbook object kind" });
+  if (!kind) return errorOf({ code: "not-found", message: "Unknown Playbook object kind" });
   const slug = decodeURIComponent(match[2] ?? "");
   const section = match[3] ?? "";
   const body = request.method === "GET" ? {} : await readJsonBody(request);
-  if (!body) return invalidJsonResponse(resHeaders);
+  if (!body) return invalidJsonResult();
 
   if (!section) {
-    if (request.method === "GET")
-      return resultResponse(await service.get({ kind, slug }), resHeaders);
+    if (request.method === "GET") return resultOf(await service.get({ kind, slug }, control));
     if (request.method === "PATCH") {
-      return resultResponse(
-        await service.update({
-          actor,
-          kind,
-          slug,
-          baseHash: baseHashFrom(body, url),
-          baseCommit: baseCommitFrom(body, url),
-          frontmatter: optionalRecord(body.frontmatter),
-          body: textFrom(body.body),
-          record: optionalRecord(body.record),
-        }),
-        resHeaders
+      return resultOf(
+        await service.update(
+          {
+            actor,
+            kind,
+            slug,
+            baseHash: baseHashFrom(body, url),
+            baseCommit: baseCommitFrom(body, url),
+            frontmatter: optionalRecord(body.frontmatter),
+            body: textFrom(body.body),
+            record: optionalRecord(body.record),
+          },
+          control
+        )
       );
     }
     if (request.method === "DELETE") {
-      return resultResponse(
-        await service.delete({
-          actor,
-          kind,
-          slug,
-          baseHash: baseHashFrom(body, url),
-          baseCommit: baseCommitFrom(body, url),
-        }),
-        resHeaders
+      return resultOf(
+        await service.delete(
+          {
+            actor,
+            kind,
+            slug,
+            baseHash: baseHashFrom(body, url),
+            baseCommit: baseCommitFrom(body, url),
+          },
+          control
+        )
       );
     }
-    return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405, resHeaders);
+    return methodNotSupported();
   }
 
   if (section === "move") {
-    if (request.method !== "POST") return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405);
-    return resultResponse(
-      await service.move({
-        actor,
-        kind,
-        slug,
-        toSlug: textFrom(body.toSlug) ?? "",
-        baseHash: baseHashFrom(body, url),
-        baseCommit: baseCommitFrom(body, url),
-      }),
-      resHeaders
+    if (request.method !== "POST") return methodNotSupported();
+    return resultOf(
+      await service.move(
+        {
+          actor,
+          kind,
+          slug,
+          toSlug: textFrom(body.toSlug) ?? "",
+          baseHash: baseHashFrom(body, url),
+          baseCommit: baseCommitFrom(body, url),
+        },
+        control
+      )
     );
   }
 
   if (section === "preview") {
-    if (request.method !== "GET") return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405);
-    return resultResponse(await service.preview({ kind, slug }), resHeaders);
+    if (request.method !== "GET") return methodNotSupported();
+    return resultOf(await service.preview({ kind, slug }, control));
   }
 
   if (request.method === "GET") {
     const resourcePath = url.searchParams.get("path");
     if (resourcePath)
-      return resultResponse(
-        await service.readResource({ actor, kind, slug, path: resourcePath }),
-        resHeaders
+      return resultOf(
+        await service.readResource({ actor, kind, slug, path: resourcePath }, control)
       );
-    return resultResponse(await service.listResources({ actor, kind, slug }), resHeaders);
+    return resultOf(await service.listResources({ actor, kind, slug }, control));
   }
   if (request.method === "PUT" || request.method === "POST") {
     const resourcePath = textFrom(body.path);
     if (!resourcePath)
-      return errorResponse({ code: "validation", message: "Playbook resource path is required" });
-    return resultResponse(
-      await service.writeResource({
-        actor,
-        kind,
-        slug,
-        baseHash: baseHashFrom(body, url),
-        baseCommit: baseCommitFrom(body, url),
-        path: resourcePath,
-        text: textFrom(body.text),
-        base64: textFrom(body.base64),
-      }),
-      resHeaders
+      return errorOf({ code: "validation", message: "Playbook resource path is required" });
+    return resultOf(
+      await service.writeResource(
+        {
+          actor,
+          kind,
+          slug,
+          baseHash: baseHashFrom(body, url),
+          baseCommit: baseCommitFrom(body, url),
+          path: resourcePath,
+          text: textFrom(body.text),
+          base64: textFrom(body.base64),
+        },
+        control
+      )
     );
   }
   if (request.method === "DELETE") {
     const resourcePath = url.searchParams.get("path") ?? textFrom(body.path);
     if (!resourcePath)
-      return errorResponse({ code: "validation", message: "Playbook resource path is required" });
-    return resultResponse(
-      await service.deleteResource({
-        actor,
-        kind,
-        slug,
-        baseHash: baseHashFrom(body, url),
-        baseCommit: baseCommitFrom(body, url),
-        path: resourcePath,
-      }),
-      resHeaders
+      return errorOf({ code: "validation", message: "Playbook resource path is required" });
+    return resultOf(
+      await service.deleteResource(
+        {
+          actor,
+          kind,
+          slug,
+          baseHash: baseHashFrom(body, url),
+          baseCommit: baseCommitFrom(body, url),
+          path: resourcePath,
+        },
+        control
+      )
     );
   }
-  return json({ error: { code: "METHOD_NOT_SUPPORTED" } }, 405, resHeaders);
+  return methodNotSupported();
 }
