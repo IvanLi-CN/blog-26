@@ -37,7 +37,6 @@ import {
 } from "@/lib/admin-api-client";
 import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
-import { ContentTextDiff } from "~/components/content-text-diff";
 import {
   Alert,
   Badge,
@@ -82,7 +81,7 @@ import { DocumentWorkspace } from "~/workspace/document-workspace";
 import { useDocumentSession } from "~/workspace/use-document-session";
 import { useDocumentUrlSync } from "~/workspace/use-document-url";
 
-import { effectiveProjectRecord, PlaybookProjectRecordPanel } from "./playbook-record-panel";
+import { PlaybookProjectRecordPanel } from "./playbook-record-panel";
 
 const KIND_ORDER: PlaybookObjectKind[] = ["topic", "project", "policy"];
 
@@ -603,12 +602,6 @@ export function PlaybookObjectMetaPanel({
     );
   }
 
-  const hasDiff = Boolean(
-    detail.sourceDocumentText &&
-      detail.draftDocumentText &&
-      detail.sourceDocumentText !== detail.draftDocumentText
-  );
-
   return (
     <Card data-testid="playbook-object">
       <CardHeader>
@@ -626,27 +619,7 @@ export function PlaybookObjectMetaPanel({
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
         {detail.draft?.error ? <Alert tone="danger">{detail.draft.error}</Alert> : null}
-        {hasDiff ? (
-          <ContentTextDiff
-            left={detail.sourceDocumentText ?? ""}
-            right={detail.draftDocumentText ?? ""}
-            leftLabel="上游源文件"
-            rightLabel="当前草稿"
-          />
-        ) : null}
         <PlaybookProjectRecordPanel detail={detail} pending={pending} onSave={onSaveRecord} />
-        {effectiveProjectRecord(detail) ? (
-          <Disclosure summary="项目记录 JSON">
-            <pre className="max-h-64 overflow-auto rounded-2xl bg-muted/46 p-3 text-xs">
-              {JSON.stringify(effectiveProjectRecord(detail), null, 2)}
-            </pre>
-          </Disclosure>
-        ) : null}
-        <Disclosure summary="前置元数据">
-          <pre className="max-h-64 overflow-auto rounded-2xl bg-muted/46 p-3 text-xs">
-            {JSON.stringify(detail.source?.frontmatter ?? {}, null, 2)}
-          </pre>
-        </Disclosure>
         {detail.kind !== "project" ? (
           <PlaybookResourcesPanel
             resources={detail.source?.resources ?? []}
@@ -1192,7 +1165,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         <TabsTrigger value="batch">发布</TabsTrigger>
         <TabsTrigger value="status">历史</TabsTrigger>
       </TabsList>
-      <TabsContent value="object" forceMount>
+      <TabsContent value="object" forceMount className="data-[state=inactive]:hidden">
         {props.detailLoading ? (
           <Skeleton className="h-40" />
         ) : (
@@ -1205,7 +1178,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           />
         )}
       </TabsContent>
-      <TabsContent value="preview" forceMount>
+      <TabsContent value="preview" forceMount className="data-[state=inactive]:hidden">
         <PlaybookPreviewPanel
           preview={props.preview}
           mode={props.previewMode}
@@ -1214,7 +1187,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           hasDocument={Boolean(active)}
         />
       </TabsContent>
-      <TabsContent value="batch" forceMount>
+      <TabsContent value="batch" forceMount className="data-[state=inactive]:hidden">
         <PlaybookBatchPanel
           checkedKeys={props.checkedKeys}
           publishing={props.pending}
@@ -1224,7 +1197,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           onResolve={props.onResolve}
         />
       </TabsContent>
-      <TabsContent value="status" forceMount>
+      <TabsContent value="status" forceMount className="data-[state=inactive]:hidden">
         <PlaybookStatusPanel status={props.status} />
       </TabsContent>
     </Tabs>
