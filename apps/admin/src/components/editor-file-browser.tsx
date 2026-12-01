@@ -2232,21 +2232,24 @@ export function EditorFileBrowser({
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-4">
             <div className="grid min-w-0 shrink-0 gap-2 pb-4">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="@container flex min-w-0 flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  variant={selectionMode ? "secondary" : "outline"}
+                  variant={selectionMode ? "selected" : "outline"}
                   onClick={() => setSelectionMode((current) => !current)}
                   title="切换批量选择模式"
                   aria-label="切换批量选择模式"
                   disabled={hasTreePendingState}
                 >
                   <CheckSquare className="size-4" />
-                  {selectionMode ? "复选框已开" : "批量选择"}
+                  <span className="@max-[17rem]:hidden">
+                    {selectionMode ? "复选框已开" : "批量选择"}
+                  </span>
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
+                  className="@max-[19rem]:px-2"
                   onClick={() => onCreateFile(normalizeTreePath(browserPath))}
                   disabled={!canCreateInBrowserPath || hasTreePendingState}
                   title="新建文件"
@@ -2257,6 +2260,7 @@ export function EditorFileBrowser({
                 <Button
                   size="sm"
                   variant="outline"
+                  className="@max-[19rem]:px-2"
                   onClick={() => onCreateDirectory(normalizeTreePath(browserPath))}
                   disabled={!canCreateInBrowserPath || hasTreePendingState}
                   title="新建目录"
@@ -2267,6 +2271,7 @@ export function EditorFileBrowser({
                 <Button
                   size="sm"
                   variant="outline"
+                  className="@max-[19rem]:px-2"
                   onClick={onNavigateUp}
                   disabled={!browserPath || hasTreePendingState}
                 >
@@ -2275,6 +2280,7 @@ export function EditorFileBrowser({
                 <Button
                   size="sm"
                   variant="outline"
+                  className="@max-[19rem]:px-2"
                   onClick={onRefresh}
                   disabled={hasTreePendingState}
                 >

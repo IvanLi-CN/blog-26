@@ -289,7 +289,7 @@ export function PlaybookTree({
                   onCheckedChange={() => onToggleCheck(object.key)}
                 />
                 <Button
-                  variant={selectedKey === object.key ? "secondary" : "quiet"}
+                  variant={selectedKey === object.key ? "selected" : "quiet"}
                   size="content"
                   className="min-w-0 flex-1 justify-between gap-2"
                   aria-pressed={selectedKey === object.key}
@@ -515,7 +515,7 @@ export function PlaybookResourcesPanel({
         {resources.map((resource) => (
           <div key={resource.path} className="flex items-center gap-2">
             <Button
-              variant={selectedPath === resource.relativePath ? "secondary" : "quiet"}
+              variant={selectedPath === resource.relativePath ? "selected" : "quiet"}
               size="content"
               className="min-w-0 flex-1 justify-start"
               onClick={() => setSelectedPath(resource.relativePath)}
@@ -911,7 +911,7 @@ export function PlaybookBatchPanel({
                                   size="sm"
                                   variant={
                                     (resolutions[conflict.id] ?? "local") === "local"
-                                      ? "secondary"
+                                      ? "selected"
                                       : "outline"
                                   }
                                   aria-pressed={(resolutions[conflict.id] ?? "local") === "local"}
@@ -922,7 +922,7 @@ export function PlaybookBatchPanel({
                                 <Button
                                   size="sm"
                                   variant={
-                                    resolutions[conflict.id] === "remote" ? "secondary" : "outline"
+                                    resolutions[conflict.id] === "remote" ? "selected" : "outline"
                                   }
                                   aria-pressed={resolutions[conflict.id] === "remote"}
                                   onClick={() => onResolve(conflict.id, "remote")}
