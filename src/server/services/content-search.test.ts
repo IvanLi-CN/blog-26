@@ -1584,8 +1584,8 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
             ?.slice(6) ?? raw
         );
         return JSON.parse(payload.result.content[0].text) as {
-          visibility: string;
-          results: Array<{ slug: string }>;
+          status: string;
+          data: { visibility: string; results: Array<{ slug: string }> };
         };
       };
       const requestedAll = await call({
@@ -1594,22 +1594,29 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
         source: "playbook",
         visibility: "all",
       });
-      expect(requestedAll.visibility).toBe("public");
-      expect(requestedAll.results).toEqual([]);
+      expect(requestedAll).toMatchObject({
+        status: "ok",
+        data: { visibility: "public", results: [] },
+      });
       const requestedPublic = await call({
         q: "xylophoneprivate",
         mode: "keyword",
         source: "playbook",
         visibility: "public",
       });
-      expect(requestedPublic.visibility).toBe("public");
-      expect(requestedPublic.results).toEqual([]);
+      expect(requestedPublic).toMatchObject({
+        status: "ok",
+        data: { visibility: "public", results: [] },
+      });
       const requestedDefault = await call({
         q: "xylophoneprivate",
         mode: "keyword",
         source: "playbook",
       });
-      expect(requestedDefault.visibility).toBe("public");
+      expect(requestedDefault).toMatchObject({
+        status: "ok",
+        data: { visibility: "public" },
+      });
     } finally {
       if (oldAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
       else process.env.ADMIN_EMAIL = oldAdminEmail;
