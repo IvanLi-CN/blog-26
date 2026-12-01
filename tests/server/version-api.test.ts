@@ -38,7 +38,7 @@ describe("read-only product version API", () => {
   });
   test("reports product and build identity separately without caching stale deployments", async () => {
     const response = handleVersionRequest(
-      new Request("https://console.ivanli.cc/api/version"),
+      new Request("https://console.example.test/api/version"),
       metadata
     );
     expect(await response.json()).toEqual(metadata);
@@ -47,21 +47,21 @@ describe("read-only product version API", () => {
   test("prerelease metadata survives the read-only endpoint without normalization", async () => {
     const prerelease = { ...metadata, productVersion: "2.8.0-rc.1+Candidate.001" };
     const response = handleVersionRequest(
-      new Request("https://console.ivanli.cc/api/version"),
+      new Request("https://console.example.test/api/version"),
       prerelease
     );
     expect(await response.json()).toEqual(prerelease);
   });
   test("HEAD has no body and mutation methods cannot change version metadata", async () => {
     const head = handleVersionRequest(
-      new Request("https://console.ivanli.cc/api/version", { method: "HEAD" }),
+      new Request("https://console.example.test/api/version", { method: "HEAD" }),
       metadata
     );
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
     for (const method of ["POST", "PUT", "DELETE"]) {
       const response = handleVersionRequest(
-        new Request("https://console.ivanli.cc/api/version", { method }),
+        new Request("https://console.example.test/api/version", { method }),
         metadata
       );
       expect(response.status).toBe(405);

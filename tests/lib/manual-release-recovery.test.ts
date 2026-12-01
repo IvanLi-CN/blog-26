@@ -81,7 +81,7 @@ function proofs(entry: ReleaseEntry) {
       imageDigest: entry.products?.imageDigest || "",
     },
     deployment: {
-      url: "https://ivanli.cc/",
+      url: "https://site.example.test/",
       productVersion: entry.version,
       sourceSha: entry.mergeSha || "",
       staticSha256: entry.products?.staticSha256 || "",
