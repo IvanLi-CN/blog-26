@@ -41,15 +41,25 @@ describe("console response cache policy", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  test("does not make dynamic feeds immutable", async () => {
+  test("keeps an explicit non-immutable cache policy", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
       "https://console.example.test/feed.xml",
       async () => new Response("<rss />", { headers: { "cache-control": "public, max-age=3600" } })
     );
 
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  });
+
+  test("adds private to an identity-bearing no-store response", async () => {
+    process.env.BLOG_BUILD_TARGET = "console";
+    const response = await applyMiddleware(
+      "https://console.example.test/api/public/page",
+      async () => new Response("[]", { headers: { "cache-control": "no-store" } })
+    );
+
+    expect(response.headers.get("cache-control")).toBe("no-store, private");
   });
 
   test("preserves no-transform from streamed API responses", async () => {
@@ -66,7 +76,7 @@ describe("console response cache policy", () => {
         })
     );
 
-    expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform, private");
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     expect(response.headers.get("x-accel-buffering")).toBe("no");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
