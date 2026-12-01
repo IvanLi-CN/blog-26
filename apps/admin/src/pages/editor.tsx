@@ -800,7 +800,10 @@ export function EditorPage() {
 
   const queryTitle = useSearch({
     strict: false,
-    select: (search) => (search as { title?: unknown }).title,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("title" in search)) return undefined;
+      return search.title;
+    },
   });
   const appliedQueryTitleRef = useRef(false);
   useEffect(() => {

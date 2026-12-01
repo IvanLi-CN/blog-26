@@ -1482,6 +1482,29 @@ export function PlaybookPage() {
     queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }, trackProgress("status")),
   });
 
+  const detailQuery = useQuery({
+    queryKey: ["playbook-authoring", "object", activeTab?.kind, activeTab?.slug],
+    queryFn: () =>
+      adminApi.getPlaybookObject(
+        activeTab?.kind ?? "topic",
+        activeTab?.slug ?? "",
+        trackProgress("detail")
+      ),
+    enabled: Boolean(activeTab),
+  });
+  const detail = activeTab ? (detailQuery.data ?? null) : null;
+
+  const previewQuery = useQuery({
+    queryKey: ["playbook-authoring", "preview", activeTab?.kind, activeTab?.slug],
+    queryFn: () =>
+      adminApi.previewPlaybookObject(
+        activeTab?.kind ?? "topic",
+        activeTab?.slug ?? "",
+        trackProgress("preview")
+      ),
+    enabled: Boolean(activeTab),
+  });
+
   useEffect(() => {
     setProgressByQuery((current) => {
       const fetching = {
@@ -1507,29 +1530,6 @@ export function PlaybookPage() {
   ]);
 
   const sourceProgress = mergeSourceProgress(Object.values(progressByQuery));
-
-  const detailQuery = useQuery({
-    queryKey: ["playbook-authoring", "object", activeTab?.kind, activeTab?.slug],
-    queryFn: () =>
-      adminApi.getPlaybookObject(
-        activeTab?.kind ?? "topic",
-        activeTab?.slug ?? "",
-        trackProgress("detail")
-      ),
-    enabled: Boolean(activeTab),
-  });
-  const detail = activeTab ? (detailQuery.data ?? null) : null;
-
-  const previewQuery = useQuery({
-    queryKey: ["playbook-authoring", "preview", activeTab?.kind, activeTab?.slug],
-    queryFn: () =>
-      adminApi.previewPlaybookObject(
-        activeTab?.kind ?? "topic",
-        activeTab?.slug ?? "",
-        trackProgress("preview")
-      ),
-    enabled: Boolean(activeTab),
-  });
 
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["playbook-authoring"] });
