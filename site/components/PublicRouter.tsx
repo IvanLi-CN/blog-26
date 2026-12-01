@@ -79,6 +79,11 @@ function Page({
   }
 }
 
+// Only the console build answers route reads on demand. A static Demo ships one
+// payload per path, so re-reading it after a scene or data change would restore
+// the state the page was built with instead of the state the islands just applied.
+const SCENE_CHANGES_READ_ROUTE_PAYLOAD = process.env.BLOG_BUILD_TARGET === "console";
+
 export async function readPublicRoute(url: URL, signal: AbortSignal): Promise<PublicRoutePayload> {
   const route = matchPublicRoute(url.pathname);
   if (!route) throw new Error("Unknown public route");
@@ -280,6 +285,10 @@ export default function PublicRouter({
       // not re-run the public route loader, which would reset the reader to
       // the top while the Inspector is being used lower on the page.
       if (sceneChanged && window.location.pathname.startsWith("/projects/mains-aegis")) return;
+      // The static Demo answers every scene with its prerendered payload, so a
+      // route retry would undo the islands' scene/data update instead of applying
+      // it. Those surfaces consume the same event directly.
+      if (sceneChanged && !SCENE_CHANGES_READ_ROUTE_PAYLOAD) return;
       if (
         sceneChanged ||
         (environmentChanged && (stateRef.current.error || !stateRef.current.payload))

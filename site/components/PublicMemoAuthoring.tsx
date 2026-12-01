@@ -144,7 +144,7 @@ function useMemoRequest() {
   );
 }
 
-function usePublicAuth(initialIsAdmin = false) {
+export function usePublicMemoAuth(initialIsAdmin = false) {
   const readJson = useMemoRequest();
   const requestGeneration = useRef(0);
   const [user, setUser] = useState<PublicAuthUser | null>(
@@ -360,7 +360,7 @@ export function PublicMemoComposerIsland({
   initialPreviousCursor?: string | null;
 }) {
   const readJson = useMemoRequest();
-  const { isAdmin, isLoading } = usePublicAuth(initialIsAdmin);
+  const { isAdmin, isLoading } = usePublicMemoAuth(initialIsAdmin);
   const [memos, setMemos] = useState<PublicMemoRecord[]>(initialMemos);
   const [isListLoading, setIsListLoading] = useState(initialIsAdmin && initialMemos.length === 0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -907,7 +907,7 @@ export function PublicMemoDetailControlsIsland({
 }) {
   const readJson = useMemoRequest();
   const { user, isAdmin, isLoading, isResolved, isInitialAuthPending } =
-    usePublicAuth(initialIsAdmin);
+    usePublicMemoAuth(initialIsAdmin);
   const [memo, setMemo] = useState<PublicMemoRecord | null>(initialMemo ?? null);
   const [isPublicFallback, setIsPublicFallback] = useState(false);
   const [isFetching, setIsFetching] = useState(false);

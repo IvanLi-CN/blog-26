@@ -252,6 +252,28 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("web-demo-inspector-scene-select")).toContainText("系统分享");
   });
 
+  test("switches the share identity without leaving the page", async ({ page }) => {
+    await clearPendingShare(page);
+    await page.goto("/share?d_persona=guest&d_scene=system-share-confirmation&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("system-share-auth-required")).toBeVisible({
+      timeout: 15_000,
+    });
+    const trigger = page.getByTestId("web-demo-inspector-trigger");
+    if (await trigger.isVisible()) await trigger.click();
+
+    await page.getByTestId("web-demo-persona-admin").click();
+    await expect(page.getByTestId("system-share-page")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("system-share-auth-required")).toHaveCount(0);
+
+    // The reverse direction must remove the form instead of leaving an admin
+    // surface under a signed-out identity.
+    await page.getByTestId("web-demo-persona-guest").click();
+    await expect(page.getByTestId("system-share-auth-required")).toBeVisible();
+    await expect(page.getByTestId("system-share-page")).toHaveCount(0);
+  });
+
   // Walking eleven presets, each with its own document load, exceeds the default
   // per-test budget; the assertions themselves are all bounded.
   test("reaches every share preset surface from its own URL", async ({ page }) => {
