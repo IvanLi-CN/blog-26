@@ -1873,7 +1873,7 @@ export function EditorFileBrowser({
                     type="button"
                     variant="bare"
                     size="content"
-                    className="pointer-events-auto flex shrink-0 items-center gap-2"
+                    className="pointer-events-auto flex shrink-0 items-center gap-2 p-0!"
                     tabIndex={isEditing ? -1 : 0}
                     aria-label={isDirectory ? `${item.name} 目录` : `${item.name} 文件`}
                     aria-busy={isPending ? "true" : undefined}
@@ -1936,7 +1936,7 @@ export function EditorFileBrowser({
                       onKeyDown={(event) => handleTreeItemKeyDown(event, item, entry)}
                       disabled={isPending}
                     >
-                      {item.name}
+                      <span className="block min-w-0 flex-1 truncate">{item.name}</span>
                     </Button>
                   )}
                 </span>
