@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ContentTaskItem, ContentTaskSummary } from "@/lib/admin-api-client";
 import { ContentTaskProgressCard } from "~/components/content-task-progress";
 import {
@@ -13,6 +13,7 @@ import {
   shouldOpenContentTaskPanel,
   shouldRememberFailureTask,
   useActionCooldown,
+  useFailureMemory,
   VectorizationStatsGrid,
 } from "./content-sync";
 
@@ -462,7 +463,7 @@ describe("content task progress card", () => {
 describe("content task panel lifecycle", () => {
   test("action cooldown locks, restarts and releases", async () => {
     function Probe() {
-      const { coolingDown, restart } = useActionCooldown(200);
+      const { coolingDown, restart } = useActionCooldown(1000);
       return (
         <div>
           <span data-testid="cooldown">{coolingDown ? "cooling" : "ready"}</span>
@@ -478,15 +479,15 @@ describe("content task panel lifecycle", () => {
     expect(view.getByTestId("cooldown").textContent).toBe("cooling");
     // A second action restarts the deadline: still locked past the first one.
     await act(async () => {
-      await delay(150);
+      await delay(400);
     });
     fireEvent.click(view.getByText("restart"));
     await act(async () => {
-      await delay(100);
+      await delay(700);
     });
     expect(view.getByTestId("cooldown").textContent).toBe("cooling");
     await waitFor(() => expect(view.getByTestId("cooldown").textContent).toBe("ready"), {
-      timeout: 2000,
+      timeout: 3000,
     });
   });
 
@@ -513,6 +514,23 @@ describe("content task panel lifecycle", () => {
     expect(shouldRememberFailureTask({ ...base, status: "success" })).toBe(false);
     expect(shouldRememberFailureTask({ ...base, alreadySeen: true })).toBe(false);
     expect(shouldRememberFailureTask({ ...base, status: "interrupted" })).toBe(true);
+  });
+
+  test("writes the failure marker only while the panel is on screen", () => {
+    window.localStorage.clear();
+    type Props = { panelOpen: boolean; configured: boolean; status: string };
+    const { rerender } = renderHook(
+      (props: Props) => useFailureMemory({ taskId: "task-live", ...props }),
+      { initialProps: { panelOpen: false, configured: true, status: "failed" } }
+    );
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: false, status: "failed" });
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: true, status: "success" });
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: true, status: "failed" });
+    expect(readSeenFailureTaskId()).toBe("task-live");
+    window.localStorage.clear();
   });
 
   test("opens while a task runs and folds once it finishes", () => {

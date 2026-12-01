@@ -235,6 +235,27 @@ export function shouldRememberFailureTask(input: {
   return !input.alreadySeen;
 }
 
+/** Writes the failure marker only while its panel is on screen. */
+export function useFailureMemory(input: {
+  taskId: string | null;
+  status: string | null;
+  panelOpen: boolean;
+  configured: boolean;
+}) {
+  const { taskId, status, panelOpen, configured } = input;
+  useEffect(() => {
+    if (!taskId || !status) return;
+    const shouldRemember = shouldRememberFailureTask({
+      status,
+      panelOpen,
+      configured,
+      alreadySeen: readSeenFailureTaskId() === taskId,
+    });
+    if (!shouldRemember) return;
+    rememberFailureTaskId(taskId);
+  }, [taskId, status, panelOpen, configured]);
+}
+
 export function PlaybookSyncStatusDetails({
   playbook,
   task,
@@ -643,17 +664,12 @@ export function ContentSyncPage() {
   const repoConfigured = repoStatus.data?.configured === true;
   // Only a panel that is actually on screen counts as showing the failure:
   // the card, and with it the panel, disappears when the status query fails.
-  useEffect(() => {
-    if (!focusTask) return;
-    const shouldRemember = shouldRememberFailureTask({
-      status: focusTask.status,
-      panelOpen: taskPanelOpen,
-      configured: repoConfigured,
-      alreadySeen: readSeenFailureTaskId() === focusTask.id,
-    });
-    if (!shouldRemember) return;
-    rememberFailureTaskId(focusTask.id);
-  }, [focusTask, taskPanelOpen, repoConfigured]);
+  useFailureMemory({
+    taskId: focusTask?.id ?? null,
+    status: focusTask?.status ?? null,
+    panelOpen: taskPanelOpen,
+    configured: repoConfigured,
+  });
   const repoCheck = useQuery({
     queryKey: ["content-repo", "check"],
     queryFn: adminApi.checkContentRepo,

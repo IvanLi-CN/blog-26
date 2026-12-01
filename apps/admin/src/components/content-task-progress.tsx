@@ -1,4 +1,3 @@
-// biome-ignore-all lint/a11y/noNoninteractiveTabindex: the item viewport is a named scroll region that must take keyboard focus
 import { useQuery } from "@tanstack/react-query";
 import { Link2, PauseCircle, RefreshCcw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -9,6 +8,7 @@ import type {
   ContentTaskSummary,
 } from "@/lib/admin-api-client";
 import { adminApi } from "@/lib/admin-api-client";
+import { ContentTaskItemList } from "~/components/content-task-item-list";
 import {
   Alert,
   Badge,
@@ -419,31 +419,33 @@ function TaskItemRow({
       >
         {CONTENT_TASK_ITEM_LABELS[item.status]}
       </Badge>
-      <Button
-        variant="bare"
-        size="content"
-        className="min-h-0 min-w-0 max-w-[45%] truncate rounded-md p-0 font-mono text-xs text-foreground underline decoration-border underline-offset-2 hover:bg-transparent hover:decoration-primary"
-        title={onSelectPath ? `定位到 ${item.path}` : item.path}
-        onClick={onSelectPath ? () => onSelectPath(item.path) : undefined}
-        disabled={!onSelectPath}
-        data-testid="content-task-item-path"
-      >
-        <span className="truncate">{item.path}</span>
-      </Button>
+      <div className="min-w-0 max-w-[45%] shrink">
+        <Button
+          variant="bare"
+          size="content"
+          className="min-h-0 w-full min-w-0 truncate rounded-md p-0 font-mono text-xs text-foreground underline decoration-border underline-offset-2 hover:bg-transparent hover:decoration-primary"
+          title={onSelectPath ? `定位到 ${item.path}` : item.path}
+          onClick={onSelectPath ? () => onSelectPath(item.path) : undefined}
+          disabled={!onSelectPath}
+          data-testid="content-task-item-path"
+        >
+          <span className="truncate">{item.path}</span>
+        </Button>
+      </div>
       {showMedia && item.mediaTotal > 0 ? (
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+        <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
           附件 {item.mediaProcessed}/{item.mediaTotal}
           {item.mediaFailed > 0 ? ` · 失败 ${item.mediaFailed}` : ""}
         </span>
       ) : null}
       {reason ? (
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={reason}>
+        <span className="min-w-16 flex-1 truncate text-xs text-muted-foreground" title={reason}>
           {reason}
         </span>
       ) : null}
       {item.error ? (
         <span
-          className="min-w-0 flex-1 truncate text-xs text-destructive"
+          className="min-w-16 flex-1 truncate text-xs text-destructive"
           title={item.error}
           data-testid="content-task-item-error"
         >
@@ -454,14 +456,15 @@ function TaskItemRow({
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto shrink-0"
+          className="ml-auto shrink-0 focus-visible:ring-inset"
           disabled={retrying}
           onClick={onRetry}
           title="重试该任务中所有可重试的项"
+          aria-label="重试该任务中所有可重试的项"
           data-testid="content-task-item-retry"
         >
           <RotateCcw className="size-3" />
-          重试
+          <span className="hidden sm:inline">重试</span>
         </Button>
       ) : null}
     </li>
@@ -641,25 +644,18 @@ export function ContentTaskProgressCard({
             <Alert>当前筛选没有匹配的任务项；切换到“全部”查看已记录的所有路径。</Alert>
           </div>
         ) : (
-          <section
-            className="max-h-[32rem] overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-offset-2"
-            aria-label="任务项列表，最多显示十行，可滚动"
-            tabIndex={0}
-            data-testid="content-task-items-scroll"
-          >
-            <ul className="space-y-2" data-testid="content-task-items">
-              {visible.map((item) => (
-                <TaskItemRow
-                  key={item.path}
-                  item={item}
-                  currentPath={task.currentPath}
-                  retrying={retrying}
-                  onRetry={canRetry && item.retryable ? () => onRetry?.(task.id) : undefined}
-                  onSelectPath={onSelectPath}
-                />
-              ))}
-            </ul>
-          </section>
+          <ContentTaskItemList>
+            {visible.map((item) => (
+              <TaskItemRow
+                key={item.path}
+                item={item}
+                currentPath={task.currentPath}
+                retrying={retrying}
+                onRetry={canRetry && item.retryable ? () => onRetry?.(task.id) : undefined}
+                onSelectPath={onSelectPath}
+              />
+            ))}
+          </ContentTaskItemList>
         )}
 
         {task.operation ? (
