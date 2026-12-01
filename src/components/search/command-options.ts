@@ -152,6 +152,15 @@ function curatedOptions(
 
   options.push(
     {
+      id: "open-admin",
+      label: "进入管理后台",
+      description: "打开后台仪表盘",
+      icon: "tabler:layout-dashboard",
+      keywords: "admin dashboard console 后台 管理 控制台 进入",
+      adminOnly: true,
+      action: { kind: "navigate", href: "/admin/dashboard" },
+    },
+    {
       id: "open-posts",
       label: "打开后台文章",
       description: "进入后台文章列表",

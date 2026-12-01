@@ -132,6 +132,7 @@ export const CuratedCommands: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId("command-option-new-post")).toBeVisible();
+    await expect(canvas.getByTestId("command-option-open-admin")).toBeVisible();
     await expect(canvas.getByTestId("command-option-publish-current")).toBeVisible();
     await expect(canvas.getByTestId("command-option-site-features")).toBeVisible();
   },

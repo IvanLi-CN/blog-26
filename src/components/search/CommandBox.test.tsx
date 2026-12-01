@@ -165,6 +165,7 @@ describe("CommandBox curated commands", () => {
     const adminLabels = admin.getAllByRole("option").map((option) => option.textContent ?? "");
     expect(adminLabels.join(" ")).toContain("新建文章");
     expect(adminLabels.join(" ")).toContain("新建闪念");
+    expect(adminLabels.join(" ")).toContain("进入管理后台");
     expect(adminLabels.join(" ")).toContain("打开后台文章");
     expect(adminLabels.join(" ")).toContain("站点功能");
     cleanup();
@@ -173,6 +174,19 @@ describe("CommandBox curated commands", () => {
     const readerLabels = reader.getAllByRole("option").map((option) => option.textContent ?? "");
     expect(readerLabels).toHaveLength(1);
     expect(readerLabels[0]).toContain("搜索");
+  });
+
+  test("curated admin console command opens the dashboard", () => {
+    const navigated: string[] = [];
+    const view = renderBox({
+      initialText: ">admin",
+      navigate: (href) => navigated.push(href),
+    });
+
+    fireEvent.click(view.getByTestId("command-option-open-admin"));
+
+    expect(navigated).toEqual(["/admin/dashboard"]);
+    expect(view.queryByTestId("command-box-input")).toBeNull();
   });
 
   test("curated new-post opens the blank admin editor without asking for a title", () => {
