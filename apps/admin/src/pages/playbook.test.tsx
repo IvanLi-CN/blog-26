@@ -333,7 +333,7 @@ describe("PlaybookWorkspace", () => {
         <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
       expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
-      expect(getByRole("button", { name: "历史" })).toBeTruthy();
+      expect(getByRole("button", { name: "面板" })).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
@@ -362,19 +362,15 @@ describe("PlaybookWorkspace", () => {
     expect(getByText("上游读取失败")).toBeTruthy();
   });
 
-  test("renders the editor, preview, and batch surfaces", () => {
+  test("renders the editor surface", () => {
     const { getAllByText, getByLabelText, getByTestId } = render(
       <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
     );
-    expect(getByTestId("playbook-object")).toBeTruthy();
-    expect(getByTestId("playbook-preview")).toBeTruthy();
-    expect(getByTestId("playbook-batch")).toBeTruthy();
     expect(getByTestId("workspace-surface")).toBeTruthy();
     expect(getByLabelText("Markdown source editor")).toBeTruthy();
     expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
     expect(getAllByText("Source").length).toBe(1);
     expect(getAllByText("对照").length).toBe(1);
-    expect(getAllByText("batch-123").length).toBeGreaterThan(0);
   });
 
   test("renders streamed source read progress", () => {

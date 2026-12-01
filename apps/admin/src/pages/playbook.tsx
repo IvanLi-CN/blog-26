@@ -4,8 +4,10 @@ import {
   ArrowRightLeft,
   Code2,
   Columns2,
+  Eye,
   FolderTree,
   History,
+  Info,
   Plus,
   RefreshCcw,
   Send,
@@ -56,6 +58,10 @@ import {
   DialogHeader,
   DialogTitle,
   Disclosure,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
   FieldLabel,
   Input,
@@ -1130,6 +1136,9 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [objectInfoOpen, setObjectInfoOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [publishPanelOpen, setPublishPanelOpen] = useState(false);
 
   const sidebarPanel = useMemo(
     () => ({
@@ -1169,48 +1178,6 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       />
     );
 
-  const aside = (
-    <Tabs defaultValue="object" className="space-y-3">
-      <TabsList className="grid w-full grid-cols-3">
-        <TabsTrigger value="object">对象</TabsTrigger>
-        <TabsTrigger value="preview">预览</TabsTrigger>
-        <TabsTrigger value="batch">发布</TabsTrigger>
-      </TabsList>
-      <TabsContent value="object" forceMount className="data-[state=inactive]:hidden">
-        {props.detailLoading ? (
-          <Skeleton className="h-40" />
-        ) : (
-          <PlaybookObjectMetaPanel
-            detail={props.detail}
-            pending={props.pending}
-            onSaveRecord={props.onSaveRecord}
-            onWriteResource={props.onWriteResource}
-            onDeleteResource={props.onDeleteResource}
-          />
-        )}
-      </TabsContent>
-      <TabsContent value="preview" forceMount className="data-[state=inactive]:hidden">
-        <PlaybookPreviewPanel
-          preview={props.preview}
-          mode={props.previewMode}
-          loading={props.previewLoading}
-          onModeChange={props.onPreviewModeChange}
-          hasDocument={Boolean(active)}
-        />
-      </TabsContent>
-      <TabsContent value="batch" forceMount className="data-[state=inactive]:hidden">
-        <PlaybookBatchPanel
-          checkedKeys={props.checkedKeys}
-          publishing={props.pending}
-          result={props.publishResult}
-          resolutions={props.resolutions}
-          onPublish={() => setPublishOpen(true)}
-          onResolve={props.onResolve}
-        />
-      </TabsContent>
-    </Tabs>
-  );
-
   return (
     <>
       <DocumentWorkspace
@@ -1245,10 +1212,32 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
               {props.loading ? <Spinner /> : <RefreshCcw className="size-4" />}
               刷新
             </Button>
-            <Button variant="outline" onClick={() => setHistoryOpen(true)}>
-              <History className="size-4" />
-              历史
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">
+                  <Info className="size-4" />
+                  面板
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={!active} onSelect={() => setObjectInfoOpen(true)}>
+                  <Info className="size-4" />
+                  对象信息
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!active} onSelect={() => setPreviewOpen(true)}>
+                  <Eye className="size-4" />
+                  预览
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setPublishPanelOpen(true)}>
+                  <Send className="size-4" />
+                  发布
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
+                  <History className="size-4" />
+                  历史
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
         banner={props.error ? <Alert tone="danger">{props.error}</Alert> : null}
@@ -1315,7 +1304,6 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           />
         )}
         renderEmpty={() => emptyState}
-        aside={aside}
       />
       <p
         className={props.sourceProgress ? "text-xs text-muted-foreground" : "sr-only"}
@@ -1391,6 +1379,67 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           </DialogHeader>
           <div className="admin-scrollbar max-h-[65vh] overflow-y-auto pr-1">
             <PlaybookStatusPanel status={props.status} />
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={objectInfoOpen} onOpenChange={setObjectInfoOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>对象信息</DialogTitle>
+            <DialogDescription>对象身份、资源与待发布变更。</DialogDescription>
+          </DialogHeader>
+          <div className="admin-scrollbar max-h-[65vh] overflow-y-auto pr-1">
+            {props.detailLoading ? (
+              <Skeleton className="h-40" />
+            ) : (
+              <PlaybookObjectMetaPanel
+                detail={props.detail}
+                pending={props.pending}
+                onSaveRecord={props.onSaveRecord}
+                onWriteResource={props.onWriteResource}
+                onDeleteResource={props.onDeleteResource}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>预览边界</DialogTitle>
+            <DialogDescription>公共投影面向访客；完整快照与草稿仅管理员可见。</DialogDescription>
+          </DialogHeader>
+          <div className="admin-scrollbar max-h-[65vh] overflow-y-auto pr-1">
+            <PlaybookPreviewPanel
+              preview={props.preview}
+              mode={props.previewMode}
+              loading={props.previewLoading}
+              onModeChange={props.onPreviewModeChange}
+              hasDocument={Boolean(active)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={publishPanelOpen} onOpenChange={setPublishPanelOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>发布批次</DialogTitle>
+            <DialogDescription>
+              同一批草稿通过一个提交发布，保留批次、提交与对象身份。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="admin-scrollbar max-h-[65vh] overflow-y-auto pr-1">
+            <PlaybookBatchPanel
+              checkedKeys={props.checkedKeys}
+              publishing={props.pending}
+              result={props.publishResult}
+              resolutions={props.resolutions}
+              onPublish={() => {
+                setPublishPanelOpen(false);
+                setPublishOpen(true);
+              }}
+              onResolve={props.onResolve}
+            />
           </div>
         </DialogContent>
       </Dialog>
