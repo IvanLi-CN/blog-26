@@ -236,6 +236,7 @@
 - 上游漂移 MUST 可见：状态响应 MUST 携带已采用身份与最近一次显式检查观测到的候选修订；漂移 MUST NOT 改变已采用内容。
 - 编辑器 MUST 以源文件文本为主视图；结构化表单 MUST 只修改对应字段，不得隐式重写未修改区域。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、冲突、失败和 `upstream-failed` 状态 MUST 可操作，并链接到对应批次、commit、base 和对象身份。
+- 工作区的编辑壳、标签、未保存保护与保存流水线由 [管理端共享文档工作区](../admin-document-workspace/SPEC.md) 拥有；本节继续拥有 Playbook 的对象树、源文件主视图、面板内容与批次语义。
 
 ### REQ-PBA-020 — 慢速源库读取的流式进度
 
@@ -376,6 +377,7 @@
 - [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
 - [管理端 Playbook 读取进度流](../../adr/0048-admin-playbook-streaming-read-progress.md)
 - [管理端只读已采用版本](../../adr/0051-adopted-version-admin-reads.md)
+- [管理端共享文档工作区](../../adr/0048-shared-admin-document-workspace.md)
 
 ## References
 
