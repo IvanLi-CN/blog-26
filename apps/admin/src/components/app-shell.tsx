@@ -568,30 +568,30 @@ export function AppShell() {
                 sessionLoading={sessionQuery.isLoading}
                 floatingFooterActive={Boolean(sidebarFloatingFooter)}
               />
-              <TooltipProvider delayDuration={240}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <hr
-                      tabIndex={0}
-                      className="admin-sidebar-resize-handle"
-                      aria-label="调整侧边栏宽度，双击恢复默认宽度"
-                      aria-orientation="vertical"
-                      aria-valuemin={MIN_SIDEBAR_WIDTH}
-                      aria-valuemax={MAX_SIDEBAR_WIDTH}
-                      aria-valuenow={sidebarWidth}
-                      aria-valuetext={`${sidebarWidth}px`}
-                      data-testid="admin-sidebar-resize-handle"
-                      onDoubleClick={handleSidebarResizeDoubleClick}
-                      onPointerDown={handleSidebarResizePointerDown}
-                      onKeyDown={handleSidebarResizeKeyDown}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent side="right" align="center">
-                    拖动调整侧栏宽度，双击恢复默认
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
             </div>
+            <TooltipProvider delayDuration={240}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <hr
+                    tabIndex={0}
+                    className="admin-sidebar-resize-handle"
+                    aria-label="调整侧边栏宽度，双击恢复默认宽度"
+                    aria-orientation="vertical"
+                    aria-valuemin={MIN_SIDEBAR_WIDTH}
+                    aria-valuemax={MAX_SIDEBAR_WIDTH}
+                    aria-valuenow={sidebarWidth}
+                    aria-valuetext={`${sidebarWidth}px`}
+                    data-testid="admin-sidebar-resize-handle"
+                    onDoubleClick={handleSidebarResizeDoubleClick}
+                    onPointerDown={handleSidebarResizePointerDown}
+                    onKeyDown={handleSidebarResizeKeyDown}
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="right" align="center">
+                  拖动调整侧栏宽度，双击恢复默认
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             {sidebarFloatingFooter ? (
               <div
                 className="pointer-events-none absolute inset-x-4 bottom-4 z-20"

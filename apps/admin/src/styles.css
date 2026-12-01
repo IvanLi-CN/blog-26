@@ -780,13 +780,13 @@ html[data-ui-theme="light"] {
 
   .admin-sidebar-resize-handle {
     position: absolute;
-    top: 1rem;
-    bottom: 1rem;
-    right: 0;
+    top: var(--admin-sidebar-frame-pad);
+    bottom: var(--admin-sidebar-frame-pad);
+    right: calc(var(--admin-sidebar-frame-pad) - 0.625rem);
     z-index: 20;
     display: flex;
     height: auto;
-    width: 0.75rem;
+    width: 1.25rem;
     cursor: col-resize;
     touch-action: none;
     align-items: center;
@@ -800,18 +800,20 @@ html[data-ui-theme="light"] {
   .admin-sidebar-resize-handle::before {
     content: "";
     display: block;
-    height: 100%;
-    width: 1px;
+    height: 2.25rem;
+    width: 0.25rem;
     border-radius: 999px;
-    background: var(--border);
+    background: color-mix(in oklch, var(--muted-foreground) 42%, transparent);
     transition:
       background-color 160ms ease,
+      height 160ms ease,
       width 160ms ease;
   }
 
   .admin-sidebar-resize-handle:hover::before,
   .admin-sidebar-resize-handle:focus-visible::before {
-    width: 2px;
+    height: 2.75rem;
+    width: 0.3rem;
     background: var(--primary);
   }
 
