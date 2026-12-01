@@ -6,6 +6,7 @@ import {
   Columns2,
   Eye,
   History,
+  ImagePlus,
   Info,
   Plus,
   RefreshCcw,
@@ -1534,6 +1535,8 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [publishPanelOpen, setPublishPanelOpen] = useState(false);
   const [createKind, setCreateKind] = useState<PlaybookObjectKind>("topic");
+  const [attachmentPending, setAttachmentPending] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
 
   const openCreate = useCallback((kind: PlaybookObjectKind) => {
     setCreateKind(kind);
@@ -1557,6 +1560,34 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
     [active?.key, props.objects, props.onOpen, props.onRefresh]
   );
   useAppShellSidebar(sidebarPanel);
+
+  const uploadAttachment = async (file: File) => {
+    if (!active) return;
+    const extension = file.name.split(".").pop() || "bin";
+    const stem = (file.name.replace(/\.[^.]+$/, "") || "attachment")
+      .toLowerCase()
+      .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    const filename = `${stem || "attachment"}-${Date.now().toString(36)}.${extension}`;
+    const path = `assets/${filename}`;
+    setAttachmentPending(true);
+    try {
+      await props.onUploadAsset(active, path, file, file.type);
+      const label = file.name.replace(/\.[^.]+$/, "") || "attachment";
+      const markdown = file.type.startsWith("image/")
+        ? `![${label}](./${path})`
+        : `[${label}](./${path})`;
+      const prefix = active.content && !active.content.endsWith("\n") ? "\n\n" : "";
+      props.onContentChange(`${active.content}${prefix}${markdown}`);
+      showAdminToast("success", `已插入附件：${file.name}`);
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+    } finally {
+      setAttachmentPending(false);
+      if (attachmentInputRef.current) attachmentInputRef.current.value = "";
+    }
+  };
 
   const emptyState =
     props.objects.length === 0 ? (
@@ -1673,6 +1704,15 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
                   <Columns2 className="size-4" />
                   对照
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={attachmentPending}
+                  onClick={() => attachmentInputRef.current?.click()}
+                >
+                  {attachmentPending ? <Spinner /> : <ImagePlus className="size-4" />}
+                  插入附件
+                </Button>
                 <Badge tone="outline">{kindLabel(tab.kind)}</Badge>
                 <Badge tone={visibilityTone(detail?.visibility ?? "unknown")}>
                   {visibilityLabel(detail?.visibility ?? "unknown")}
@@ -1710,6 +1750,15 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       >
         {props.sourceProgress ? describeSourceProgress(props.sourceProgress) : ""}
       </p>
+      <Input
+        ref={attachmentInputRef}
+        type="file"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void uploadAttachment(file);
+        }}
+      />
       <PlaybookCreateDialog
         open={createOpen}
         pending={props.pending}
