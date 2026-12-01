@@ -14,6 +14,7 @@ import {
   getToolApproval,
   pruneToolApprovals,
   resetApprovalRetentionSweepForTests,
+  TOOL_APPROVAL_REPLAY_RETENTION_MS,
 } from "./approval-store";
 import type { ToolAuditEntry } from "./audit-store";
 import {
@@ -129,6 +130,37 @@ describe("approval retention", () => {
     );
     expect(ids).toEqual([live.id]);
     expect(await getToolApproval(expired.id)).toBeNull();
+  });
+
+  test("retains consumed approvals for the replay window", async () => {
+    const now = Date.now();
+    const challenge = await createToolApproval(challengeInput(now, 1));
+    expect(
+      await claimToolApproval({
+        id: challenge.id,
+        principal: admin,
+        surface: "command",
+        tool: "demo.publish",
+        inputHash: digestToolInput(input),
+        now,
+      })
+    ).toMatchObject({ status: "claimed" });
+    await completeToolApproval(challenge.id, { status: "ok", data: { published: true } });
+
+    await pruneToolApprovals(now + 60_000);
+    expect(await getToolApproval(challenge.id)).not.toBeNull();
+    expect(
+      await claimToolApproval({
+        id: challenge.id,
+        principal: admin,
+        surface: "command",
+        tool: "demo.publish",
+        inputHash: digestToolInput(input),
+      })
+    ).toEqual({ status: "replay", result: { status: "ok", data: { published: true } } });
+
+    await pruneToolApprovals(now + TOOL_APPROVAL_REPLAY_RETENTION_MS + 60_000);
+    expect(await getToolApproval(challenge.id)).toBeNull();
   });
 
   test("sweeps expired approvals on the next approval write", async () => {

@@ -746,6 +746,8 @@ test.describe("Console system share Web Demo", () => {
     // Fixed top that centres the notice on the first row at this width.
     expect(box.y).toBeGreaterThanOrEqual(20);
     expect(box.y).toBeLessThanOrEqual(24);
+    // The measured offset is ~0.47px; 2px absorbs subpixel rounding while still
+    // failing a real vertical shift.
     expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2))).toBeLessThanOrEqual(2);
   });
 

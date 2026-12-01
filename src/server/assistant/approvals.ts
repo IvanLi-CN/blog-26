@@ -146,14 +146,41 @@ async function resolve(input: ResolveInput): Promise<AssistantApprovalResolution
   if (!toolPrincipal) throw notFound();
 
   const row = await getToolApproval(input.approvalId);
-  if (!row || !isBound(row, toolPrincipal, record)) throw notFound();
-
-  const storedInput = parseInput(row.input);
-  if (storedInput === undefined || storedInput === null) {
+  if (!row) {
+    // The challenge was pruned or lost; keep the message snapshot terminal.
     await persist(input.storage, input.principal, message, { ...record, status: "expired" });
     throw expired();
   }
-  if (row.expiresAt <= now) {
+  if (!isBound(row, toolPrincipal, record)) throw notFound();
+
+  // A completed execution nulls the raw input. Replay its recorded result before
+  // treating the missing input as corruption; otherwise a retry after a failed
+  // message persist would report a completed mutation as unexecuted.
+  if (row.consumedAt !== null) {
+    const claim = await claimToolApproval({
+      id: input.approvalId,
+      principal: toolPrincipal,
+      surface: "assistant",
+      tool: record.tool,
+      inputHash: row.inputHash,
+    });
+    if (claim.status === "replay") {
+      const result = toApprovalResult(claim.result);
+      const next: AssistantToolApproval = {
+        ...record,
+        status: result?.status === "ok" ? "confirmed" : "failed",
+        result: result ?? undefined,
+      };
+      await persist(input.storage, input.principal, message, next);
+      return replay(message, next);
+    }
+    if (claim.status === "used") throw used();
+    await persist(input.storage, input.principal, message, { ...record, status: "expired" });
+    throw expired();
+  }
+
+  const storedInput = parseInput(row.input);
+  if (storedInput === undefined || storedInput === null || row.expiresAt <= now) {
     await persist(input.storage, input.principal, message, { ...record, status: "expired" });
     throw expired();
   }

@@ -4,14 +4,19 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import type { AssistantToolApproval, FrontendPrincipal } from "@/lib/assistant-contracts";
 import { createAssistantStorage } from "@/lib/assistant-storage";
 import { db, initializeDB } from "@/lib/db";
-import { frontendSessions, frontendUsers } from "@/lib/schema";
+import { frontendSessions, frontendUsers, toolApprovals } from "@/lib/schema";
 import { getSiteFeatureSettings, updateSiteFeatureSettings } from "@/server/services/site-features";
-import { createToolApproval } from "@/server/tools/approval-store";
+import {
+  claimToolApproval,
+  completeToolApproval,
+  createToolApproval,
+} from "@/server/tools/approval-store";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 import { digestToolInput } from "@/server/tools/digest";
 import { executeTool } from "@/server/tools/registry";
@@ -224,6 +229,56 @@ describe("assistant tool approvals", () => {
     ).rejects.toMatchObject({ code: "approval-not-found" });
   });
 
+  it("replays a completed execution after the stored input has been scrubbed", async () => {
+    const storage = createAssistantStorage();
+    const principal = principalFor(owner);
+    const conversation = await storage.createConversation({ frontendUserId: owner });
+    const message = await storage.appendMessage({
+      conversationId: conversation.id,
+      frontendUserId: owner,
+      role: "assistant",
+      content: "等待确认",
+      status: "completed",
+    });
+    const service = createAssistantServiceForTest({
+      storage,
+      runtime: createAssistantRuntimeForTest({
+        storage,
+        generate: async () => ({ content: "", citations: [] }),
+      }),
+    });
+    const challenge = await createToolApproval({
+      principal: { kind: "admin", userId: owner, scopes: [...ALL_TOOL_CAPABILITIES] },
+      surface: "assistant",
+      tool: "config.site_features.update",
+      inputHash: digestToolInput(updateInput),
+      input: updateInput,
+      summary: "completed before persist",
+      preview: updateInput,
+    });
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [
+      approvalRecord(challenge),
+    ]);
+
+    expect(
+      await claimToolApproval({
+        id: challenge.id,
+        principal: { kind: "admin", userId: owner, scopes: [...ALL_TOOL_CAPABILITIES] },
+        surface: "assistant",
+        tool: "config.site_features.update",
+        inputHash: digestToolInput(updateInput),
+      })
+    ).toMatchObject({ status: "claimed" });
+    const recorded = { status: "ok" as const, data: { revision: 7 } };
+    await completeToolApproval(challenge.id, recorded);
+    const resolution = await service.confirmApproval(principal, conversation.id, challenge.id);
+
+    expect(resolution.approval.status).toBe("confirmed");
+    expect(resolution.result).toEqual(recorded);
+    const messages = await storage.listMessages(conversation.id, owner);
+    expect(messages[0]?.approvals?.[0]?.status).toBe("confirmed");
+  });
+
   it("marks expired challenges as expired and refuses to execute them", async () => {
     const storage = createAssistantStorage();
     const principal = principalFor(owner);
@@ -258,6 +313,45 @@ describe("assistant tool approvals", () => {
     ]);
     await expect(
       service.confirmApproval(principal, conversation.id, expired.id)
+    ).rejects.toMatchObject({ code: "approval-expired" });
+    const messages = await storage.listMessages(conversation.id, owner);
+    expect(messages[0]?.approvals?.[0]?.status).toBe("expired");
+  });
+
+  it("marks a pending message expired when its challenge row is gone", async () => {
+    const storage = createAssistantStorage();
+    const principal = principalFor(owner);
+    const conversation = await storage.createConversation({ frontendUserId: owner });
+    const message = await storage.appendMessage({
+      conversationId: conversation.id,
+      frontendUserId: owner,
+      role: "assistant",
+      content: "等待确认",
+      status: "completed",
+    });
+    const service = createAssistantServiceForTest({
+      storage,
+      runtime: createAssistantRuntimeForTest({
+        storage,
+        generate: async () => ({ content: "", citations: [] }),
+      }),
+    });
+    const challenge = await createToolApproval({
+      principal: { kind: "admin", userId: owner, scopes: [...ALL_TOOL_CAPABILITIES] },
+      surface: "assistant",
+      tool: "config.site_features.update",
+      inputHash: digestToolInput(updateInput),
+      input: updateInput,
+      summary: "row removed",
+      preview: updateInput,
+    });
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [
+      approvalRecord(challenge),
+    ]);
+    await db.delete(toolApprovals).where(eq(toolApprovals.id, challenge.id));
+
+    await expect(
+      service.confirmApproval(principal, conversation.id, challenge.id)
     ).rejects.toMatchObject({ code: "approval-expired" });
     const messages = await storage.listMessages(conversation.id, owner);
     expect(messages[0]?.approvals?.[0]?.status).toBe("expired");

@@ -79,9 +79,15 @@ const surfaces = ["mcp", "assistant", "command"] as const;
  */
 const toolLlmSettingsInput = adminLlmSettingsUpdateSchema
   .extend({
-    chat: adminLlmSettingsUpdateSchema.shape.chat.omit({ apiKeyInput: true }).strict(),
-    embedding: adminLlmSettingsUpdateSchema.shape.embedding.omit({ apiKeyInput: true }).strict(),
-    rerank: adminLlmSettingsUpdateSchema.shape.rerank.omit({ apiKeyInput: true }).strict(),
+    chat: adminLlmSettingsUpdateSchema.shape.chat
+      .omit({ apiKeyInput: true, clearApiKey: true })
+      .strict(),
+    embedding: adminLlmSettingsUpdateSchema.shape.embedding
+      .omit({ apiKeyInput: true, clearApiKey: true })
+      .strict(),
+    rerank: adminLlmSettingsUpdateSchema.shape.rerank
+      .omit({ apiKeyInput: true, clearApiKey: true })
+      .strict(),
   })
   .strict();
 
@@ -255,7 +261,7 @@ export const configTools: AnyToolDescriptor[] = [
     name: "config.llm.update",
     title: "Update LLM settings",
     description:
-      "Update chat, embedding, and rerank settings. API keys are managed in the Console; this tool rejects secret inputs.",
+      "Update chat, embedding, and rerank settings. API keys, including key deletion, are managed in the Console; this tool rejects secret inputs.",
     input: toolLlmSettingsInput,
     capabilities: [...writeCapabilities],
     approval: "required",

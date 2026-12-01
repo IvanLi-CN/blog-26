@@ -143,11 +143,11 @@ function toolInputSkeleton(schema: unknown): Record<string, unknown> {
       skeleton[key] = raw.default;
       continue;
     }
+    if (!required.has(key)) continue;
     if ("enum" in raw && Array.isArray(raw.enum) && raw.enum.length > 0) {
       skeleton[key] = raw.enum[0];
       continue;
     }
-    if (!required.has(key)) continue;
     if (!("type" in raw)) continue;
     switch (raw.type) {
       case "string":

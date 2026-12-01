@@ -97,6 +97,12 @@ beforeEach(async () => {
       public: false,
       archivedAt: Date.now() + 1,
     }),
+    post({
+      id: "post-archived-public",
+      slug: "archived-public-post",
+      public: true,
+      archivedAt: Date.now() + 1,
+    }),
   ]);
 });
 
@@ -191,7 +197,7 @@ describe("tools router", () => {
 
     const detail = await reader.tools.execute({
       name: "post.get",
-      input: { slug: "archived-post", includeArchived: true },
+      input: { slug: "archived-public-post", includeArchived: true },
     });
     expect(detail).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
   });
@@ -219,7 +225,13 @@ describe("tools router", () => {
       .parse(includedList.data)
       .items.map((item) => item.slug)
       .sort();
-    expect(includedSlugs).toEqual(["archived-post", "draft-post", "private-post", "public-post"]);
+    expect(includedSlugs).toEqual([
+      "archived-post",
+      "archived-public-post",
+      "draft-post",
+      "private-post",
+      "public-post",
+    ]);
 
     const detail = await admin.tools.execute({
       name: "post.get",

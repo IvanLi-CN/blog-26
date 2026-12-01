@@ -381,6 +381,7 @@ describe("CommandBox curated commands", () => {
       properties: {
         page: { type: "integer" },
         search: { type: "string" },
+        scope: { type: "string", enum: ["public", "private"] },
       },
       required: ["page"],
     });
@@ -395,6 +396,7 @@ describe("CommandBox curated commands", () => {
     const skeleton = JSON.parse(input.value) as Record<string, unknown>;
     expect(skeleton).toEqual({ page: 0 });
     expect(skeleton).not.toHaveProperty("search");
+    expect(skeleton).not.toHaveProperty("scope");
   });
 
   test("reuses the generic tool request id when retrying a failed call", async () => {

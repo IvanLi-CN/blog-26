@@ -293,6 +293,50 @@ function demoApprovalPreview(name: string, input: Record<string, unknown>) {
   return input;
 }
 
+function demoInputContainsKey(value: unknown, key: string): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => demoInputContainsKey(item, key));
+  return Object.entries(value).some(
+    ([entryKey, entryValue]) => entryKey === key || demoInputContainsKey(entryValue, key)
+  );
+}
+
+const DEMO_LLM_TIER_KEYS = {
+  chat: ["model", "baseUrl"],
+  embedding: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
+  rerank: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
+} as const;
+
+/** The demo mirrors the real strict schema closely enough to refuse secrets and unknown keys. */
+function demoLlmInputError(input: Record<string, unknown>): string | null {
+  if (demoInputContainsKey(input, "apiKeyInput") || demoInputContainsKey(input, "clearApiKey"))
+    return "API keys are managed in the Console";
+  const topLevel = Object.keys(input);
+  if (topLevel.length !== 3 || !topLevel.every((key) => Object.hasOwn(DEMO_LLM_TIER_KEYS, key)))
+    return "Invalid tool input";
+  for (const [tier, allowed] of Object.entries(DEMO_LLM_TIER_KEYS)) {
+    const value = input[tier];
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "Invalid tool input";
+    const keys = Object.keys(value);
+    if (keys.some((key) => !(allowed as readonly string[]).includes(key)))
+      return "Invalid tool input";
+    if ((allowed as readonly string[]).some((key) => !keys.includes(key)))
+      return "Invalid tool input";
+  }
+  return null;
+}
+
+/** Stable per-tool/input demo challenge id; arbitrary strings never bypass approval. */
+function demoApprovalId(name: string, input: Record<string, unknown>): string {
+  const serialized = JSON.stringify(input);
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `demo-approval-${name.replace(/[^a-z0-9]+/giu, "-")}-${(hash >>> 0).toString(36)}`;
+}
+
 function demoAssistantQuota(environment: WebDemoEnvironment, scene: WebDemoScene) {
   const exhausted = scene === "assistant-quota-exhausted";
   const unlimited = environment.persona === "admin";
@@ -2034,6 +2078,25 @@ async function getDemoPublicResponse(
           );
         }
       }
+      if (name === "config.llm.update") {
+        const validationMessage = demoLlmInputError(input);
+        if (validationMessage) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: { code: "VALIDATION", message: validationMessage },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+      }
       if (name === "memo.create") {
         const body = String(input.body ?? "");
         return jsonResponse(
@@ -2055,26 +2118,48 @@ async function getDemoPublicResponse(
           headers
         );
       }
-      if (tool?.approval === "required" && typeof call.approvalId !== "string") {
-        return jsonResponse(
-          [
-            {
-              result: {
-                data: {
-                  status: "approval_required",
-                  approval: {
-                    id: "demo-approval",
-                    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-                    summary: `${name} 需要确认`,
-                    preview: demoApprovalPreview(name, input),
+      if (tool?.approval === "required") {
+        const approvalId = demoApprovalId(name, input);
+        if (typeof call.approvalId === "string" && call.approvalId !== approvalId) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: {
+                      code: "APPROVAL_EXPIRED",
+                      message: "This approval is invalid or has expired",
+                    },
                   },
                 },
               },
-            },
-          ],
-          200,
-          headers
-        );
+            ],
+            200,
+            headers
+          );
+        }
+        if (typeof call.approvalId !== "string") {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "approval_required",
+                    approval: {
+                      id: approvalId,
+                      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+                      summary: `${name} 需要确认`,
+                      preview: demoApprovalPreview(name, input),
+                    },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
       }
       if (tool && /^(?:post|memo)\.(?:publish|archive)$/u.test(name)) {
         return jsonResponse(

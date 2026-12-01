@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { eq } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { hashPersonalAccessToken } from "@/lib/personal-access-token";
@@ -342,23 +341,19 @@ if (!ENABLE) {
         });
         expect(allowed.isError).toBeFalsy();
 
-        const denied = await client
-          .callTool({
-            name: "memo.create",
-            arguments: { body: "deny-without-write-scope" },
-          })
-          .then(() => null)
-          .catch((error: unknown) => error);
-        // memo.create is never registered for a read-only PAT, so the server must
-        // reject it as an unknown tool (JSON-RPC -32602). A plain Error here means
-        // a transport/HTTP failure and must not satisfy the denial assertion.
-        expect(denied).toBeInstanceOf(McpError);
-        if (!(denied instanceof McpError)) {
-          throw new Error(`memo.create failed outside the MCP protocol: ${String(denied)}`);
-        }
-        expect(denied.code).toBe(ErrorCode.InvalidParams);
-        expect(denied.message).toContain("memo.create");
-        expect(denied.message).toContain("not found");
+        const denied = await client.callTool({
+          name: "memo.create",
+          arguments: { body: "deny-without-write-scope" },
+        });
+        // memo.create is never registered for a read-only PAT; SDK 1.30 returns
+        // the server's unknown-tool rejection as a resolved error result.
+        expect(denied.isError).toBe(true);
+        const deniedText = (denied.content ?? [])
+          .filter((item) => item.type === "text")
+          .map((item) => ("text" in item && typeof item.text === "string" ? item.text : ""))
+          .join("\n");
+        expect(deniedText).toContain("memo.create");
+        expect(deniedText).toContain("not found");
       } finally {
         await closeOfficialMcpClient(client, transport);
       }

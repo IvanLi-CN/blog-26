@@ -290,7 +290,31 @@ describe("public memo views", () => {
     expect(second.hasMore).toBe(false);
   });
 
-  test("reader views never expose the author while admins keep it", async () => {
+  test("reader views keep the public post author and hide memo/project attribution", async () => {
+    const post = data<ContentView>(
+      await run(admin, "post.create", {
+        title: "Authored post",
+        body: "Authored post body",
+        author: "Public Author",
+      })
+    );
+    await run(admin, "post.publish", { slug: post.slug });
+    const readerPost = data<ContentView>(await run(reader, "post.get", { slug: post.slug }));
+    expect(readerPost.author).toBe("Public Author");
+
+    const project = data<ContentView>(
+      await run(admin, "project.create", {
+        title: "Authored project",
+        body: "Authored project body",
+        author: "Project Author",
+      })
+    );
+    await run(admin, "project.publish", { slug: project.slug });
+    const readerProject = data<ContentView>(
+      await run(reader, "project.get", { slug: project.slug })
+    );
+    expect(readerProject.author).toBeNull();
+
     const created = data<ContentView>(
       await run(admin, "memo.create", {
         title: "Authored memo",

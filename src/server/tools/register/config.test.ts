@@ -77,6 +77,11 @@ const LLM_SECRET_INPUT = {
   chat: { ...LLM_SETTINGS_INPUT.chat, apiKeyInput: "sk-config-secret" },
 };
 
+const LLM_CLEAR_INPUT = {
+  ...LLM_SETTINGS_INPUT,
+  chat: { ...LLM_SETTINGS_INPUT.chat, clearApiKey: true },
+};
+
 /** The Console is the only place an LLM key can be written. */
 async function storeConsoleChatKey() {
   await updateAdminLlmSettings({
@@ -138,6 +143,14 @@ describe("configuration writes and secrets", () => {
     const audits = await db.select().from(toolAudit);
     expect(audits.length).toBeGreaterThan(0);
     expect(JSON.stringify(audits)).not.toContain("sk-config-secret");
+  });
+
+  test("LLM updates reject Console-managed key deletion on every surface", async () => {
+    for (const surface of ["command", "assistant", "mcp"] as const) {
+      await expect(
+        run(admin, surface, "config.llm.update", LLM_CLEAR_INPUT)
+      ).resolves.toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+    }
   });
 
   test("LLM update approval preview, stored input, and audit never contain the secret", async () => {

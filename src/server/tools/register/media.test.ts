@@ -130,7 +130,7 @@ describe("media tools", () => {
         contentType: "image/jpg",
       })
     );
-    expect(declared.type).toBe("image/jpg");
+    expect(declared.type).toBe("image/jpeg");
     expect(declared.filename).toMatch(/\.jpg$/u);
   });
 

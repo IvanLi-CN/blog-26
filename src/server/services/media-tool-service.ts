@@ -97,7 +97,9 @@ function mediaTypeFor(filename: string, declared: string | undefined): MediaAllo
         "VALIDATION",
         "Filename extension does not match the declared media type"
       );
-    return declared;
+    // `image/jpg` is accepted as an alias, but stored media always reports the
+    // canonical `image/jpeg` so upload and list round-trips stay comparable.
+    return declared === "image/jpg" ? "image/jpeg" : declared;
   }
   if (!fromFilename)
     throw new MediaToolError(

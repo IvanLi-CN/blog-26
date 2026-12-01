@@ -418,9 +418,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
             baseUrl: {
               type: "string",
             },
-            clearApiKey: {
-              type: "boolean",
-            },
           },
           required: ["model", "baseUrl"],
           additionalProperties: false,
@@ -446,9 +443,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
               type: "string",
               enum: ["inherit", "custom"],
             },
-            clearApiKey: {
-              type: "boolean",
-            },
           },
           required: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
           additionalProperties: false,
@@ -473,9 +467,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
             apiKeyMode: {
               type: "string",
               enum: ["inherit", "custom"],
-            },
-            clearApiKey: {
-              type: "boolean",
             },
           },
           required: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],

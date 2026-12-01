@@ -440,6 +440,36 @@ describe("idempotency", () => {
     await releaseToolIdempotency(claim.id);
   });
 
+  test("replays an approved mutation by client request id without executing twice", async () => {
+    const registry = createToolRegistry();
+    const write = mutationTool("demo.publish", { approval: "required" });
+    registry.registerTools(write.tool);
+
+    const challenge = await registry.executeTool({
+      name: "demo.publish",
+      input: { value: "release" },
+      ctx: context(admin, "command"),
+    });
+    if (challenge.status !== "approval_required") throw new Error("expected approval_required");
+    const first = await registry.executeTool({
+      name: "demo.publish",
+      input: { value: "release" },
+      ctx: context(admin, "command"),
+      approvalId: challenge.approval.id,
+      clientRequestId: "approved-request-1",
+    });
+    const retry = await registry.executeTool({
+      name: "demo.publish",
+      input: { value: "release" },
+      ctx: context(admin, "command"),
+      approvalId: challenge.approval.id,
+      clientRequestId: "approved-request-1",
+    });
+
+    expect(retry).toEqual(first);
+    expect(write.executions()).toBe(1);
+  });
+
   test("read-only calls ignore client request ids and are not audited", async () => {
     const registry = createToolRegistry();
     const read = readOnlyTool("demo.read");

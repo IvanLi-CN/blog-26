@@ -167,8 +167,12 @@ const PUBLIC_METADATA_KEYS = new Set([
  */
 function publicContentView(row: Post, includeBody: boolean): ContentToolView {
   const view = toContentToolView(row, includeBody);
-  // Author is internal attribution; public and reader views never expose it.
-  const publicView: ContentToolView = { ...view, author: null };
+  // Public posts already publish their author. Memo and project attribution stay
+  // internal, matching their public reading projections.
+  const publicView: ContentToolView = {
+    ...view,
+    author: row.type === "post" ? view.author : null,
+  };
   if (row.type !== "memo") return publicView;
   const metadata = parseMetadataObject(row.metadata);
   const publicRow: Post = {
@@ -229,13 +233,16 @@ export async function listContent(
           const visible: Post[] = [];
           let seen = 0;
           let rawOffset = 0;
+          // Fetch the whole window needed for this page in one query, then grow
+          // geometrically only when hidden clippings leave the window short.
+          let batchSize = offset + input.limit + 1;
           while (visible.length <= input.limit) {
             const rows = await db
               .select()
               .from(posts)
               .where(and(...conditions))
               .orderBy(desc(posts.publishDate), asc(posts.id))
-              .limit(input.limit + 1)
+              .limit(batchSize)
               .offset(rawOffset);
             if (rows.length === 0) break;
             rawOffset += rows.length;
@@ -246,7 +253,8 @@ export async function listContent(
               visible.push(row);
               if (visible.length > input.limit) break;
             }
-            if (rows.length < input.limit + 1) break;
+            if (rows.length < batchSize) break;
+            batchSize *= 2;
           }
           return visible;
         });

@@ -622,6 +622,34 @@ describe("webDemoFetch", () => {
       status: "ok",
       data: { demo: true, tool: "config.llm.update" },
     });
+
+    const secretInput = {
+      ...llmInput,
+      chat: { ...llmInput.chat, apiKeyInput: "sk-demo-secret" },
+    };
+    expect(await execute({ name: "config.llm.update", input: secretInput })).toMatchObject({
+      status: "error",
+      error: { code: "VALIDATION" },
+    });
+    expect(
+      await execute({
+        name: "config.llm.update",
+        input: { ...llmInput, chat: { ...llmInput.chat, clearApiKey: true } },
+      })
+    ).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+    expect(
+      await execute({
+        name: "config.llm.update",
+        input: { ...llmInput, unexpected: true },
+      })
+    ).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+    expect(
+      await execute({
+        name: "tag.rename",
+        input: { from: "Tools", to: "Beta" },
+        approvalId: "not-issued",
+      })
+    ).toMatchObject({ status: "error", error: { code: "APPROVAL_EXPIRED" } });
   });
 
   it("keeps reader tool listings and executions read-only", async () => {
