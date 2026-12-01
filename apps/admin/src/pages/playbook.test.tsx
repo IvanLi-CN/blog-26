@@ -329,18 +329,17 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getAllByText, getByTestId, getByText } = render(
+      const { getAllByText, getByRole } = render(
         <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
       expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
-      expect(getByTestId("playbook-status")).toBeTruthy();
-      expect(getByText("已采用版本")).toBeTruthy();
+      expect(getByRole("button", { name: "历史" })).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
   });
 
-  test("surfaces the missing adopted version in the empty tree", () => {
+  test("surfaces the missing adopted version in the status panel", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
@@ -349,9 +348,7 @@ describe("PlaybookWorkspace", () => {
         adopted: null,
         drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
       };
-      const { getByText } = render(
-        <PlaybookWorkspace {...workspaceProps({ objects: [], status: payload })} />
-      );
+      const { getByText } = render(<PlaybookStatusPanel status={payload} />);
       expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
@@ -365,14 +362,13 @@ describe("PlaybookWorkspace", () => {
     expect(getByText("上游读取失败")).toBeTruthy();
   });
 
-  test("renders the editor, preview, batch, and status surfaces", () => {
+  test("renders the editor, preview, and batch surfaces", () => {
     const { getAllByText, getByLabelText, getByTestId } = render(
       <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
     );
     expect(getByTestId("playbook-object")).toBeTruthy();
     expect(getByTestId("playbook-preview")).toBeTruthy();
     expect(getByTestId("playbook-batch")).toBeTruthy();
-    expect(getByTestId("playbook-status")).toBeTruthy();
     expect(getByTestId("workspace-surface")).toBeTruthy();
     expect(getByLabelText("Markdown source editor")).toBeTruthy();
     expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);

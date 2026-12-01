@@ -37,6 +37,7 @@ import {
 } from "@/lib/admin-api-client";
 import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
+import { ContentTextDiff } from "~/components/content-text-diff";
 import {
   Alert,
   Badge,
@@ -619,6 +620,16 @@ export function PlaybookObjectMetaPanel({
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
         {detail.draft?.error ? <Alert tone="danger">{detail.draft.error}</Alert> : null}
+        {detail.sourceDocumentText && detail.draftDocumentText ? (
+          <Disclosure summary="待发布变更（上游 ↔ 草稿）">
+            <ContentTextDiff
+              left={detail.sourceDocumentText}
+              right={detail.draftDocumentText}
+              leftLabel="上游源文件"
+              rightLabel="当前草稿"
+            />
+          </Disclosure>
+        ) : null}
         <PlaybookProjectRecordPanel detail={detail} pending={pending} onSave={onSaveRecord} />
         {detail.kind !== "project" ? (
           <PlaybookResourcesPanel
@@ -1118,6 +1129,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [moveTarget, setMoveTarget] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const sidebarPanel = useMemo(
     () => ({
@@ -1159,11 +1171,10 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
 
   const aside = (
     <Tabs defaultValue="object" className="space-y-3">
-      <TabsList className="grid w-full grid-cols-4">
+      <TabsList className="grid w-full grid-cols-3">
         <TabsTrigger value="object">对象</TabsTrigger>
         <TabsTrigger value="preview">预览</TabsTrigger>
         <TabsTrigger value="batch">发布</TabsTrigger>
-        <TabsTrigger value="status">历史</TabsTrigger>
       </TabsList>
       <TabsContent value="object" forceMount className="data-[state=inactive]:hidden">
         {props.detailLoading ? (
@@ -1196,9 +1207,6 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           onPublish={() => setPublishOpen(true)}
           onResolve={props.onResolve}
         />
-      </TabsContent>
-      <TabsContent value="status" forceMount className="data-[state=inactive]:hidden">
-        <PlaybookStatusPanel status={props.status} />
       </TabsContent>
     </Tabs>
   );
@@ -1236,6 +1244,10 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
             <Button variant="outline" onClick={props.onRefresh} disabled={props.loading}>
               {props.loading ? <Spinner /> : <RefreshCcw className="size-4" />}
               刷新
+            </Button>
+            <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+              <History className="size-4" />
+              历史
             </Button>
           </>
         }
@@ -1371,6 +1383,17 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           props.onPublish();
         }}
       />
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>草稿与历史</DialogTitle>
+            <DialogDescription>草稿状态、发布批次与审计记录。</DialogDescription>
+          </DialogHeader>
+          <div className="admin-scrollbar max-h-[65vh] overflow-y-auto pr-1">
+            <PlaybookStatusPanel status={props.status} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
