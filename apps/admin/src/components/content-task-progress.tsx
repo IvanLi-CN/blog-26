@@ -1,3 +1,4 @@
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: the item viewport is a named scroll region that must take keyboard focus
 import { useQuery } from "@tanstack/react-query";
 import { Link2, PauseCircle, RefreshCcw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -635,10 +636,15 @@ export function ContentTaskProgressCard({
                       : "该任务没有逐项记录：它创建于逐项进度上线之前，只能显示整体计数与结果摘要。")}
             </Alert>
           </div>
+        ) : visible.length === 0 ? (
+          <div data-testid="content-task-items-filter-empty">
+            <Alert>当前筛选没有匹配的任务项；切换到“全部”查看已记录的所有路径。</Alert>
+          </div>
         ) : (
           <section
-            className="max-h-[32rem] overflow-y-auto overscroll-contain"
+            className="max-h-[32rem] overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-offset-2"
             aria-label="任务项列表，最多显示十行，可滚动"
+            tabIndex={0}
             data-testid="content-task-items-scroll"
           >
             <ul className="space-y-2" data-testid="content-task-items">

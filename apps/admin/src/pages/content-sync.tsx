@@ -223,6 +223,18 @@ export function shouldOpenContentTaskPanel(input: {
   return !terminal || failure;
 }
 
+/** A failure is remembered only once its panel was actually on screen. */
+export function shouldRememberFailureTask(input: {
+  status: string;
+  panelOpen: boolean;
+  configured: boolean;
+  alreadySeen: boolean;
+}) {
+  if (!input.panelOpen || !input.configured) return false;
+  if (input.status !== "failed" && input.status !== "interrupted") return false;
+  return !input.alreadySeen;
+}
+
 export function PlaybookSyncStatusDetails({
   playbook,
   task,
@@ -632,9 +644,14 @@ export function ContentSyncPage() {
   // Only a panel that is actually on screen counts as showing the failure:
   // the card, and with it the panel, disappears when the status query fails.
   useEffect(() => {
-    if (!focusTask || !taskPanelOpen || !repoConfigured) return;
-    if (focusTask.status !== "failed" && focusTask.status !== "interrupted") return;
-    if (readSeenFailureTaskId() === focusTask.id) return;
+    if (!focusTask) return;
+    const shouldRemember = shouldRememberFailureTask({
+      status: focusTask.status,
+      panelOpen: taskPanelOpen,
+      configured: repoConfigured,
+      alreadySeen: readSeenFailureTaskId() === focusTask.id,
+    });
+    if (!shouldRemember) return;
     rememberFailureTaskId(focusTask.id);
   }, [focusTask, taskPanelOpen, repoConfigured]);
   const repoCheck = useQuery({
@@ -917,7 +934,8 @@ export function ContentSyncPage() {
         confirmPending={repoAction.isPending}
         confirmPendingLabel="开始中…"
         onConfirm={async () => {
-          await repoAction.mutateAsync("push");
+          // The dialog closes only after this resolves; failures surface on the page alert.
+          await repoAction.mutateAsync("push").catch(() => undefined);
         }}
       />
       {repo.progressError ? (

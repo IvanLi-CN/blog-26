@@ -44,7 +44,11 @@ test.describe("Content repository task progress Web Demo", () => {
       .getByTestId("content-task-item")
       .filter({ hasText: "blog/content-repo-sync.md" });
     await expect(retained).toContainText("成功");
-    await expect(page.getByTestId("content-task-items")).toContainText("blog/repo-demo-3.md");
+    const pending = page
+      .getByTestId("content-task-item")
+      .filter({ hasText: "blog/repo-demo-3.md" });
+    await expect(pending).toContainText("待处理");
+    await expect(page.getByTestId("content-task-metrics")).toContainText("2/5");
   });
 
   test("shows the legacy task note when item records are absent", async ({ page }) => {

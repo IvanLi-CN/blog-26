@@ -11,6 +11,7 @@ import {
   readSeenFailureTaskId,
   rememberFailureTaskId,
   shouldOpenContentTaskPanel,
+  shouldRememberFailureTask,
   useActionCooldown,
   VectorizationStatsGrid,
 } from "./content-sync";
@@ -393,12 +394,75 @@ describe("content task progress card", () => {
     expect(bar.getAttribute("data-state")).toBe("indeterminate");
     expect(getByTestId("content-task-percent").textContent).toBe("进度未知");
   });
+
+  test("tells an empty diff apart from a task that failed before seeding", () => {
+    const { getByTestId, rerender } = render(
+      <ContentTaskProgressCard
+        progress={{
+          task: task({
+            status: "unchanged",
+            phase: "unchanged",
+            total: 0,
+            processed: 0,
+            finishedAt: Date.now(),
+          }),
+          items: [],
+          result: null,
+        }}
+      />
+    );
+    expect(getByTestId("content-task-items-empty").textContent).toContain("候选为空");
+    rerender(
+      <ContentTaskProgressCard
+        progress={{
+          task: task({
+            status: "failed",
+            phase: "failed",
+            total: 0,
+            processed: 0,
+            finishedAt: Date.now(),
+            error: "认证失败",
+          }),
+          items: [],
+          result: null,
+        }}
+      />
+    );
+    expect(getByTestId("content-task-items-empty").textContent).toContain("在生成逐项记录前结束");
+  });
+
+  test("explains a filter whose rows disappeared within the same task", () => {
+    const shared = { task: task({ status: "failed", phase: "failed", finishedAt: Date.now() }) };
+    const view = render(
+      <ContentTaskProgressCard
+        progress={{
+          ...shared,
+          items: [item({ path: "blog/a.md", status: "failed" }), item({ path: "blog/b.md" })],
+          result: null,
+        }}
+      />
+    );
+    fireEvent.click(view.getByTestId("content-task-filter-failed"));
+    expect(view.getAllByTestId("content-task-item").length).toBe(1);
+    view.rerender(
+      <ContentTaskProgressCard
+        progress={{
+          ...shared,
+          items: [item({ path: "blog/a.md" }), item({ path: "blog/b.md" })],
+          result: null,
+        }}
+      />
+    );
+    expect(view.getByTestId("content-task-items-filter-empty").textContent).toContain(
+      "当前筛选没有匹配"
+    );
+  });
 });
 
 describe("content task panel lifecycle", () => {
   test("action cooldown locks, restarts and releases", async () => {
     function Probe() {
-      const { coolingDown, restart } = useActionCooldown(120);
+      const { coolingDown, restart } = useActionCooldown(200);
       return (
         <div>
           <span data-testid="cooldown">{coolingDown ? "cooling" : "ready"}</span>
@@ -414,15 +478,15 @@ describe("content task panel lifecycle", () => {
     expect(view.getByTestId("cooldown").textContent).toBe("cooling");
     // A second action restarts the deadline: still locked past the first one.
     await act(async () => {
-      await delay(60);
+      await delay(150);
     });
     fireEvent.click(view.getByText("restart"));
     await act(async () => {
-      await delay(80);
+      await delay(100);
     });
     expect(view.getByTestId("cooldown").textContent).toBe("cooling");
     await waitFor(() => expect(view.getByTestId("cooldown").textContent).toBe("ready"), {
-      timeout: 1000,
+      timeout: 2000,
     });
   });
 
@@ -439,6 +503,16 @@ describe("content task panel lifecycle", () => {
       })
     ).toBe(false);
     window.localStorage.clear();
+  });
+
+  test("remembers a failure only when its panel was visible", () => {
+    const base = { status: "failed", panelOpen: true, configured: true, alreadySeen: false };
+    expect(shouldRememberFailureTask(base)).toBe(true);
+    expect(shouldRememberFailureTask({ ...base, panelOpen: false })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, configured: false })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, status: "success" })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, alreadySeen: true })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, status: "interrupted" })).toBe(true);
   });
 
   test("opens while a task runs and folds once it finishes", () => {
