@@ -28,6 +28,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,6 +65,7 @@ type AppShellSidebarContextValue = {
   setSidebarMode: (mode: SidebarMode) => void;
   setRouteSidebar: (panel: AppShellSidebarPanel | null) => void;
   setFloatingFooter: (footer: ReactNode | null) => void;
+  setWorkspaceLayout: (enabled: boolean) => void;
 };
 
 const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
@@ -94,7 +96,9 @@ const navSections = [
       { to: "/posts", label: "文章", icon: Files },
       { to: "/comments", label: "评论", icon: MessageSquareMore },
       { to: "/content-sync", label: "内容同步", icon: RefreshCcw },
-      ...(isAdminWebDemoBuild ? [] : [{ to: "/playbook", label: "Playbook", icon: BookOpen }]),
+      ...(isAdminWebDemoBuild
+        ? []
+        : [{ to: "/playbook", label: "Style Playbook", icon: BookOpen }]),
     ],
   },
   {
@@ -157,6 +161,16 @@ export function useAppShellSidebarFloatingFooter(footer: ReactNode | null) {
     setFloatingFooter(footer);
     return () => setFloatingFooter(null);
   }, [footer, setFloatingFooter]);
+}
+
+export function useAppShellWorkspaceLayout() {
+  const setWorkspaceLayout = useContext(AppShellSidebarContext)?.setWorkspaceLayout;
+
+  useLayoutEffect(() => {
+    if (!setWorkspaceLayout) return;
+    setWorkspaceLayout(true);
+    return () => setWorkspaceLayout(false);
+  }, [setWorkspaceLayout]);
 }
 
 function BrandBlock({ children }: { children?: ReactNode }) {
@@ -370,7 +384,6 @@ function SidebarContent({
 
 export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const isEditorWorkspace = pathname === "/posts/editor";
   const sessionQuery = useQuery({
     queryKey: ["admin-session"],
     queryFn: adminApi.session,
@@ -384,6 +397,7 @@ export function AppShell() {
     useState<HTMLDivElement | null>(null);
   const [sidebarFloatingFooterHeight, setSidebarFloatingFooterHeight] = useState(0);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("nav");
+  const [workspaceLayout, setWorkspaceLayout] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -515,6 +529,7 @@ export function AppShell() {
       setSidebarMode,
       setRouteSidebar,
       setFloatingFooter: setSidebarFloatingFooter,
+      setWorkspaceLayout,
     }),
     [sidebarMode]
   );
@@ -605,15 +620,15 @@ export function AppShell() {
 
             <main
               className={`px-4 py-5 sm:px-6 lg:px-7 lg:py-6 xl:px-8 ${
-                isEditorWorkspace ? "lg:h-screen lg:overflow-hidden" : ""
+                workspaceLayout ? "lg:h-screen lg:overflow-hidden" : ""
               }`}
             >
               <div
                 className={`mx-auto max-w-[1440px] ${
-                  isEditorWorkspace ? "flex h-full min-h-0 flex-col gap-5" : "space-y-5 pb-10"
+                  workspaceLayout ? "flex h-full min-h-0 flex-col gap-5" : "space-y-5 pb-10"
                 }`}
               >
-                <div id="admin-view" className={isEditorWorkspace ? "min-h-0 flex-1" : "space-y-6"}>
+                <div id="admin-view" className={workspaceLayout ? "min-h-0 flex-1" : "space-y-6"}>
                   <Outlet />
                 </div>
               </div>

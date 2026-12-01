@@ -1,7 +1,25 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { load as loadYaml } from "js-yaml";
-import { ArrowRightLeft, FolderTree, History, Plus, Save, Send, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  ArrowRightLeft,
+  Code2,
+  Columns2,
+  FolderTree,
+  History,
+  Plus,
+  RefreshCcw,
+  Send,
+  Trash2,
+} from "lucide-react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   adminApi,
   type PlaybookCreateRequest,
@@ -16,6 +34,8 @@ import {
   type PlaybookSourceProgress,
   type PlaybookStatusResult,
 } from "@/lib/admin-api-client";
+import { showAdminToast } from "~/components/admin-toast";
+import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
 import {
   Alert,
@@ -28,12 +48,19 @@ import {
   CardTitle,
   Checkbox,
   ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Disclosure,
   EmptyState,
   FieldLabel,
   Input,
   Select,
   Skeleton,
+  Spinner,
   Table,
   TableBody,
   TableCell,
@@ -46,7 +73,14 @@ import {
   TabsTrigger,
   Textarea,
 } from "~/components/ui";
-import { formatDateTime, getErrorMessage, PageHeader } from "~/pages/helpers";
+import { UniversalEditor } from "~/editor/universal-editor";
+import { formatDateTime, getErrorMessage } from "~/pages/helpers";
+import { prepareDocumentWrite } from "~/workspace/document-save";
+import type { WorkspaceTab } from "~/workspace/document-types";
+import { DocumentWorkspace } from "~/workspace/document-workspace";
+import { useDocumentSession } from "~/workspace/use-document-session";
+import { useDocumentUrlSync } from "~/workspace/use-document-url";
+
 import { effectiveProjectRecord, PlaybookProjectRecordPanel } from "./playbook-record-panel";
 
 const KIND_ORDER: PlaybookObjectKind[] = ["topic", "project", "policy"];
@@ -55,12 +89,6 @@ export const PLAYBOOK_KIND_LABELS: Record<PlaybookObjectKind, string> = {
   topic: "主题",
   project: "项目实践",
   policy: "规则",
-};
-
-const KIND_GROUP_DESCRIPTIONS: Record<PlaybookObjectKind, string> = {
-  topic: "Topic 正文与分类",
-  project: "项目实践快照",
-  policy: "Policy Skill 指令与资源",
 };
 
 const OPERATION_LABELS: Record<string, string> = {
@@ -80,7 +108,60 @@ const DRAFT_STATUS_LABELS: Record<string, string> = {
   deleted: "已删除",
 };
 
+const BATCH_STATUS_LABELS: Record<string, string> = {
+  publishing: "发布中",
+  published: "已发布",
+  invalid: "无效",
+  conflict: "冲突",
+  failed: "失败",
+};
+
+const ITEM_STATUS_LABELS: Record<string, string> = {
+  pushed: "已推送",
+  unchanged: "无变化",
+  invalid: "无效",
+  conflict: "冲突",
+  failed: "失败",
+};
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  create: "新建",
+  update: "修改",
+  delete: "删除",
+  move: "移动",
+  publish: "发布",
+  check: "检查",
+};
+
+const AUDIT_RESULT_LABELS: Record<string, string> = {
+  success: "成功",
+  failure: "失败",
+  failed: "失败",
+  conflict: "冲突",
+};
+
+const DRAFT_SOURCE_LABELS: Record<string, string> = {
+  admin: "管理员",
+  mcp: "Agent",
+};
+
 export type PlaybookPreviewMode = "public" | "full" | "draft";
+
+export type PlaybookTab = WorkspaceTab & {
+  key: string;
+  kind: PlaybookObjectKind;
+  slug: string;
+  content: string;
+  contentKind: "markdown";
+  mode: "source" | "compare";
+};
+
+export type PlaybookTabUpload = (
+  tab: PlaybookTab,
+  path: string,
+  body: Blob,
+  contentType: string
+) => Promise<{ runtimeUrl?: string }>;
 
 function kindLabel(kind: string) {
   return PLAYBOOK_KIND_LABELS[kind as PlaybookObjectKind] ?? kind;
@@ -103,18 +184,8 @@ function visibilityLabel(visibility: string) {
   return "未知";
 }
 
-export function parsePlaybookDocument(text: string): {
-  frontmatter?: Record<string, unknown>;
-  body: string;
-} {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text);
-  if (!match) return { body: text };
-  const parsed: unknown = loadYaml(match[1] ?? "");
-  const frontmatter =
-    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  return { frontmatter, body: text.slice(match[0].length) };
+function statusLabel(labels: Record<string, string>, value: string) {
+  return labels[value] ?? value;
 }
 
 function splitList(value: string) {
@@ -122,6 +193,23 @@ function splitList(value: string) {
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function parseSelectedKey(key: string): { kind: PlaybookObjectKind; slug: string } | null {
+  const index = key.indexOf(":");
+  if (index <= 0) return null;
+  const kind = key.slice(0, index);
+  if (!KIND_ORDER.includes(kind as PlaybookObjectKind)) return null;
+  return { kind: kind as PlaybookObjectKind, slug: key.slice(index + 1) };
 }
 
 export function PlaybookTree({
@@ -144,91 +232,90 @@ export function PlaybookTree({
   const draftKeys = objects.filter((object) => object.draft !== null).map((object) => object.key);
 
   return (
-    <Card className="min-w-0" data-testid="playbook-tree">
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <FolderTree className="size-4 text-primary" />
-            对象树
-          </CardTitle>
-          <Badge tone="outline">{objects.length} 个对象</Badge>
-        </div>
-        <CardDescription>勾选带草稿的对象，组成一个发布批次。</CardDescription>
-        <Button
-          variant="quiet"
-          size="sm"
-          disabled={draftKeys.length === 0}
-          onClick={() =>
-            draftKeys
-              .filter((key) => !checkedKeys.includes(key))
-              .forEach((key) => {
-                onToggleCheck(key);
-              })
-          }
-        >
-          全选有草稿对象
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-4">
-        {grouped.map((group) => (
-          <section key={group.kind} className="space-y-1.5">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {PLAYBOOK_KIND_LABELS[group.kind]}
-              </h3>
-              <span className="text-xs text-muted-foreground">{group.entries.length}</span>
-            </div>
-            {group.entries.map((object) => {
-              const checked = checkedKeys.includes(object.key);
-              return (
-                <div key={object.key} className="flex items-center gap-2">
-                  <Checkbox
-                    checked={checked}
-                    disabled={!object.draft}
-                    aria-label={`选择 ${object.key}`}
-                    onCheckedChange={() => onToggleCheck(object.key)}
-                  />
-                  <Button
-                    variant={selectedKey === object.key ? "secondary" : "quiet"}
-                    size="content"
-                    className="min-w-0 flex-1 justify-between gap-2"
-                    aria-pressed={selectedKey === object.key}
-                    onClick={() => onSelect(object.key)}
-                  >
-                    <span className="min-w-0 truncate text-left">{object.slug}</span>
-                    <span className="flex shrink-0 items-center gap-1">
-                      {object.draft ? (
-                        <Badge tone="default">
-                          {OPERATION_LABELS[object.draft.operation] ?? object.draft.operation}
-                        </Badge>
-                      ) : null}
-                      <Badge tone={visibilityTone(object.visibility)}>
-                        {visibilityLabel(object.visibility)}
+    <div className="space-y-4" data-testid="playbook-tree">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+          <FolderTree className="size-4 text-primary" />
+          对象树
+        </span>
+        <Badge tone="outline">{objects.length} 个对象</Badge>
+      </div>
+      <Button
+        variant="quiet"
+        size="sm"
+        className="w-full justify-start"
+        disabled={draftKeys.length === 0}
+        onClick={() =>
+          draftKeys
+            .filter((key) => !checkedKeys.includes(key))
+            .forEach((key) => {
+              onToggleCheck(key);
+            })
+        }
+      >
+        全选有草稿对象
+      </Button>
+      {grouped.map((group) => (
+        <section key={group.kind} className="space-y-1.5">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {PLAYBOOK_KIND_LABELS[group.kind]}
+            </h3>
+            <span className="text-xs text-muted-foreground">{group.entries.length}</span>
+          </div>
+          {group.entries.map((object) => {
+            const checked = checkedKeys.includes(object.key);
+            return (
+              <div key={object.key} className="flex items-center gap-2">
+                <Checkbox
+                  checked={checked}
+                  disabled={!object.draft}
+                  aria-label={`选择 ${object.key}`}
+                  onCheckedChange={() => onToggleCheck(object.key)}
+                />
+                <Button
+                  variant={selectedKey === object.key ? "secondary" : "quiet"}
+                  size="content"
+                  className="min-w-0 flex-1 justify-between gap-2"
+                  aria-pressed={selectedKey === object.key}
+                  onClick={() => onSelect(object.key)}
+                >
+                  <span className="min-w-0 truncate text-left">{object.slug}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    {object.draft ? (
+                      <Badge tone="default">
+                        {statusLabel(OPERATION_LABELS, object.draft.operation)}
                       </Badge>
-                    </span>
-                  </Button>
-                </div>
-              );
-            })}
-          </section>
-        ))}
-        {objects.length === 0 ? (
-          <p className="px-1 text-sm text-muted-foreground">当前筛选下还没有 Playbook 对象。</p>
-        ) : null}
-        <p className="px-1 text-xs text-muted-foreground">
-          {KIND_GROUP_DESCRIPTIONS.topic} · {KIND_GROUP_DESCRIPTIONS.project} ·{" "}
-          {KIND_GROUP_DESCRIPTIONS.policy}
-        </p>
-      </CardContent>
-    </Card>
+                    ) : null}
+                    <Badge tone={visibilityTone(object.visibility)}>
+                      {visibilityLabel(object.visibility)}
+                    </Badge>
+                  </span>
+                </Button>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+      {objects.length === 0 ? (
+        <p className="px-1 text-sm text-muted-foreground">还没有可用的 Playbook 对象。</p>
+      ) : null}
+      <p className="px-1 text-xs text-muted-foreground">
+        勾选带草稿的对象组成发布批次；点击对象在标签中打开。
+      </p>
+    </div>
   );
 }
 
-export function PlaybookCreatePanel({
+export function PlaybookCreateDialog({
+  open,
   pending,
+  onOpenChange,
   onCreate,
 }: {
+  open: boolean;
   pending: boolean;
+  onOpenChange: (open: boolean) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
 }) {
   const [kind, setKind] = useState<PlaybookObjectKind>("topic");
@@ -244,6 +331,7 @@ export function PlaybookCreatePanel({
 
   const submit = () => {
     const initialBody = body.trim() || `# ${title || slug}\n\n`;
+    onOpenChange(false);
     if (kind === "project") {
       onCreate({
         kind,
@@ -287,16 +375,12 @@ export function PlaybookCreatePanel({
   };
 
   return (
-    <Disclosure
-      className="rounded-3xl border border-border/58 bg-card/72 px-4 py-3"
-      summary={
-        <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-          <Plus className="size-4" />
-          新建对象草稿
-        </span>
-      }
-    >
-      <div className="space-y-3">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>新建 Playbook 草稿</DialogTitle>
+          <DialogDescription>草稿只对管理员可见，发布后才会写入源库。</DialogDescription>
+        </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <FieldLabel>类型</FieldLabel>
@@ -375,12 +459,14 @@ export function PlaybookCreatePanel({
             onChange={(event) => setBody(event.target.value)}
           />
         </div>
-        <Button size="sm" disabled={pending || !slug.trim() || !title.trim()} onClick={submit}>
-          <Plus className="size-4" />
-          创建草稿
-        </Button>
-      </div>
-    </Disclosure>
+        <DialogFooter>
+          <Button size="sm" disabled={pending || !slug.trim() || !title.trim()} onClick={submit}>
+            <Plus className="size-4" />
+            创建草稿
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -452,7 +538,6 @@ export function PlaybookResourcesPanel({
             disabled={pending || selected.text === null}
             onClick={() => onWrite({ path: selected.relativePath, text: value })}
           >
-            <Save className="size-4" />
             保存资源
           </Button>
         </div>
@@ -480,53 +565,37 @@ export function PlaybookResourcesPanel({
   );
 }
 
-export function PlaybookObjectPanel({
+export function PlaybookObjectMetaPanel({
   detail,
-  documentText,
-  error,
   pending,
-  onDocumentTextChange,
-  onSave,
-  onMove,
-  onDelete,
   onSaveRecord,
   onWriteResource,
   onDeleteResource,
 }: {
   detail: PlaybookObjectDetail | null;
-  documentText: string;
-  error: string | null;
   pending: boolean;
-  onDocumentTextChange: (text: string) => void;
-  onSave: () => void;
-  onMove: (toSlug: string) => void;
-  onDelete: () => void;
   onSaveRecord: (record: Record<string, unknown>) => void;
   onWriteResource: (input: { path: string; text: string }) => void;
   onDeleteResource: (path: string) => void;
 }) {
-  const [moveTarget, setMoveTarget] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-
   if (!detail) {
     return (
       <Card data-testid="playbook-object">
         <CardContent className="pt-6">
-          <EmptyState
-            title="选择一个 Playbook 对象"
-            description="从左侧对象树选择主题、项目实践或规则，查看源文件、草稿与发布身份。"
-          />
+          <p className="text-sm text-muted-foreground">选择一个对象查看元数据与资源。</p>
         </CardContent>
       </Card>
     );
   }
 
-  const sourceText = detail.sourceDocumentText;
-  const draftText = detail.draftDocumentText;
-  const hasDiff = Boolean(sourceText && draftText && sourceText !== draftText);
+  const hasDiff = Boolean(
+    detail.sourceDocumentText &&
+      detail.draftDocumentText &&
+      detail.sourceDocumentText !== detail.draftDocumentText
+  );
 
   return (
-    <Card className="min-w-0" data-testid="playbook-object">
+    <Card data-testid="playbook-object">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <span className="truncate">{detail.key}</span>
@@ -534,13 +603,6 @@ export function PlaybookObjectPanel({
           <Badge tone={visibilityTone(detail.visibility)}>
             {visibilityLabel(detail.visibility)}
           </Badge>
-          {detail.draft ? (
-            <Badge tone={detail.draft.status === "conflict" ? "danger" : "default"}>
-              {DRAFT_STATUS_LABELS[detail.draft.status] ?? detail.draft.status}
-            </Badge>
-          ) : (
-            <Badge tone="outline">无草稿</Badge>
-          )}
         </CardTitle>
         <CardDescription className="font-mono text-xs">
           {detail.path} · base {shortIdentity(detail.baseCommit)} · hash{" "}
@@ -548,61 +610,15 @@ export function PlaybookObjectPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
-        {error ? <Alert tone="danger">{error}</Alert> : null}
         {detail.draft?.error ? <Alert tone="danger">{detail.draft.error}</Alert> : null}
         {hasDiff ? (
           <ContentTextDiff
-            left={sourceText ?? ""}
-            right={draftText ?? ""}
+            left={detail.sourceDocumentText ?? ""}
+            right={detail.draftDocumentText ?? ""}
             leftLabel="上游源文件"
             rightLabel="当前草稿"
           />
         ) : null}
-        <div>
-          <FieldLabel>源文件编辑</FieldLabel>
-          <Textarea
-            variant="editor"
-            className="min-h-72 rounded-2xl bg-input-surface"
-            value={documentText}
-            aria-label="Playbook 源文件"
-            onChange={(event) => onDocumentTextChange(event.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={pending} onClick={onSave}>
-            <Save className="size-4" />
-            保存草稿
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onClick={() => setConfirmOpen(true)}
-          >
-            <Trash2 className="size-4" />
-            标记删除
-          </Button>
-        </div>
-        <div className="flex gap-2">
-          <Input
-            value={moveTarget}
-            placeholder="新 slug"
-            aria-label="移动目标 slug"
-            onChange={(event) => setMoveTarget(event.target.value)}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pending || !moveTarget.trim()}
-            onClick={() => {
-              onMove(moveTarget.trim());
-              setMoveTarget("");
-            }}
-          >
-            <ArrowRightLeft className="size-4" />
-            移动
-          </Button>
-        </div>
         <PlaybookProjectRecordPanel detail={detail} pending={pending} onSave={onSaveRecord} />
         {effectiveProjectRecord(detail) ? (
           <Disclosure summary="项目记录 JSON">
@@ -624,15 +640,6 @@ export function PlaybookObjectPanel({
             onDelete={onDeleteResource}
           />
         ) : null}
-        <ConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title="标记删除对象"
-          description={`删除草稿将移除 ${detail.key}；发布后才会写入上游。`}
-          destructive
-          confirmLabel="标记删除"
-          onConfirm={onDelete}
-        />
       </CardContent>
     </Card>
   );
@@ -643,14 +650,26 @@ export function PlaybookPreviewPanel({
   mode,
   loading,
   onModeChange,
+  hasDocument = true,
 }: {
   preview: PlaybookPreviewView | null;
   mode: PlaybookPreviewMode;
   loading: boolean;
   onModeChange: (mode: PlaybookPreviewMode) => void;
+  hasDocument?: boolean;
 }) {
   const document = mode === "public" ? preview?.public : mode === "full" ? preview?.full : null;
   const draft = mode === "draft" ? (preview?.draft ?? null) : null;
+
+  if (!hasDocument) {
+    return (
+      <Card data-testid="playbook-preview">
+        <CardContent className="pt-6">
+          <p className="text-sm text-muted-foreground">选择一个对象查看预览边界。</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card data-testid="playbook-preview">
@@ -796,7 +815,7 @@ export function PlaybookBatchPanel({
           <Send className="size-4 text-primary" />
           发布批次
         </CardTitle>
-        <CardDescription>同一批 Draft 通过一个提交发布，保留批次、提交与对象身份。</CardDescription>
+        <CardDescription>同一批草稿通过一个提交发布，保留批次、提交与对象身份。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -818,7 +837,7 @@ export function PlaybookBatchPanel({
                       : "danger"
                 }
               >
-                {result.status}
+                {statusLabel(BATCH_STATUS_LABELS, result.status)}
               </Badge>
               <span className="text-muted-foreground">批次</span>
               <code className="font-mono text-xs">{result.batchId}</code>
@@ -910,8 +929,8 @@ export function PlaybookBatchPanel({
                 <TableRow>
                   <TableHead>对象</TableHead>
                   <TableHead>状态</TableHead>
-                  <TableHead>base</TableHead>
-                  <TableHead>commit</TableHead>
+                  <TableHead>基准</TableHead>
+                  <TableHead>提交</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -920,7 +939,7 @@ export function PlaybookBatchPanel({
                     <TableCell className="font-mono text-xs">{item.key}</TableCell>
                     <TableCell>
                       <Badge tone={item.status === "pushed" ? "success" : "warning"}>
-                        {item.status}
+                        {statusLabel(ITEM_STATUS_LABELS, item.status)}
                       </Badge>
                       {item.error ? (
                         <p className="mt-1 text-xs text-destructive">{item.error.message}</p>
@@ -991,10 +1010,11 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
           {status && status.drafts.length > 0 ? (
             status.drafts.map((draft) => (
               <div key={draft.key} className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge tone="outline">{OPERATION_LABELS[draft.operation] ?? draft.operation}</Badge>
+                <Badge tone="outline">{statusLabel(OPERATION_LABELS, draft.operation)}</Badge>
                 <span className="font-mono text-xs">{draft.key}</span>
                 <span className="text-xs text-muted-foreground">
-                  {DRAFT_STATUS_LABELS[draft.status] ?? draft.status} · {draft.source} ·{" "}
+                  {statusLabel(DRAFT_STATUS_LABELS, draft.status)} ·{" "}
+                  {statusLabel(DRAFT_SOURCE_LABELS, draft.source)} ·{" "}
                   {formatDateTime(draft.updatedAt)}
                 </span>
               </div>
@@ -1011,7 +1031,7 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
             status.batches.map((batch) => (
               <div key={batch.batch.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge tone={batch.batch.status === "published" ? "success" : "warning"}>
-                  {batch.batch.status}
+                  {statusLabel(BATCH_STATUS_LABELS, batch.batch.status)}
                 </Badge>
                 <code className="font-mono text-xs">{batch.batch.id}</code>
                 <span className="text-xs text-muted-foreground">
@@ -1031,12 +1051,14 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
           {status && status.audits.length > 0 ? (
             status.audits.slice(0, 8).map((audit) => (
               <div key={audit.id} className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone="outline">{audit.action}</Badge>
+                <Badge tone="outline">{statusLabel(AUDIT_ACTION_LABELS, audit.action)}</Badge>
                 <span className="font-mono">
-                  {audit.kind ? `${audit.kind}:${audit.slug}` : "batch"}
+                  {audit.kind ? `${audit.kind}:${audit.slug}` : "批次"}
                 </span>
                 <span className="text-muted-foreground">
-                  {audit.result} · {audit.actor} · {formatDateTime(audit.finishedAt)}
+                  {statusLabel(AUDIT_RESULT_LABELS, audit.result)} ·{" "}
+                  {statusLabel(DRAFT_SOURCE_LABELS, audit.source)} ·{" "}
+                  {formatDateTime(audit.finishedAt)}
                 </span>
                 {audit.error ? <span className="text-destructive">{audit.error}</span> : null}
               </div>
@@ -1055,9 +1077,11 @@ export interface PlaybookWorkspaceProps {
   status: PlaybookStatusResult | null;
   detail: PlaybookObjectDetail | null;
   preview: PlaybookPreviewView | null;
-  selectedKey: string | null;
+  tabs: PlaybookTab[];
+  activeTabId: string | null;
+  setTabs: Dispatch<SetStateAction<PlaybookTab[]>>;
+  setActiveTabId: Dispatch<SetStateAction<string | null>>;
   checkedKeys: string[];
-  documentText: string;
   previewMode: PlaybookPreviewMode;
   loading: boolean;
   detailLoading: boolean;
@@ -1067,9 +1091,10 @@ export interface PlaybookWorkspaceProps {
   publishResult: PlaybookPublishResult | null;
   sourceProgress?: PlaybookSourceProgress | null;
   resolutions: Record<string, PlaybookMergeChoice>;
-  onSelect: (key: string) => void;
+  onOpen: (key: string) => void;
   onToggleCheck: (key: string) => void;
-  onDocumentTextChange: (text: string) => void;
+  onContentChange: (text: string) => void;
+  onModeChange: (mode: PlaybookTab["mode"]) => void;
   onPreviewModeChange: (mode: PlaybookPreviewMode) => void;
   onSave: () => void;
   onMove: (toSlug: string) => void;
@@ -1080,15 +1105,215 @@ export interface PlaybookWorkspaceProps {
   onCreate: (input: PlaybookCreateRequest) => void;
   onWriteResource: (input: { path: string; text: string }) => void;
   onDeleteResource: (path: string) => void;
+  onUploadAsset: PlaybookTabUpload;
+  onRefresh: () => void;
+  documentSearch: (tab: PlaybookTab | null) => string | null;
 }
 
 export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
+  const session = useDocumentSession({
+    documents: props.tabs,
+    setDocuments: props.setTabs,
+    activeId: props.activeTabId,
+    setActiveId: props.setActiveTabId,
+  });
+  const active = session.active;
+  const adapter = {
+    load: (id: string) => props.onOpen(id),
+    save: () => props.onSave(),
+    documentSearch: props.documentSearch,
+  };
+  const [createOpen, setCreateOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveTarget, setMoveTarget] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+
+  const sidebarPanel = useMemo(
+    () => ({
+      label: "Style Playbook",
+      description: "对象树",
+      preferredMode: "route" as const,
+      content: (
+        <PlaybookTree
+          objects={props.objects}
+          selectedKey={active?.key ?? null}
+          checkedKeys={props.checkedKeys}
+          onSelect={props.onOpen}
+          onToggleCheck={props.onToggleCheck}
+        />
+      ),
+    }),
+    [active?.key, props.checkedKeys, props.objects, props.onOpen, props.onToggleCheck]
+  );
+  useAppShellSidebar(sidebarPanel);
+
+  const emptyState =
+    props.objects.length === 0 ? (
+      <EmptyState
+        title="还没有可用的 Playbook 对象"
+        description="确认 STYLE_PLAYBOOK_GITHUB_TOKEN 已配置，或先创建一个对象草稿。"
+        action={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="size-4" />
+            新建对象
+          </Button>
+        }
+      />
+    ) : (
+      <EmptyState
+        title="选择一个 Playbook 对象"
+        description="从左侧对象树打开主题、项目实践或规则，在标签中编辑源文件。"
+      />
+    );
+
+  const aside = (
+    <Tabs defaultValue="object" className="space-y-3">
+      <TabsList className="grid w-full grid-cols-4">
+        <TabsTrigger value="object">对象</TabsTrigger>
+        <TabsTrigger value="preview">预览</TabsTrigger>
+        <TabsTrigger value="batch">发布</TabsTrigger>
+        <TabsTrigger value="status">历史</TabsTrigger>
+      </TabsList>
+      <TabsContent value="object" forceMount>
+        {props.detailLoading ? (
+          <Skeleton className="h-40" />
+        ) : (
+          <PlaybookObjectMetaPanel
+            detail={props.detail}
+            pending={props.pending}
+            onSaveRecord={props.onSaveRecord}
+            onWriteResource={props.onWriteResource}
+            onDeleteResource={props.onDeleteResource}
+          />
+        )}
+      </TabsContent>
+      <TabsContent value="preview" forceMount>
+        <PlaybookPreviewPanel
+          preview={props.preview}
+          mode={props.previewMode}
+          loading={props.previewLoading}
+          onModeChange={props.onPreviewModeChange}
+          hasDocument={Boolean(active)}
+        />
+      </TabsContent>
+      <TabsContent value="batch" forceMount>
+        <PlaybookBatchPanel
+          checkedKeys={props.checkedKeys}
+          publishing={props.pending}
+          result={props.publishResult}
+          resolutions={props.resolutions}
+          onPublish={() => setPublishOpen(true)}
+          onResolve={props.onResolve}
+        />
+      </TabsContent>
+      <TabsContent value="status" forceMount>
+        <PlaybookStatusPanel status={props.status} />
+      </TabsContent>
+    </Tabs>
+  );
+
   return (
-    <div className="space-y-4">
-      <PageHeader
+    <>
+      <DocumentWorkspace
         title="Style Playbook"
         description="对象树、源文件草稿、公共/私有预览边界，以及批次发布身份。跨来源同步仍由内容同步页负责。"
-        actions={<Badge tone="outline">仅管理员</Badge>}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" />
+              新建对象
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!active || props.pending}
+              onClick={() => {
+                setMoveTarget(active?.slug ?? "");
+                setMoveOpen(true);
+              }}
+            >
+              <ArrowRightLeft className="size-4" />
+              移动
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!active || props.pending}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              标记删除
+            </Button>
+            <Button variant="outline" onClick={props.onRefresh} disabled={props.loading}>
+              {props.loading ? <Spinner /> : <RefreshCcw className="size-4" />}
+              刷新
+            </Button>
+          </>
+        }
+        banner={props.error ? <Alert tone="danger">{props.error}</Alert> : null}
+        session={session}
+        adapter={adapter}
+        savePending={props.pending}
+        saveTestId="playbook-save"
+        renderHeader={(tab) => {
+          const detail = props.detail;
+          return {
+            title: tab.key,
+            subtitle: detail ? (
+              <span className="font-mono">
+                {detail.path} · base {shortIdentity(detail.baseCommit)}
+              </span>
+            ) : (
+              <span className="font-mono">{tab.key}</span>
+            ),
+            modeBar: (
+              <>
+                <Button
+                  size="sm"
+                  variant={tab.mode === "source" ? "default" : "outline"}
+                  onClick={() => props.onModeChange("source")}
+                >
+                  <Code2 className="size-4" />
+                  Source
+                </Button>
+                <Button
+                  size="sm"
+                  variant={tab.mode === "compare" ? "default" : "outline"}
+                  onClick={() => props.onModeChange("compare")}
+                >
+                  <Columns2 className="size-4" />
+                  对照
+                </Button>
+                <Badge tone="outline">{kindLabel(tab.kind)}</Badge>
+                <Badge tone={visibilityTone(detail?.visibility ?? "unknown")}>
+                  {visibilityLabel(detail?.visibility ?? "unknown")}
+                </Badge>
+                {detail?.draft ? (
+                  <Badge tone={detail.draft.status === "conflict" ? "danger" : "default"}>
+                    {statusLabel(DRAFT_STATUS_LABELS, detail.draft.status)}
+                  </Badge>
+                ) : null}
+              </>
+            ),
+          };
+        }}
+        renderEditor={(tab) => (
+          <UniversalEditor
+            key={tab.id}
+            editorId={tab.id}
+            initialContent={tab.content}
+            onContentChange={(nextContent) => props.onContentChange(nextContent)}
+            placeholder="编辑 Playbook 源文件..."
+            articlePath={`/${tab.slug}.md`}
+            contentKind="markdown"
+            mode={tab.mode}
+            className="min-h-0 flex-1"
+            uploadAsset={(path, body, contentType) =>
+              props.onUploadAsset(tab, path, body, contentType)
+            }
+          />
+        )}
+        renderEmpty={() => emptyState}
+        aside={aside}
       />
       <p
         className={props.sourceProgress ? "text-xs text-muted-foreground" : "sr-only"}
@@ -1096,76 +1321,68 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       >
         {props.sourceProgress ? describeSourceProgress(props.sourceProgress) : ""}
       </p>
-      {props.error ? <Alert tone="danger">{props.error}</Alert> : null}
-      {props.loading && props.objects.length === 0 ? (
-        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <Skeleton className="h-72" />
-          <Skeleton className="h-72" />
-        </div>
-      ) : props.objects.length === 0 ? (
-        <>
-          <EmptyState
-            title="还没有可用的 Playbook 对象"
-            description="对象树只读取已采用的 Playbook 版本；具体原因与下一步见下方草稿与历史。"
-          />
-          <PlaybookStatusPanel status={props.status} />
-        </>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
-          <div className="space-y-3">
-            <PlaybookTree
-              objects={props.objects}
-              selectedKey={props.selectedKey}
-              checkedKeys={props.checkedKeys}
-              onSelect={props.onSelect}
-              onToggleCheck={props.onToggleCheck}
+      <PlaybookCreateDialog
+        open={createOpen}
+        pending={props.pending}
+        onOpenChange={setCreateOpen}
+        onCreate={props.onCreate}
+      />
+      <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>移动对象</DialogTitle>
+            <DialogDescription>
+              移动会在下一次发布时作为该对象的原子多文件提交写入源库。
+            </DialogDescription>
+          </DialogHeader>
+          <div>
+            <FieldLabel>新 slug</FieldLabel>
+            <Input
+              value={moveTarget}
+              aria-label="移动目标 slug"
+              onChange={(event) => setMoveTarget(event.target.value)}
             />
-            <PlaybookCreatePanel pending={props.pending} onCreate={props.onCreate} />
           </div>
-          <div className="min-w-0 space-y-4">
-            {props.detailLoading ? <Skeleton className="h-96" /> : null}
-            <PlaybookObjectPanel
-              detail={props.detail}
-              documentText={props.documentText}
-              error={props.error}
-              pending={props.pending}
-              onDocumentTextChange={props.onDocumentTextChange}
-              onSave={props.onSave}
-              onMove={props.onMove}
-              onDelete={props.onDelete}
-              onSaveRecord={props.onSaveRecord}
-              onWriteResource={props.onWriteResource}
-              onDeleteResource={props.onDeleteResource}
-            />
-            <PlaybookPreviewPanel
-              preview={props.preview}
-              mode={props.previewMode}
-              loading={props.previewLoading}
-              onModeChange={props.onPreviewModeChange}
-            />
-            <PlaybookBatchPanel
-              checkedKeys={props.checkedKeys}
-              publishing={props.pending}
-              result={props.publishResult}
-              resolutions={props.resolutions}
-              onPublish={props.onPublish}
-              onResolve={props.onResolve}
-            />
-            <PlaybookStatusPanel status={props.status} />
-          </div>
-        </div>
-      )}
-    </div>
+          <DialogFooter>
+            <Button
+              size="sm"
+              disabled={props.pending || !moveTarget.trim()}
+              onClick={() => {
+                const target = moveTarget.trim();
+                setMoveOpen(false);
+                props.onMove(target);
+              }}
+            >
+              移动
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="标记删除对象"
+        description={`删除草稿将移除 ${active?.key ?? "该对象"}；发布后才会写入上游。`}
+        destructive
+        confirmLabel="标记删除"
+        onConfirm={() => {
+          setDeleteOpen(false);
+          props.onDelete();
+        }}
+      />
+      <ConfirmDialog
+        open={publishOpen}
+        onOpenChange={setPublishOpen}
+        title="发布选中的对象"
+        description={`将 ${props.checkedKeys.length} 个对象组成一个批次并直接提交到源库；任一对象失败则整批不提交。`}
+        confirmLabel="发布"
+        onConfirm={() => {
+          setPublishOpen(false);
+          props.onPublish();
+        }}
+      />
+    </>
   );
-}
-
-function parseSelectedKey(key: string | null): { kind: PlaybookObjectKind; slug: string } | null {
-  if (!key) return null;
-  const index = key.indexOf(":");
-  if (index <= 0) return null;
-  const kind = key.slice(0, index);
-  if (!KIND_ORDER.includes(kind as PlaybookObjectKind)) return null;
-  return { kind: kind as PlaybookObjectKind, slug: key.slice(index + 1) };
 }
 
 function describeSourceProgress(progress: PlaybookSourceProgress): string {
@@ -1211,11 +1428,9 @@ function mergeSourceProgress(entries: PlaybookSourceProgress[]): PlaybookSourceP
 
 export function PlaybookPage() {
   const queryClient = useQueryClient();
-  const [selectedKey, setSelectedKey] = useState<string | null>(() =>
-    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("key")
-  );
+  const [tabs, setTabs] = useState<PlaybookTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<string[]>([]);
-  const [documentText, setDocumentText] = useState("");
   const [previewMode, setPreviewMode] = useState<PlaybookPreviewMode>("public");
   const [publishResult, setPublishResult] = useState<PlaybookPublishResult | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, PlaybookMergeChoice>>({});
@@ -1230,55 +1445,20 @@ export function PlaybookPage() {
       if (previous && !isNoteworthyProgress(previous, progress)) return current;
       return { ...current, [query]: progress };
     });
+  const [didHandleInitialUrl, setDidHandleInitialUrl] = useState(false);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const tabsRef = useRef(tabs);
+  useEffect(() => {
+    tabsRef.current = tabs;
+  }, [tabs]);
 
   const objectsQuery = useQuery({
     queryKey: ["playbook-authoring", "objects"],
     queryFn: () => adminApi.listPlaybookObjects({}, trackProgress("objects")),
   });
   const objects = objectsQuery.data?.objects ?? [];
-  const selected = objects.find((object) => object.key === selectedKey) ?? null;
-  const selection = parseSelectedKey(selected?.key ?? null);
-
-  useEffect(() => {
-    if (!objectsQuery.isSuccess) return;
-    if (selectedKey && !objects.some((object) => object.key === selectedKey)) setSelectedKey(null);
-  }, [objects, objectsQuery.isSuccess, selectedKey]);
-
-  useEffect(() => {
-    const available = new Set(objects.filter((object) => object.draft).map((object) => object.key));
-    setCheckedKeys((current) => current.filter((key) => available.has(key)));
-  }, [objects]);
-
-  const detailQuery = useQuery({
-    queryKey: ["playbook-authoring", "object", selection?.kind, selection?.slug],
-    queryFn: () =>
-      adminApi.getPlaybookObject(
-        selection?.kind ?? "topic",
-        selection?.slug ?? "",
-        trackProgress("detail")
-      ),
-    enabled: Boolean(selection),
-  });
-  const detail = selection ? (detailQuery.data ?? null) : null;
-
-  useEffect(() => {
-    setDocumentText(detail?.documentText ?? "");
-  }, [detail?.documentText]);
-
-  useEffect(() => {
-    if (detail?.visibility === "private") setPreviewMode("full");
-  }, [detail?.visibility]);
-
-  const previewQuery = useQuery({
-    queryKey: ["playbook-authoring", "preview", selection?.kind, selection?.slug],
-    queryFn: () =>
-      adminApi.previewPlaybookObject(
-        selection?.kind ?? "topic",
-        selection?.slug ?? "",
-        trackProgress("preview")
-      ),
-    enabled: Boolean(selection),
-  });
 
   const statusQuery = useQuery({
     queryKey: ["playbook-authoring", "status"],
@@ -1311,92 +1491,231 @@ export function PlaybookPage() {
 
   const sourceProgress = mergeSourceProgress(Object.values(progressByQuery));
 
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["playbook-authoring"] });
-  };
+  const detailQuery = useQuery({
+    queryKey: ["playbook-authoring", "object", activeTab?.kind, activeTab?.slug],
+    queryFn: () =>
+      adminApi.getPlaybookObject(
+        activeTab?.kind ?? "topic",
+        activeTab?.slug ?? "",
+        trackProgress("detail")
+      ),
+    enabled: Boolean(activeTab),
+  });
+  const detail = activeTab ? (detailQuery.data ?? null) : null;
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const previewQuery = useQuery({
+    queryKey: ["playbook-authoring", "preview", activeTab?.kind, activeTab?.slug],
+    queryFn: () =>
+      adminApi.previewPlaybookObject(
+        activeTab?.kind ?? "topic",
+        activeTab?.slug ?? "",
+        trackProgress("preview")
+      ),
+    enabled: Boolean(activeTab),
+  });
+
+  const refresh = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["playbook-authoring"] });
+  }, [queryClient]);
+
+  const run = useCallback(
+    async (fn: () => Promise<unknown>) => {
+      setActionError(null);
+      setActionPending(true);
+      try {
+        await fn();
+        await refresh();
+      } catch (error) {
+        setActionError(getErrorMessage(error));
+      } finally {
+        setActionPending(false);
+      }
+    },
+    [refresh]
+  );
+
+  const openObject = useCallback(async (key: string) => {
+    const parsed = parseSelectedKey(key);
+    if (!parsed) {
+      setActionError(`无法识别对象：${key}`);
+      return;
+    }
+    const existing = tabsRef.current.find((tab) => tab.key === key);
+    if (existing) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    setOpeningKey(key);
     setActionError(null);
-    setActionPending(true);
     try {
-      await fn();
-      await refresh();
+      const loaded = await adminApi.getPlaybookObject(parsed.kind, parsed.slug);
+      const tab: PlaybookTab = {
+        id: key,
+        key,
+        kind: parsed.kind,
+        slug: parsed.slug,
+        label: key,
+        content: loaded.documentText ?? "",
+        contentKind: "markdown",
+        mode: "source",
+        dirty: false,
+      };
+      setTabs((current) =>
+        current.some((item) => item.key === key) ? current : [tab, ...current]
+      );
+      setActiveTabId(key);
     } catch (error) {
       setActionError(getErrorMessage(error));
     } finally {
-      setActionPending(false);
+      setOpeningKey(null);
     }
-  };
+  }, []);
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!selection) return null;
-      const parsed = parsePlaybookDocument(documentText);
-      const frontmatter = { ...parsed.frontmatter };
-      if (selection.kind === "project") {
-        delete frontmatter.catalog_visibility;
-        delete frontmatter.source_visibility;
-      }
-      return adminApi.updatePlaybookObject(selection.kind, selection.slug, {
-        baseHash: detail?.baseHash ?? undefined,
-        baseCommit: detail?.baseCommit ?? undefined,
-        frontmatter,
-        body: parsed.body,
-      });
+  useEffect(() => {
+    if (!objectsQuery.isSuccess) return;
+    setCheckedKeys((current) => {
+      const available = new Set(
+        objects.filter((object) => object.draft).map((object) => object.key)
+      );
+      const next = current.filter((key) => available.has(key));
+      return next.length === current.length ? current : next;
+    });
+  }, [objects, objectsQuery.isSuccess]);
+
+  useEffect(() => {
+    if (didHandleInitialUrl || typeof window === "undefined") return;
+    setDidHandleInitialUrl(true);
+    const key = new URLSearchParams(window.location.search).get("key");
+    if (key) {
+      void openObject(key);
+    }
+  }, [didHandleInitialUrl, openObject]);
+
+  useEffect(() => {
+    const data = detailQuery.data;
+    if (!data || !activeTab || activeTab.dirty) return;
+    const nextContent = data.documentText ?? "";
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.id === activeTab.id && !tab.dirty && tab.content !== nextContent
+          ? { ...tab, content: nextContent }
+          : tab
+      )
+    );
+  }, [detailQuery.data, activeTab]);
+
+  useEffect(() => {
+    if (detail?.visibility === "private") setPreviewMode("full");
+  }, [detail?.visibility]);
+
+  const documentSearch = useCallback(
+    (tab: PlaybookTab | null) =>
+      tab ? `/admin/playbook?key=${encodeURIComponent(tab.key)}` : "/admin/playbook",
+    []
+  );
+  useDocumentUrlSync({ active: activeTab, buildUrl: documentSearch });
+
+  const handleOpenKey = useCallback(
+    (key: string) => {
+      void openObject(key);
     },
-    onSuccess: async () => {
-      setActionError(null);
-      await refresh();
-    },
-    onError: (error) => setActionError(getErrorMessage(error)),
-  });
+    [openObject]
+  );
 
-  const pending =
-    actionPending ||
-    saveMutation.isPending ||
-    objectsQuery.isFetching ||
-    previewQuery.isFetching ||
-    statusQuery.isFetching;
-
-  const toggleCheck = (key: string) => {
+  const toggleCheck = useCallback((key: string) => {
     setCheckedKeys((current) =>
       current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key]
     );
+  }, []);
+
+  const updateActiveContent = (text: string) => {
+    if (!activeTabId) return;
+    setTabs((current) =>
+      current.map((tab) => (tab.id === activeTabId ? { ...tab, content: text, dirty: true } : tab))
+    );
+  };
+
+  const updateActiveMode = (mode: PlaybookTab["mode"]) => {
+    if (!activeTabId) return;
+    setTabs((current) => current.map((tab) => (tab.id === activeTabId ? { ...tab, mode } : tab)));
   };
 
   const create = (input: PlaybookCreateRequest) =>
     void run(async () => {
       const created = await adminApi.createPlaybookObject(input);
       await refresh();
-      setSelectedKey(created.key);
+      await openObject(created.key);
+    });
+
+  const save = () =>
+    void run(async () => {
+      if (!activeTab) return;
+      const prepared = prepareDocumentWrite(activeTab.content, { fixFrontmatterStyle: false });
+      if (!prepared.ok) {
+        throw new Error(
+          prepared.diagnostics
+            .filter((diagnostic) => diagnostic.severity === "error")
+            .map((diagnostic) => diagnostic.message)
+            .join("；") || "Frontmatter 里有错误，修复后才能保存。"
+        );
+      }
+      const frontmatter = { ...prepared.document.frontmatter };
+      if (activeTab.kind === "project") {
+        delete frontmatter.catalog_visibility;
+        delete frontmatter.source_visibility;
+      }
+      await adminApi.updatePlaybookObject(activeTab.kind, activeTab.slug, {
+        baseHash: detail?.baseHash ?? undefined,
+        baseCommit: detail?.baseCommit ?? undefined,
+        frontmatter,
+        body: prepared.document.body,
+      });
+      setTabs((current) =>
+        current.map((tab) =>
+          tab.id === activeTab.id
+            ? { ...tab, content: prepared.document.content, dirty: false }
+            : tab
+        )
+      );
+      showAdminToast("success", "Playbook 草稿已保存。");
     });
 
   const move = (toSlug: string) =>
     void run(async () => {
-      if (!selection) return;
-      const moved = await adminApi.movePlaybookObject(selection.kind, selection.slug, {
+      if (!activeTab) return;
+      const moved = await adminApi.movePlaybookObject(activeTab.kind, activeTab.slug, {
         toSlug,
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
       });
-      await refresh();
-      setSelectedKey(moved.key);
+      const previousId = activeTab.id;
+      setTabs((current) =>
+        current.map((tab) =>
+          tab.id === previousId
+            ? { ...tab, id: moved.key, key: moved.key, slug: moved.slug, label: moved.key }
+            : tab
+        )
+      );
+      setActiveTabId(moved.key);
     });
 
   const remove = () =>
     void run(async () => {
-      if (!selection) return;
-      await adminApi.deletePlaybookObject(selection.kind, selection.slug, {
+      if (!activeTab) return;
+      await adminApi.deletePlaybookObject(activeTab.kind, activeTab.slug, {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
       });
-      setSelectedKey(null);
+      const removedId = activeTab.id;
+      const remaining = tabs.filter((tab) => tab.id !== removedId);
+      setTabs(remaining);
+      setActiveTabId(remaining[remaining.length - 1]?.id ?? null);
     });
 
   const saveRecord = (record: Record<string, unknown>) =>
     void run(async () => {
-      if (!selection) return;
-      await adminApi.updatePlaybookObject(selection.kind, selection.slug, {
+      if (!activeTab) return;
+      await adminApi.updatePlaybookObject(activeTab.kind, activeTab.slug, {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
         record,
@@ -1438,8 +1757,8 @@ export function PlaybookPage() {
 
   const writeResource = (input: { path: string; text: string }) =>
     void run(async () => {
-      if (!selection) return;
-      await adminApi.writePlaybookResource(selection.kind, selection.slug, {
+      if (!activeTab) return;
+      await adminApi.writePlaybookResource(activeTab.kind, activeTab.slug, {
         path: input.path,
         text: input.text,
         baseHash: detail?.baseHash ?? undefined,
@@ -1449,13 +1768,33 @@ export function PlaybookPage() {
 
   const deleteResource = (path: string) =>
     void run(async () => {
-      if (!selection) return;
-      await adminApi.deletePlaybookResource(selection.kind, selection.slug, {
+      if (!activeTab) return;
+      await adminApi.deletePlaybookResource(activeTab.kind, activeTab.slug, {
         path,
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
       });
     });
+
+  const uploadAsset: PlaybookTabUpload = async (tab, path, body, contentType) => {
+    const bytes = new Uint8Array(await body.arrayBuffer());
+    const base64 = bytesToBase64(bytes);
+    await adminApi.writePlaybookResource(tab.kind, tab.slug, {
+      path,
+      base64,
+      baseHash: detail?.baseHash ?? undefined,
+      baseCommit: detail?.baseCommit ?? undefined,
+    });
+    await refresh();
+    return { runtimeUrl: `data:${contentType};base64,${base64}` };
+  };
+
+  const pending =
+    actionPending ||
+    objectsQuery.isFetching ||
+    previewQuery.isFetching ||
+    statusQuery.isFetching ||
+    Boolean(openingKey);
 
   return (
     <PlaybookWorkspace
@@ -1463,9 +1802,11 @@ export function PlaybookPage() {
       status={statusQuery.data ?? null}
       detail={detail}
       preview={previewQuery.data ?? null}
-      selectedKey={selected?.key ?? null}
+      tabs={tabs}
+      activeTabId={activeTabId}
+      setTabs={setTabs}
+      setActiveTabId={setActiveTabId}
       checkedKeys={checkedKeys}
-      documentText={documentText}
       previewMode={previewMode}
       loading={objectsQuery.isLoading}
       detailLoading={detailQuery.isLoading}
@@ -1479,11 +1820,12 @@ export function PlaybookPage() {
       publishResult={publishResult}
       sourceProgress={sourceProgress}
       resolutions={resolutions}
-      onSelect={setSelectedKey}
+      onOpen={handleOpenKey}
       onToggleCheck={toggleCheck}
-      onDocumentTextChange={setDocumentText}
+      onContentChange={updateActiveContent}
+      onModeChange={updateActiveMode}
       onPreviewModeChange={setPreviewMode}
-      onSave={() => saveMutation.mutate()}
+      onSave={save}
       onMove={move}
       onDelete={remove}
       onSaveRecord={saveRecord}
@@ -1492,6 +1834,9 @@ export function PlaybookPage() {
       onCreate={create}
       onWriteResource={writeResource}
       onDeleteResource={deleteResource}
+      onUploadAsset={uploadAsset}
+      onRefresh={() => void refresh()}
+      documentSearch={documentSearch}
     />
   );
 }

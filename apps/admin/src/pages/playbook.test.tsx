@@ -11,9 +11,10 @@ import type {
 } from "@/lib/admin-api-client";
 import {
   PlaybookBatchPanel,
-  PlaybookObjectPanel,
+  PlaybookObjectMetaPanel,
   PlaybookPreviewPanel,
   PlaybookStatusPanel,
+  type PlaybookTab,
   PlaybookTree,
   PlaybookWorkspace,
   type PlaybookWorkspaceProps,
@@ -236,15 +237,32 @@ function conflictResult(): PlaybookPublishResult {
   };
 }
 
+function playbookTab(overrides: Partial<PlaybookTab> = {}): PlaybookTab {
+  return {
+    id: "topic:delivery",
+    key: "topic:delivery",
+    kind: "topic",
+    slug: "delivery",
+    label: "topic:delivery",
+    content: "---\nslug: delivery\n---\n\n正文",
+    contentKind: "markdown",
+    mode: "source",
+    dirty: false,
+    ...overrides,
+  };
+}
+
 function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): PlaybookWorkspaceProps {
   return {
     objects: [summary()],
     status: status(),
     detail: detail(),
     preview: preview(),
-    selectedKey: "topic:delivery",
+    tabs: [playbookTab()],
+    activeTabId: "topic:delivery",
+    setTabs: () => undefined,
+    setActiveTabId: () => undefined,
     checkedKeys: ["topic:delivery"],
-    documentText: "---\nslug: delivery\n---\n\n正文",
     previewMode: "public",
     loading: false,
     detailLoading: false,
@@ -253,9 +271,10 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     error: null,
     publishResult: null,
     resolutions: {},
-    onSelect: () => undefined,
+    onOpen: () => undefined,
     onToggleCheck: () => undefined,
-    onDocumentTextChange: () => undefined,
+    onContentChange: () => undefined,
+    onModeChange: () => undefined,
     onPreviewModeChange: () => undefined,
     onSave: () => undefined,
     onMove: () => undefined,
@@ -266,6 +285,10 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     onCreate: () => undefined,
     onWriteResource: () => undefined,
     onDeleteResource: () => undefined,
+    onUploadAsset: async () => ({}),
+    onRefresh: () => undefined,
+    documentSearch: (tab) =>
+      tab ? `/admin/playbook?key=${encodeURIComponent(tab.key)}` : "/admin/playbook",
     ...overrides,
   };
 }
@@ -305,10 +328,10 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getByTestId, getByText } = render(
-        <PlaybookWorkspace {...workspaceProps({ objects: [] })} />
+      const { getAllByText, getByTestId, getByText } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
-      expect(getByText("还没有可用的 Playbook 对象")).toBeTruthy();
+      expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
       expect(getByTestId("playbook-status")).toBeTruthy();
       expect(getByText("已采用版本")).toBeTruthy();
     } finally {
@@ -341,15 +364,19 @@ describe("PlaybookWorkspace", () => {
     expect(getByText("上游读取失败")).toBeTruthy();
   });
 
-  test("renders the tree, editor, preview, batch, and status surfaces", () => {
-    const { getAllByText, getByTestId } = render(
+  test("renders the editor, preview, batch, and status surfaces", () => {
+    const { getAllByText, getByLabelText, getByTestId } = render(
       <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
     );
-    expect(getByTestId("playbook-tree")).toBeTruthy();
     expect(getByTestId("playbook-object")).toBeTruthy();
     expect(getByTestId("playbook-preview")).toBeTruthy();
     expect(getByTestId("playbook-batch")).toBeTruthy();
     expect(getByTestId("playbook-status")).toBeTruthy();
+    expect(getByTestId("workspace-surface")).toBeTruthy();
+    expect(getByLabelText("Markdown source editor")).toBeTruthy();
+    expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
+    expect(getAllByText("Source").length).toBe(1);
+    expect(getAllByText("对照").length).toBe(1);
     expect(getAllByText("batch-123").length).toBeGreaterThan(0);
   });
 
@@ -374,27 +401,20 @@ describe("PlaybookWorkspace", () => {
   });
 });
 
-describe("PlaybookObjectPanel", () => {
-  test("shows draft identity, base identity, source text, and resources", () => {
-    const { getByText, getByLabelText } = render(
-      <PlaybookObjectPanel
+describe("PlaybookObjectMetaPanel", () => {
+  test("shows object identity, base identity, metadata, and resources", () => {
+    const { getByText } = render(
+      <PlaybookObjectMetaPanel
         detail={detail()}
-        documentText="---\nslug: delivery\n---\n\n正文"
-        error={null}
         pending={false}
-        onDocumentTextChange={() => undefined}
-        onSave={() => undefined}
-        onMove={() => undefined}
-        onDelete={() => undefined}
         onSaveRecord={() => undefined}
         onWriteResource={() => undefined}
         onDeleteResource={() => undefined}
       />
     );
     expect(getByText("topic:delivery")).toBeTruthy();
-    expect(getByText("草稿")).toBeTruthy();
     expect(getByText(/base commit-source/)).toBeTruthy();
-    expect(getByLabelText("Playbook 源文件")).toBeTruthy();
+    expect(getByText("主题")).toBeTruthy();
     expect(getByText("assets/checklist.md")).toBeTruthy();
   });
 });
@@ -553,7 +573,7 @@ describe("PlaybookBatchPanel and status", () => {
     expect(getByText("batch-123")).toBeTruthy();
     expect(getAllByText("commit-456").length).toBeGreaterThan(0);
     expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
-    expect(getByText("pushed")).toBeTruthy();
+    expect(getByText("已推送")).toBeTruthy();
   });
 
   test("shows structured conflicts and resolves them before republishing", () => {
@@ -583,7 +603,7 @@ describe("PlaybookBatchPanel and status", () => {
     const { getByText } = render(<PlaybookStatusPanel status={status()} />);
     expect(getByText("修改")).toBeTruthy();
     expect(getByText("batch-123")).toBeTruthy();
-    expect(getByText("publish")).toBeTruthy();
+    expect(getByText("发布")).toBeTruthy();
     expect(getByText("已采用版本")).toBeTruthy();
   });
 
