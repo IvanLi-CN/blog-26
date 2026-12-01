@@ -203,6 +203,9 @@ export default function SystemShareConfirmation() {
   const submitRef = useRef<() => Promise<void>>(async () => undefined);
   const memoEditorRef = useRef<MilkdownEditorRef>(null);
   const initializedSubmissionId = useRef<string | null>(null);
+  // The page load and an identity change can both read the session; only the
+  // latest read may win, or a slow load would restore the identity it started with.
+  const authVersion = useRef(0);
   // A preset may publish on arrival to show its stage, but the operator (or a
   // test) taking over must cancel that: two publishes would turn the intended
   // failure into a duplicate success and navigate away.
@@ -264,6 +267,7 @@ export default function SystemShareConfirmation() {
         ? { ...nextPending, ...nextPending.original, original: nextPending.original }
         : nextPending;
       if (nextPending) nextPending = projectPendingForEditor(nextPending);
+      const authRequest = ++authVersion.current;
       let nextUser: AuthUser = null;
       try {
         nextUser = await readJson<AuthUser>(toPublicApiUrl("/api/public/auth/me"));
@@ -282,7 +286,7 @@ export default function SystemShareConfirmation() {
       setText(nextPending?.text ?? "");
       setIsPublic(nextPending?.isPublic ?? false);
       setPending(nextPending);
-      setUser(nextUser);
+      if (authRequest === authVersion.current) setUser(nextUser);
     };
     load()
       .catch((nextError) => {
@@ -311,6 +315,30 @@ export default function SystemShareConfirmation() {
     // importing a re-exported `const` lets the bundler drop the subscription.
     window.addEventListener("web-demo:state-change", handleStateChange);
     return () => window.removeEventListener("web-demo:state-change", handleStateChange);
+  }, []);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.webDemoBuild !== "true") return;
+    let active = true;
+    const handleIdentityChange = (event: Event) => {
+      const changed = (event as CustomEvent<WebDemoStateChangeDetail>).detail?.changed ?? [];
+      if (!changed.includes("persona") && !changed.includes("githubBinding")) return;
+      // Only the session is re-read: the pending slot belongs to this browser and
+      // must keep the operator's edits while the identity changes under it.
+      const authRequest = ++authVersion.current;
+      void readJson<AuthUser>(toPublicApiUrl("/api/public/auth/me"))
+        .then((nextUser) => {
+          if (active && authRequest === authVersion.current) setUser(nextUser);
+        })
+        .catch(() => {
+          if (active && authRequest === authVersion.current) setUser(null);
+        });
+    };
+    window.addEventListener("web-demo:state-change", handleIdentityChange);
+    return () => {
+      active = false;
+      window.removeEventListener("web-demo:state-change", handleIdentityChange);
+    };
   }, []);
 
   useEffect(() => {

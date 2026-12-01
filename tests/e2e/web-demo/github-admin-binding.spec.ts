@@ -159,6 +159,23 @@ test.describe("GitHub admin binding Web Demo", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("applies an Inspector binding change to the mounted admin page", async ({ page }) => {
+    await page.goto("/admin/github-binding?d_persona=admin&d_github_binding=bound&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await waitForWebDemoInspectorHydration(page, "admin");
+    const main = page.locator("main");
+    await expect(main.getByText("已绑定", { exact: true })).toBeVisible();
+
+    await page.getByTestId("web-demo-inspector-trigger").click();
+    await page.getByTestId("web-demo-github-binding-unbound").click();
+    await expect(main.getByText("未绑定", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "绑定 GitHub" })).toBeVisible();
+
+    await page.getByTestId("web-demo-github-binding-bound").click();
+    await expect(main.getByText("已绑定", { exact: true })).toBeVisible();
+  });
+
   test("shares binding state and restores a soft-deleted admin comment as public", async ({
     page,
   }) => {

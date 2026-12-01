@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import base from "./playwright.config";
 
 export const consoleFiles = [
+  "admin-demo-controls.spec.ts",
   "console-memo-boundary.spec.ts",
   "console-comments.spec.ts",
   "content-sync.spec.ts",
@@ -14,6 +15,7 @@ export const consoleFiles = [
 export const publicFiles = [
   "public-csr.spec.ts",
   "public-comments.spec.ts",
+  "public-memo-controls.spec.ts",
   "project-runtime-motion.spec.ts",
   "search-modes.spec.ts",
   "github-admin-binding.spec.ts",

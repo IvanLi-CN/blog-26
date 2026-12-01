@@ -15,11 +15,7 @@ import type {
   FrontendPrincipal,
 } from "./assistant-contracts";
 import { presentAssistantGenerationJob } from "./assistant-generation-failure";
-import {
-  createConsoleWebDemoStore,
-  getConsoleWebDemoClippingArticle,
-  getConsoleWebDemoPersona,
-} from "./console-web-demo";
+import { createConsoleWebDemoStore, getConsoleWebDemoClippingArticle } from "./console-web-demo";
 import { projectCatalog } from "./project-catalog";
 import { positiveSearchTerms, searchHighlightSpans } from "./search/highlights";
 import { planNativeQuery } from "./search/native-query";
@@ -1668,23 +1664,19 @@ async function getConsoleWebDemoResponse(
   url: URL,
   method: string,
   body: Record<string, unknown>,
-  init?: RequestInit
+  init: RequestInit | undefined,
+  environment: WebDemoEnvironment
 ) {
-  const persona = getConsoleWebDemoPersona(window.location);
+  // The caller already resolved the environment for this request. Re-reading the
+  // URL here would disagree with the session whenever a product navigation left
+  // the identity in session storage only.
+  const persona = environment.persona;
   if (url.pathname === "/api/public/auth/me" && method === "GET") {
-    return jsonResponse(
-      demoPublicUser({
-        ...getWebDemoEnvironment(window.location, "admin"),
-        persona,
-      })
-    );
+    return jsonResponse(demoPublicUser(environment));
   }
 
   if (url.pathname === "/api/public/system-share" && method === "POST") {
-    const authError = requireDemoAdmin({
-      ...getWebDemoEnvironment(window.location, "admin"),
-      persona,
-    });
+    const authError = requireDemoAdmin(environment);
     if (authError) return authError;
     const share = await readSystemShareRequestBody(init);
     const submissionId = String(share.submissionId ?? "");
@@ -1893,7 +1885,7 @@ async function getDemoPublicResponse(
     return new Response(method === "HEAD" ? null : body, { status: 200, headers });
   }
   if (isConsoleWebDemoBuild()) {
-    const consoleResponse = await getConsoleWebDemoResponse(url, method, body, init);
+    const consoleResponse = await getConsoleWebDemoResponse(url, method, body, init, environment);
     if (consoleResponse) return consoleResponse;
   }
   const clippingChatMatch = url.pathname.match(

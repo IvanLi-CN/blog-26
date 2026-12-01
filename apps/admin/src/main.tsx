@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import { ThemeProvider } from "~/components/theme-provider";
 import { router } from "~/router";
 import "~/styles.css";
+import { AdminApiError } from "@/lib/admin-api-client";
 import {
   cancelWebDemoRequests,
   initializeWebDemoEnvironment,
@@ -14,7 +15,20 @@ import {
   type WebDemoStateChangeDetail,
 } from "@/lib/web-demo-runtime";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // A denied identity will not become allowed by retrying. Without this the
+      // previous admin response stays on screen for the whole retry window.
+      retry: (failureCount, error) => {
+        if (error instanceof AdminApiError && (error.status === 401 || error.status === 403)) {
+          return false;
+        }
+        return failureCount < 3;
+      },
+    },
+  },
+});
 const rootElement = document.getElementById("app");
 const isAdminWebDemoBuild = import.meta.env.VITE_WEB_DEMO_BUILD === "true";
 
@@ -54,17 +68,27 @@ async function bootstrapAdminApp() {
         const detail = (event as CustomEvent<WebDemoActionDetail>).detail;
         const stateDetail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
         const changed = stateDetail?.changed ?? [];
-        const changesBusinessEnvironment = changed.some((key) =>
+        const cancelsRequests = changed.some((key) =>
           ["persona", "connection", "delay"].includes(key)
         );
+        // Every input the mock reads per request belongs here: identity, binding,
+        // connectivity, delay, the scene and the data scale. Missing one leaves a
+        // control that only applies after the route remounts.
+        const changesDemoInputs = changed.some((key) =>
+          ["persona", "githubBinding", "connection", "delay", "data", "scene"].includes(key)
+        );
         if (
-          changesBusinessEnvironment ||
+          changesDemoInputs ||
           detail?.action === "refresh-data" ||
           detail?.action === "reset-state"
         ) {
-          if (changesBusinessEnvironment) cancelWebDemoRequests();
+          if (cancelsRequests) cancelWebDemoRequests();
           void queryClient.cancelQueries();
-          void queryClient.invalidateQueries();
+          // A different identity may no longer be allowed to read what is cached,
+          // so drop the data before the refetch resolves instead of showing stale
+          // admin rows under a viewer session.
+          if (changed.includes("persona")) void queryClient.resetQueries();
+          else void queryClient.invalidateQueries();
         }
       };
       window.addEventListener(WEB_DEMO_STATE_EVENT, refreshDemoQueries);
