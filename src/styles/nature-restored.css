@@ -950,9 +950,15 @@
 
 /* A desktop viewport may have a narrower content column (for example beside
  * the Web Demo Inspector). Select the compact header from that column's width,
- * while preserving the existing mobile and tablet layout. */
+ * while preserving the existing mobile and tablet layout.
+ *
+ * The full header needs 1213px of content at the self-hosted Noto metrics
+ * (175 brand + 380 navigation + 8 navigation margin + 626 tools + 24 gaps),
+ * and the surface's 40px padding sits inside a 2px frame border. Switching to
+ * the compact header at 1266px leaves about 12px so platform text metrics can
+ * differ without wrapping the last item onto a second row. */
 @media (min-width: 1024px) {
-  @container nature-header (max-width: 1253px) {
+  @container nature-header (max-width: 1266px) {
     body[data-web-demo-inspector-open="true"] .nature-site-header-frame > .nature-surface {
       flex-wrap: nowrap;
       gap: 0.5rem;

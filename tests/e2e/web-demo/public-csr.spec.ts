@@ -179,11 +179,14 @@ test("public header stays on one row beside the open Web Demo Inspector", async 
     { width: 1561, compactHeader: true },
     { width: 1580, compactHeader: true },
     { width: 1589, compactHeader: true },
-    { width: 1590, compactHeader: false },
-    { width: 1600, compactHeader: false },
+    { width: 1590, compactHeader: true },
+    { width: 1600, compactHeader: true },
+    { width: 1602, compactHeader: true },
+    { width: 1603, compactHeader: false },
+    { width: 1610, compactHeader: false },
   ]) {
     await page.setViewportSize({ width, height: 1000 });
-    // Crossing 1590 un-hides the search field, whose placeholder is the first
+    // Crossing 1603 un-hides the search field, whose placeholder is the first
     // text this page lays out. Settle again before measuring that breakpoint.
     await settlePublicFonts(page);
     await expect

@@ -213,6 +213,7 @@ async function sampleSurfaceContrast(
     await page.waitForTimeout(180);
   }
 
+  if (ratios.length === 0) throw new Error(`${context}: no background pixel to sample`);
   await sampledText.dispose();
   return Math.min(...ratios);
 }
