@@ -19,6 +19,7 @@
 - `REQ-ADW-007`：`apps/admin/src/components/app-shell.tsx` 改用 `useAppShellWorkspaceLayout` 注册全高布局，不再硬编码 `/posts/editor`；Playbook 对象树注册为 route sidebar，领域面板经 `aside` 插槽渲染。
 - `REQ-ADW-008`：Playbook 发布与移动使用确认对话框；批次/对象状态、审计动作与来源显示中文标签；导航与页头统一为 `Style Playbook`。
 - `REQ-ADW-009`：文章编辑的多标签、模式、纯文本限制、数据库文章边界重组与 `?slug`/`?id` 入口保持；Playbook 的源文件主视图、预览、批次与状态语义保持；未修改 `/api/admin/*`。
+- Web Demo 场景：`apps/admin/src/demo/mock-playbook-api.ts` 提供 Topic、项目实践与私有 Policy 三个预设对象、草稿、资源、预览与发布批次；管理端 Demo 导航重新包含 `Style Playbook`，构建后可在 `/admin/playbook` 直接操作标签、保存、预览与批次。
 
 ## Verification
 
@@ -26,6 +27,7 @@
 - `bun test --isolate apps/admin/src` 通过（92 tests）。
 - `bun run admin:build:compiled` 通过。
 - 新增聚焦测试：`apps/admin/src/workspace/document-save.test.ts`、`apps/admin/src/workspace/use-document-session.test.tsx`；`apps/admin/src/pages/playbook.test.tsx` 已按新工作区更新。
+- `bun run web-demo:build` 通过；在 `WEB_DEMO_PORT=61663` 启动后用 Orca 内置浏览器验证 `/admin/playbook` 预设对象、标签打开与 Source/对照，以及 `/admin/posts/editor` 共享壳。
 
 ## Rollout Facts
 
@@ -35,7 +37,7 @@
 
 ## Remaining Gaps
 
-- 采集桌面与移动端浏览器视觉证据，并运行既有 admin 编辑器 Playwright 回归。
+- 运行既有 admin 编辑器 Playwright 回归；桌面与移动端截图证据尚未归档。
 
 ## Related Changes
 

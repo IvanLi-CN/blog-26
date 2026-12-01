@@ -96,9 +96,7 @@ const navSections = [
       { to: "/posts", label: "文章", icon: Files },
       { to: "/comments", label: "评论", icon: MessageSquareMore },
       { to: "/content-sync", label: "内容同步", icon: RefreshCcw },
-      ...(isAdminWebDemoBuild
-        ? []
-        : [{ to: "/playbook", label: "Style Playbook", icon: BookOpen }]),
+      { to: "/playbook", label: "Style Playbook", icon: BookOpen },
     ],
   },
   {
