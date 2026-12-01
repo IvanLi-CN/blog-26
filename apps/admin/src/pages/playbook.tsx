@@ -954,6 +954,28 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
         <CardDescription>草稿状态、批次与审计记录均来自服务端持久状态。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 pt-4">
+        {status?.adopted ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge tone="outline">已采用版本</Badge>
+            <span className="font-mono text-xs">
+              {status.adopted.repository}@{shortIdentity(status.adopted.commit)}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {status.adopted.ref} · {formatDateTime(status.adopted.adoptedAt)}
+            </span>
+          </div>
+        ) : (
+          <Alert tone="warning">
+            尚未采用任何 Playbook 版本，对象树不可用。请在内容同步页执行一次 Playbook 同步。
+          </Alert>
+        )}
+        {status?.drift.state === "stale" ? (
+          <Alert tone="warning">
+            上游候选 {shortIdentity(status.drift.candidateCommit)} 尚未采用
+            {status.drift.checkedAt ? `（最近检查 ${formatDateTime(status.drift.checkedAt)}）` : ""}
+            ；已采用内容未改变。
+          </Alert>
+        ) : null}
         {status?.sourceError ? <Alert tone="warning">{status.sourceError}</Alert> : null}
         <div className="space-y-1.5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1076,7 +1098,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       ) : props.objects.length === 0 ? (
         <EmptyState
           title="还没有可用的 Playbook 对象"
-          description="确认 STYLE_PLAYBOOK_GITHUB_TOKEN 已配置，或先创建一个对象草稿。"
+          description="已采用版本中还没有对象，或尚未采用任何版本。可先在内容同步页执行一次 Playbook 同步。"
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">

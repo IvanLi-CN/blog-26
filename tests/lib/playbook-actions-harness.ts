@@ -10,6 +10,12 @@ import {
   PLAYBOOK_TOPIC_REPORT_ROOT,
   PLAYBOOK_TOPIC_ROOT,
 } from "@/lib/playbook/authoring";
+import { computePlaybookContentHash } from "@/lib/playbook/manifest";
+import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
+import {
+  createPlaybookSourceSnapshotCache,
+  loadPlaybookSourceSnapshot,
+} from "@/lib/playbook/source-snapshot";
 import type {
   PlaybookSourceSnapshotTransport,
   PlaybookSourceTreeEntry,
@@ -17,6 +23,7 @@ import type {
 import {
   PlaybookActionService,
   type PlaybookActor,
+  type PlaybookEditionView,
   type PlaybookWriteTransport,
 } from "@/server/services/playbook-actions";
 
@@ -189,6 +196,28 @@ export class PlaybookWriterHarness implements PlaybookWriteTransport {
 
 let sequence = 0;
 
+/** Per-harness edition reader so each harness owns its snapshot cache. */
+function harnessEdition(source: PlaybookSourceHarness) {
+  const cache = createPlaybookSourceSnapshotCache();
+  return async (): Promise<PlaybookEditionView | null> => {
+    const loaded = await loadPlaybookSourceSnapshot(
+      { repository, ref, token: "read-token" },
+      { transport: source.transport, cache }
+    );
+    if (loaded.status !== "ready") return null;
+    const projection = projectPlaybookSourceSnapshot(loaded.snapshot);
+    return {
+      sourceRevision: loaded.snapshot.sourceRevision,
+      contentHash: computePlaybookContentHash(projection.public),
+      catalog: projection.public.catalog,
+      admin: projection.admin,
+      sourceSnapshot: loaded.snapshot,
+      adoptedAt: 0,
+      checkedAt: 0,
+    };
+  };
+}
+
 export function createPlaybookActionsHarness() {
   const files = playbookActionFixtureFiles();
   const source = new PlaybookSourceHarness(files);
@@ -199,6 +228,7 @@ export function createPlaybookActionsHarness() {
     writeTransport: writer,
     clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
     generateId: () => `id-${++sequence}`,
+    edition: harnessEdition(source),
   });
   const actor: PlaybookActor = { id: "admin-1", source: "admin" };
   return { service, source, writer, actor };

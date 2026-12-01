@@ -1,3 +1,9 @@
+---
+status: accepted
+---
+
+> ADR 0051 取消了这里「每个请求读取源库」的前提：只读 action 改为读已采用版本，阶段进度只随需要源库基线的写操作出现。SSE 传输、心跳、取消与响应头契约仍然有效。
+
 # Admin Playbook reads stream progress instead of blocking
 
 ## Context

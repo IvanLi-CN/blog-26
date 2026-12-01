@@ -20,21 +20,31 @@ import {
   parsePlaybookDocumentText,
   validatePlaybookCandidateFiles,
 } from "@/lib/playbook/authoring";
+import { computePlaybookContentHash } from "@/lib/playbook/manifest";
+import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
+import {
+  createPlaybookSourceSnapshotCache,
+  loadPlaybookSourceSnapshot,
+} from "@/lib/playbook/source-snapshot";
 import type {
   PlaybookSourceSnapshotTransport,
   PlaybookSourceTreeEntry,
 } from "@/lib/playbook/source-snapshot-transport";
 import {
+  contentTasks,
   playbookActionAudits,
   playbookDrafts,
   playbookPublishBatches,
   playbookPublishBatchItems,
+  playbookSnapshots,
 } from "@/lib/schema";
 import {
   PlaybookActionService,
   type PlaybookActor,
+  type PlaybookEditionView,
   type PlaybookWriteTransport,
 } from "./playbook-actions";
+import { PlaybookSnapshotStore } from "./playbook-snapshot-store";
 
 const repository = "IvanLi-CN/style-playbook-skills";
 const ref = "main";
@@ -222,6 +232,7 @@ function createHarness(): Harness {
     writeTransport: writer,
     clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
     generateId: () => `id-${++sequence}`,
+    edition: harnessEdition(source),
   });
   return { service, source, writer };
 }
@@ -230,6 +241,74 @@ function bytesAt(files: Map<string, Uint8Array>, path: string): string {
   const bytes = files.get(path);
   if (!bytes) throw new Error(`Missing file: ${path}`);
   return new TextDecoder().decode(bytes);
+}
+
+/** Per-harness edition reader so tests never share a source snapshot cache. */
+function harnessEdition(source: SourceHarness) {
+  const cache = createPlaybookSourceSnapshotCache();
+  return async (): Promise<PlaybookEditionView | null> => {
+    const loaded = await loadPlaybookSourceSnapshot(
+      { repository, ref, token: "read-token" },
+      { transport: source.transport, cache }
+    );
+    if (loaded.status !== "ready") return null;
+    const projection = projectPlaybookSourceSnapshot(loaded.snapshot);
+    return {
+      sourceRevision: loaded.snapshot.sourceRevision,
+      contentHash: computePlaybookContentHash(projection.public),
+      catalog: projection.public.catalog,
+      admin: projection.admin,
+      sourceSnapshot: loaded.snapshot,
+      adoptedAt: 0,
+      checkedAt: 0,
+    };
+  };
+}
+
+function unavailableService() {
+  return new PlaybookActionService({
+    config: { repository, ref, token: "" },
+    sourceTransport: null,
+    writeTransport: null,
+  });
+}
+
+/** Adopt a source snapshot into the real store, as the sync runtime does. */
+async function adoptSource(source: SourceHarness) {
+  const loaded = await loadPlaybookSourceSnapshot(
+    { repository, ref, token: "read-token" },
+    { transport: source.transport, cache: createPlaybookSourceSnapshotCache() }
+  );
+  if (loaded.status !== "ready") throw new Error("Fixture snapshot could not be loaded");
+  const projection = projectPlaybookSourceSnapshot(loaded.snapshot);
+  new PlaybookSnapshotStore().adopt(
+    {
+      ...projection.public,
+      sourceRevision: loaded.snapshot.sourceRevision,
+      contentHash: computePlaybookContentHash(projection.public),
+      sourceSnapshot: loaded.snapshot,
+      admin: projection.admin,
+    },
+    { expectedCurrent: null }
+  );
+  return loaded.snapshot;
+}
+
+function privateFixtureFiles() {
+  return {
+    ...fixtureFiles(),
+    [`${PLAYBOOK_TOPIC_ROOT}internal/TOPIC.md`]: document(
+      {
+        slug: "internal",
+        token: "内部",
+        catalog_visibility: "private",
+        catalog_categories: ["工程"],
+        related_projects: [],
+        routing: [{ group: "engineering", match: ["internal"] }],
+      },
+      "# Topic: 内部\n\n内部定义。"
+    ),
+  };
 }
 
 beforeAll(async () => {
@@ -246,6 +325,8 @@ beforeEach(async () => {
   await db.delete(playbookPublishBatchItems);
   await db.delete(playbookPublishBatches);
   await db.delete(playbookDrafts);
+  await db.delete(playbookSnapshots);
+  await db.delete(contentTasks);
 });
 
 afterAll(() => {
@@ -1153,5 +1234,129 @@ describe("playbook action service", () => {
     expect(adopt.writer.treeEntries).toEqual([]);
     expect(adopt.writer.refUpdates).toEqual([]);
     expect((await adopt.service.status()).drafts).toEqual([]);
+  });
+});
+
+describe("adopted Playbook version reads", () => {
+  test("serves objects, detail and preview from the adopted version without upstream access", async () => {
+    await adoptSource(new SourceHarness(fixtureFiles()));
+    const service = unavailableService();
+
+    const listed = await service.list();
+    expect(listed.map((entry) => entry.key)).toEqual([
+      "policy:safe-release",
+      "project:blog-platform",
+      "topic:delivery",
+    ]);
+    expect(listed.every((entry) => entry.draft === null)).toBe(true);
+
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("可靠交付定义");
+    expect(topic.value.baseCommit).toBe(commitA);
+
+    const preview = await service.preview({ kind: "policy", slug: "safe-release" });
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(preview.value.public?.title).toBe("Safe Release");
+    expect(preview.value.full?.title).toBe("Safe Release");
+    expect(preview.value.publicError).toBeNull();
+  });
+
+  test("derives the public preview from the adopted public projection", async () => {
+    await adoptSource(new SourceHarness(privateFixtureFiles()));
+    const preview = await unavailableService().preview({ kind: "topic", slug: "internal" });
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(preview.value.visibility).toBe("private");
+    expect(preview.value.public).toBeNull();
+    expect(preview.value.full?.title).toBe("内部");
+  });
+
+  test("keeps the adopted version when upstream moves without adoption", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    const previous = bytesAt(moved, topicPath);
+    moved.set(topicPath, bytesOf(previous.replace("可靠交付定义。", "上游新正文。")));
+    source.adopt(moved, commitB, treeB);
+
+    const service = unavailableService();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("可靠交付定义");
+    expect(topic.value.baseCommit).toBe(commitA);
+
+    const preview = await service.preview({ kind: "topic", slug: "delivery" });
+    if (!preview.ok) throw new Error(preview.error.message);
+    const sections = (preview.value.public?.sections ?? [])
+      .map((section) => section.markdown)
+      .join("\n");
+    expect(sections).toContain("可靠交付定义");
+
+    const status = await service.status();
+    expect(status.adopted?.commit).toBe(commitA);
+    expect(status.adopted?.repository).toBe(repository);
+    expect(status.drafts).toEqual([]);
+  });
+
+  test("reports an explicit unavailable state when no version is adopted", async () => {
+    const service = unavailableService();
+    await expect(service.list()).rejects.toMatchObject({ code: "unavailable" });
+
+    const detail = await service.get({ kind: "topic", slug: "delivery" });
+    expect(detail.ok).toBe(false);
+    if (!detail.ok) expect(detail.error.code).toBe("unavailable");
+
+    const status = await service.status();
+    expect(status.adopted).toBeNull();
+    expect(status.drift).toEqual({
+      state: "unknown",
+      candidateCommit: null,
+      checkedAt: null,
+      message: null,
+    });
+  });
+
+  test("exposes upstream drift from the persisted check without reading upstream", async () => {
+    await adoptSource(new SourceHarness(fixtureFiles()));
+    db.insert(contentTasks)
+      .values({
+        id: "task-drift",
+        kind: "sync",
+        source: "playbook",
+        requestKey: "playbook",
+        origin: "manual",
+        target: JSON.stringify({
+          base: null,
+          candidate: {
+            sourceRevision: { provider: "github", repository, ref, commit: commitB },
+            contentHash: "c".repeat(64),
+          },
+        }),
+        result: JSON.stringify({
+          sourceStatus: "ready",
+          repository,
+          ref,
+          commit: commitB,
+          comparison: "stale",
+        }),
+        status: "failed",
+        phase: "adopting",
+        startedAt: 10,
+        finishedAt: 20,
+      })
+      .run();
+
+    const service = unavailableService();
+    const status = await service.status();
+    expect(status.adopted?.commit).toBe(commitA);
+    expect(status.drift.state).toBe("stale");
+    expect(status.drift.candidateCommit).toBe(commitB);
+    expect(status.drift.checkedAt).toBe(20);
+
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.baseCommit).toBe(commitA);
   });
 });

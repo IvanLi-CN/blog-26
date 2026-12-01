@@ -415,3 +415,130 @@ test("invalid administrator and source payloads are rejected", () => {
   invalidSource.contentHash = "b".repeat(64);
   expect(() => store.adopt(candidateFromSnapshot(invalidSource))).toThrow(/content hash mismatch/u);
 });
+
+function legacyEncodedFile(file: PlaybookSourceFile) {
+  return {
+    path: file.path,
+    blobSha: file.blobSha,
+    sha256: file.sha256,
+    bytes: Buffer.from(file.bytes).toString("base64"),
+    text: file.text,
+  };
+}
+
+/** The previous duplicated payload format: every object embeds full file bodies. */
+function legacyEncodeSnapshot(snapshot: PlaybookSourceSnapshot) {
+  const base = (object: PlaybookSourceTopic | PlaybookSourceProject) => ({
+    slug: object.slug,
+    path: object.path,
+    frontmatter: object.frontmatter,
+    body: object.body,
+    sourceHash: object.sourceHash,
+    files: object.files.map(legacyEncodedFile),
+    resources: object.resources.map((resource) => ({
+      path: resource.path,
+      relativePath: resource.relativePath,
+      file: legacyEncodedFile(resource.file),
+    })),
+    generatedArtifacts: object.generatedArtifacts.map((artifact) => ({
+      kind: artifact.kind,
+      path: artifact.path,
+      file: legacyEncodedFile(artifact.file),
+      metadata: artifact.metadata,
+    })),
+    visibility: object.visibility,
+  });
+  return JSON.stringify({
+    sourceRevision: snapshot.sourceRevision,
+    tree: snapshot.tree,
+    contentHash: snapshot.contentHash,
+    files: snapshot.files.map(legacyEncodedFile),
+    artifacts: snapshot.artifacts.map(legacyEncodedFile),
+    topics: snapshot.topics.map((topic) => ({ kind: "topic", ...base(topic) })),
+    projects: snapshot.projects.map((project) => ({
+      kind: "project",
+      ...base(project),
+      record: legacyEncodedFile(project.record),
+      recordMetadata: project.recordMetadata,
+      sourceVisibility: project.sourceVisibility,
+    })),
+    policies: snapshot.policies.map((policy) => ({ kind: "policy", ...base(policy) })),
+  });
+}
+
+test("stores each source file body once per stored version", () => {
+  const snapshot = sourceSnapshot({ commit: commitA, tree: treeA });
+  new PlaybookSnapshotStore().adopt(candidateFromSnapshot(snapshot), { expectedCurrent: null });
+
+  const raw = db
+    .select()
+    .from(playbookSnapshots)
+    .where(eq(playbookSnapshots.slot, "current"))
+    .get();
+  const text = raw?.sourceSnapshot ?? "";
+  const encoded = JSON.parse(text) as {
+    version: number;
+    files: Array<{ path: string; text?: string; bytes?: string }>;
+    topics: Array<{ files: string[] }>;
+  };
+  expect(encoded.version).toBe(2);
+  expect(encoded.files.map((entry) => entry.path)).toEqual(
+    snapshot.files.map((entry) => entry.path)
+  );
+  expect(encoded.files.every((entry) => "text" in entry !== "bytes" in entry)).toBe(true);
+  expect(encoded.topics[0]?.files).toEqual(
+    snapshot.topics[0]?.files.map((entry) => entry.path) ?? []
+  );
+
+  const binary = snapshot.files.find((entry) => entry.path.endsWith("cover.bin"));
+  if (!binary) throw new Error("Binary fixture is missing");
+  const base64 = Buffer.from(binary.bytes).toString("base64");
+  expect(text.split(base64)).toHaveLength(2);
+
+  expect(text.length).toBeLessThan(legacyEncodeSnapshot(snapshot).length);
+});
+
+test("reuses the decoded version until the adopted row changes", () => {
+  const store = new PlaybookSnapshotStore();
+  store.adopt(candidateFromSnapshot(sourceSnapshot({ commit: commitA, tree: treeA })), {
+    expectedCurrent: null,
+  });
+  const first = store.getCurrent();
+  expect(store.getCurrent()).toBe(first);
+  expect(store.getPrevious()).toBeNull();
+
+  store.adopt(
+    candidateFromSnapshot(
+      sourceSnapshot({ commit: commitB, tree: treeB, privateBody: "# Beta\n" })
+    ),
+    {}
+  );
+  const second = store.getCurrent();
+  expect(second).not.toBe(first);
+  expect(second?.sourceRevision.commit).toBe(commitB);
+  expect(store.getCurrent()).toBe(second);
+});
+
+test("compacts a legacy duplicated snapshot row in place", () => {
+  const snapshot = sourceSnapshot({ commit: commitA, tree: treeA });
+  new PlaybookSnapshotStore().adopt(candidateFromSnapshot(snapshot), { expectedCurrent: null });
+  const legacy = legacyEncodeSnapshot(snapshot);
+  db.update(playbookSnapshots)
+    .set({ sourceSnapshot: legacy })
+    .where(eq(playbookSnapshots.slot, "current"))
+    .run();
+
+  const store = new PlaybookSnapshotStore();
+  expect(store.getCurrent()?.sourceSnapshot).toEqual(snapshot);
+  expect(store.compact()).toBe(1);
+
+  const raw = db
+    .select()
+    .from(playbookSnapshots)
+    .where(eq(playbookSnapshots.slot, "current"))
+    .get();
+  expect((JSON.parse(raw?.sourceSnapshot ?? "") as { version?: unknown }).version).toBe(2);
+  expect((raw?.sourceSnapshot ?? "").length).toBeLessThan(legacy.length);
+  expect(store.compact()).toBe(0);
+  expect(store.getCurrent()?.sourceSnapshot).toEqual(snapshot);
+});

@@ -142,7 +142,7 @@ describe("admin Playbook authoring API", () => {
     );
     expect(admin.status).toBe(503);
     expect(await readBody(admin)).toMatchObject({
-      error: { code: "unconfigured" },
+      error: { code: "unavailable" },
     });
   });
 
@@ -545,13 +545,26 @@ describe("admin Playbook authoring API", () => {
     expect(bytesAt(writer.files, topicPath)).toContain("本地定义。");
   });
 
-  test("streams progress before the Playbook list result", async () => {
+  test("streams progress before the Playbook result", async () => {
     const { service, actor } = createPlaybookActionsHarness();
+    const current = await readBody(
+      (await authoringRequest(
+        service,
+        actor,
+        "GET",
+        "/playbook/objects/topic/delivery"
+      )) as Response
+    );
     const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/objects", {
-        headers: { accept: "text/event-stream" },
+      new Request("http://localhost/api/admin/playbook/objects/topic/delivery", {
+        method: "PATCH",
+        headers: { accept: "text/event-stream", "content-type": "application/json" },
+        body: JSON.stringify({
+          baseHash: current.baseHash,
+          body: "# Topic: 可靠交付\n\n流式保存。\n",
+        }),
       }),
-      "/playbook/objects",
+      "/playbook/objects/topic/delivery",
       actor,
       { service }
     );
@@ -567,7 +580,7 @@ describe("admin Playbook authoring API", () => {
     expect(progressOffset).toBe(0);
     expect(resultOffset).toBeGreaterThan(progressOffset);
     expect(body).toContain('"phase":"files"');
-    expect(body).toContain('"objects"');
+    expect(body).toContain('"key":"topic:delivery"');
   });
 
   test("streams structured errors instead of gateway failures", async () => {
@@ -588,7 +601,7 @@ describe("admin Playbook authoring API", () => {
     expect(response?.status).toBe(200);
     const body = await response?.text();
     expect(body).toContain("event: error");
-    expect(body).toContain('"code":"unconfigured"');
+    expect(body).toContain('"code":"unavailable"');
   });
 
   test("streams a publish result after parsing the request body", async () => {
@@ -636,10 +649,12 @@ describe("admin Playbook authoring API", () => {
       writeTransport: null,
     });
     const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/objects", {
-        headers: { accept: "text/event-stream" },
+      new Request("http://localhost/api/admin/playbook/objects/topic/delivery", {
+        method: "PATCH",
+        headers: { accept: "text/event-stream", "content-type": "application/json" },
+        body: JSON.stringify({ body: "# Topic: 可靠交付\n\n挂起读取。\n" }),
       }),
-      "/playbook/objects",
+      "/playbook/objects/topic/delivery",
       { id: "admin-1", source: "admin" },
       { service }
     );

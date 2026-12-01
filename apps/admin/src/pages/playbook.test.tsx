@@ -181,6 +181,16 @@ function status(): PlaybookStatusResult {
       },
     ],
     sourceError: null,
+    adopted: {
+      provider: "github",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "a".repeat(40),
+      contentHash: "b".repeat(64),
+      adoptedAt: now,
+      checkedAt: now,
+    },
+    drift: { state: "none", candidateCommit: "a".repeat(40), checkedAt: now, message: null },
   };
 }
 
@@ -552,5 +562,21 @@ describe("PlaybookBatchPanel and status", () => {
     expect(getByText("修改")).toBeTruthy();
     expect(getByText("batch-123")).toBeTruthy();
     expect(getByText("publish")).toBeTruthy();
+    expect(getByText("已采用版本")).toBeTruthy();
+  });
+
+  test("shows upstream drift without replacing the adopted identity", () => {
+    const drifted: PlaybookStatusResult = {
+      ...status(),
+      drift: {
+        state: "stale",
+        candidateCommit: "d".repeat(40),
+        checkedAt: now,
+        message: null,
+      },
+    };
+    const { getByText } = render(<PlaybookStatusPanel status={drifted} />);
+    expect(getByText("已采用版本")).toBeTruthy();
+    expect(getByText(/已采用内容未改变/)).toBeTruthy();
   });
 });

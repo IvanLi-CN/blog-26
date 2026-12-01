@@ -239,6 +239,16 @@ function readSlot(query: PlaybookSnapshotTransaction | typeof db, slot: Playbook
   );
 }
 
+/** True when a stored snapshot uses the compact single-copy format. */
+function isCompactSourceSnapshot(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && "version" in parsed;
+  } catch {
+    return false;
+  }
+}
+
 function rowFor(
   snapshot: PlaybookSnapshotCandidate & {
     sourceRevision: PlaybookSnapshotSourceRevision;
@@ -350,12 +360,18 @@ function seedSnapshot(value: unknown): PlaybookStoredSnapshot {
 }
 
 export class PlaybookSnapshotStore {
+  /** Decoded versions by slot, invalidated by the row's provenance columns. */
+  private readonly versions = new Map<
+    PlaybookSnapshotSlot,
+    { key: string; version: PlaybookStoredVersion | null }
+  >();
+
   getCurrent(): PlaybookStoredVersion | null {
-    return readSlot(db, "current");
+    return this.slotVersion("current");
   }
 
   getPrevious(): PlaybookStoredVersion | null {
-    return readSlot(db, "previous");
+    return this.slotVersion("previous");
   }
 
   get current() {
@@ -371,6 +387,50 @@ export class PlaybookSnapshotStore {
     return this.getCurrent();
   }
 
+  /**
+   * Rewrites `source_snapshot` rows stored in the legacy duplicated format.
+   * Both slots share one compact encoder, so this only runs until each row is re-encoded.
+   */
+  compact(): number {
+    let compacted = 0;
+    for (const slot of ["current", "previous"] as const) {
+      const row = db.select().from(playbookSnapshots).where(eq(playbookSnapshots.slot, slot)).get();
+      if (!row?.sourceSnapshot || isCompactSourceSnapshot(row.sourceSnapshot)) continue;
+      const version = readRow(row);
+      if (!version?.sourceSnapshot) continue;
+      db.update(playbookSnapshots)
+        .set({ sourceSnapshot: encodePlaybookSourceSnapshot(version.sourceSnapshot) })
+        .where(eq(playbookSnapshots.slot, slot))
+        .run();
+      compacted += 1;
+    }
+    if (compacted > 0) this.versions.clear();
+    return compacted;
+  }
+
+  /** One small row read decides whether the decoded version can be reused. */
+  private slotVersion(slot: PlaybookSnapshotSlot): PlaybookStoredVersion | null {
+    const meta = db
+      .select({
+        commit: playbookSnapshots.commit,
+        contentHash: playbookSnapshots.contentHash,
+        publicProjectionHash: playbookSnapshots.publicProjectionHash,
+        checkedAt: playbookSnapshots.checkedAt,
+        adoptedAt: playbookSnapshots.adoptedAt,
+      })
+      .from(playbookSnapshots)
+      .where(eq(playbookSnapshots.slot, slot))
+      .get();
+    const key = meta
+      ? `${meta.commit}\u0000${meta.contentHash}\u0000${meta.publicProjectionHash ?? ""}\u0000${meta.checkedAt}\u0000${meta.adoptedAt}`
+      : "";
+    const cached = this.versions.get(slot);
+    if (cached && cached.key === key) return cached.version;
+    const version = meta ? readSlot(db, slot) : null;
+    this.versions.set(slot, { key, version });
+    return version;
+  }
+
   async seedIfEmpty(
     seedPath = process.env.PLAYBOOK_SEED_PATH || "site/generated/playbook-edition.json"
   ) {
@@ -381,7 +441,7 @@ export class PlaybookSnapshotStore {
       return this.getCurrent();
     }
     const now = Date.now();
-    return db.transaction((tx) => {
+    const seeded = db.transaction((tx) => {
       const current = readSlot(tx, "current");
       if (current) return current;
       const row = rowFor(seed, "current", { checkedAt: now, adoptedAt: now });
@@ -394,6 +454,8 @@ export class PlaybookSnapshotStore {
         .run();
       return readSlot(tx, "current");
     });
+    this.versions.clear();
+    return seeded;
   }
 
   compare(
@@ -431,7 +493,7 @@ export class PlaybookSnapshotStore {
       adoptedAt,
       taskId: options.taskId,
     });
-    return db.transaction((tx) => {
+    const adoption = db.transaction((tx) => {
       const current = readSlot(tx, "current");
       if (
         options.expectedCurrent !== undefined &&
@@ -505,6 +567,8 @@ export class PlaybookSnapshotStore {
       if (!adopted) throw new Error("Adopted Playbook snapshot could not be read back");
       return { status: "adopted" as const, current: adopted };
     });
+    this.versions.clear();
+    return adoption;
   }
 }
 
