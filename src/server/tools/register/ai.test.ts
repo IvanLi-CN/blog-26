@@ -7,7 +7,12 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
 import { aiUsageRecords, frontendUsers, users } from "@/lib/schema";
-import { aiAsk, resetPatAiRateLimitForTests } from "@/server/services/ai-tool-service";
+import {
+  type AiToolDependencies,
+  aiAsk,
+  aiTagSuggest,
+  resetPatAiRateLimitForTests,
+} from "@/server/services/ai-tool-service";
 import type { ContentSearchEnvelope } from "@/server/services/content-search";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 import { executeTool, listTools } from "@/server/tools/registry";
@@ -23,6 +28,12 @@ const admin: ToolPrincipal = {
   kind: "admin",
   userId: "admin-1",
   scopes: [...ALL_TOOL_CAPABILITIES],
+};
+const reader: ToolPrincipal = {
+  kind: "reader",
+  userId: "reader-1",
+  frontendUserId: "frontend-reader",
+  scopes: ["ai.invoke"],
 };
 
 function context(
@@ -261,5 +272,97 @@ describe("grounded answers", () => {
       degraded: false,
       webSearch: false,
     });
+  });
+});
+
+describe("assistant web search isolation", () => {
+  const envelope: ContentSearchEnvelope = {
+    results: [],
+    requestedMode: "rag",
+    effectiveMode: "rag",
+    visibility: "public",
+  };
+  const webConfig = () => ({
+    baseUrl: "https://tavily.test",
+    token: "test-token",
+    maxSearches: 3,
+    timeoutMs: 1_000,
+  });
+
+  test("assistant ai.ask never falls back to public web search", async () => {
+    stubCompletion("没有可用的资料。");
+    let webCalls = 0;
+    const webSearch = (async () => {
+      webCalls += 1;
+      return [];
+    }) as NonNullable<AiToolDependencies["webSearch"]>;
+    const result = await aiAsk(
+      context(admin, "assistant", "req-assistant-ask"),
+      { question: "私有上下文里的问题", topK: 5 },
+      { retrieve: async () => envelope, webConfig, webSearch }
+    );
+    expect(webCalls).toBe(0);
+    expect(result.citations).toEqual([]);
+    expect(result.search.webSearch).toBe(false);
+  });
+
+  test("command and MCP ai.ask can use web search without site citations", async () => {
+    stubCompletion("网页资料显示 [1]。");
+    let webCalls = 0;
+    const webSearch = (async () => {
+      webCalls += 1;
+      return [{ title: "Web result", url: "https://example.com", content: "web snippet" }];
+    }) as NonNullable<AiToolDependencies["webSearch"]>;
+    for (const surface of ["command", "mcp"] as const) {
+      webCalls = 0;
+      const result = await aiAsk(
+        context(admin, surface, `req-${surface}-ask`),
+        { question: "问题", topK: 5 },
+        { retrieve: async () => envelope, webConfig, webSearch }
+      );
+      expect(webCalls).toBe(1);
+      expect(result.search.webSearch).toBe(true);
+      expect(result.citations).toEqual([
+        {
+          number: 1,
+          source: "web",
+          title: "Web result",
+          url: "https://example.com",
+          snippet: "web snippet",
+        },
+      ]);
+    }
+  });
+});
+
+describe("tag suggestion scope", () => {
+  test("ai.tag_suggest reads drafts and unpublished tags only for admins", async () => {
+    stubCompletion('{"tags":["tag-a"]}');
+    const calls: unknown[] = [];
+    const knownTags = (async (options: unknown) => {
+      calls.push(options);
+      return [{ name: "tag-a" }];
+    }) as unknown as NonNullable<AiToolDependencies["knownTags"]>;
+    const principals: Array<[ToolPrincipal, boolean]> = [
+      [admin, true],
+      [reader, false],
+      [{ kind: "pat", userId: "pat-tags", scopes: ["ai.invoke"] }, false],
+    ];
+    for (const [principal, includePrivate] of principals) {
+      calls.length = 0;
+      const result = await aiTagSuggest(
+        context(
+          principal,
+          principal.kind === "pat" ? "mcp" : "command",
+          `req-tags-${principal.kind}`
+        ),
+        { text: "正文", limit: 3 },
+        { knownTags }
+      );
+      expect(result.tags).toEqual(["tag-a"]);
+      expect(calls).toEqual([
+        { includeDrafts: includePrivate, includeUnpublished: includePrivate },
+      ]);
+    }
   });
 });

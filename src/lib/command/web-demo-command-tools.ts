@@ -402,7 +402,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
     name: "config.llm.update",
     title: "Update LLM settings",
     description:
-      "Update chat, embedding, and rerank settings. Secret inputs are accepted but never echoed, audited, or shown in the approval preview.",
+      "Update chat, embedding, and rerank settings. API keys are managed in the Console; this tool rejects secret inputs.",
     approval: "required",
     readOnly: false,
     inputJsonSchema: {
@@ -417,12 +417,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
             },
             baseUrl: {
               type: "string",
-            },
-            apiKeyInput: {
-              type: "string",
-            },
-            clearApiKey: {
-              type: "boolean",
             },
           },
           required: ["model", "baseUrl"],
@@ -449,12 +443,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
               type: "string",
               enum: ["inherit", "custom"],
             },
-            apiKeyInput: {
-              type: "string",
-            },
-            clearApiKey: {
-              type: "boolean",
-            },
           },
           required: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
           additionalProperties: false,
@@ -479,12 +467,6 @@ export const WEB_DEMO_COMMAND_TOOLS = [
             apiKeyMode: {
               type: "string",
               enum: ["inherit", "custom"],
-            },
-            apiKeyInput: {
-              type: "string",
-            },
-            clearApiKey: {
-              type: "boolean",
             },
           },
           required: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
@@ -792,8 +774,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
         },
         contentType: {
           type: "string",
-          minLength: 1,
-          maxLength: 100,
+          enum: ["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp"],
         },
       },
       required: ["filename", "content"],

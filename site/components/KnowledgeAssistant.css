@@ -1281,6 +1281,11 @@
   color: var(--nature-danger);
 }
 
+.knowledge-assistant-approval-status:focus {
+  outline: 2px solid var(--nature-accent-strong);
+  outline-offset: 3px;
+}
+
 .knowledge-assistant-compose {
   position: relative;
   flex-shrink: 0;

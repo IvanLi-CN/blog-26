@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { type ToolApprovalRow, toolApprovals } from "@/lib/schema";
 import { principalKey } from "./capabilities";
@@ -7,6 +7,46 @@ import type { ToolApprovalChallenge, ToolPrincipal, ToolResult, ToolSurface } fr
 
 /** Interactive approvals expire five minutes after creation. */
 export const TOOL_APPROVAL_TTL_MS = 5 * 60 * 1000;
+
+/** Retention sweeps run at most once per hour on approval writes. */
+export const TOOL_APPROVAL_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+
+/** Consumed approvals stay readable for this long so command/MCP retries can replay. */
+export const TOOL_APPROVAL_REPLAY_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+let lastSweepAt = 0;
+
+/** Drop expired approvals while retaining consumed rows long enough to replay. */
+export async function pruneToolApprovals(now = Date.now()): Promise<void> {
+  await ensureDatabase();
+  await db
+    .delete(toolApprovals)
+    .where(
+      and(
+        lt(toolApprovals.expiresAt, now),
+        or(
+          isNull(toolApprovals.consumedAt),
+          lt(toolApprovals.consumedAt, now - TOOL_APPROVAL_REPLAY_RETENTION_MS)
+        )
+      )
+    );
+}
+
+/** Test hook: force the next approval write to run the lazy retention sweep. */
+export function resetApprovalRetentionSweepForTests(): void {
+  lastSweepAt = 0;
+}
+
+async function sweepExpiredApprovals(now: number): Promise<void> {
+  if (now - lastSweepAt < TOOL_APPROVAL_SWEEP_INTERVAL_MS) return;
+  lastSweepAt = now;
+  try {
+    await pruneToolApprovals(now);
+  } catch (error) {
+    // Retention must never fail the write that triggered it.
+    console.warn("[tools] approval retention sweep failed:", error);
+  }
+}
 
 export interface CreateToolApprovalInput {
   principal: ToolPrincipal;
@@ -80,6 +120,8 @@ export async function createToolApproval(
     result: null,
   });
 
+  await sweepExpiredApprovals(now);
+
   return {
     id,
     expiresAt: new Date(expiresAt).toISOString(),
@@ -130,7 +172,9 @@ export async function completeToolApproval(id: string, result: ToolResult<unknow
   await ensureDatabase();
   await db
     .update(toolApprovals)
-    .set({ result: JSON.stringify(result) })
+    // The raw input and preview are only needed until confirmation executes; the
+    // recorded result remains for later replays.
+    .set({ result: JSON.stringify(result), input: null, preview: "null" })
     .where(eq(toolApprovals.id, id));
 }
 

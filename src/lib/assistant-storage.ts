@@ -589,7 +589,7 @@ export function createAssistantStorage(
       return database.transaction(
         (tx) => {
           const owned = tx
-            .select({ id: assistantMessages.id })
+            .select({ id: assistantMessages.id, approvals: assistantMessages.approvals })
             .from(assistantMessages)
             .innerJoin(
               assistantConversations,
@@ -604,8 +604,18 @@ export function createAssistantStorage(
             )
             .get();
           if (!owned) return false;
+          // Merge by approval id: two decisions on one message each carry a
+          // snapshot, and a whole-array rewrite would drop the other update.
+          const incoming = new Map(approvals.map((approval) => [approval.id, approval]));
+          const merged = (parseApprovals(owned.approvals) ?? []).map(
+            (approval) => incoming.get(approval.id) ?? approval
+          );
+          const known = new Set(merged.map((approval) => approval.id));
+          for (const approval of approvals) {
+            if (!known.has(approval.id)) merged.push(approval);
+          }
           tx.update(assistantMessages)
-            .set({ approvals: JSON.stringify(approvals), updatedAt: now })
+            .set({ approvals: JSON.stringify(merged), updatedAt: now })
             .where(eq(assistantMessages.id, messageId))
             .run();
           return true;

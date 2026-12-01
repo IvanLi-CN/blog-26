@@ -7,7 +7,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
-import { comments, posts, readers } from "@/lib/schema";
+import { comments, frontendUsers, posts, readers } from "@/lib/schema";
+import { clearCommentRateLimits } from "@/server/routers/comments";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 import { executeTool, getTool } from "@/server/tools/registry";
 import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "@/server/tools/types";
@@ -40,6 +41,17 @@ const readerTwo: ToolExecutionContext = {
   requestId: "req-comment-reader-2",
 };
 
+const frontendReader: ToolExecutionContext = {
+  principal: {
+    kind: "reader",
+    userId: "reader-2",
+    frontendUserId: "frontend-reader-2",
+    scopes: ["content.read", "comment.create"],
+  },
+  surface: "command",
+  requestId: "req-comment-frontend-reader",
+};
+
 function tool(name: string): AnyToolDescriptor {
   const found = commentTools.find((candidate) => candidate.name === name);
   if (!found) throw new Error(`Missing tool ${name}`);
@@ -66,9 +78,19 @@ beforeAll(async () => {
   migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
   sqlite.close();
   await initializeDB(true);
+  const now = Date.now();
+  await db.insert(frontendUsers).values({
+    id: "frontend-reader-2",
+    isAdmin: false,
+    displayName: "Reader Two",
+    avatarUrl: "/site-assets/default-avatar.svg",
+    createdAt: now,
+    updatedAt: now,
+  });
 });
 
 beforeEach(async () => {
+  clearCommentRateLimits();
   await db.delete(comments);
   await db.delete(posts);
   await db.delete(readers);
@@ -153,6 +175,48 @@ describe("comment tools", () => {
 
     const adminList = await tool("comment.list").execute(admin, { slug: "commented-post" });
     expect(data<{ items: CommentView[] }>(adminList).items).toHaveLength(1);
+  });
+
+  test("limits comment creation per frontend user and attributes the frontend identity", async () => {
+    const first = await tool("comment.create").execute(frontendReader, {
+      slug: "commented-post",
+      targetType: "article",
+      content: "Rate limited comment 1",
+      submissionKey: "rate-submission-1",
+    });
+    expect(first.status).toBe("ok");
+    const stored = await db.select().from(comments).get();
+    expect(stored?.frontendUserId).toBe("frontend-reader-2");
+    expect(stored?.readerId).toBe("reader-2");
+
+    for (let index = 2; index <= 5; index += 1) {
+      const accepted = await tool("comment.create").execute(frontendReader, {
+        slug: "commented-post",
+        targetType: "article",
+        content: `Rate limited comment ${index}`,
+        submissionKey: `rate-submission-${index}`,
+      });
+      expect(accepted.status).toBe("ok");
+    }
+
+    const overflow = await tool("comment.create").execute(frontendReader, {
+      slug: "commented-post",
+      targetType: "article",
+      content: "Rate limited comment 6",
+      submissionKey: "rate-submission-6",
+    });
+    expect(overflow).toMatchObject({ status: "error", error: { code: "RATE_LIMITED" } });
+
+    const replay = await tool("comment.create").execute(frontendReader, {
+      slug: "commented-post",
+      targetType: "article",
+      content: "Rate limited comment 1",
+      submissionKey: "rate-submission-1",
+    });
+    expect(replay.status).toBe("ok");
+    expect(data<{ comment: CommentView }>(replay).comment.id).toBe(
+      data<{ comment: CommentView }>(first).comment.id
+    );
   });
 
   test("moderation publishes the comment and archive soft-deletes it", async () => {

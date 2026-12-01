@@ -45,9 +45,22 @@ const listDataSchema = z.object({
   hasMore: z.boolean(),
 });
 
-const detailDataSchema = z.object({ slug: z.string(), draft: z.boolean(), body: z.string() });
+const detailDataSchema = z.object({
+  slug: z.string(),
+  draft: z.boolean(),
+  body: z.string(),
+  public: z.boolean(),
+  archivedAt: z.string().nullable(),
+  status: z.string(),
+});
 
-function post(input: { id: string; slug: string; public: boolean; draft?: boolean }) {
+function post(input: {
+  id: string;
+  slug: string;
+  public: boolean;
+  draft?: boolean;
+  archivedAt?: number | null;
+}) {
   return {
     id: input.id,
     slug: input.slug,
@@ -58,6 +71,7 @@ function post(input: { id: string; slug: string; public: boolean; draft?: boolea
     publishDate: Date.now(),
     draft: input.draft ?? false,
     public: input.public,
+    archivedAt: input.archivedAt ?? null,
     contentHash: `hash-${input.id}`,
   };
 }
@@ -73,13 +87,23 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(posts);
-  await db
-    .insert(posts)
-    .values([
-      post({ id: "post-public", slug: "public-post", public: true }),
-      post({ id: "post-private", slug: "private-post", public: false }),
-      post({ id: "post-draft", slug: "draft-post", public: false, draft: true }),
-    ]);
+  await db.insert(posts).values([
+    post({ id: "post-public", slug: "public-post", public: true }),
+    post({ id: "post-private", slug: "private-post", public: false }),
+    post({ id: "post-draft", slug: "draft-post", public: false, draft: true }),
+    post({
+      id: "post-archived",
+      slug: "archived-post",
+      public: false,
+      archivedAt: Date.now() + 1,
+    }),
+    post({
+      id: "post-archived-public",
+      slug: "archived-public-post",
+      public: true,
+      archivedAt: Date.now() + 1,
+    }),
+  ]);
 });
 
 afterAll(() => {
@@ -158,6 +182,70 @@ describe("tools router", () => {
       draft: true,
       body: "Body draft-post",
     });
+  });
+
+  test("readers never see archived content even when they request it", async () => {
+    const reader = caller(frontend(false));
+
+    const list = await reader.tools.execute({
+      name: "post.list",
+      input: { page: 1, limit: 10, includeArchived: true },
+    });
+    expect(list.status).toBe("ok");
+    if (list.status !== "ok") throw new Error("expected ok");
+    expect(listDataSchema.parse(list.data).items.map((item) => item.slug)).toEqual(["public-post"]);
+
+    const detail = await reader.tools.execute({
+      name: "post.get",
+      input: { slug: "archived-public-post", includeArchived: true },
+    });
+    expect(detail).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+  });
+
+  test("admins hide archived content by default and expose its status when included", async () => {
+    const admin = caller(frontend(true));
+
+    const defaultList = await admin.tools.execute({
+      name: "post.list",
+      input: { page: 1, limit: 10 },
+    });
+    expect(defaultList.status).toBe("ok");
+    if (defaultList.status !== "ok") throw new Error("expected ok");
+    const defaultSlugs = listDataSchema.parse(defaultList.data).items.map((item) => item.slug);
+    expect(defaultSlugs).not.toContain("archived-post");
+    expect(defaultSlugs.sort()).toEqual(["draft-post", "private-post", "public-post"]);
+
+    const includedList = await admin.tools.execute({
+      name: "post.list",
+      input: { page: 1, limit: 10, includeArchived: true },
+    });
+    expect(includedList.status).toBe("ok");
+    if (includedList.status !== "ok") throw new Error("expected ok");
+    const includedSlugs = listDataSchema
+      .parse(includedList.data)
+      .items.map((item) => item.slug)
+      .sort();
+    expect(includedSlugs).toEqual([
+      "archived-post",
+      "archived-public-post",
+      "draft-post",
+      "private-post",
+      "public-post",
+    ]);
+
+    const detail = await admin.tools.execute({
+      name: "post.get",
+      input: { slug: "archived-post", includeArchived: true },
+    });
+    expect(detail.status).toBe("ok");
+    if (detail.status !== "ok") throw new Error("expected ok");
+    expect(detailDataSchema.parse(detail.data)).toMatchObject({
+      slug: "archived-post",
+      public: false,
+      status: "archived",
+      body: "Body archived-post",
+    });
+    expect(detailDataSchema.parse(detail.data).archivedAt).not.toBeNull();
   });
 
   test("unknown tools return the NOT_FOUND envelope", async () => {

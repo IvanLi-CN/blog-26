@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -101,6 +101,53 @@ describe("media tools", () => {
       contentType: "image/png",
     });
     expect(oversized).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+  });
+
+  test("persists only the extension derived from the validated media type", async () => {
+    const rejected = [
+      { filename: "cover.svg", contentType: "image/png" },
+      { filename: "cover.svg" },
+      { filename: "cover.png", contentType: "image/gif" },
+    ];
+    for (const input of rejected) {
+      const result = await tool("media.upload").execute(admin, { ...input, content: PNG_BASE64 });
+      expect(result).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+    }
+
+    const directory = process.env.MEDIA_UPLOAD_DIR as string;
+    expect(readdirSync(directory).filter((name) => name.endsWith(".svg"))).toEqual([]);
+
+    const inferred = data<{ filename: string; type: string }>(
+      await tool("media.upload").execute(admin, { filename: "photo.png", content: PNG_BASE64 })
+    );
+    expect(inferred.type).toBe("image/png");
+    expect(inferred.filename).toMatch(/^\d+-[0-9a-f-]+\.png$/u);
+
+    const declared = data<{ filename: string; type: string }>(
+      await tool("media.upload").execute(admin, {
+        filename: "diagram.jpeg",
+        content: PNG_BASE64,
+        contentType: "image/jpg",
+      })
+    );
+    expect(declared.type).toBe("image/jpeg");
+    expect(declared.filename).toMatch(/\.jpg$/u);
+  });
+
+  test("lists image files while skipping non-image leftovers", async () => {
+    const directory = process.env.MEDIA_UPLOAD_DIR as string;
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "legacy.svg"), "<svg/>");
+    writeFileSync(join(directory, "notes.txt"), "text");
+
+    const listed = data<{ items: Array<{ filename: string; type: string }> }>(
+      await tool("media.list").execute(admin, { page: 1, limit: 100 })
+    );
+    const names = listed.items.map((item) => item.filename);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names).not.toContain("legacy.svg");
+    expect(names).not.toContain("notes.txt");
+    expect(listed.items.every((item) => item.type.startsWith("image/"))).toBe(true);
   });
 
   test("readers cannot upload media", async () => {

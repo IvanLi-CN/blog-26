@@ -60,5 +60,5 @@
 | 访客可见错误的过滤与预设 | active | implemented | [public-error-visibility/SPEC.md](public-error-visibility/SPEC.md) | - | 封闭错误码、七类状态预设、`errorRef` 追溯，以及关闭 `/api/trpc/*` 调试信息暴露。 |
 | 主体绑定响应的缓存边界 | active | implemented | [principal-bound-response-cache/SPEC.md](principal-bound-response-cache/SPEC.md) | - | 生产网关默认私有、显式头优先，补齐 `vary` 与 `x-robots-tag`。 |
 | 内容向量随内容删除 | active | in progress | [embedding-orphan-cleanup/SPEC.md](embedding-orphan-cleanup/SPEC.md) | - | 外键级联维护向量归属；迁移先按归一化键清孤儿、去重，再归一化并重建单表。 |
-| Internal tool layer and command box | active | in progress | [internal-tool-layer/SPEC.md](internal-tool-layer/SPEC.md) | - | Shared tool catalog for MCP, assistant, and the public command box; capability scopes, content lifecycle, approval, audit, and RAG command search. Spec finalized; implementation not started. |
+| Internal tool layer and command box | active | partial | [internal-tool-layer/SPEC.md](internal-tool-layer/SPEC.md) | - | Shared tool catalog for MCP, assistant, and the public command box shipped with capability scopes, content lifecycle, approval, lazy audit retention, and RAG command search. SSR/live command-box evidence and structured approval diffs remain open. |
 | 内容 slug 的数据库权威与唯一性 | active | in progress | [content-slug-authority/SPEC.md](content-slug-authority/SPEC.md) | - | slug 只来自内容库并按类型唯一；认领替代推导，修复迁移定点处理历史重复。 |

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   listMedia,
+  MEDIA_ALLOWED_TYPES,
   type MediaListItem,
   MediaToolError,
   type MediaUploadResult,
@@ -21,7 +22,8 @@ const uploadInput = z.object({
     .string()
     .min(1)
     .max(8 * 1024 * 1024),
-  contentType: z.string().min(1).max(100).optional(),
+  // Bounded at the tool boundary; the service still re-validates direct callers.
+  contentType: z.enum(MEDIA_ALLOWED_TYPES).optional(),
 });
 
 const listInput = z.object({

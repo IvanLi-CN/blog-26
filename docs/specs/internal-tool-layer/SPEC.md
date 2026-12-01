@@ -79,7 +79,8 @@
 
 ### Interfaces
 
-- 命令执行：tRPC `tools` 路由，输入 `{ tool, input, approvalId?, clientRequestId? }`，按当前前台 principal 执行并返回结果包络。
+- 命令执行：tRPC `tools` 路由的 `tools.execute`，输入 `{ name, input, approvalId?, clientRequestId? }`，按当前前台 principal 执行并返回结果包络。
+- 命令目录：`tools.list` 按当前前台 principal 与 `command` surface 过滤，返回 `{ name, title, description, inputJsonSchema, capabilities, approval, readOnly }` 数组；未获授权工具不出现。
 - 审批执行：同一路由在 `input` 不变的前提下携带 `approvalId`；服务端校验 principal、tool、surface 与输入哈希后执行一次。
 - AI 搜索：命令框回车跳转 `/search?q=…&mode=rag`，复用现有搜索页与 SSE；不在命令框内复制结果列表。
 - 助手：Pi Harness 继续承担多轮编排；变更工具返回 `approval_required` 时，对话内呈现确认卡，确认后以同一输入和 `approvalId` 重新调用。
@@ -134,7 +135,7 @@
 ### REQ-ITL-007 — 标签与配置
 
 - `tag.list` MUST 复用现有聚合与可见性；`tag.rename` 与 `tag.set_group` MUST 保持标签身份与引用一致。
-- 配置读取工具 MUST 返回管理员视图，但 LLM 密钥 MUST 始终脱敏；配置写入 MUST 经过审批并返回变更摘要。
+- 配置读取工具 MUST 返回管理员视图，但 LLM 密钥 MUST 始终脱敏；配置写入 MUST 经过审批并返回更新后的结果，其审批预览与结果 MUST 保持密钥脱敏。
 - `config.llm.update` MAY 接受密钥字段，但任何读取、列表、审计、错误或日志 MUST NOT 回显密钥。
 - 助手配额配置 MUST 只支持全局上限，不得通过工具建立单用户专属上限。
 
@@ -159,7 +160,7 @@
 
 ### REQ-ITL-011 — 审批协议
 
-- 交互式入口（`assistant`、`command`）的变更工具 MUST 默认返回 `approval_required` 与预览；预览 MUST 包含目标、操作、变更前后摘要与影响范围，且不含密钥。
+- 交互式入口（`assistant`、`command`）的变更工具 MUST 默认返回 `approval_required` 与预览；预览 MUST 标明操作与目标（取自工具标题、摘要与已校验输入），敏感字段 MUST 使用脱敏投影，且 MUST NOT 包含密钥。结构化变更前后摘要与影响范围差异预览尚未实现，见 [IMPLEMENTATION.md#remaining-gaps](./IMPLEMENTATION.md#remaining-gaps)。
 - 审批 MUST 绑定 principal、tool、surface 与规范化输入哈希，五分钟后失效，只能执行一次；输入变化 MUST 使审批失效。
 - 发布、取消发布、归档、恢复、配置写入与 Playbook 批次操作 MUST 始终审批，不得提供会话级免确认。
 - 创建草稿、`playbook.create_draft`、读者创建本人评论、媒体上传与只读工具 MAY 直接执行。
@@ -170,7 +171,7 @@
 - 每次变更工具调用 MUST 记录审计事实：时间、principal 类型与标识、surface、工具、输入摘要、结果状态、错误码、requestId、approvalId、耗时。
 - 审计 MUST NOT 复制正文、密钥、私人对话或非公开材料；输入摘要 MUST 使用不可逆摘要或安全字段投影。
 - 失败、拒绝、审批过期与部分成功 MUST 同样记录。
-- 审计明细 MUST 保留九十天，与现有 AI 调用明细保留期一致；清理 MUST NOT 影响内容或用量统计。
+- 审计明细 MUST 至少保留九十天；如启用保留期清理，MUST NOT 影响内容或用量统计。
 
 ### REQ-ITL-013 — 命令框入口
 
@@ -264,7 +265,7 @@
 
 ### VER-ITL-006 — 审批、幂等与审计
 
-- Method: 覆盖交互式变更、MCP scope 写、审批过期、输入变化、重复执行、并发提交、失败与部分成功；检查审计字段与保留期。
+- Method: 覆盖交互式变更、MCP scope 写、审批过期、输入变化、重复执行、并发提交、失败与部分成功；检查审计字段。
 - covers: `REQ-ITL-011`, `REQ-ITL-012`, `REQ-ITL-018`
 - Pass condition: 审批绑定 principal、tool、surface 与输入哈希；五分钟后失效且不可重放；重复请求返回同一次结果；审计可关联 requestId 且不含正文与密钥。
 
@@ -294,7 +295,9 @@
 
 ## Visual Evidence
 
-页面级验收 MUST 使用正式路由的独立 Web Demo 构建，不新增页面级 Storybook 副本。命令框证据 MUST 覆盖静态站与 SSR 前台、1440×1000 桌面与 393×852 小屏，并包含空状态、自然语言三选项、`>` 命令、审批预览、管理员/读者/访客与键盘焦点状态。证据 MUST 检查无横向溢出、无布局跳动、焦点返回与 live 产物不受 Demo 查询参数影响。
+页面级验收 MUST 使用正式路由的独立 Web Demo 构建，不新增页面级 Storybook 副本。命令框视觉证据 MUST 在静态 Web Demo 构建上覆盖 1440×1000 桌面与 393×852 小屏，并包含访客、读者与管理员三种身份的自然语言选项、管理员 `>` 命令列表与 `post.publish` 审批预览。
+
+SSR 前台与 live 产物尚未产出命令框对照截图，空状态与键盘焦点状态也没有单独截图；键盘焦点返回由组件测试覆盖。缺少的证据、横向溢出与布局跳动检查、以及 live 产物不受 Demo 查询参数影响的行为验证记录在 [IMPLEMENTATION.md#remaining-gaps](./IMPLEMENTATION.md#remaining-gaps)。
 
 已提交的截图与对应状态见 [IMPLEMENTATION.md#visual-evidence](./IMPLEMENTATION.md#visual-evidence)。
 

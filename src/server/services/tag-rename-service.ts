@@ -97,7 +97,10 @@ function metadataTagsChanged(metadata: string | null, rename: RenameFn): string[
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (!Array.isArray(record.tags)) return null;
-  const current = record.tags.filter((tag): tag is string => typeof tag === "string");
+  // Stored projections may still hold non-canonical forms (`#Tools`, padded
+  // segments, NFD). Normalize before matching so the rename cannot leave the
+  // metadata row pointing at the old identity.
+  const current = normalizeTags(record.tags);
   if (current.length === 0) return null;
   const { changed, tags } = mappedTags(current, rename);
   return changed ? tags : null;

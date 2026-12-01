@@ -38,6 +38,42 @@ afterAll(async () => {
 });
 
 describe("Pi assistant tool adapter", () => {
+  test("delivers the catalog envelope to onToolResult exactly once", async () => {
+    const registry = createToolRegistry();
+    registry.registerTools(
+      defineTool({
+        name: "test.echo",
+        title: "Echo",
+        description: "Test-only read",
+        input: z.object({ value: z.string().min(1) }).strict(),
+        capabilities: ["content.write"],
+        approval: "none",
+        readOnly: true,
+        surfaces: ["assistant"],
+        async execute(_ctx, input) {
+          return ok({ value: input.value });
+        },
+      })
+    );
+    const seen: Array<{ tool: string; status: string }> = [];
+    const tools = createPiTools(admin, {
+      registry,
+      onToolResult: (tool, result) => {
+        seen.push({ tool, status: result.status });
+        return result;
+      },
+    });
+    const tool = tools.find((candidate) => candidate.name === "test.echo");
+    if (!tool) throw new Error("echo tool missing");
+
+    const response = await tool.execute({ value: "hello" }, null as never, null as never);
+
+    expect(seen).toEqual([{ tool: "test.echo", status: "ok" }]);
+    const block = response.content?.[0];
+    if (block?.type !== "text") throw new Error("missing text response");
+    expect(JSON.parse(block.text)).toEqual({ status: "ok", data: { value: "hello" } });
+  });
+
   test("a fake write tool is not executed before confirmation", async () => {
     let executions = 0;
     const registry = createToolRegistry();
