@@ -444,6 +444,15 @@ describe("CommandBox curated commands", () => {
 });
 
 describe("CommandBox keyboard and focus", () => {
+  test("keeps the caret at the end when opening with existing text", async () => {
+    const view = renderBox({ initialText: ">admin" });
+    const input = view.getByTestId("command-box-input") as HTMLInputElement;
+
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+  });
+
   test("ArrowDown moves the active option and Escape returns focus to the trigger", async () => {
     const view = render(
       <>

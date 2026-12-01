@@ -28,7 +28,6 @@
   max-height: min(36rem, calc(100dvh - 6rem));
   flex-direction: column;
   gap: 0.75rem;
-  pointer-events: none;
   animation: nature-command-in 160ms var(--nature-ease, ease-out);
 }
 
@@ -42,7 +41,6 @@
   border-radius: var(--nature-radius-md);
   background: rgba(var(--nature-surface-rgb), 0.96);
   box-shadow: var(--nature-shadow-strong);
-  pointer-events: auto;
 }
 
 .nature-command-input-row {
@@ -54,7 +52,6 @@
   border-radius: var(--nature-radius-md);
   background: rgba(var(--nature-surface-rgb), 0.96);
   box-shadow: var(--nature-shadow-strong);
-  pointer-events: auto;
   transition:
     border-color 200ms var(--nature-ease, ease-out),
     box-shadow 200ms var(--nature-ease, ease-out);

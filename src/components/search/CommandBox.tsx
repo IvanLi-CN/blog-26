@@ -823,6 +823,13 @@ export default function CommandBox({
                   event.preventDefault();
                   setApproval(null);
                 }}
+                onOpenAutoFocus={(event) => {
+                  event.preventDefault();
+                  const input = inputRef.current;
+                  if (!input) return;
+                  input.focus({ preventScroll: true });
+                  input.setSelectionRange(input.value.length, input.value.length);
+                }}
               >
                 <DialogPrimitive.Title className="sr-only">命令框</DialogPrimitive.Title>
                 <div className="nature-command-input-row">
