@@ -128,6 +128,95 @@ function draftView(
   };
 }
 
+function topicObject(input: {
+  slug: string;
+  token: string;
+  categories: string[];
+  body: string;
+  draftBody?: string;
+  visibility?: "public" | "private";
+  resources?: PlaybookResourceView[];
+}) {
+  const visibility = input.visibility ?? "public";
+  return makeObject({
+    kind: "topic",
+    slug: input.slug,
+    visibility,
+    frontmatter: {
+      token: input.token,
+      catalog_visibility: visibility,
+      catalog_categories: input.categories,
+      routing: [{ group: "general", match: [input.slug] }],
+    },
+    body: input.body,
+    draftBody: input.draftBody,
+    resources: input.resources,
+  });
+}
+
+function projectObject(input: {
+  slug: string;
+  name: string;
+  description: string;
+  body: string;
+  stack: Record<string, string>;
+  tags: string[];
+  record?: Record<string, unknown>;
+  draftBody?: string;
+  visibility?: "public" | "private";
+  resources?: PlaybookResourceView[];
+}) {
+  const visibility = input.visibility ?? "public";
+  const record: Record<string, unknown> = {
+    slug: input.slug,
+    project: input.name,
+    description: input.description,
+    source: `https://example.com/${input.slug}`,
+    catalog_visibility: visibility,
+    source_visibility: visibility,
+    stack: input.stack,
+    insights: { tags: input.tags },
+    ...input.record,
+  };
+  return makeObject({
+    kind: "project",
+    slug: input.slug,
+    visibility,
+    frontmatter: { description: input.description },
+    body: input.body,
+    draftBody: input.draftBody,
+    record,
+    resources: input.resources,
+  });
+}
+
+function policyObject(input: {
+  slug: string;
+  name: string;
+  description: string;
+  primaryTopic: string;
+  body: string;
+  draftBody?: string;
+  visibility?: "public" | "private";
+  resources?: PlaybookResourceView[];
+}) {
+  const visibility = input.visibility ?? "public";
+  return makeObject({
+    kind: "policy",
+    slug: input.slug,
+    visibility,
+    frontmatter: {
+      name: input.name,
+      description: input.description,
+      visibility,
+      primary_topic: input.primaryTopic,
+    },
+    body: input.body,
+    draftBody: input.draftBody,
+    resources: input.resources,
+  });
+}
+
 const demoObjects: DemoPlaybookObject[] = [
   makeObject({
     kind: "topic",
@@ -187,6 +276,181 @@ const demoObjects: DemoPlaybookObject[] = [
     ],
     draft: true,
   }),
+  topicObject({
+    slug: "testing",
+    token: "测试策略",
+    categories: ["quality"],
+    body: "# Topic: 测试策略\n\n## Definition\n\n用分层测试覆盖行为契约，而不是堆叠端到端用例。\n\n## Layers\n\n- 单元测试：纯逻辑、边界与错误分支。\n- 集成测试：模块契约、数据库与文件系统。\n- E2E：关键用户路径，数量保持克制。\n\n## Practices\n\n- 失败用例先复现，再修复。\n- 测试数据可重建，不依赖共享环境残留。\n- 避免断言实现细节与日志文本。\n",
+    resources: [
+      resource("topic", "testing", "fixtures/strategy.md", "# 测试分层\n\n- 单元\n- 集成\n- E2E\n"),
+    ],
+  }),
+  topicObject({
+    slug: "code-review",
+    token: "代码审查",
+    categories: ["quality"],
+    body: "# Topic: 代码审查\n\n## Goal\n\n在合并前发现设计偏差、隐藏耦合与回归风险。\n\n## Reviewer checklist\n\n- 变更是否解决根因，而不是压制症状。\n- 公共接口与调用方是否同步迁移。\n- 失败路径、边界输入与迁移脚本是否覆盖。\n- 测试失败时能否给出可诊断信息。\n",
+    draftBody:
+      "# Topic: 代码审查\n\n## Goal\n\n在合并前发现设计偏差、隐藏耦合与回归风险。\n\n## Reviewer checklist\n\n- 变更是否解决根因，而不是压制症状。\n- 公共接口与调用方是否同步迁移。\n- 失败路径、边界输入与迁移脚本是否覆盖。\n- 测试失败时能否给出可诊断信息。\n\n## Draft: 审查节奏\n\n- 单次审查控制在 400 行以内。\n- 高风险改动要求第二人复核。\n",
+  }),
+  topicObject({
+    slug: "observability",
+    token: "可观测性",
+    categories: ["reliability"],
+    body: "# Topic: 可观测性\n\n## Signals\n\n指标回答趋势，日志回答细节，追踪回答因果。\n\n## Rules\n\n- 每个后台任务都有完成、失败与耗时指标。\n- 日志使用稳定结构字段，不拼接自由文本。\n- 告警必须可操作，并附带运行手册链接。\n",
+    resources: [
+      resource(
+        "topic",
+        "observability",
+        "dashboards/README.md",
+        "# 仪表盘\n\n- 请求量\n- 错误率\n- 延迟\n"
+      ),
+    ],
+  }),
+  topicObject({
+    slug: "incident-response",
+    token: "事故响应",
+    categories: ["reliability"],
+    body: "# Topic: 事故响应\n\n## Phases\n\n发现 → 分级 → 止血 → 根因 → 复盘。\n\n## During\n\n- 指定单一指挥与对外沟通人。\n- 先恢复服务，再定位根因。\n- 每次操作写入时间线。\n\n## After\n\n- 复盘只讨论系统与流程，不追责个人。\n- 行动项带责任人与截止时间。\n",
+    draftBody:
+      "# Topic: 事故响应\n\n## Phases\n\n发现 → 分级 → 止血 → 根因 → 复盘。\n\n## During\n\n- 指定单一指挥与对外沟通人。\n- 先恢复服务，再定位根因。\n- 每次操作写入时间线。\n\n## After\n\n- 复盘只讨论系统与流程，不追责个人。\n- 行动项带责任人与截止时间。\n\n## Draft: 时间线模板\n\n- 14:02 发现告警\n- 14:05 确认影响面\n- 14:12 完成止血\n",
+    resources: [
+      resource(
+        "topic",
+        "incident-response",
+        "templates/timeline.md",
+        "# 时间线\n\n- 时间\n- 操作\n- 结果\n"
+      ),
+    ],
+  }),
+  topicObject({
+    slug: "security",
+    token: "安全基线",
+    categories: ["security"],
+    body: "# Topic: 安全基线\n\n## Baseline\n\n- 凭据只通过环境或密钥管理注入。\n- 最小权限，默认拒绝。\n- 依赖与镜像固定版本，并定期审计。\n- 敏感数据不进入日志与错误信息。\n\n## Review\n\n- 新增外部输入必须校验边界。\n- 权限变化需要记录理由。\n",
+  }),
+  topicObject({
+    slug: "data-modeling",
+    token: "数据建模",
+    categories: ["data"],
+    body: "# Topic: 数据建模\n\n## Approach\n\n- 先定义术语与不变量，再写表结构。\n- 迁移可前滚可回滚，禁止修改历史迁移。\n- 索引服务于查询，不服务于猜测。\n\n## Review\n\n- 唯一约束与空值语义是否明确。\n- 删除是软删除还是物理删除。\n",
+    draftBody:
+      "# Topic: 数据建模\n\n## Approach\n\n- 先定义术语与不变量，再写表结构。\n- 迁移可前滚可回滚，禁止修改历史迁移。\n- 索引服务于查询，不服务于猜测。\n\n## Review\n\n- 唯一约束与空值语义是否明确。\n- 删除是软删除还是物理删除。\n\n## Draft: 事件表与状态表\n\n- 事件表追加写入。\n- 状态表由投影维护。\n",
+  }),
+  topicObject({
+    slug: "documentation",
+    token: "文档写作",
+    categories: ["docs"],
+    visibility: "private",
+    body: "# Topic: 文档写作\n\n## Audience\n\n按读者任务组织，而不是按实现目录组织。\n\n## Rules\n\n- 结论前置，命令可复制。\n- 变更同步更新引用与示例。\n- 每篇文档有明确负责人。\n",
+    draftBody:
+      "# Topic: 文档写作\n\n## Audience\n\n按读者任务组织，而不是按实现目录组织。\n\n## Rules\n\n- 结论前置，命令可复制。\n- 变更同步更新引用与示例。\n- 每篇文档有明确负责人。\n\n## Draft: 文档评审\n\n- 新文档先经过一次任务式走查。\n",
+    resources: [
+      resource("topic", "documentation", "assets/style.md", "# 风格\n\n- 一段一行\n- 术语一致\n"),
+    ],
+  }),
+  topicObject({
+    slug: "frontend-quality",
+    token: "前端质量",
+    categories: ["frontend"],
+    body: "# Topic: 前端质量\n\n## Surfaces\n\n- 状态、可达性、响应式与视觉证据。\n- 组件边界清晰，交互由共享原语承载。\n\n## Verification\n\n- 移动与桌面尺寸都要检查。\n- 关键交互需要浏览器证据。\n",
+  }),
+  projectObject({
+    slug: "beacon",
+    name: "Beacon",
+    description: "边缘任务队列与重试策略",
+    stack: { runtime: "Bun", queue: "SQLite" },
+    tags: ["queue", "retry"],
+    body: "# Beacon\n\n边缘任务队列与重试策略。\n\n## Practice\n\n- 任务幂等，重试有上限。\n- 失败进入死信队列。\n",
+    draftBody:
+      "# Beacon\n\n边缘任务队列与重试策略。\n\n## Practice\n\n- 任务幂等，重试有上限。\n- 失败进入死信队列。\n\n## Draft: 重试窗口\n\n- 指数退避，上限 10 分钟。\n",
+    resources: [
+      resource(
+        "project",
+        "beacon",
+        "notes/architecture.md",
+        "# 架构\n\n- producer\n- worker\n- dead letter\n"
+      ),
+    ],
+  }),
+  projectObject({
+    slug: "harbor",
+    name: "Harbor",
+    description: "静态站点交付与预览流程",
+    stack: { framework: "Astro", deploy: "Docker" },
+    tags: ["site", "preview"],
+    body: "# Harbor\n\n静态站点交付与预览流程。\n\n## Practice\n\n- 构建产物与运行环境分离。\n- 预览链接不进入公开索引。\n",
+  }),
+  projectObject({
+    slug: "ledger",
+    name: "Ledger",
+    description: "账务事件与对账流程",
+    visibility: "private",
+    stack: { runtime: "Bun", database: "Postgres" },
+    tags: ["ledger", "reconciliation"],
+    body: "# Ledger\n\n账务事件与对账流程。\n\n## Practice\n\n- 写入幂等，重复事件可检测。\n- 对账差异进入人工队列。\n",
+    draftBody:
+      "# Ledger\n\n账务事件与对账流程。\n\n## Practice\n\n- 写入幂等，重复事件可检测。\n- 对账差异进入人工队列。\n\n## Draft: 对账窗口\n\n- 每日 02:00 执行。\n",
+  }),
+  projectObject({
+    slug: "quarry",
+    name: "Quarry",
+    description: "索引构建与检索流水线",
+    stack: { language: "Rust", storage: "LMDB" },
+    tags: ["search", "index"],
+    body: "# Quarry\n\n索引构建与检索流水线。\n\n## Practice\n\n- 索引版本可回滚。\n- 重建期间保持读取可用。\n",
+  }),
+  projectObject({
+    slug: "atlas",
+    name: "Atlas",
+    description: "调度与容量治理",
+    stack: { runtime: "Go", orchestration: "Kubernetes" },
+    tags: ["scheduling", "capacity"],
+    body: "# Atlas\n\n调度与容量治理。\n\n## Practice\n\n- 容量准入先于调度。\n- 变更窗口避开高峰。\n",
+    draftBody:
+      "# Atlas\n\n调度与容量治理。\n\n## Practice\n\n- 容量准入先于调度。\n- 变更窗口避开高峰。\n\n## Draft: 容量准入\n\n- 预留 20% 余量。\n",
+  }),
+  policyObject({
+    slug: "release-gate",
+    name: "发布门禁",
+    description: "发布前必须满足的检查",
+    primaryTopic: "delivery",
+    body: "# 发布门禁\n\n发布前必须满足的检查。\n\n## Gate\n\n- 关键测试通过。\n- 回滚方案已确认。\n- 观测面板就绪。\n",
+    draftBody:
+      "# 发布门禁\n\n发布前必须满足的检查。\n\n## Gate\n\n- 关键测试通过。\n- 回滚方案已确认。\n- 观测面板就绪。\n\n## Draft: 灰度\n\n- 5% → 25% → 100%。\n",
+  }),
+  policyObject({
+    slug: "secret-handling",
+    name: "密钥处理",
+    description: "凭据的注入与轮换规则",
+    visibility: "private",
+    primaryTopic: "security",
+    body: "# 密钥处理\n\n## Rules\n\n- 不入库、不入日志、不进仓库。\n- 轮换有记录。\n",
+  }),
+  policyObject({
+    slug: "dependency-review",
+    name: "依赖审查",
+    description: "新增依赖的审查要求",
+    primaryTopic: "security",
+    body: "# 依赖审查\n\n## Rules\n\n- 新增依赖说明用途与替代方案。\n- 锁定版本，定期升级。\n- 许可证与供应链风险先审。\n",
+  }),
+  policyObject({
+    slug: "docs-style",
+    name: "文档风格",
+    description: "面向读者的写作与示例规范",
+    primaryTopic: "documentation",
+    body: "# 文档风格\n\n## Rules\n\n- 段落一段一行。\n- 命令与结果分开呈现。\n- 避免修订标记。\n",
+    draftBody:
+      "# 文档风格\n\n## Rules\n\n- 段落一段一行。\n- 命令与结果分开呈现。\n- 避免修订标记。\n\n## Draft: 术语\n\n- 首次出现给出定义。\n",
+  }),
+  policyObject({
+    slug: "incident-comms",
+    name: "事故沟通",
+    description: "事故期间的对外沟通节奏",
+    visibility: "private",
+    primaryTopic: "incident-response",
+    body: "# 事故沟通\n\n## Rules\n\n- 固定节奏更新状态。\n- 先说明影响与下一步。\n- 未经确认不猜测根因。\n",
+  }),
 ];
 
 const demoBatches = [
@@ -203,9 +467,144 @@ const demoBatches = [
       completedAt: now - 86_390_000,
       durationMs: 10_000,
     },
-    items: [],
+    items: [
+      {
+        batchId: "demo-batch-0001",
+        key: "topic:delivery",
+        kind: "topic",
+        slug: "delivery",
+        action: "update",
+        status: "pushed",
+        baseHash: "demo-base-delivery",
+        baseCommit: "demo-commit-0001",
+        commit: "demo-commit-0002",
+        hash: "demo-hash-delivery",
+        errorCode: null,
+        error: null,
+        path: "skills/style-playbook/references/topics/delivery/TOPIC.md",
+        startedAt: now - 86_400_000,
+        finishedAt: now - 86_396_000,
+      },
+      {
+        batchId: "demo-batch-0001",
+        key: "topic:testing",
+        kind: "topic",
+        slug: "testing",
+        action: "update",
+        status: "pushed",
+        baseHash: "demo-base-testing",
+        baseCommit: "demo-commit-0001",
+        commit: "demo-commit-0002",
+        hash: "demo-hash-testing",
+        errorCode: null,
+        error: null,
+        path: "skills/style-playbook/references/topics/testing/TOPIC.md",
+        startedAt: now - 86_400_000,
+        finishedAt: now - 86_395_000,
+      },
+      {
+        batchId: "demo-batch-0001",
+        key: "project:alpha",
+        kind: "project",
+        slug: "alpha",
+        action: "update",
+        status: "pushed",
+        baseHash: "demo-base-alpha",
+        baseCommit: "demo-commit-0001",
+        commit: "demo-commit-0002",
+        hash: "demo-hash-alpha",
+        errorCode: null,
+        error: null,
+        path: "skills/style-playbook/references/projects/alpha.md",
+        startedAt: now - 86_400_000,
+        finishedAt: now - 86_394_000,
+      },
+    ],
   },
-];
+  {
+    batch: {
+      id: "demo-batch-0002",
+      actor: "demo-admin",
+      source: "admin",
+      status: "failed" as const,
+      commit: null,
+      errorCode: "upstream_failed",
+      error: "远端提交被拒绝",
+      createdAt: now - 259_200_000,
+      completedAt: now - 259_190_000,
+      durationMs: 10_000,
+    },
+    items: [
+      {
+        batchId: "demo-batch-0002",
+        key: "project:ledger",
+        kind: "project",
+        slug: "ledger",
+        action: "update",
+        status: "failed",
+        baseHash: "demo-base-ledger",
+        baseCommit: "demo-commit-0001",
+        commit: null,
+        hash: null,
+        errorCode: "upstream_failed",
+        error: "远端提交被拒绝",
+        path: "skills/style-playbook/references/projects/ledger.md",
+        startedAt: now - 259_200_000,
+        finishedAt: now - 259_195_000,
+      },
+    ],
+  },
+  {
+    batch: {
+      id: "demo-batch-0003",
+      actor: "demo-admin",
+      source: "admin",
+      status: "published" as const,
+      commit: "demo-commit-0001",
+      errorCode: null,
+      error: null,
+      createdAt: now - 604_800_000,
+      completedAt: now - 604_790_000,
+      durationMs: 10_000,
+    },
+    items: [
+      {
+        batchId: "demo-batch-0003",
+        key: "topic:security",
+        kind: "topic",
+        slug: "security",
+        action: "update",
+        status: "pushed",
+        baseHash: "demo-base-security",
+        baseCommit: "demo-commit-0000",
+        commit: "demo-commit-0001",
+        hash: "demo-hash-security",
+        errorCode: null,
+        error: null,
+        path: "skills/style-playbook/references/topics/security/TOPIC.md",
+        startedAt: now - 604_800_000,
+        finishedAt: now - 604_797_000,
+      },
+      {
+        batchId: "demo-batch-0003",
+        key: "policy:release-gate",
+        kind: "policy",
+        slug: "release-gate",
+        action: "update",
+        status: "pushed",
+        baseHash: "demo-base-release-gate",
+        baseCommit: "demo-commit-0000",
+        commit: "demo-commit-0001",
+        hash: "demo-hash-release-gate",
+        errorCode: null,
+        error: null,
+        path: "skills/policies/release-gate/SKILL.md",
+        startedAt: now - 604_800_000,
+        finishedAt: now - 604_796_000,
+      },
+    ],
+  },
+] satisfies PlaybookStatusResult["batches"];
 
 const demoAudits = [
   {
@@ -225,7 +624,58 @@ const demoAudits = [
     finishedAt: now - 86_390_000,
     durationMs: 10_000,
   },
-];
+  {
+    id: "demo-audit-0002",
+    batchId: "demo-batch-0002",
+    actor: "demo-admin",
+    source: "admin",
+    action: "publish",
+    kind: "project",
+    slug: "ledger",
+    result: "failed",
+    baseHash: "demo-base-ledger",
+    commit: null,
+    errorCode: "upstream_failed",
+    error: "远端提交被拒绝",
+    startedAt: now - 259_200_000,
+    finishedAt: now - 259_190_000,
+    durationMs: 10_000,
+  },
+  {
+    id: "demo-audit-0003",
+    batchId: "demo-batch-0003",
+    actor: "demo-admin",
+    source: "admin",
+    action: "publish",
+    kind: "topic",
+    slug: "security",
+    result: "success",
+    baseHash: "demo-base-security",
+    commit: "demo-commit-0001",
+    errorCode: null,
+    error: null,
+    startedAt: now - 604_800_000,
+    finishedAt: now - 604_790_000,
+    durationMs: 10_000,
+  },
+  {
+    id: "demo-audit-0004",
+    batchId: null,
+    actor: "demo-admin",
+    source: "admin",
+    action: "draft.save",
+    kind: "project",
+    slug: "beacon",
+    result: "success",
+    baseHash: "demo-base-beacon",
+    commit: null,
+    errorCode: null,
+    error: null,
+    startedAt: now - 3_600_000,
+    finishedAt: now - 3_598_000,
+    durationMs: 2_000,
+  },
+] satisfies PlaybookStatusResult["audits"];
 
 function toSummary(object: DemoPlaybookObject): PlaybookObjectSummary {
   return {
