@@ -7,13 +7,14 @@ test.describe("Content repository task progress Web Demo", () => {
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute("data-status", "failed");
     await expect(page.getByTestId("content-task-status")).toContainText("失败");
-    await page.getByTestId("content-task-toggle-all").click();
     await page.getByTestId("content-task-filter-all").click();
     const completed = page
       .getByTestId("content-task-item")
       .filter({ hasText: "blog/content-repo-sync.md" });
     await expect(completed).toContainText("成功");
-    await expect(page.getByTestId("content-task-items")).toContainText("blog/merge-demo.md");
+    // A push task lists its own candidates only: the merge-conflict path is not pushed.
+    await expect(page.getByTestId("content-task-items")).toContainText("blog/repo-demo-2.md");
+    await expect(page.getByTestId("content-task-items")).not.toContainText("blog/merge-demo.md");
     await page.getByTestId("content-task-filter-skipped").click();
     await expect(page.getByTestId("content-task-items")).toContainText("附件已变化");
     await page.getByTestId("content-task-filter-all").click();
@@ -28,14 +29,24 @@ test.describe("Content repository task progress Web Demo", () => {
     await expect(card).toHaveAttribute("data-status", "running");
     await expect(page.getByTestId("content-task-progress-bar")).toBeVisible();
     await page.getByTestId("content-task-cancel").click();
-    await expect(card).toHaveAttribute("data-status", "cancelled");
-    await page.getByTestId("content-task-toggle-all").click();
+    // A terminal task folds the panel; reopen it to read the retained result.
+    await expect(page.getByTestId("content-task-panel-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await page.getByTestId("content-task-panel-toggle").click();
+    await expect(page.getByTestId("content-task-progress")).toHaveAttribute(
+      "data-status",
+      "cancelled"
+    );
     await page.getByTestId("content-task-filter-all").click();
     await expect(page.getByTestId("content-task-items")).toContainText("blog/content-repo-sync.md");
   });
 
   test("shows the legacy task note when item records are absent", async ({ page }) => {
     await page.goto("/admin/content-sync?d_scene=admin-repo-legacy");
+    // The legacy demo task is terminal, so the panel starts folded.
+    await page.getByTestId("content-task-panel-toggle").click();
     await expect(page.getByTestId("content-task-progress")).toBeVisible();
     await expect(page.getByTestId("content-task-items-empty")).toContainText("逐项进度上线之前");
   });
