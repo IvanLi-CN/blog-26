@@ -2,9 +2,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   ArrowRightLeft,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Columns2,
   Eye,
+  FilePlus2,
+  FileText,
+  Folder,
   FolderTree,
   History,
   Info,
@@ -12,8 +17,10 @@ import {
   RefreshCcw,
   Send,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
+  type ChangeEvent,
   type Dispatch,
   type SetStateAction,
   useCallback,
@@ -233,6 +240,450 @@ function parseSelectedKey(key: string): { kind: PlaybookObjectKind; slug: string
   return { kind: kind as PlaybookObjectKind, slug: key.slice(index + 1) };
 }
 
+type ResourceEditorTarget = {
+  object: PlaybookObjectSummary;
+  resource: PlaybookResourceView | null;
+  isNew: boolean;
+};
+
+type ResourceFolderNode = {
+  name: string;
+  path: string;
+  folders: Map<string, ResourceFolderNode>;
+  files: PlaybookResourceView[];
+};
+
+function joinResourcePath(prefix: string, name: string) {
+  return prefix ? `${prefix}/${name}` : name;
+}
+
+function baseName(path: string) {
+  return path.split("/").filter(Boolean).pop() ?? path;
+}
+
+function isTextResource(mime: string, path: string) {
+  return (
+    mime.startsWith("text/") ||
+    /\.(md|markdown|txt|json|ya?ml|toml|css|js|ts|tsx|jsx|html?)$/i.test(path)
+  );
+}
+
+function buildResourceTree(resources: PlaybookResourceView[]): ResourceFolderNode {
+  const root: ResourceFolderNode = { name: "", path: "", folders: new Map(), files: [] };
+  for (const resource of resources) {
+    const parts = resource.relativePath.split("/").filter(Boolean);
+    const fileName = parts.pop();
+    if (!fileName) continue;
+    let node = root;
+    for (const part of parts) {
+      let next = node.folders.get(part);
+      if (!next) {
+        next = {
+          name: part,
+          path: joinResourcePath(node.path, part),
+          folders: new Map(),
+          files: [],
+        };
+        node.folders.set(part, next);
+      }
+      node = next;
+    }
+    node.files.push(resource);
+  }
+  return root;
+}
+
+function PlaybookUploadButton({
+  object,
+  prefix,
+  onUploaded,
+}: {
+  object: PlaybookObjectSummary;
+  prefix: string;
+  onUploaded: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (files.length === 0) return;
+    setBusy(true);
+    try {
+      for (const file of files) {
+        const path = joinResourcePath(prefix, file.name);
+        const text = isTextResource(file.type, file.name) ? await file.text() : undefined;
+        await adminApi.writePlaybookResource(object.kind, object.slug, {
+          path,
+          ...(text !== undefined
+            ? { text }
+            : { base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }),
+          baseHash: object.baseHash,
+          baseCommit: object.baseCommit,
+        });
+      }
+      showAdminToast("success", `已写入 ${files.length} 个文件`);
+      onUploaded();
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Input ref={inputRef} type="file" multiple className="hidden" onChange={upload} />
+      <Button
+        type="button"
+        variant="bare"
+        size="sm"
+        className="size-7 shrink-0 p-0"
+        title={`上传文件到 ${prefix || "对象根目录"}`}
+        aria-label={`上传文件到 ${prefix || "对象根目录"}`}
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+      >
+        {busy ? <Spinner /> : <Upload className="size-3.5" />}
+      </Button>
+    </>
+  );
+}
+
+function ResourceFolderRows({
+  folder,
+  object,
+  depth,
+  onEdit,
+  onUploaded,
+}: {
+  folder: ResourceFolderNode;
+  object: PlaybookObjectSummary;
+  depth: number;
+  onEdit: (resource: PlaybookResourceView) => void;
+  onUploaded: () => void;
+}) {
+  const folders = [...folder.folders.values()].sort((left, right) =>
+    left.name.localeCompare(right.name)
+  );
+  const files = [...folder.files].sort((left, right) =>
+    left.relativePath.localeCompare(right.relativePath)
+  );
+  return (
+    <div className="space-y-0.5">
+      {folders.map((child) => (
+        <div key={child.path} className="space-y-0.5">
+          <div
+            className="flex min-w-0 items-center gap-1 rounded-xl px-1 py-0.5 text-xs text-muted-foreground"
+            style={{ paddingLeft: depth * 12 }}
+          >
+            <Folder className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{child.name}</span>
+            <PlaybookUploadButton object={object} prefix={child.path} onUploaded={onUploaded} />
+          </div>
+          <ResourceFolderRows
+            folder={child}
+            object={object}
+            depth={depth + 1}
+            onEdit={onEdit}
+            onUploaded={onUploaded}
+          />
+        </div>
+      ))}
+      {files.map((file) => (
+        <Button
+          key={file.relativePath}
+          type="button"
+          variant="bare"
+          size="sm"
+          className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-xs"
+          style={{ paddingLeft: depth * 12 }}
+          title={file.relativePath}
+          onClick={() => onEdit(file)}
+        >
+          <FileText className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{baseName(file.relativePath)}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function PlaybookTreeObject({
+  object,
+  selected,
+  checked,
+  onSelect,
+  onToggleCheck,
+  onEdit,
+}: {
+  object: PlaybookObjectSummary;
+  selected: boolean;
+  checked: boolean;
+  onSelect: () => void;
+  onToggleCheck: () => void;
+  onEdit: (target: ResourceEditorTarget) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const queryClient = useQueryClient();
+  const resourcesQuery = useQuery({
+    queryKey: ["playbook-object-resources", object.key],
+    queryFn: () => adminApi.listPlaybookResources(object.kind, object.slug),
+    enabled: expanded,
+  });
+  const resources = resourcesQuery.data?.resources ?? [];
+  const resourceTree = buildResourceTree(resources);
+  const refreshResources = () => {
+    void queryClient.invalidateQueries({ queryKey: ["playbook-object-resources", object.key] });
+  };
+
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-1">
+        <Button
+          type="button"
+          variant="bare"
+          size="sm"
+          className="size-6 shrink-0 p-0"
+          aria-label={expanded ? `折叠 ${object.key}` : `展开 ${object.key}`}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        </Button>
+        <Checkbox
+          checked={checked}
+          disabled={!object.draft}
+          aria-label={`选择 ${object.key}`}
+          onCheckedChange={onToggleCheck}
+        />
+        <Button
+          variant={selected ? "selected" : "quiet"}
+          size="content"
+          className="min-w-0 flex-1 justify-between gap-2"
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
+          <span className="min-w-0 truncate text-left">{object.slug}</span>
+          <span className="flex shrink-0 items-center gap-1">
+            {object.draft ? (
+              <Badge tone="default">{statusLabel(OPERATION_LABELS, object.draft.operation)}</Badge>
+            ) : null}
+            <Badge tone={visibilityTone(object.visibility)}>
+              {visibilityLabel(object.visibility)}
+            </Badge>
+          </span>
+        </Button>
+      </div>
+      {expanded ? (
+        <div className="mt-1 ml-6 space-y-1 border-l border-border/48 pl-2">
+          <Button
+            type="button"
+            variant="bare"
+            size="sm"
+            className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-xs font-medium text-foreground"
+            title={object.path}
+            onClick={onSelect}
+          >
+            <FileText className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{baseName(object.path)}</span>
+          </Button>
+          {resourcesQuery.isLoading ? (
+            <div className="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground">
+              <Spinner /> 读取文件…
+            </div>
+          ) : null}
+          {resourcesQuery.isError ? (
+            <p className="px-1 text-xs text-destructive">{getErrorMessage(resourcesQuery.error)}</p>
+          ) : null}
+          <ResourceFolderRows
+            folder={resourceTree}
+            object={object}
+            depth={0}
+            onEdit={(resource) => onEdit({ object, resource, isNew: false })}
+            onUploaded={refreshResources}
+          />
+          <div className="flex items-center gap-1 pt-1">
+            <PlaybookUploadButton object={object} prefix="" onUploaded={refreshResources} />
+            <Button
+              type="button"
+              variant="bare"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => onEdit({ object, resource: null, isNew: true })}
+            >
+              <FilePlus2 className="size-3.5" />
+              新建文件
+            </Button>
+            <Button
+              type="button"
+              variant="bare"
+              size="sm"
+              className="size-7 p-0"
+              aria-label={`刷新 ${object.key} 的文件`}
+              onClick={() => void resourcesQuery.refetch()}
+            >
+              <RefreshCcw className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PlaybookResourceDialog({
+  target,
+  onClose,
+}: {
+  target: ResourceEditorTarget | null;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [path, setPath] = useState("");
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  useEffect(() => {
+    if (!target) return;
+    setPath(target.resource?.relativePath ?? "");
+    setText(target.resource?.text ?? "");
+    setDeleteOpen(false);
+  }, [target]);
+
+  if (!target) return null;
+  const binary = target.resource !== null && target.resource.text === null;
+  const refresh = () => {
+    void queryClient.invalidateQueries({
+      queryKey: ["playbook-object-resources", target.object.key],
+    });
+  };
+
+  const save = async () => {
+    if (!path.trim()) {
+      showAdminToast("danger", "请填写文件路径");
+      return;
+    }
+    setPending(true);
+    try {
+      await adminApi.writePlaybookResource(target.object.kind, target.object.slug, {
+        path: path.trim(),
+        ...(binary ? {} : { text }),
+        baseHash: target.object.baseHash,
+        baseCommit: target.object.baseCommit,
+      });
+      refresh();
+      showAdminToast("success", "文件已写入草稿");
+      onClose();
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!target.resource) return;
+    setPending(true);
+    try {
+      await adminApi.deletePlaybookResource(target.object.kind, target.object.slug, {
+        path: target.resource.relativePath,
+        baseHash: target.object.baseHash,
+        baseCommit: target.object.baseCommit,
+      });
+      refresh();
+      showAdminToast("success", "文件已从草稿移除");
+      setDeleteOpen(false);
+      onClose();
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{target.isNew ? "新建文件" : "资源文件"}</DialogTitle>
+            <DialogDescription>
+              {target.object.key} · 文件会写入该对象的目录，随草稿一起发布。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 px-6 pb-6">
+            <div className="space-y-1">
+              <FieldLabel>相对路径</FieldLabel>
+              <Input
+                value={path}
+                readOnly={!target.isNew}
+                placeholder="assets/example.md"
+                aria-label="资源文件相对路径"
+                onChange={(event) => setPath(event.target.value)}
+              />
+            </div>
+            {binary ? (
+              <Alert>
+                二进制文件，暂不支持在浏览器内编辑。
+                {target.resource?.base64 ? (
+                  <a
+                    className="ml-2 underline"
+                    href={`data:${target.resource.mime};base64,${target.resource.base64}`}
+                    download={baseName(target.resource.relativePath)}
+                  >
+                    下载
+                  </a>
+                ) : null}
+              </Alert>
+            ) : (
+              <div className="space-y-1">
+                <FieldLabel>内容</FieldLabel>
+                <Textarea
+                  value={text}
+                  rows={12}
+                  aria-label="资源文件内容"
+                  onChange={(event) => setText(event.target.value)}
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              {!target.isNew ? (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="size-4" />
+                  删除
+                </Button>
+              ) : null}
+              <Button variant="outline" size="sm" onClick={onClose} disabled={pending}>
+                取消
+              </Button>
+              <Button size="sm" onClick={() => void save()} disabled={pending || binary}>
+                {pending ? <Spinner /> : null}
+                保存
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="删除文件"
+        description={`将从草稿中移除 ${target.resource?.relativePath ?? ""}。`}
+        destructive
+        confirmLabel="删除"
+        onConfirm={() => void remove()}
+      />
+    </>
+  );
+}
+
 export function PlaybookTree({
   objects,
   selectedKey,
@@ -246,6 +697,7 @@ export function PlaybookTree({
   onSelect: (key: string) => void;
   onToggleCheck: (key: string) => void;
 }) {
+  const [editor, setEditor] = useState<ResourceEditorTarget | null>(null);
   const grouped = KIND_ORDER.map((kind) => ({
     kind,
     entries: objects.filter((object) => object.kind === kind),
@@ -284,46 +736,26 @@ export function PlaybookTree({
             </h3>
             <span className="text-xs text-muted-foreground">{group.entries.length}</span>
           </div>
-          {group.entries.map((object) => {
-            const checked = checkedKeys.includes(object.key);
-            return (
-              <div key={object.key} className="flex items-center gap-2">
-                <Checkbox
-                  checked={checked}
-                  disabled={!object.draft}
-                  aria-label={`选择 ${object.key}`}
-                  onCheckedChange={() => onToggleCheck(object.key)}
-                />
-                <Button
-                  variant={selectedKey === object.key ? "selected" : "quiet"}
-                  size="content"
-                  className="min-w-0 flex-1 justify-between gap-2"
-                  aria-pressed={selectedKey === object.key}
-                  onClick={() => onSelect(object.key)}
-                >
-                  <span className="min-w-0 truncate text-left">{object.slug}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {object.draft ? (
-                      <Badge tone="default">
-                        {statusLabel(OPERATION_LABELS, object.draft.operation)}
-                      </Badge>
-                    ) : null}
-                    <Badge tone={visibilityTone(object.visibility)}>
-                      {visibilityLabel(object.visibility)}
-                    </Badge>
-                  </span>
-                </Button>
-              </div>
-            );
-          })}
+          {group.entries.map((object) => (
+            <PlaybookTreeObject
+              key={object.key}
+              object={object}
+              selected={selectedKey === object.key}
+              checked={checkedKeys.includes(object.key)}
+              onSelect={() => onSelect(object.key)}
+              onToggleCheck={() => onToggleCheck(object.key)}
+              onEdit={setEditor}
+            />
+          ))}
         </section>
       ))}
       {objects.length === 0 ? (
         <p className="px-1 text-sm text-muted-foreground">还没有可用的 Playbook 对象。</p>
       ) : null}
       <p className="px-1 text-xs text-muted-foreground">
-        勾选带草稿的对象组成发布批次；点击对象在标签中打开。
+        勾选带草稿的对象组成发布批次；展开对象管理其目录文件。
       </p>
+      <PlaybookResourceDialog target={editor} onClose={() => setEditor(null)} />
     </div>
   );
 }

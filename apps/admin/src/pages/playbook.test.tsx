@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type {
   PlaybookObjectDetail,
@@ -296,23 +297,26 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
 
 describe("PlaybookTree", () => {
   test("groups objects and marks visibility and draft state", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { getAllByText, getByLabelText } = render(
-      <PlaybookTree
-        objects={[
-          summary({ draft: draft() }),
-          summary({
-            key: "policy:private-policy",
-            kind: "policy",
-            slug: "private-policy",
-            visibility: "private",
-            draft: null,
-          }),
-        ]}
-        selectedKey="topic:delivery"
-        checkedKeys={["topic:delivery"]}
-        onSelect={() => undefined}
-        onToggleCheck={() => undefined}
-      />
+      <QueryClientProvider client={client}>
+        <PlaybookTree
+          objects={[
+            summary({ draft: draft() }),
+            summary({
+              key: "policy:private-policy",
+              kind: "policy",
+              slug: "private-policy",
+              visibility: "private",
+              draft: null,
+            }),
+          ]}
+          selectedKey="topic:delivery"
+          checkedKeys={["topic:delivery"]}
+          onSelect={() => undefined}
+          onToggleCheck={() => undefined}
+        />
+      </QueryClientProvider>
     );
 
     expect(getAllByText("主题").length).toBeGreaterThan(0);
