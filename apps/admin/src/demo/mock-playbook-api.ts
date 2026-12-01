@@ -817,6 +817,21 @@ export function handleDemoPlaybookRequest(
       batches: demoBatches,
       audits: demoAudits,
       sourceError: null,
+      adopted: {
+        provider: "github",
+        repository: "IvanLi-CN/style-playbook-skills",
+        ref: "main",
+        commit: "demo-commit-0001",
+        contentHash: "demo-content-hash",
+        adoptedAt: now,
+        checkedAt: now,
+      },
+      drift: {
+        state: "none" as const,
+        candidateCommit: "demo-commit-0001",
+        checkedAt: now,
+        message: null,
+      },
     } satisfies PlaybookStatusResult);
   }
 
