@@ -40,8 +40,8 @@ test("frozen media reuse ignores cache-buster changes but rejects new content id
       runtime: `oven/bun@sha256:${"d".repeat(64)}`,
     },
     env: {
-      PUBLIC_API_BASE_URL: "https://console.ivanli.cc",
-      PUBLIC_SITE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://console.example.test",
+      PUBLIC_SITE_URL: "https://site.example.test",
       PUBLIC_SITE_BASE_PATH: "/",
     },
   };
@@ -105,8 +105,8 @@ test("frozen media reuse serves derived watermark variants from the sealed manif
       runtime: `oven/bun@sha256:${"d".repeat(64)}`,
     },
     env: {
-      PUBLIC_API_BASE_URL: "https://console.ivanli.cc",
-      PUBLIC_SITE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://console.example.test",
+      PUBLIC_SITE_URL: "https://site.example.test",
       PUBLIC_SITE_BASE_PATH: "/",
     },
   };
@@ -156,8 +156,8 @@ test("frozen media reuse matches a packaged output when the source format was al
       runtime: `oven/bun@sha256:${"d".repeat(64)}`,
     },
     env: {
-      PUBLIC_API_BASE_URL: "https://console.ivanli.cc",
-      PUBLIC_SITE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://console.example.test",
+      PUBLIC_SITE_URL: "https://site.example.test",
       PUBLIC_SITE_BASE_PATH: "/",
     },
   };
@@ -198,8 +198,8 @@ test("frozen media reuse serves captured clipping resources", async () => {
       runtime: `oven/bun@sha256:${"d".repeat(64)}`,
     },
     env: {
-      PUBLIC_API_BASE_URL: "https://console.ivanli.cc",
-      PUBLIC_SITE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://console.example.test",
+      PUBLIC_SITE_URL: "https://site.example.test",
       PUBLIC_SITE_BASE_PATH: "/",
     },
   } satisfies FrozenConfig;

@@ -19,7 +19,7 @@ const adminEmail = "system-share-admin@test.local";
 let handlePublicApiRequest: typeof import("@/server/public-api/router").handlePublicApiRequest;
 
 function buildRequest(form: FormData) {
-  return new Request("https://console.ivanli.cc/api/public/system-share", {
+  return new Request("https://console.example.test/api/public/system-share", {
     method: "POST",
     headers: { "Remote-Email": adminEmail },
     body: form,
@@ -27,7 +27,7 @@ function buildRequest(form: FormData) {
 }
 
 function buildUnauthenticatedRequest(form: FormData) {
-  return new Request("https://console.ivanli.cc/api/public/system-share", {
+  return new Request("https://console.example.test/api/public/system-share", {
     method: "POST",
     body: form,
   });
@@ -933,7 +933,7 @@ describe("system share API", () => {
   });
 
   test("rejects an oversized multipart body before parsing files", async () => {
-    const request = new Request("https://console.ivanli.cc/api/public/system-share", {
+    const request = new Request("https://console.example.test/api/public/system-share", {
       method: "POST",
       headers: {
         "Remote-Email": adminEmail,
@@ -962,7 +962,7 @@ describe("system share API", () => {
         controller.enqueue(next);
       },
     });
-    const request = new Request("https://console.ivanli.cc/api/public/system-share", {
+    const request = new Request("https://console.example.test/api/public/system-share", {
       method: "POST",
       headers: {
         "Remote-Email": adminEmail,
@@ -978,7 +978,7 @@ describe("system share API", () => {
 
   test("returns a bad request for malformed multipart input", async () => {
     const response = await handlePublicApiRequest(
-      new Request("https://console.ivanli.cc/api/public/system-share", {
+      new Request("https://console.example.test/api/public/system-share", {
         method: "POST",
         headers: {
           "Remote-Email": adminEmail,

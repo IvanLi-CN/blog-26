@@ -26,7 +26,7 @@ describe("console file API route", () => {
     process.env.LOCAL_CONTENT_BASE_PATH = CONTENT_ROOT;
 
     const response = await ALL({
-      request: new Request(`https://console.ivanli.cc/api/files/local/${CONTENT_PATH}`),
+      request: new Request(`https://console.example.test/api/files/local/${CONTENT_PATH}`),
       params: { path: `files/local/${CONTENT_PATH}` },
     });
 
@@ -40,7 +40,7 @@ describe("console file API route", () => {
     process.env.ADMIN_EMAIL = "admin-test@test.local";
 
     const response = await ALL({
-      request: new Request(`https://console.ivanli.cc/api/files/local/${CONTENT_PATH}`, {
+      request: new Request(`https://console.example.test/api/files/local/${CONTENT_PATH}`, {
         headers: { "Remote-Email": "admin-test@test.local" },
       }),
       params: { path: `files/local/${CONTENT_PATH}` },
@@ -62,13 +62,13 @@ describe("console file API route", () => {
     writeFileSync(resolve(CONTENT_ROOT, attachmentPath), "private attachment", "utf8");
 
     const anonymous = await ALL({
-      request: new Request(`https://console.ivanli.cc/api/files/local/${attachmentPath}`),
+      request: new Request(`https://console.example.test/api/files/local/${attachmentPath}`),
       params: { path: `files/local/${attachmentPath}` },
     });
     expect(anonymous.status).toBe(404);
 
     const administrator = await ALL({
-      request: new Request(`https://console.ivanli.cc/api/files/local/${attachmentPath}`, {
+      request: new Request(`https://console.example.test/api/files/local/${attachmentPath}`, {
         headers: { "Remote-Email": "admin-test@test.local" },
       }),
       params: { path: `files/local/${attachmentPath}` },
@@ -83,7 +83,7 @@ describe("console file API route", () => {
     process.env.LOCAL_CONTENT_BASE_PATH = CONTENT_ROOT;
 
     const response = await ALL({
-      request: new Request("https://console.ivanli.cc/api/files/local/Memos/blocked.txt", {
+      request: new Request("https://console.example.test/api/files/local/Memos/blocked.txt", {
         method: "POST",
         body: "blocked",
       }),
@@ -101,7 +101,7 @@ describe("console file API route", () => {
     writeFileSync(resolve(CONTENT_ROOT, "Memos/a%2Fb.md"), "# Encoded file name\n", "utf8");
 
     const response = await ALL({
-      request: new Request("https://console.ivanli.cc/api/files/local/Memos/a%252Fb.md", {
+      request: new Request("https://console.example.test/api/files/local/Memos/a%252Fb.md", {
         headers: { "Remote-Email": "admin-test@test.local" },
       }),
       params: { path: "files/local/Memos/a%2Fb.md" },

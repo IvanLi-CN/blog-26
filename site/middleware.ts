@@ -36,8 +36,18 @@ export const onRequest: MiddlewareHandler = async ({ request, url }, next) => {
     });
   }
 
-  headers.set("cache-control", "private, no-store");
-  headers.set("x-robots-tag", "noindex, nofollow");
+  // Handlers own an explicit cache policy (cacheable runtime config, SSE streams with
+  // no-transform). The middleware only supplies the private-by-default header and adds
+  // `private` to an explicit no-store response, which keeps identity-bearing payloads
+  // non-shared without overriding cacheability the handler chose.
+  const explicitCacheControl = response.headers.get("cache-control");
+  const directives = new Set(
+    (explicitCacheControl ?? "").split(",").map((directive) => directive.trim().toLowerCase())
+  );
+  if (!explicitCacheControl) headers.set("cache-control", "private, no-store");
+  else if (directives.has("no-store") && !directives.has("private"))
+    headers.set("cache-control", `${explicitCacheControl}, private`);
+  if (!headers.has("x-robots-tag")) headers.set("x-robots-tag", "noindex, nofollow");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
