@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ContentTaskItem, ContentTaskSummary } from "@/lib/admin-api-client";
 import { ContentTaskProgressCard } from "~/components/content-task-progress";
 import {
@@ -8,12 +8,20 @@ import {
   PlaybookStatusDetails,
   PlaybookSyncStatusDetails,
   RagCoverageGrid,
+  readSeenFailureTaskId,
+  rememberFailureTaskId,
   shouldOpenContentTaskPanel,
   useActionCooldown,
   VectorizationStatsGrid,
 } from "./content-sync";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+
+function delay(ms: number) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
 
 afterEach(() => {
   cleanup();
@@ -390,7 +398,7 @@ describe("content task progress card", () => {
 describe("content task panel lifecycle", () => {
   test("action cooldown locks, restarts and releases", async () => {
     function Probe() {
-      const { coolingDown, restart } = useActionCooldown(40);
+      const { coolingDown, restart } = useActionCooldown(120);
       return (
         <div>
           <span data-testid="cooldown">{coolingDown ? "cooling" : "ready"}</span>
@@ -404,9 +412,33 @@ describe("content task panel lifecycle", () => {
     expect(view.getByTestId("cooldown").textContent).toBe("ready");
     fireEvent.click(view.getByText("restart"));
     expect(view.getByTestId("cooldown").textContent).toBe("cooling");
+    // A second action restarts the deadline: still locked past the first one.
+    await act(async () => {
+      await delay(60);
+    });
+    fireEvent.click(view.getByText("restart"));
+    await act(async () => {
+      await delay(80);
+    });
+    expect(view.getByTestId("cooldown").textContent).toBe("cooling");
     await waitFor(() => expect(view.getByTestId("cooldown").textContent).toBe("ready"), {
       timeout: 1000,
     });
+  });
+
+  test("records a shown failure once so the next visit folds it", () => {
+    window.localStorage.clear();
+    rememberFailureTaskId("task-failed");
+    expect(readSeenFailureTaskId()).toBe("task-failed");
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-failed",
+        status: "failed",
+        previous: null,
+        seenFailureTaskId: readSeenFailureTaskId(),
+      })
+    ).toBe(false);
+    window.localStorage.clear();
   });
 
   test("opens while a task runs and folds once it finishes", () => {

@@ -628,9 +628,11 @@ export function ContentTaskProgressCard({
               {emptyNote ??
                 (active
                   ? "任务正在解析本次处理范围；逐项记录尚未产生。"
-                  : task.total === 0
+                  : task.total === 0 && (task.status === "success" || task.status === "unchanged")
                     ? "本次没有需要处理的内容：启动时按内容差异得到的候选为空。"
-                    : "该任务没有逐项记录：它创建于逐项进度上线之前，只能显示整体计数与结果摘要。")}
+                    : task.total === 0
+                      ? "任务在生成逐项记录前结束：没有可列的路径。"
+                      : "该任务没有逐项记录：它创建于逐项进度上线之前，只能显示整体计数与结果摘要。")}
             </Alert>
           </div>
         ) : (

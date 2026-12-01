@@ -243,6 +243,37 @@ describe("content repo push progress", () => {
     expect(task?.total).toBe(1);
   });
 
+  test("a whole-library push with an empty diff finishes unchanged", async () => {
+    const repo = fakeRepository();
+    globalThis.fetch = repo.fetch;
+    const synced = record("post-synced", "synced", "notes/synced.md");
+    insertPost(synced);
+    const syncedDocument = buildCanonicalDocument(synced);
+    db.insert(contentRepoBaselines)
+      .values({
+        path: syncedDocument.path,
+        contentId: synced.id,
+        kind: "post",
+        contentHash: syncedDocument.contentHash,
+        document: new TextDecoder().decode(syncedDocument.bytes),
+        media: "{}",
+        remoteBlobs: JSON.stringify({ [syncedDocument.path]: sha40(syncedDocument.bytes) }),
+        commitSha: "a".repeat(40),
+        updatedAt: Date.now(),
+      })
+      .run();
+    repo.files.set(syncedDocument.path, syncedDocument.bytes);
+
+    const outcome = await pushContentRepo({ all: true });
+
+    expect(outcome.status).toBe("unchanged");
+    expect(outcome.items).toEqual([]);
+    const task = await getContentTask(outcome.taskId ?? "");
+    expect(task?.status).toBe("unchanged");
+    expect(task?.total).toBe(0);
+    expect(await listContentTaskItems(outcome.taskId ?? "")).toEqual([]);
+  });
+
   test("a second exclusive start reports busy with the live task and does not execute", async () => {
     insertPost(record("post-a", "a", "notes/a.md"));
     const first = await startContentRepoPush({ all: true });

@@ -152,7 +152,7 @@ export function useActionCooldown(durationMs: number) {
   return { coolingDown, restart };
 }
 
-function readSeenFailureTaskId() {
+export function readSeenFailureTaskId() {
   if (typeof window === "undefined") return null;
   try {
     return window.localStorage.getItem(CONTENT_TASK_FAILURE_SEEN_KEY);
@@ -161,7 +161,7 @@ function readSeenFailureTaskId() {
   }
 }
 
-function rememberFailureTaskId(taskId: string) {
+export function rememberFailureTaskId(taskId: string) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(CONTENT_TASK_FAILURE_SEEN_KEY, taskId);
@@ -623,17 +623,20 @@ export function ContentSyncPage() {
     );
   }, [focusTask, restartCooldown]);
 
-  useEffect(() => {
-    if (!focusTask || !taskPanelOpen) return;
-    if (focusTask.status !== "failed" && focusTask.status !== "interrupted") return;
-    if (readSeenFailureTaskId() === focusTask.id) return;
-    rememberFailureTaskId(focusTask.id);
-  }, [focusTask, taskPanelOpen]);
   const data = statusQuery.data;
   const repoStatus = useQuery({
     queryKey: ["content-repo", "status"],
     queryFn: adminApi.getContentRepoStatus,
   });
+  const repoConfigured = repoStatus.data?.configured === true;
+  // Only a panel that is actually on screen counts as showing the failure:
+  // the card, and with it the panel, disappears when the status query fails.
+  useEffect(() => {
+    if (!focusTask || !taskPanelOpen || !repoConfigured) return;
+    if (focusTask.status !== "failed" && focusTask.status !== "interrupted") return;
+    if (readSeenFailureTaskId() === focusTask.id) return;
+    rememberFailureTaskId(focusTask.id);
+  }, [focusTask, taskPanelOpen, repoConfigured]);
   const repoCheck = useQuery({
     queryKey: ["content-repo", "check"],
     queryFn: adminApi.checkContentRepo,
@@ -883,6 +886,7 @@ export function ContentSyncPage() {
             {repo.progress && taskPanelOpen ? (
               <ContentTaskProgressCard
                 embedded
+                key={repo.progress.task.id}
                 progress={repo.progress}
                 repository={repoStatus.data?.repository ?? null}
                 retrying={retryRepo.isPending}
@@ -912,7 +916,9 @@ export function ContentSyncPage() {
         confirmLabel="开始推送"
         confirmPending={repoAction.isPending}
         confirmPendingLabel="开始中…"
-        onConfirm={() => repoAction.mutate("push")}
+        onConfirm={async () => {
+          await repoAction.mutateAsync("push");
+        }}
       />
       {repo.progressError ? (
         <Alert tone="danger">{getErrorMessage(repo.progressError)}</Alert>

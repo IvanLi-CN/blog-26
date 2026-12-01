@@ -500,7 +500,7 @@ function demoPushItemRows() {
     mediaTotal: 2,
     mediaProcessed: statusAt(index) === "success" ? 2 : 0,
     mediaFailed: 0,
-    retryable: statusAt(index) === "failed" || statusAt(index) === "skipped",
+    retryable: statusAt(index) !== "success",
     updatedAt: now,
   }));
 }
@@ -521,30 +521,29 @@ function demoContentTaskSummary() {
       : demoContentTaskOperation;
   const failed = partial ? 1 : 0;
   const pushRows = operation === "push" ? demoPushItemRows() : [];
-  const pushProcessed = pushRows.filter((item) => item.status === "success").length;
+  const pushProcessed = pushRows.filter(
+    (item) => item.status !== "pending" && item.status !== "running"
+  ).length;
   const pushRunning = pushRows.find((item) => item.status === "running") ?? null;
+  const status = demoContentTaskCancelled
+    ? ("cancelled" as const)
+    : active
+      ? ("running" as const)
+      : partial
+        ? ("failed" as const)
+        : ("success" as const);
+  const total = pushRows.length || 3;
+  const processed = pushRows.length ? pushProcessed : demoContentTaskCancelled ? 2 : active ? 1 : 3;
   return {
     id: DEMO_CONTENT_TASK_ID,
     kind: "content-repo",
     source: "content-repo",
     operation,
     origin: "manual",
-    status: demoContentTaskCancelled
-      ? "cancelled"
-      : active
-        ? "running"
-        : partial
-          ? "failed"
-          : "success",
-    phase: demoContentTaskCancelled
-      ? "cancelled"
-      : active
-        ? "uploading"
-        : partial
-          ? "failed"
-          : "success",
-    total: pushRows.length || 3,
-    processed: pushRows.length ? pushProcessed : demoContentTaskCancelled ? 2 : active ? 1 : 3,
+    status,
+    phase: active ? "uploading" : status,
+    total,
+    processed,
     failed,
     skipped: pushRows.length ? pushRows.filter((item) => item.status === "skipped").length : 1,
     blocked: 0,
@@ -557,9 +556,8 @@ function demoContentTaskSummary() {
         : 2,
     mediaFailed: 0,
     currentPath: active ? (pushRunning?.path ?? "blog/content-repo-sync.md") : null,
-    percent: active
-      ? Math.round(((pushRows.length ? pushProcessed : 1) / (pushRows.length || 3)) * 100)
-      : 100,
+    percent:
+      status === "success" || status === "unchanged" ? 100 : Math.round((processed / total) * 100),
     startedAt,
     finishedAt: active ? null : now - 1000,
     cancelRequested: demoContentTaskCancelled,

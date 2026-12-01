@@ -40,7 +40,11 @@ test.describe("Content repository task progress Web Demo", () => {
       "cancelled"
     );
     await page.getByTestId("content-task-filter-all").click();
-    await expect(page.getByTestId("content-task-items")).toContainText("blog/content-repo-sync.md");
+    const retained = page
+      .getByTestId("content-task-item")
+      .filter({ hasText: "blog/content-repo-sync.md" });
+    await expect(retained).toContainText("成功");
+    await expect(page.getByTestId("content-task-items")).toContainText("blog/repo-demo-3.md");
   });
 
   test("shows the legacy task note when item records are absent", async ({ page }) => {
