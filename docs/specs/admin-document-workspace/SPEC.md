@@ -148,7 +148,7 @@
 
 ## Related ADRs
 
-- [管理端共享文档工作区](../../adr/0048-shared-admin-document-workspace.md)
+- [管理端共享文档工作区](../../adr/0052-shared-admin-document-workspace.md)
 
 ## References
 

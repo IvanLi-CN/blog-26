@@ -26,7 +26,7 @@
 
 - `./SPEC.md`
 - `./IMPLEMENTATION.md`
-- [ADR 0048](../../adr/0048-shared-admin-document-workspace.md)
+- [ADR 0052](../../adr/0052-shared-admin-document-workspace.md)
 - [Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md)
 - [Style Playbook 源库读写与双向同步](../style-playbook-authoring/SPEC.md)
 - [GLOSSARY.md](../../../GLOSSARY.md)

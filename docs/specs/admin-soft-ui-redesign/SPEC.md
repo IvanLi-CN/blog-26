@@ -6,7 +6,7 @@
 
 ## Related ADRs
 
-- [管理端共享文档工作区](../../adr/0048-shared-admin-document-workspace.md) — 编辑工作区结构、标签与保存流水线的归属；本 Spec 的验收 #13/#18 继续作为行为约束。
+- [管理端共享文档工作区](../../adr/0052-shared-admin-document-workspace.md) — 编辑工作区结构、标签与保存流水线的归属；本 Spec 的验收 #13/#18 继续作为行为约束。
 
 ## 1. Background
 

@@ -377,7 +377,7 @@
 - [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
 - [管理端 Playbook 读取进度流](../../adr/0048-admin-playbook-streaming-read-progress.md)
 - [管理端只读已采用版本](../../adr/0051-adopted-version-admin-reads.md)
-- [管理端共享文档工作区](../../adr/0048-shared-admin-document-workspace.md)
+- [管理端共享文档工作区](../../adr/0052-shared-admin-document-workspace.md)
 
 ## References
 
