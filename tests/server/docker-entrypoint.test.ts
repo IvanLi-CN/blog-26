@@ -41,7 +41,7 @@ describe("docker-entrypoint runtime config validation", () => {
       NODE_ENV: "production",
       LLM_SETTINGS_MASTER_KEY: "test-master-key",
       SERVE_PUBLIC_SITE: "true",
-      PUBLIC_API_BASE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://api.example.test",
     });
 
     expect(result.status).toBe(1);
@@ -55,7 +55,7 @@ describe("docker-entrypoint runtime config validation", () => {
       NODE_ENV: "production",
       LLM_SETTINGS_MASTER_KEY: "test-master-key",
       SERVE_PUBLIC_SITE: "true",
-      PUBLIC_API_BASE_URL: "https://ivanli.cc",
+      PUBLIC_API_BASE_URL: "https://api.example.test",
       PUBLIC_MEDIA_IMAGOR_BASE_URL: "http://imagorvideo:8000",
       PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL: "http://blog:25090",
       PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET: "test-media-source-secret",
@@ -71,7 +71,7 @@ describe("docker-entrypoint runtime config validation", () => {
       {
         NODE_ENV: "production",
         LLM_SETTINGS_MASTER_KEY: "test-master-key",
-        PUBLIC_API_BASE_URL: "https://ivanli.cc",
+        PUBLIC_API_BASE_URL: "https://api.example.test",
       },
       ["bun", "run", "start"]
     );

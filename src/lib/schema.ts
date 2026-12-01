@@ -257,6 +257,7 @@ export const assistantMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     completedAt: integer("completed_at"),
+    approvals: text("approvals"),
   },
   (table) => ({
     conversationSequenceUnique: uniqueIndex("assistant_messages_conversation_sequence_unique").on(
@@ -541,6 +542,9 @@ export const posts = sqliteTable(
     updateDate: integer("update_date"),
     draft: integer("draft", { mode: "boolean" }).notNull().default(false),
     public: integer("public", { mode: "boolean" }).notNull().default(false),
+    // Archived content keeps its identity and body but leaves every default list,
+    // public reading surface, search, and RAG corpus (ADR 0050).
+    archivedAt: integer("archived_at"),
     category: text("category"),
     tags: text("tags"), // JSON 字符串存储标签数组
     author: text("author"),
@@ -797,6 +801,8 @@ export const personalAccessTokens = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     label: text("label"),
     tokenHash: text("token_hash").notNull(),
+    // JSON array of ToolCapability values chosen at creation time (ADR 0049).
+    scopes: text("scopes").notNull().default('["content.read"]'),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revokedAt: integer("revoked_at"),
@@ -806,6 +812,79 @@ export const personalAccessTokens = sqliteTable(
     tokenUnique: uniqueIndex("pat_token_unique").on(t.tokenHash),
     userIdx: index("pat_user_idx").on(t.userId),
     revokedIdx: index("pat_revoked_idx").on(t.revokedAt),
+  })
+);
+
+// One-time interactive approval challenges for assistant/command mutations (ADR 0049).
+export const toolApprovals = sqliteTable(
+  "tool_approvals",
+  {
+    id: text("id").primaryKey(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    surface: text("surface").notNull(),
+    tool: text("tool").notNull(),
+    inputHash: text("input_hash").notNull(),
+    /** Canonical request input used to execute exactly once after confirmation. */
+    input: text("input"),
+    summary: text("summary").notNull(),
+    preview: text("preview").notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    result: text("result"),
+  },
+  (t) => ({
+    expiryIdx: index("tool_approvals_expiry_idx").on(t.expiresAt),
+    principalIdx: index("tool_approvals_principal_idx").on(t.principalKind, t.principalId),
+  })
+);
+
+// Append-only audit trail for mutation attempts (ADR 0049).
+export const toolAudit = sqliteTable(
+  "tool_audit",
+  {
+    id: text("id").primaryKey(),
+    createdAt: integer("created_at").notNull(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    surface: text("surface").notNull(),
+    tool: text("tool").notNull(),
+    inputDigest: text("input_digest").notNull(),
+    status: text("status").notNull(),
+    errorCode: text("error_code"),
+    requestId: text("request_id").notNull(),
+    approvalId: text("approval_id"),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => ({
+    createdAtIdx: index("tool_audit_created_at_idx").on(t.createdAt),
+    toolIdx: index("tool_audit_tool_idx").on(t.tool),
+    requestIdx: index("tool_audit_request_idx").on(t.requestId),
+  })
+);
+
+// Short-lived replay cache for client-supplied mutation request ids (REQ-ITL-018).
+export const toolIdempotency = sqliteTable(
+  "tool_idempotency",
+  {
+    id: text("id").primaryKey(),
+    principalKind: text("principal_kind").notNull(),
+    principalId: text("principal_id").notNull().default(""),
+    tool: text("tool").notNull(),
+    clientRequestId: text("client_request_id").notNull(),
+    result: text("result"),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => ({
+    keyUnique: uniqueIndex("tool_idempotency_key_unique").on(
+      t.principalKind,
+      t.principalId,
+      t.tool,
+      t.clientRequestId
+    ),
+    expiryIdx: index("tool_idempotency_expiry_idx").on(t.expiresAt),
   })
 );
 
@@ -1137,6 +1216,10 @@ export type NewPost = typeof posts.$inferInsert;
 export type SystemShareSubmission = typeof systemShareSubmissions.$inferSelect;
 
 export type PersonalAccessToken = typeof personalAccessTokens.$inferSelect;
+export type NewPersonalAccessToken = typeof personalAccessTokens.$inferInsert;
+export type ToolApprovalRow = typeof toolApprovals.$inferSelect;
+export type ToolAuditRow = typeof toolAudit.$inferSelect;
+export type ToolIdempotencyRow = typeof toolIdempotency.$inferSelect;
 
 export type FrontendUser = typeof frontendUsers.$inferSelect;
 export type NewFrontendUser = typeof frontendUsers.$inferInsert;
@@ -1228,6 +1311,11 @@ export const playbookSnapshots = sqliteTable(
     contentHash: text("content_hash").notNull(),
     catalog: text("catalog").notNull(),
     search: text("search").notNull(),
+    sourceSnapshot: text("source_snapshot"),
+    sourceIdentity: text("source_identity"),
+    publicProjectionHash: text("public_projection_hash"),
+    adminCatalog: text("admin_catalog"),
+    adminSearch: text("admin_search"),
     checkedAt: integer("checked_at").notNull(),
     adoptedAt: integer("adopted_at").notNull(),
     taskId: text("task_id"),
@@ -1235,6 +1323,103 @@ export const playbookSnapshots = sqliteTable(
   (t) => ({
     sourceTime: index("playbook_snapshots_source_time").on(t.provider, t.checkedAt),
   })
+);
+
+export const playbookDrafts = sqliteTable(
+  "playbook_drafts",
+  {
+    key: text("key").primaryKey(),
+    kind: text("kind").notNull(),
+    slug: text("slug").notNull(),
+    operation: text("operation").notNull(),
+    targetSlug: text("target_slug"),
+    baseHash: text("base_hash"),
+    baseCommit: text("base_commit"),
+    status: text("status").notNull(),
+    files: text("files").notNull(),
+    baseFiles: text("base_files"),
+    pushedHash: text("pushed_hash"),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    commit: text("commit"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("playbook_drafts_status").on(t.status),
+    index("playbook_drafts_target").on(t.kind, t.targetSlug),
+  ]
+);
+
+export const playbookPublishBatches = sqliteTable(
+  "playbook_publish_batches",
+  {
+    id: text("id").primaryKey(),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    status: text("status").notNull(),
+    commit: text("commit"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    completedAt: integer("completed_at"),
+    durationMs: integer("duration_ms"),
+  },
+  (t) => [index("playbook_publish_batches_created").on(t.createdAt)]
+);
+
+export const playbookPublishBatchItems = sqliteTable(
+  "playbook_publish_batch_items",
+  {
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => playbookPublishBatches.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    kind: text("kind").notNull(),
+    slug: text("slug").notNull(),
+    action: text("action").notNull(),
+    status: text("status").notNull(),
+    baseHash: text("base_hash"),
+    baseCommit: text("base_commit"),
+    commit: text("commit"),
+    hash: text("hash"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    path: text("path"),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.batchId, t.key] }),
+    index("playbook_publish_batch_items_object").on(t.kind, t.slug),
+  ]
+);
+
+export const playbookActionAudits = sqliteTable(
+  "playbook_action_audits",
+  {
+    id: text("id").primaryKey(),
+    batchId: text("batch_id"),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    action: text("action").notNull(),
+    kind: text("kind"),
+    slug: text("slug"),
+    result: text("result").notNull(),
+    baseHash: text("base_hash"),
+    commit: text("commit"),
+    errorCode: text("error_code"),
+    error: text("error"),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [
+    index("playbook_action_audits_batch").on(t.batchId),
+    index("playbook_action_audits_object").on(t.kind, t.slug),
+    index("playbook_action_audits_started").on(t.startedAt),
+  ]
 );
 
 export const contentRepoBaselines = sqliteTable(
@@ -1296,6 +1481,5 @@ export const ragIndexConfigs = sqliteTable("rag_index_configs", {
   dim: integer("dim").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
-export type NewPersonalAccessToken = typeof personalAccessTokens.$inferInsert;
 
 export * from "./schema-content-authority";

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { SITE } from "@/config/site";
+import { PUBLIC_COMMAND_BOX_NAVIGATE_EVENT } from "@/lib/command/events";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
 import {
   getWebDemoSceneState,
@@ -77,6 +78,11 @@ function Page({
       );
   }
 }
+
+// Only the console build answers route reads on demand. A static Demo ships one
+// payload per path, so re-reading it after a scene or data change would restore
+// the state the page was built with instead of the state the islands just applied.
+const SCENE_CHANGES_READ_ROUTE_PAYLOAD = process.env.BLOG_BUILD_TARGET === "console";
 
 export async function readPublicRoute(url: URL, signal: AbortSignal): Promise<PublicRoutePayload> {
   const route = matchPublicRoute(url.pathname);
@@ -279,6 +285,10 @@ export default function PublicRouter({
       // not re-run the public route loader, which would reset the reader to
       // the top while the Inspector is being used lower on the page.
       if (sceneChanged && window.location.pathname.startsWith("/projects/mains-aegis")) return;
+      // The static Demo answers every scene with its prerendered payload, so a
+      // route retry would undo the islands' scene/data update instead of applying
+      // it. Those surfaces consume the same event directly.
+      if (sceneChanged && !SCENE_CHANGES_READ_ROUTE_PAYLOAD) return;
       if (
         sceneChanged ||
         (environmentChanged && (stateRef.current.error || !stateRef.current.payload))
@@ -301,6 +311,15 @@ export default function PublicRouter({
       for (const [key, value] of new FormData(form))
         if (typeof value === "string") params.append(key, value);
       target.search = params.toString();
+      navigateRef.current(target, "push");
+    };
+    const commandNavigate = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const href = (event.detail as { href?: unknown } | null)?.href;
+      if (typeof href !== "string" || !href) return;
+      const target = new URL(href, window.location.href);
+      if (target.origin !== window.location.origin || !matchPublicRoute(target.pathname)) return;
+      event.preventDefault();
       navigateRef.current(target, "push");
     };
     const previousScrollRestoration = window.history.scrollRestoration;
@@ -348,6 +367,7 @@ export default function PublicRouter({
     document.addEventListener("click", click);
     window.addEventListener("popstate", pop);
     document.addEventListener("submit", submit);
+    window.addEventListener(PUBLIC_COMMAND_BOX_NAVIGATE_EVENT, commandNavigate);
     window.addEventListener(WEB_DEMO_STATE_EVENT, environment);
     void import("../lib/public-page-behaviors").then(() =>
       document.dispatchEvent(new Event("astro:page-load"))
@@ -363,6 +383,7 @@ export default function PublicRouter({
       document.removeEventListener("click", click);
       window.removeEventListener("popstate", pop);
       document.removeEventListener("submit", submit);
+      window.removeEventListener(PUBLIC_COMMAND_BOX_NAVIGATE_EVENT, commandNavigate);
       window.removeEventListener(WEB_DEMO_STATE_EVENT, environment);
     };
   }, []);

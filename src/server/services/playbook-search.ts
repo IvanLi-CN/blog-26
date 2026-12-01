@@ -5,11 +5,17 @@ import {
   playbookHref,
   playbookVersionHref,
 } from "@/lib/playbook/navigation";
+import type {
+  PlaybookAdminProjectionCatalog,
+  PlaybookAdminSearchPayload,
+  PlaybookAdminVisibility,
+} from "@/lib/playbook/projection";
 import { createPlaybookSearchPages } from "@/lib/playbook/search";
 import type {
   PlaybookEdition,
   PlaybookGitHubSnapshot,
   PlaybookPolicySkillDetail,
+  PlaybookPublicCatalog,
   PlaybookSearchDocument,
 } from "@/lib/playbook/types";
 import {
@@ -18,7 +24,7 @@ import {
   searchHighlightSpans,
 } from "@/lib/search/highlights";
 import { parseSearchQuery, type SearchColumn, type SearchQueryAst } from "@/lib/search/query";
-import type { PlaybookStoredSnapshot } from "./playbook-snapshot-store";
+import type { PlaybookStoredSnapshot, PlaybookStoredVersion } from "./playbook-snapshot-store";
 
 export type PlaybookSearchType = "topic" | "experience" | "policy";
 export type PlaybookSearchLocation = {
@@ -44,6 +50,7 @@ export type PlaybookSearchCandidate = {
   route: string;
   href: string;
   version: string;
+  visibility: PlaybookAdminVisibility;
   score: number;
   locations: PlaybookSearchLocation[];
   edition: {
@@ -55,7 +62,18 @@ export type PlaybookSearchCandidate = {
 };
 
 export type PlaybookSearchSnapshot = PlaybookGitHubSnapshot | PlaybookStoredSnapshot;
-export type PlaybookSearchEdition = PlaybookEdition | PlaybookSearchSnapshot;
+/** Administrator edition bound to the same stored snapshot identity. */
+export type PlaybookAdministratorSearchEdition = Omit<
+  PlaybookStoredSnapshot,
+  "catalog" | "search"
+> & {
+  catalog: PlaybookAdminProjectionCatalog;
+  search: PlaybookAdminSearchPayload;
+};
+export type PlaybookSearchEdition =
+  | PlaybookEdition
+  | PlaybookSearchSnapshot
+  | PlaybookAdministratorSearchEdition;
 
 export type PlaybookSearchChunk = {
   id: string;
@@ -75,6 +93,7 @@ type PlaybookChunk = {
   document: PlaybookSearchDocument;
   type: PlaybookSearchType;
   slug: string;
+  visibility: PlaybookAdminVisibility;
   canonicalRoute: string;
   title: string;
   excerpt: string | null;
@@ -93,7 +112,7 @@ const FIELD_WEIGHT: Record<SearchColumn, number> = {
 
 export function isPlaybookStoredSnapshot(
   edition: PlaybookSearchEdition
-): edition is PlaybookSearchSnapshot {
+): edition is PlaybookSearchSnapshot | PlaybookAdministratorSearchEdition {
   return "contentHash" in edition && "sourceRevision" in edition;
 }
 
@@ -115,10 +134,34 @@ export function playbookContentIdentity(edition: PlaybookSearchEdition) {
   return isPlaybookStoredSnapshot(edition) ? edition.contentHash : edition.edition.editionDigest;
 }
 
+/**
+ * Bind the stored administrator projection to its snapshot identity so the
+ * shared search path can consume private objects without a second reader.
+ */
+export function administratorSearchEdition(
+  version: PlaybookStoredVersion
+): PlaybookAdministratorSearchEdition | null {
+  if (!version.admin) return null;
+  return { ...version, catalog: version.admin.catalog, search: version.admin.search };
+}
+
 function editionVersion(edition: PlaybookSearchEdition) {
   return isPlaybookStoredSnapshot(edition)
     ? playbookContentIdentity(edition)
     : `${playbookContentIdentity(edition)}:${edition.edition.source.releaseId}:${edition.edition.source.tag}`;
+}
+
+/** Private objects are not routable publicly; link them to the admin workspace. */
+function objectHref(
+  edition: PlaybookSearchEdition,
+  chunk: Pick<PlaybookChunk, "type" | "slug" | "visibility" | "canonicalRoute">,
+  sectionId?: string | null
+) {
+  if (chunk.visibility === "private") {
+    const kind = chunk.type === "experience" ? "project" : chunk.type;
+    return `/admin/playbook?key=${kind}:${chunk.slug}`;
+  }
+  return publicHref(edition, chunk.canonicalRoute, sectionId);
 }
 
 function publicHref(edition: PlaybookSearchEdition, route: string, sectionId?: string | null) {
@@ -273,7 +316,8 @@ function resourceChunk(
   policy: PlaybookPolicySkillDetail,
   path: string,
   kind: string,
-  content: string
+  content: string,
+  visibility: PlaybookAdminVisibility
 ): PlaybookChunk {
   const route = `/policies/${policy.summary.slug}/`;
   const fileIndex =
@@ -293,6 +337,7 @@ function resourceChunk(
     },
     type: "policy",
     slug: policy.summary.slug,
+    visibility,
     canonicalRoute: route,
     title: policy.summary.name,
     excerpt: policy.summary.description,
@@ -302,7 +347,10 @@ function resourceChunk(
       kind: "resource",
       id: `resource:${path}`,
       title: path,
-      href: `${publicHref(edition, route)}#${resourceAnchor}`,
+      href:
+        visibility === "private"
+          ? `/admin/playbook?key=policy:${policy.summary.slug}`
+          : `${publicHref(edition, route)}#${resourceAnchor}`,
       snippet: snippet(content, path, [{ value: path }]),
       order: 1,
       resourcePath: path,
@@ -310,10 +358,35 @@ function resourceChunk(
   };
 }
 
+function editionVisibility(
+  edition: PlaybookSearchEdition,
+  type: PlaybookSearchType,
+  slug: string
+): PlaybookAdminVisibility {
+  if (!isPlaybookStoredSnapshot(edition)) return "public";
+  const catalog = edition.catalog as unknown as PlaybookAdminProjectionCatalog;
+  if (type === "topic")
+    return (
+      catalog.snapshot.topics.find((item) => item.slug === slug)?.catalog_visibility ?? "private"
+    );
+  if (type === "experience")
+    return (
+      catalog.snapshot.projects.find((item) => item.slug === slug)?.catalog_visibility ?? "private"
+    );
+  for (const topic of catalog.topic_details)
+    for (const policy of topic.policy_skills)
+      if (policy.summary.slug === slug)
+        return "visibility" in policy ? (policy.visibility ?? "private") : "public";
+  return "private";
+}
+
 function chunksForEdition(edition: PlaybookSearchEdition) {
-  const pages = createPlaybookSearchPages(edition.catalog);
+  // Public and administrator catalogs share the fields search reads; the
+  // administrator catalog only widens object visibility.
+  const catalog = edition.catalog as unknown as PlaybookPublicCatalog;
+  const pages = createPlaybookSearchPages(catalog);
   const pageMap = new Map(pages.map((page) => [page.href, page]));
-  const normalized = normalizePlaybookSearch(edition.catalog, edition.search);
+  const normalized = normalizePlaybookSearch(catalog, edition.search);
   // The adopted catalog is authoritative; an incomplete search payload must not
   // silently remove a public parent from coverage or its expected target list.
   const represented = new Set(
@@ -352,6 +425,7 @@ function chunksForEdition(edition: PlaybookSearchEdition) {
       document,
       type: parsed.type,
       slug: parsed.slug,
+      visibility: editionVisibility(edition, parsed.type, parsed.slug),
       canonicalRoute: parsed.canonicalRoute,
       title: page.title,
       excerpt: document.subtitle ?? null,
@@ -363,7 +437,11 @@ function chunksForEdition(edition: PlaybookSearchEdition) {
               kind: "section" as const,
               id: section.id,
               title: section.title,
-              href: publicHref(edition, parsed.canonicalRoute, section.id),
+              href: objectHref(
+                edition,
+                { ...parsed, visibility: editionVisibility(edition, parsed.type, parsed.slug) },
+                section.id
+              ),
               snippet: snippet(document.body, document.body.slice(0, 80), [
                 { value: document.title },
               ]),
@@ -373,11 +451,14 @@ function chunksForEdition(edition: PlaybookSearchEdition) {
         : {}),
     });
   }
-  for (const policy of getPlaybookPolicies(edition.catalog)) {
+  for (const policy of getPlaybookPolicies(edition.catalog as unknown as PlaybookPublicCatalog)) {
     const skill = `---\n${JSON.stringify(policy.frontmatter, null, 2)}\n---\n\n${policy.instruction_markdown}\n`;
-    chunks.push(resourceChunk(edition, policy, "SKILL.md", "markdown", skill));
+    const visibility = editionVisibility(edition, "policy", policy.summary.slug);
+    chunks.push(resourceChunk(edition, policy, "SKILL.md", "markdown", skill, visibility));
     for (const resource of policy.resources)
-      chunks.push(resourceChunk(edition, policy, resource.path, resource.kind, resource.content));
+      chunks.push(
+        resourceChunk(edition, policy, resource.path, resource.kind, resource.content, visibility)
+      );
   }
   return chunks;
 }
@@ -446,7 +527,8 @@ export function listPlaybookCandidates(
         body: chunk.body,
         tags: chunk.tags,
         route: chunk.canonicalRoute,
-        href: publicHref(edition, chunk.canonicalRoute),
+        href: objectHref(edition, chunk),
+        visibility: chunk.visibility,
         version: editionVersion(edition),
         score: 0,
         locations: location ? [location] : [],
@@ -489,7 +571,7 @@ export function searchPlaybookCandidates(
     if (!evaluateAst(chunk, plan.ast)) continue;
     const id = parentIdentity(edition, chunk.type, chunk.slug);
     const score = scoreAst(chunk, plan.ast);
-    const href = publicHref(edition, chunk.canonicalRoute);
+    const href = objectHref(edition, chunk);
     const location = chunk.location
       ? {
           ...chunk.location,
@@ -512,6 +594,7 @@ export function searchPlaybookCandidates(
         tags: chunk.tags,
         route: chunk.canonicalRoute,
         href,
+        visibility: chunk.visibility,
         version: editionVersion(edition),
         score,
         locations: location ? [location] : [],

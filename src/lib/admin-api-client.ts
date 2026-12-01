@@ -20,18 +20,33 @@ import type {
 } from "@/lib/llm-settings";
 import type { ClippingReading } from "@/lib/memo-clipping";
 import type {
+  PlaybookMergeChoice,
+  PlaybookMergeConflict,
+  PlaybookMergeResolution,
+} from "@/lib/playbook/merge";
+import type { PlaybookSourceProgress } from "@/lib/playbook/source-snapshot";
+import type {
   ProjectStatusHistoryResponse,
   ProjectStatusOverviewResponse,
   ProjectStatusTriggerResponse,
 } from "@/lib/project-status";
+import type {
+  PlaybookActionError,
+  PlaybookObjectDetail,
+  PlaybookObjectRef,
+  PlaybookObjectSummary,
+  PlaybookPreviewView,
+  PlaybookPublishResult,
+  PlaybookResourceView,
+  PlaybookStatusResult,
+} from "@/server/services/playbook-actions";
+
+export type { PlaybookSourceProgress };
+
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
 import type { LlmModelOption, LlmModelSource } from "./llm-models";
-import type {
-  PlaybookAdminCatalog,
-  PlaybookEditionIdentity,
-  PlaybookSearchDocument,
-} from "./playbook/types";
+import type { PlaybookObjectKind } from "./playbook/authoring";
 import type { PublicMediaCollection } from "./public-media";
 import type {
   AdminSearchSettings,
@@ -75,26 +90,50 @@ export interface AdminSiteFeatureSettings {
 }
 
 export type {
+  PlaybookActionError,
+  PlaybookMergeChoice,
+  PlaybookMergeConflict,
+  PlaybookMergeResolution,
+  PlaybookObjectDetail,
+  PlaybookObjectKind,
+  PlaybookObjectRef,
+  PlaybookObjectSummary,
+  PlaybookPreviewView,
+  PlaybookPublishResult,
+  PlaybookResourceView,
+  PlaybookStatusResult,
+};
+
+export interface PlaybookCreateRequest {
+  kind: PlaybookObjectKind;
+  slug: string;
+  frontmatter?: Record<string, unknown>;
+  body: string;
+  record?: Record<string, unknown>;
+  resources?: Array<{ path: string; text?: string; base64?: string }>;
+}
+
+export interface PlaybookUpdateRequest {
+  baseHash?: string | null;
+  baseCommit?: string | null;
+  frontmatter?: Record<string, unknown>;
+  body?: string;
+  record?: Record<string, unknown>;
+}
+
+export interface PlaybookPublishRequest {
+  objects: Array<{
+    kind: PlaybookObjectKind;
+    slug: string;
+    resolutions?: PlaybookMergeResolution[];
+  }>;
+}
+
+export type {
   ProjectStatusHistoryResponse,
   ProjectStatusOverviewResponse,
   ProjectStatusTriggerResponse,
 };
-
-export interface AdminPlaybookBrowseResponse {
-  source: PlaybookEditionIdentity["source"];
-  edition: string;
-  supplementAvailable: boolean;
-  catalog: {
-    index: PlaybookAdminCatalog["snapshot"]["index"];
-    projects: PlaybookAdminCatalog["snapshot"]["projects"];
-    topics: PlaybookAdminCatalog["snapshot"]["topics"];
-    private_source_metadata: PlaybookAdminCatalog["private_source_metadata"];
-    relation_edges: PlaybookAdminCatalog["relation_edges"];
-  };
-  project?: PlaybookAdminCatalog["project_details"][number];
-  topic?: PlaybookAdminCatalog["topic_details"][number];
-  results: Array<{ document: PlaybookSearchDocument; score: number }>;
-}
 
 export interface AdminApiErrorShape {
   error?: {
@@ -566,11 +605,23 @@ export interface AdminUsersResponse {
   };
 }
 
+export type PersonalAccessTokenScope =
+  | "content.read"
+  | "content.write"
+  | "content.publish"
+  | "comment.create"
+  | "comment.moderate"
+  | "config.read"
+  | "config.write"
+  | "media.upload"
+  | "ai.invoke";
+
 export interface PersonalAccessTokenListRow {
   token: {
     id: string;
     userId: string;
     label: string | null;
+    scopes: PersonalAccessTokenScope[];
     createdAt: number;
     updatedAt: number;
     revokedAt: number | null;
@@ -652,15 +703,18 @@ export interface AdminPreviewMemo {
   authoredTitle?: string;
 }
 
-async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function fetchAdminResponse(
+  path: string,
+  init: RequestInit | undefined,
+  accept: string
+): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!headers.has("accept")) {
-    headers.set("accept", "application/json");
+    headers.set("accept", accept);
   }
   if (init?.body && !headers.has("content-type") && !(init.body instanceof FormData)) {
     headers.set("content-type", "application/json");
   }
-
   let response: Response;
   try {
     const requestSignal = combineAbortSignals(init?.signal, getWebDemoRequestSignal());
@@ -679,8 +733,10 @@ async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
       error instanceof Error ? { name: error.name } : undefined
     );
   }
+  return response;
+}
 
-  const text = await response.text();
+function parseAdminJson<T>(response: Response, text: string): T {
   let data = {} as T & AdminApiErrorShape;
   if (text) {
     try {
@@ -700,6 +756,96 @@ async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return data as T;
+}
+
+async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetchAdminResponse(path, init, "application/json");
+  return parseAdminJson<T>(response, await response.text());
+}
+
+function parseSseBlock(block: string): { event: string; data: unknown } | null {
+  let event = "message";
+  const dataLines: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith(":")) continue;
+    if (line.startsWith("event:")) event = line.slice("event:".length).trim();
+    else if (line.startsWith("data:")) dataLines.push(line.slice("data:".length).trimStart());
+  }
+  if (dataLines.length === 0) return null;
+  try {
+    return { event, data: JSON.parse(dataLines.join("\n")) as unknown };
+  } catch {
+    return null;
+  }
+}
+
+function parseProgressEvent(data: unknown): PlaybookSourceProgress | null {
+  if (!data || typeof data !== "object" || !("phase" in data)) return null;
+  if (typeof data.phase !== "string") return null;
+  if (data.phase === "revision" || data.phase === "tree") return { phase: data.phase };
+  if (data.phase !== "files" && data.phase !== "parse") return null;
+  if (!("done" in data) || !("total" in data)) return null;
+  if (typeof data.done !== "number" || typeof data.total !== "number") return null;
+  return { phase: data.phase, done: data.done, total: data.total };
+}
+
+async function readAdminEventStream<T>(
+  response: Response,
+  onProgress?: (progress: PlaybookSourceProgress) => void
+): Promise<T> {
+  if (!response.body)
+    throw new AdminApiError("流式响应不可读，请重试", response.status, "INVALID_STREAM");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const block = parseSseBlock(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+        if (!block) continue;
+        if (block.event === "progress") {
+          const progress = parseProgressEvent(block.data);
+          if (progress) onProgress?.(progress);
+          continue;
+        }
+        if (block.event === "result") return block.data as T;
+        if (block.event === "error") {
+          // The error envelope is the same JSON body a non-streaming response would return.
+          const shape = (
+            block.data && typeof block.data === "object" ? block.data : {}
+          ) as AdminApiErrorShape;
+          throw new AdminApiError(
+            getFriendlyErrorMessage(shape, "请求失败"),
+            response.status,
+            shape.error?.code,
+            shape.error?.details
+          );
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  throw new AdminApiError("流式响应在结果前结束，请重试", response.status, "STREAM_INCOMPLETE");
+}
+
+/** Playbook reads stream progress; servers that answer plain JSON still work unchanged. */
+async function adminPlaybookRequest<T>(
+  path: string,
+  init: RequestInit | undefined,
+  onProgress?: (progress: PlaybookSourceProgress) => void
+): Promise<T> {
+  const response = await fetchAdminResponse(path, init, "text/event-stream");
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("text/event-stream"))
+    return readAdminEventStream<T>(response, onProgress);
+  return parseAdminJson<T>(response, await response.text());
 }
 
 function combineAbortSignals(...signals: Array<AbortSignal | null | undefined>) {
@@ -929,14 +1075,144 @@ export const adminApi = {
       body: JSON.stringify(input),
     }),
   session: () => adminRequest<AdminSession>("/api/admin/session"),
-  getPlaybook: (
-    params: {
-      q?: string;
-      kind?: "all" | "project" | "topic" | "search";
-      slug?: string;
-      limit?: number;
-    } = {}
-  ) => adminRequest<AdminPlaybookBrowseResponse>(`/api/admin/playbook${buildSearch(params)}`),
+  listPlaybookObjects: (
+    params: { kind?: PlaybookObjectKind } = {},
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<{ objects: PlaybookObjectSummary[] }>(
+      `/api/admin/playbook/objects${buildSearch(params)}`,
+      undefined,
+      onProgress
+    ),
+  getPlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookObjectDetail>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`,
+      undefined,
+      onProgress
+    ),
+  createPlaybookObject: (
+    input: PlaybookCreateRequest,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookObjectSummary>(
+      "/api/admin/playbook/objects",
+      { method: "POST", body: JSON.stringify(input) },
+      onProgress
+    ),
+  updatePlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: PlaybookUpdateRequest,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`,
+      { method: "PATCH", body: JSON.stringify(input) },
+      onProgress
+    ),
+  deletePlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: Pick<PlaybookObjectRef, "baseHash" | "baseCommit"> = {},
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}`,
+      { method: "DELETE", body: JSON.stringify(input) },
+      onProgress
+    ),
+  movePlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: Pick<PlaybookObjectRef, "baseHash" | "baseCommit"> & { toSlug: string },
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookObjectSummary>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/move`,
+      { method: "POST", body: JSON.stringify(input) },
+      onProgress
+    ),
+  previewPlaybookObject: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookPreviewView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/preview`,
+      undefined,
+      onProgress
+    ),
+  listPlaybookResources: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<{ key: string; resources: PlaybookResourceView[] }>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
+      undefined,
+      onProgress
+    ),
+  readPlaybookResource: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    path: string,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookResourceView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources${buildSearch({ path })}`,
+      undefined,
+      onProgress
+    ),
+  writePlaybookResource: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: {
+      path: string;
+      text?: string;
+      base64?: string;
+      baseHash?: string | null;
+      baseCommit?: string | null;
+    },
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookResourceView>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
+      { method: "PUT", body: JSON.stringify(input) },
+      onProgress
+    ),
+  deletePlaybookResource: (
+    kind: PlaybookObjectKind,
+    slug: string,
+    input: { path: string; baseHash?: string | null; baseCommit?: string | null },
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<{ key: string; path: string }>(
+      `/api/admin/playbook/objects/${kind}/${encodeURIComponent(slug)}/resources`,
+      { method: "DELETE", body: JSON.stringify(input) },
+      onProgress
+    ),
+  publishPlaybook: (
+    input: PlaybookPublishRequest,
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookPublishResult>(
+      "/api/admin/playbook/publish",
+      { method: "POST", body: JSON.stringify(input) },
+      onProgress
+    ),
+  getPlaybookAuthoringStatus: (
+    params: { batchId?: string; kind?: PlaybookObjectKind; slug?: string; limit?: number } = {},
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookStatusResult>(
+      `/api/admin/playbook/status${buildSearch(params)}`,
+      undefined,
+      onProgress
+    ),
   previewPost: (slug: string) =>
     adminRequest<AdminPreviewPost>(`/api/admin/preview/posts/${encodeURIComponent(slug)}`),
   previewMemo: (slug: string) =>
@@ -1172,10 +1448,18 @@ export const adminApi = {
     }),
   listPersonalAccessTokens: (includeRevoked = false) =>
     adminRequest<PersonalAccessTokenListRow[]>(`/api/admin/pats${buildSearch({ includeRevoked })}`),
-  createPersonalAccessToken: (label?: string) =>
-    adminRequest<{ token: string; record: Record<string, unknown> }>("/api/admin/pats", {
+  createPersonalAccessToken: (label?: string, scopes?: PersonalAccessTokenScope[]) =>
+    adminRequest<{
+      token: string;
+      record: {
+        id: string;
+        userId: string;
+        label: string | null;
+        scopes: PersonalAccessTokenScope[];
+      };
+    }>("/api/admin/pats", {
       method: "POST",
-      body: JSON.stringify({ label }),
+      body: JSON.stringify({ label, ...(scopes ? { scopes } : {}) }),
     }),
   revokePersonalAccessToken: (tokenId: string) =>
     adminRequest<{ success: boolean }>(`/api/admin/pats/${encodeURIComponent(tokenId)}/revoke`, {

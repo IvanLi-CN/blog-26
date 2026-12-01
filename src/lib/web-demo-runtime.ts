@@ -1299,7 +1299,7 @@ export function subscribeWebDemoRequestChanges(
     const detail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
     if (
       detail?.changed.some((key) =>
-        ["scene", "data", "persona", "connection", "delay"].includes(key)
+        ["scene", "data", "persona", "githubBinding", "connection", "delay"].includes(key)
       )
     ) {
       onChange(detail);

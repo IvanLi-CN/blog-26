@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getContentSourceManager } from "@/lib/content-sources";
 import { db } from "@/lib/db";
 import { getPlaybookPolicies } from "@/lib/playbook/navigation";
@@ -90,6 +90,7 @@ async function readStatus(scope: RagScope = {}) {
   const local = await db
     .select({ source: posts.source, type: posts.type, count: sql<number>`count(*)` })
     .from(posts)
+    .where(isNull(posts.archivedAt))
     .groupBy(posts.source, posts.type);
   const playbookCounts = countPlaybookContent(current);
   const byType: Record<string, number> = { ...playbookCounts.byType },

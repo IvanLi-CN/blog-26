@@ -11,6 +11,28 @@ export interface FrontmatterMergeResult {
   conflicts: string[];
 }
 
+/** One unresolved three-way body region with its 1-based start line on every side. */
+export interface MergeBodyRegion {
+  index: number;
+  baseStart: number;
+  localStart: number;
+  remoteStart: number;
+  base: string[];
+  local: string[];
+  remote: string[];
+}
+
+export type MergeBodyChooser = (conflict: {
+  index: number;
+  base: string[];
+  local: string[];
+  remote: string[];
+}) => "local" | "remote" | null;
+
+export interface BodyMergeDetail extends BodyMergeResult {
+  regions: MergeBodyRegion[];
+}
+
 /**
  * Three-way merge of the document body.
  *
@@ -19,18 +41,48 @@ export interface FrontmatterMergeResult {
  * regions keep the local side until a human decides.
  */
 export function mergeBody(base: string[], local: string[], remote: string[]): BodyMergeResult {
-  const regions = diff3Merge(local, base, remote);
+  const { clean, lines, conflicts } = mergeBodyDetailed(base, local, remote);
+  return { clean, lines, conflicts };
+}
+
+/**
+ * Line-level three-way merge with positions and optional per-conflict choices.
+ *
+ * Unresolved conflicts keep the local side, matching `mergeBody`. A choice of
+ * `remote` takes the remote side for that region only; a choice of `local`
+ * resolves it with the local side; `null` leaves the conflict open.
+ */
+export function mergeBodyDetailed(
+  base: string[],
+  local: string[],
+  remote: string[],
+  choose?: MergeBodyChooser
+): BodyMergeDetail {
+  const regions: MergeBodyRegion[] = [];
   const lines: string[] = [];
-  let conflicts = 0;
-  for (const region of regions) {
-    if (region.conflict) {
-      conflicts += 1;
-      lines.push(...region.conflict.a);
+  let unresolved = 0;
+  let index = 0;
+  for (const region of diff3Merge(local, base, remote)) {
+    if (!region.conflict) {
+      lines.push(...region.ok);
       continue;
     }
-    lines.push(...region.ok);
+    const conflict = region.conflict;
+    regions.push({
+      index,
+      baseStart: conflict.oIndex + 1,
+      localStart: conflict.aIndex + 1,
+      remoteStart: conflict.bIndex + 1,
+      base: conflict.o,
+      local: conflict.a,
+      remote: conflict.b,
+    });
+    const choice = choose?.({ index, base: conflict.o, local: conflict.a, remote: conflict.b });
+    if (choice !== "local" && choice !== "remote") unresolved += 1;
+    lines.push(...(choice === "remote" ? conflict.b : conflict.a));
+    index += 1;
   }
-  return { clean: conflicts === 0, lines, conflicts };
+  return { clean: unresolved === 0, lines, conflicts: unresolved, regions };
 }
 
 export type MergeRegionView =

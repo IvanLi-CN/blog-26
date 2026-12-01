@@ -4,6 +4,7 @@ import "../../src/styles/globals.css";
 import "../../src/styles/public-fonts.css";
 import "../../src/styles/nature-restored.css";
 import AmbientScene from "@/components/common/AmbientScene";
+import CommandBox from "@/components/search/CommandBox";
 import WebDemoInspector from "@/components/WebDemoInspector";
 import KnowledgeAssistant from "../components/KnowledgeAssistant";
 import { SITE, UI } from "@/config/site";
@@ -249,6 +250,7 @@ const resolvedImage =
     </div>
     {isConsoleBuild ? <SystemShareToastViewport client:load /> : null}
     {!isAssistantPage ? <KnowledgeAssistant client:only="react" /> : null}
+    <CommandBox client:only="react" />
     {isWebDemoBuild ? (
       // This layout renders product pages only. The console build also serves
       // product routes (for example `/share` and the Memo detail page), and those

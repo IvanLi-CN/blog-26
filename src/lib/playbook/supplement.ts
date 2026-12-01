@@ -270,18 +270,6 @@ export function mergePlaybookSupplement(
   return { edition: edition.edition, catalog, search, supplement };
 }
 
-export function searchPlaybookAdmin(edition: PlaybookAdminEdition, query: string, limit = 50) {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const boundedLimit = Math.max(1, Math.min(limit, 100));
-  const scored = edition.search.documents
-    .map((document) => ({ document, score: scoreDocument(document, terms) }))
-    .filter(({ score }) => terms.length === 0 || score > 0)
-    .sort(
-      (left, right) => right.score - left.score || left.document.id.localeCompare(right.document.id)
-    );
-  return scored.slice(0, boundedLimit).map(({ document, score }) => ({ document, score }));
-}
-
 function publicAdminCatalog(edition: PlaybookEdition): PlaybookAdminCatalog {
   return {
     snapshot: edition.catalog.snapshot,
@@ -359,12 +347,4 @@ function validateAdminSearchRoute(catalog: PlaybookAdminCatalog, document: Playb
         : id === "installation" || (id === "resources" && detail.resources.length > 0));
     if (!valid) throw new Error("Search references an unknown section");
   }
-}
-
-function scoreDocument(document: PlaybookSearchDocument, terms: string[]) {
-  if (terms.length === 0) return 0;
-  const haystack = [document.title, document.subtitle ?? "", document.body, ...document.keywords]
-    .join(" ")
-    .toLocaleLowerCase();
-  return terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0);
 }

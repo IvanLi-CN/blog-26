@@ -322,8 +322,8 @@ _Avoid_: 项目详情, 项目正文, 实时仓库状态
 A reusable, installable project policy associated with a Topic. Reading its published instructions does not apply the policy to a reader's project.
 _Avoid_: Topic Skill, 已安装策略
 
-**已发布Playbook快照**:
-A public edition of the Style Playbook that has successfully reached the blog's readers. Its version identifies the Topic, 项目实践快照, and Policy Skill content that belong together; console follows this edition and may temporarily retain the previous successful edition.
+**静态站 Playbook 版本**:
+A historical static-site edition of the Style Playbook that successfully reached the blog's readers. Its version identifies the Topic, project snapshot, and Policy Skill content that belong together; it is not the console's current Playbook version.
 _Avoid_: 上游最新内容, 未发布目录, 实时仓库状态
 
 **Playbook 访客阅读信息**:

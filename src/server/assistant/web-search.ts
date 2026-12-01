@@ -44,6 +44,7 @@ export async function searchWeb(
     signal: AbortSignal;
     metering: AiUsageContext;
     callIndex: number;
+    feature?: string;
     fetch?: typeof fetch;
   }
 ): Promise<WebSearchResult[]> {
@@ -55,7 +56,7 @@ export async function searchWeb(
   return meterProviderCall({
     context: {
       ...metering,
-      feature: "assistant-web-search",
+      feature: options.feature ?? "assistant-web-search",
       provider: "tavily-hikari",
       model: null,
       logicalRequestId: `${metering.logicalRequestId}:web:${callIndex}`,

@@ -2,7 +2,7 @@
 
 ## Lifecycle / Compatibility
 
-本主题是 active 的长期需求主题。博客原生阅读集合与静态站发布边界保留既有合同；动态服务的 GitHub 内容源与数据库快照边界记录在 [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md)。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
+本主题是 active 的长期需求主题。博客原生阅读集合保留既有合同；静态发布契约已废弃，但静态站仍随产品发布构建，只作为历史输入保留；动态服务的源库读取、公开投影与 Playbook 版本边界记录在 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md)；ADR 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
 
 ## 管理端 RAG 覆盖状态修复
 
@@ -14,13 +14,13 @@
 
 来源比较使用 provider、配置仓库/ref、resolved commit 与完整内容 hash：同 source revision 的 hash 不一致仍是 stale 候选，只有结构、公共边界或内部文件 digest 校验失败才是无效候选；配置仓库/ref 或 commit 改变但内容相同只更新来源修订；只要内容 hash 不同且候选通过校验，就整体替换 current 快照，并按 source revision 变化更新来源修订。数据库保留 current/previous，GitHub 失败或候选无效时继续使用 current；启动、默认五分钟轮询和管理员异步触发共用同一采用边界。同步状态、回退原因和 RAG 覆盖不足只对管理员可见，访客只读取已采用内容。
 
-对应长期契约见 [SPEC.md](./SPEC.md)、[GitHub 内容源契约](./contracts/github-source.md) 与 [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md)。本节记录需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
+对应长期契约见 [SPEC.md](./SPEC.md)、[源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md)。本节记录需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
 
 ## 双可见性与补充包接收
 
-Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibility`，并由 Topic 自己的 `catalog_visibility` 决定 Topic 是否进入公共包。`related_projects` 是唯一的机器关系来源，正文前置链接不再参与 Blog 构建。上游同一 Release 发布 `playbook-public.tar.gz` 与可选的 `playbook-private-supplement.tar.gz`；Blog 接收端验证补充投影并按 source identity 暂存，公共指针同步后管理员 API 合并公共目录与补充 overlay，公共静态站和匿名接口仍只读取公共包。
+Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibility`，并由 Topic 自己的 `catalog_visibility` 决定 Topic 是否进入公共包。`related_projects` 是唯一的机器关系来源，正文前置链接不再参与 Blog 构建。上游同一 Release 发布 `playbook-public.tar.gz` 与可选的 `playbook-private-supplement.tar.gz`；静态发布构建验证补充投影并把 overlay 并入自己的 edition seed，公共静态站和匿名接口仍只读取公开包。早期 console 曾通过受保护接收端按 source identity 暂存 overlay 并在管理员 API 中合并；该接收端与运行时 overlay 已随源库读写迁移移除，管理员改为直接读取同版完整源库快照。
 
-共享正文已经是整理后的共享知识，接收端不执行 sanitizer、敏感词替换、标题改写或逐段重写；结构化边界不合法时直接拒绝或忽略不安全 overlay。该实现同时覆盖首次应用输入冻结、内容 workflow、backend dist 和管理员读取路径。
+共享正文已经是整理后的共享知识，接收端不执行 sanitizer、敏感词替换、标题改写或逐段重写；结构化边界不合法时直接拒绝或忽略不安全 overlay。静态构建仍覆盖首次应用输入冻结、backend dist 与公开读取路径；console 的管理员读取路径改由源库快照提供。
 
 以下保存初始研究基线及其设计影响。核对时间为 2026-10-02；上游源码基线为 `9156e9f68e5659927b1c5960a3f1ce783b7d7f44`。这些来源事实不代表能力已经实现；当前覆盖见 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。
 
@@ -28,7 +28,7 @@ Blog 数据合同现在区分项目的 `catalog_visibility` 与 `source_visibili
 
 公开 Topic 的标题区域出现 `schema_version`、`slug`、`confidence`、路由配置等知识源维护字段，暴露了“字段可公开”与“字段值得展示”之间的区别。需求明确要求先按访客价值筛选，再以人类语言呈现；不能仅把原始字段翻译成中文，也不能把摘要或正文归入元信息区。例行维护日期默认隐藏，明确影响适用性的过时、废弃或替代状态保留为中文提示；资源阅读沿用同一原则，源码与下载保持原文。内容版本对访客没有足够价值，不在公开阅读界面展示；版本身份继续保留于公开数据、缓存与运维追溯记录。原先要求“版本可见”的阅读验收据此调整，已有 ADR 的呈现后果同步修正，不改变已发布快照的一致性边界。
 
-该范围记录于 `REQ-PBI-016` 与 `VER-PBI-016`，实现缺口记录于 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。这是既有阅读呈现的可逆调整，不改变知识源所有权、已发布Playbook快照身份或公开包安全边界，因此没有新增 ADR。
+该范围记录于 `REQ-PBI-016` 与 `VER-PBI-016`，实现缺口记录于 [IMPLEMENTATION.md](./IMPLEMENTATION.md)。这是既有阅读呈现的可逆调整，不改变知识源所有权、静态站 Playbook 版本身份或公开包安全边界，因此没有新增 ADR。
 
 本次博客消费端实现新增纯函数筛选层：详情只输出明确影响适用性的中文状态提示，入口与索引移除自动生成的内容版本。实现保留 edition 身份、公开包和缓存契约，并以固定公开样例补齐 SSR、无脚本与访客元信息回归。
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import OpenAI from "openai";
 import { filterPublishedClippingResults } from "@/lib/ai/search";
 import {
@@ -61,7 +61,12 @@ async function loadPublicSuggestionSeeds(limit = 80): Promise<SearchSuggestionSe
     })
     .from(posts)
     .where(
-      and(eq(posts.public, true), eq(posts.draft, false), inArray(posts.type, ["post", "memo"]))
+      and(
+        eq(posts.public, true),
+        eq(posts.draft, false),
+        isNull(posts.archivedAt),
+        inArray(posts.type, ["post", "memo"])
+      )
     )
     .orderBy(desc(posts.publishDate))
     .limit(limit);

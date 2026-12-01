@@ -9,7 +9,19 @@ declare global {
       headerBottom: number | null;
     }) => void;
     /** Written by the destination-page measurement script, read by the assertion. */
-    __destinationNoticeGeometry?: { noticeTop: number; headerBottom: number };
+    __destinationNoticeGeometry?: {
+      noticeTop: number;
+      noticeHeight: number;
+    };
+    /** Progress-bar box plus the card box it must stay inside. */
+    __destinationProgressBar?: {
+      left: number;
+      right: number;
+      bottom: number;
+      noticeLeft: number;
+      noticeRight: number;
+      noticeBottom: number;
+    };
   }
 }
 
@@ -240,6 +252,28 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("web-demo-inspector-scene-select")).toContainText("系统分享");
   });
 
+  test("switches the share identity without leaving the page", async ({ page }) => {
+    await clearPendingShare(page);
+    await page.goto("/share?d_persona=guest&d_scene=system-share-confirmation&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("system-share-auth-required")).toBeVisible({
+      timeout: 15_000,
+    });
+    const trigger = page.getByTestId("web-demo-inspector-trigger");
+    if (await trigger.isVisible()) await trigger.click();
+
+    await page.getByTestId("web-demo-persona-admin").click();
+    await expect(page.getByTestId("system-share-page")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("system-share-auth-required")).toHaveCount(0);
+
+    // The reverse direction must remove the form instead of leaving an admin
+    // surface under a signed-out identity.
+    await page.getByTestId("web-demo-persona-guest").click();
+    await expect(page.getByTestId("system-share-auth-required")).toBeVisible();
+    await expect(page.getByTestId("system-share-page")).toHaveCount(0);
+  });
+
   // Walking eleven presets, each with its own document load, exceeds the default
   // per-test budget; the assertions themselves are all bounded.
   test("reaches every share preset surface from its own URL", async ({ page }) => {
@@ -395,7 +429,7 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.locator(".system-share-toast")).toHaveCount(1);
   });
 
-  test("docks the publish notice under the page header at every width", async ({ page }) => {
+  test("places the publish notice at its derived offset at every width", async ({ page }) => {
     // Four viewports, each with its own cleared slot, slow load and publish.
     test.setTimeout(180_000);
     for (const size of [
@@ -437,8 +471,17 @@ test.describe("Console system share Web Demo", () => {
           submit: rect('[data-testid="system-share-submit"]'),
         };
       });
-      expect(geometry.notice.top).toBeGreaterThanOrEqual(geometry.header.bottom);
-      expect(geometry.notice.top).toBeLessThanOrEqual(geometry.header.bottom + 20);
+      // The place is a fixed constant derived from the header's design geometry,
+      // never measured from the live header.
+      if (geometry.viewport.width >= 1024) {
+        expect(geometry.notice.top).toBeGreaterThanOrEqual(20);
+        expect(geometry.notice.top).toBeLessThanOrEqual(24);
+      } else {
+        // Chromium reports no safe-area inset, leaving the `12px` inset.
+        expect(geometry.notice.top).toBeGreaterThanOrEqual(8);
+        expect(geometry.notice.top).toBeLessThanOrEqual(16);
+      }
+      expect(geometry.notice.top).toBeLessThan(geometry.header.bottom);
       expect(geometry.notice.bottom).toBeLessThan(geometry.viewport.height / 2);
       const center = (geometry.notice.left + geometry.notice.right) / 2;
       expect(Math.abs(center - geometry.viewport.width / 2)).toBeLessThanOrEqual(2);
@@ -595,7 +638,7 @@ test.describe("Console system share Web Demo", () => {
     await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
   });
 
-  test("docks the destination notice below the public site header", async ({ page }) => {
+  test("places the destination notice at its derived desktop offset", async ({ page }) => {
     // Publish, then let the destination consume the real handoff: this exercises
     // the same path a real publish takes, and needs no fixture slug.
     await clearPendingShare(page);
@@ -604,16 +647,27 @@ test.describe("Console system share Web Demo", () => {
       // settled one rather than the first frame of the zoom transition.
       const measure = () => {
         const notice = document.querySelector<HTMLElement>(".system-share-toast");
-        const header = document.querySelector<HTMLElement>(
-          ".nature-site-header[data-public-header]"
-        );
-        if (!notice || !header) return;
+        if (!notice) return;
         if (!window.location.pathname.startsWith("/memos/")) return;
         if (getComputedStyle(notice).transform !== "none") return;
+        const box = notice.getBoundingClientRect();
         window.__destinationNoticeGeometry = {
-          noticeTop: notice.getBoundingClientRect().top,
-          headerBottom: header.getBoundingClientRect().bottom,
+          noticeTop: box.top,
+          noticeHeight: box.height,
         };
+        const bar = document
+          .querySelector<HTMLElement>(".Toastify__progress-bar")
+          ?.getBoundingClientRect();
+        if (bar) {
+          window.__destinationProgressBar = {
+            left: bar.left,
+            right: bar.right,
+            bottom: bar.bottom,
+            noticeLeft: box.left,
+            noticeRight: box.right,
+            noticeBottom: box.bottom,
+          };
+        }
       };
       const observer = new MutationObserver(measure);
       observer.observe(document, { childList: true, subtree: true });
@@ -647,11 +701,54 @@ test.describe("Console system share Web Demo", () => {
     const geometry = (await page.evaluate(
       () =>
         (window as unknown as { __destinationNoticeGeometry?: unknown }).__destinationNoticeGeometry
-    )) as { noticeTop: number; headerBottom: number };
-    expect(geometry.noticeTop).toBeGreaterThanOrEqual(geometry.headerBottom);
-    expect(geometry.noticeTop).toBeLessThanOrEqual(geometry.headerBottom + 24);
+    )) as {
+      noticeTop: number;
+      noticeHeight: number;
+    };
+    // Fixed top derived from the header card: 12 + (63 - 43) / 2. The notice
+    // never reads the live header, so the assertion is the constant itself.
+    expect(geometry.noticeTop).toBeGreaterThanOrEqual(20);
+    expect(geometry.noticeTop).toBeLessThanOrEqual(24);
+    // The card is sized by its text row: the close button's hit area is drawn
+    // outside the visual box and must not grow the card.
+    expect(geometry.noticeHeight).toBeLessThanOrEqual(52);
+    // The progress bar is positioned inside the card and clipped by its rounded
+    // bottom, so it never paints across the border or past the corners.
+    const bar = await page.evaluate(() => window.__destinationProgressBar ?? null);
+    if (!bar) throw new Error("the success notice did not render its progress bar");
+    expect(bar.left).toBeGreaterThanOrEqual(bar.noticeLeft + 0.5);
+    expect(bar.right).toBeLessThanOrEqual(bar.noticeRight - 0.5 + 0.001);
+    expect(bar.bottom).toBeLessThanOrEqual(bar.noticeBottom - 0.5);
     // And it does not linger: the auto-dismiss removes it without user action.
     await expect(page.getByTestId("system-share-toast-success")).toHaveCount(0, { timeout: 8_000 });
+  });
+
+  test("places the mobile notice on the site header first row", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await clearPendingShare(page);
+    await page.goto("/share?d_persona=admin&d_share=text&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+    await expectSharePage(page);
+    await page.getByTestId("system-share-submit").click();
+    await page.waitForURL(/\/memos\/console-demo-created-\d+$/, {
+      waitUntil: "domcontentloaded",
+      timeout: 15_000,
+    });
+    const notice = page.locator(".system-share-toast");
+    await expect(page.getByTestId("system-share-toast-success")).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(() => notice.evaluate((element) => getComputedStyle(element).transform))
+      .toBe("none");
+    const box = await notice.boundingBox();
+    const brand = await page.locator(".nature-site-header .nature-brand-link").boundingBox();
+    if (!box || !brand) throw new Error("missing mobile notice or header first row");
+    // Fixed top that centres the notice on the first row at this width.
+    expect(box.y).toBeGreaterThanOrEqual(20);
+    expect(box.y).toBeLessThanOrEqual(24);
+    // Linux font metrics measure ~3.53px here; keep the original 4px visual
+    // tolerance rather than tightening it without a layout change.
+    expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2))).toBeLessThanOrEqual(4);
   });
 
   test("keeps a guest share local and preserves the return path for login", async ({ page }) => {

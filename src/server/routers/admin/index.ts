@@ -7,7 +7,6 @@ import { filesRouter } from "./files";
 import { adminGithubBindingRouter } from "./github-binding";
 import { adminJobsRouter } from "./jobs";
 import { adminPersonalAccessTokensRouter } from "./personal-access-tokens";
-import { adminPlaybookRouter } from "./playbook";
 import { adminPostsRouter } from "./posts";
 import { adminProjectStatusRouter } from "./project-status";
 import { adminVectorizeRouter } from "./vectorize";
@@ -19,7 +18,6 @@ import { adminVectorizeRouter } from "./vectorize";
 export const adminRouter = createTRPCRouter({
   dashboard: adminDashboardRouter,
   posts: adminPostsRouter,
-  playbook: adminPlaybookRouter,
   comments: adminCommentsRouter,
   githubBinding: adminGithubBindingRouter,
   contentSync: adminContentSyncRouter,

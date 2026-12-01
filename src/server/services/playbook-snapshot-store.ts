@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { validatePlaybookEdition } from "@/lib/playbook/cache";
 import { comparePlaybookSnapshots } from "@/lib/playbook/github-source";
 import { computePlaybookContentHash, encodeJson, parseJson } from "@/lib/playbook/manifest";
+import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
 import {
+  assertPlaybookAdministratorProjection,
   assertPublicCatalog,
   commitSchema,
   digestSchema,
@@ -14,12 +16,26 @@ import {
   githubSourceRevisionSchema,
   searchSchema,
 } from "@/lib/playbook/schema";
+import type { PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
+import {
+  computePlaybookSourceSnapshotIdentity,
+  decodePlaybookSourceSnapshot,
+  decodePlaybookSourceSnapshotIdentity,
+  encodePlaybookSourceSnapshot,
+  encodePlaybookSourceSnapshotIdentity,
+  type PlaybookSourceFileIdentity,
+} from "@/lib/playbook/source-snapshot-codec";
 import type {
   PlaybookGitHubSnapshot,
   PlaybookNormalizedSnapshot,
   PlaybookSnapshotComparison,
 } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
+
+export type {
+  PlaybookSourceFileIdentity,
+  PlaybookSourceSnapshotIdentity,
+} from "@/lib/playbook/source-snapshot-codec";
 
 export type PlaybookSnapshotSlot = "current" | "previous";
 export type PlaybookSnapshotProvider = "github" | "seed";
@@ -40,6 +56,31 @@ export interface PlaybookStoredSnapshot extends PlaybookNormalizedSnapshot {
   taskId: string | null;
 }
 
+/** Source identity persisted for a version, including the full file set identity. */
+export interface PlaybookStoredSourceIdentity {
+  sourceRevision: PlaybookSnapshotSourceRevision;
+  tree: string | null;
+  contentHash: string;
+  files: PlaybookSourceFileIdentity[];
+}
+
+/** A stored version with its public, administrator and source projections. */
+export interface PlaybookStoredVersion extends PlaybookStoredSnapshot {
+  /** Digest of the public projection; unlike a source-only change it stays stable. */
+  publicProjectionHash: string;
+  sourceIdentity: PlaybookStoredSourceIdentity;
+  sourceSnapshot: PlaybookSourceSnapshot | null;
+  admin: PlaybookAdministratorProjection | null;
+}
+
+export interface PlaybookSnapshotCandidate extends PlaybookNormalizedSnapshot {
+  sourceRevision: PlaybookSnapshotSourceRevision;
+  /** Digest of the public projection; it must match `catalog` and `search`. */
+  contentHash: string;
+  sourceSnapshot?: PlaybookSourceSnapshot | null;
+  admin?: PlaybookAdministratorProjection | null;
+}
+
 export interface PlaybookSnapshotIdentity {
   sourceRevision: PlaybookSnapshotSourceRevision;
   contentHash: string;
@@ -54,6 +95,13 @@ export class PlaybookSnapshotConflictError extends Error {
 
 type SnapshotRow = typeof playbookSnapshots.$inferSelect;
 export type PlaybookSnapshotTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface VersionIdentity {
+  sourceRevision: PlaybookSnapshotSourceRevision;
+  tree: string | null;
+  sourceContentHash: string;
+  publicProjectionHash: string;
+}
 
 function sourceIdentity(snapshot: PlaybookSnapshotIdentity): PlaybookSnapshotIdentity {
   return {
@@ -76,6 +124,18 @@ export function samePlaybookSnapshotIdentity(
   );
 }
 
+function sameSourceRevision(
+  left: PlaybookSnapshotSourceRevision,
+  right: PlaybookSnapshotSourceRevision
+) {
+  return (
+    left.provider === right.provider &&
+    left.repository === right.repository &&
+    left.ref === right.ref &&
+    left.commit === right.commit
+  );
+}
+
 function readSource(row: SnapshotRow): PlaybookSnapshotSourceRevision {
   if (row.provider === "github")
     return githubSourceRevisionSchema.parse({
@@ -93,7 +153,49 @@ function readSource(row: SnapshotRow): PlaybookSnapshotSourceRevision {
   };
 }
 
-function readRow(row: SnapshotRow | undefined): PlaybookStoredSnapshot | null {
+function readAdmin(row: SnapshotRow): PlaybookAdministratorProjection | null {
+  if (!row.adminCatalog && !row.adminSearch) return null;
+  if (!row.adminCatalog || !row.adminSearch)
+    throw new Error("Playbook snapshot administrator projection is incomplete");
+  return assertPlaybookAdministratorProjection({
+    catalog: parseJson(row.adminCatalog),
+    search: parseJson(row.adminSearch),
+  }) as PlaybookAdministratorProjection;
+}
+
+function readSourceIdentity(
+  row: SnapshotRow,
+  sourceRevision: PlaybookSnapshotSourceRevision,
+  contentHash: string,
+  sourceSnapshot: PlaybookSourceSnapshot | null
+): PlaybookStoredSourceIdentity {
+  if (!row.sourceIdentity) {
+    if (sourceSnapshot) return computePlaybookSourceSnapshotIdentity(sourceSnapshot);
+    return { sourceRevision, tree: null, contentHash, files: [] };
+  }
+  const identity = decodePlaybookSourceSnapshotIdentity(row.sourceIdentity);
+  if (!sameSourceRevision(identity.sourceRevision, sourceRevision))
+    throw new Error("Playbook snapshot source identity does not match its provenance");
+  if (sourceSnapshot) {
+    const computed = computePlaybookSourceSnapshotIdentity(sourceSnapshot);
+    if (!samePlaybookSourceIdentity(identity, computed))
+      throw new Error("Playbook snapshot source identity does not match its source snapshot");
+  }
+  return identity;
+}
+
+function samePlaybookSourceIdentity(
+  left: PlaybookStoredSourceIdentity,
+  right: PlaybookStoredSourceIdentity
+) {
+  return (
+    sameSourceRevision(left.sourceRevision, right.sourceRevision) &&
+    left.tree === right.tree &&
+    left.contentHash === right.contentHash
+  );
+}
+
+function readRow(row: SnapshotRow | undefined): PlaybookStoredVersion | null {
   if (!row || (row.slot !== "current" && row.slot !== "previous")) return null;
   try {
     const normalized = {
@@ -103,14 +205,28 @@ function readRow(row: SnapshotRow | undefined): PlaybookStoredSnapshot | null {
     const contentHash = digestSchema.parse(row.contentHash);
     if (computePlaybookContentHash(normalized) !== contentHash)
       throw new Error("Snapshot hash mismatch");
+    const publicProjectionHash = row.publicProjectionHash
+      ? digestSchema.parse(row.publicProjectionHash)
+      : contentHash;
+    if (publicProjectionHash !== contentHash) throw new Error("Public projection hash mismatch");
+    const sourceRevision = readSource(row);
+    const sourceSnapshot = row.sourceSnapshot
+      ? decodePlaybookSourceSnapshot(row.sourceSnapshot)
+      : null;
+    if (sourceSnapshot && !sameSourceRevision(sourceSnapshot.sourceRevision, sourceRevision))
+      throw new Error("Source snapshot revision does not match its provenance");
     return {
       ...normalized,
-      sourceRevision: readSource(row),
+      sourceRevision,
       contentHash,
       slot: row.slot,
       checkedAt: row.checkedAt,
       adoptedAt: row.adoptedAt,
       taskId: row.taskId,
+      publicProjectionHash,
+      sourceIdentity: readSourceIdentity(row, sourceRevision, contentHash, sourceSnapshot),
+      sourceSnapshot,
+      admin: readAdmin(row),
     };
   } catch {
     return null;
@@ -123,8 +239,18 @@ function readSlot(query: PlaybookSnapshotTransaction | typeof db, slot: Playbook
   );
 }
 
+/** True when a stored snapshot uses the compact single-copy format. */
+function isCompactSourceSnapshot(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && "version" in parsed;
+  } catch {
+    return false;
+  }
+}
+
 function rowFor(
-  snapshot: PlaybookNormalizedSnapshot & {
+  snapshot: PlaybookSnapshotCandidate & {
     sourceRevision: PlaybookSnapshotSourceRevision;
     contentHash: string;
   },
@@ -141,6 +267,32 @@ function rowFor(
   digestSchema.parse(snapshot.contentHash);
   if (computePlaybookContentHash(snapshot) !== snapshot.contentHash)
     throw new Error("Playbook snapshot content hash mismatch");
+
+  const encodedSourceSnapshot = snapshot.sourceSnapshot
+    ? encodePlaybookSourceSnapshot(snapshot.sourceSnapshot)
+    : null;
+  const sourceSnapshot = encodedSourceSnapshot
+    ? decodePlaybookSourceSnapshot(encodedSourceSnapshot)
+    : null;
+  if (
+    sourceSnapshot &&
+    (sourceSnapshot.sourceRevision.provider !== source.provider ||
+      sourceSnapshot.sourceRevision.repository !== source.repository ||
+      sourceSnapshot.sourceRevision.commit !== source.commit)
+  )
+    throw new Error("Playbook source snapshot revision does not match the adopted revision");
+  const sourceIdentity: PlaybookStoredSourceIdentity = sourceSnapshot
+    ? computePlaybookSourceSnapshotIdentity(sourceSnapshot)
+    : {
+        sourceRevision: { ...source },
+        tree: null,
+        contentHash: snapshot.contentHash,
+        files: [],
+      };
+  if (sourceSnapshot && source.provider !== "github")
+    throw new Error("Playbook source snapshots require a GitHub provider");
+
+  const admin = snapshot.admin ? assertPlaybookAdministratorProjection(snapshot.admin) : null;
   return {
     slot,
     provider: source.provider,
@@ -150,6 +302,11 @@ function rowFor(
     contentHash: snapshot.contentHash,
     catalog: encodeJson(snapshot.catalog),
     search: encodeJson(snapshot.search),
+    sourceSnapshot: encodedSourceSnapshot,
+    sourceIdentity: sourceSnapshot ? encodePlaybookSourceSnapshotIdentity(sourceIdentity) : null,
+    publicProjectionHash: snapshot.contentHash,
+    adminCatalog: admin ? encodeJson(admin.catalog) : null,
+    adminSearch: admin ? encodeJson(admin.search) : null,
     checkedAt: options.checkedAt,
     adoptedAt: options.adoptedAt,
     taskId: options.taskId ?? null,
@@ -158,6 +315,28 @@ function rowFor(
 
 function asIdentity(snapshot: PlaybookStoredSnapshot | null): PlaybookSnapshotIdentity | null {
   return snapshot ? sourceIdentity(snapshot) : null;
+}
+
+function versionIdentity(
+  sourceRevision: PlaybookSnapshotSourceRevision,
+  sourceIdentity: PlaybookStoredSourceIdentity,
+  publicProjectionHash: string
+): VersionIdentity {
+  return {
+    sourceRevision: { ...sourceRevision },
+    tree: sourceIdentity.tree,
+    sourceContentHash: sourceIdentity.contentHash,
+    publicProjectionHash,
+  };
+}
+
+function sameVersionIdentity(left: VersionIdentity, right: VersionIdentity) {
+  return (
+    left.sourceRevision.provider === right.sourceRevision.provider &&
+    left.sourceRevision.repository === right.sourceRevision.repository &&
+    left.sourceContentHash === right.sourceContentHash &&
+    left.publicProjectionHash === right.publicProjectionHash
+  );
 }
 
 function seedSnapshot(value: unknown): PlaybookStoredSnapshot {
@@ -181,12 +360,18 @@ function seedSnapshot(value: unknown): PlaybookStoredSnapshot {
 }
 
 export class PlaybookSnapshotStore {
-  getCurrent() {
-    return readSlot(db, "current");
+  /** Decoded versions by slot, invalidated by the row's provenance columns. */
+  private readonly versions = new Map<
+    PlaybookSnapshotSlot,
+    { key: string; version: PlaybookStoredVersion | null }
+  >();
+
+  getCurrent(): PlaybookStoredVersion | null {
+    return this.slotVersion("current");
   }
 
-  getPrevious() {
-    return readSlot(db, "previous");
+  getPrevious(): PlaybookStoredVersion | null {
+    return this.slotVersion("previous");
   }
 
   get current() {
@@ -202,6 +387,61 @@ export class PlaybookSnapshotStore {
     return this.getCurrent();
   }
 
+  /**
+   * Rewrites `source_snapshot` rows stored in the legacy duplicated format.
+   * Both slots share one compact encoder, so this only runs until each row is re-encoded.
+   */
+  compact(): number {
+    let compacted = 0;
+    for (const slot of ["current", "previous"] as const) {
+      const row = db.select().from(playbookSnapshots).where(eq(playbookSnapshots.slot, slot)).get();
+      if (!row?.sourceSnapshot || isCompactSourceSnapshot(row.sourceSnapshot)) continue;
+      const version = readRow(row);
+      if (!version?.sourceSnapshot) continue;
+      const encoded = encodePlaybookSourceSnapshot(version.sourceSnapshot);
+      try {
+        decodePlaybookSourceSnapshot(encoded);
+      } catch {
+        continue;
+      }
+      db.update(playbookSnapshots)
+        .set({ sourceSnapshot: encoded })
+        .where(
+          and(
+            eq(playbookSnapshots.slot, slot),
+            eq(playbookSnapshots.sourceSnapshot, row.sourceSnapshot)
+          )
+        )
+        .run();
+      compacted += 1;
+    }
+    if (compacted > 0) this.versions.clear();
+    return compacted;
+  }
+
+  /** One small row read decides whether the decoded version can be reused. */
+  private slotVersion(slot: PlaybookSnapshotSlot): PlaybookStoredVersion | null {
+    const meta = db
+      .select({
+        commit: playbookSnapshots.commit,
+        contentHash: playbookSnapshots.contentHash,
+        publicProjectionHash: playbookSnapshots.publicProjectionHash,
+        checkedAt: playbookSnapshots.checkedAt,
+        adoptedAt: playbookSnapshots.adoptedAt,
+      })
+      .from(playbookSnapshots)
+      .where(eq(playbookSnapshots.slot, slot))
+      .get();
+    const key = meta
+      ? `${meta.commit}\u0000${meta.contentHash}\u0000${meta.publicProjectionHash ?? ""}\u0000${meta.checkedAt}\u0000${meta.adoptedAt}`
+      : "";
+    const cached = this.versions.get(slot);
+    if (cached && cached.key === key) return cached.version;
+    const version = meta ? readSlot(db, slot) : null;
+    this.versions.set(slot, { key, version });
+    return version;
+  }
+
   async seedIfEmpty(
     seedPath = process.env.PLAYBOOK_SEED_PATH || "site/generated/playbook-edition.json"
   ) {
@@ -212,7 +452,7 @@ export class PlaybookSnapshotStore {
       return this.getCurrent();
     }
     const now = Date.now();
-    return db.transaction((tx) => {
+    const seeded = db.transaction((tx) => {
       const current = readSlot(tx, "current");
       if (current) return current;
       const row = rowFor(seed, "current", { checkedAt: now, adoptedAt: now });
@@ -225,6 +465,8 @@ export class PlaybookSnapshotStore {
         .run();
       return readSlot(tx, "current");
     });
+    this.versions.clear();
+    return seeded;
   }
 
   compare(
@@ -244,7 +486,7 @@ export class PlaybookSnapshotStore {
   }
 
   adopt(
-    candidate: PlaybookGitHubSnapshot,
+    candidate: PlaybookSnapshotCandidate,
     options: {
       taskId?: string | null;
       checkedAt?: number;
@@ -257,15 +499,58 @@ export class PlaybookSnapshotStore {
     digestSchema.parse(candidate.contentHash);
     const checkedAt = options.checkedAt ?? Date.now();
     const adoptedAt = options.adoptedAt ?? checkedAt;
-    return db.transaction((tx) => {
+    const next = rowFor(candidate, "current", {
+      checkedAt,
+      adoptedAt,
+      taskId: options.taskId,
+    });
+    const adoption = db.transaction((tx) => {
       const current = readSlot(tx, "current");
       if (
         options.expectedCurrent !== undefined &&
         !samePlaybookSnapshotIdentity(asIdentity(current), options.expectedCurrent)
       )
         throw new PlaybookSnapshotConflictError();
-      if (current && samePlaybookSnapshotIdentity(sourceIdentity(candidate), asIdentity(current)))
-        return { status: "unchanged" as const, current };
+      if (current) {
+        const currentIdentity = versionIdentity(
+          current.sourceRevision,
+          current.sourceIdentity,
+          current.publicProjectionHash
+        );
+        const candidateIdentity = versionIdentity(
+          candidate.sourceRevision,
+          next.sourceIdentity
+            ? decodePlaybookSourceSnapshotIdentity(next.sourceIdentity as string)
+            : {
+                sourceRevision: candidate.sourceRevision,
+                tree: null,
+                contentHash: candidate.contentHash,
+                files: [],
+              },
+          candidate.contentHash
+        );
+        if (sameVersionIdentity(candidateIdentity, currentIdentity)) {
+          options.beforeCommit?.(tx);
+          tx.update(playbookSnapshots)
+            .set({
+              provider: candidate.sourceRevision.provider,
+              repository: candidate.sourceRevision.repository,
+              ref: candidate.sourceRevision.ref,
+              commit: candidate.sourceRevision.commit,
+              sourceSnapshot: next.sourceSnapshot ?? null,
+              sourceIdentity: next.sourceIdentity ?? null,
+              adminCatalog: next.adminCatalog ?? null,
+              adminSearch: next.adminSearch ?? null,
+              checkedAt,
+              taskId: options.taskId === undefined ? current.taskId : options.taskId,
+            })
+            .where(eq(playbookSnapshots.slot, "current"))
+            .run();
+          const updated = readSlot(tx, "current");
+          if (!updated) throw new Error("Updated Playbook snapshot could not be read back");
+          return { status: "unchanged" as const, current: updated };
+        }
+      }
       options.beforeCommit?.(tx);
       if (current)
         tx.insert(playbookSnapshots)
@@ -285,11 +570,6 @@ export class PlaybookSnapshotStore {
             }),
           })
           .run();
-      const next = rowFor(candidate, "current", {
-        checkedAt,
-        adoptedAt,
-        taskId: options.taskId,
-      });
       tx.insert(playbookSnapshots)
         .values(next)
         .onConflictDoUpdate({ target: playbookSnapshots.slot, set: next })
@@ -298,6 +578,8 @@ export class PlaybookSnapshotStore {
       if (!adopted) throw new Error("Adopted Playbook snapshot could not be read back");
       return { status: "adopted" as const, current: adopted };
     });
+    this.versions.clear();
+    return adoption;
   }
 }
 

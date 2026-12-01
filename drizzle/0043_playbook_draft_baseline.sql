@@ -1,0 +1,1 @@
+ALTER TABLE `playbook_drafts` ADD `base_files` text;

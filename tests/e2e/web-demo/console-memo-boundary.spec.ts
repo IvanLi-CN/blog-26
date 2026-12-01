@@ -212,6 +212,18 @@ test.describe("Console Memo Web Demo", () => {
     await expect(page.getByText("待确认的阅读清单", { exact: true })).toHaveCount(0);
   });
 
+  test("mounts the Memo authoring surface when the persona becomes admin", async ({ page }) => {
+    await gotoHydratedPublicRoute(page, "/memos/?d_persona=guest&d_delay=normal");
+    await expect(page.getByTestId("public-memo-composer")).toHaveCount(0);
+
+    await page.getByTestId("web-demo-inspector-trigger").click();
+    await page.getByTestId("web-demo-persona-admin").click();
+    await expect(page.getByTestId("public-memo-composer")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByTestId("web-demo-persona-guest").click();
+    await expect(page.getByTestId("public-memo-composer")).toHaveCount(0);
+  });
+
   test("renders clipping source, translation, and admin discussion from the official adapter", async ({
     page,
   }) => {

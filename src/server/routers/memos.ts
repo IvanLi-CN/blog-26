@@ -15,7 +15,7 @@ import {
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, gt, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, like, sql } from "drizzle-orm";
 import matter from "gray-matter";
 import { z } from "zod";
 import { buildEmbeddingInput, hashEmbeddingInput } from "@/lib/ai/embeddings";
@@ -702,6 +702,9 @@ const listMemosSchema = z.object({
   search: z.string().refine(isSearchQueryWithinBudget).optional(),
   tag: z.string().optional(),
   publicOnly: z.boolean().default(true),
+  // Only a trusted administrator context may widen the default set; a public
+  // caller's input cannot expose archived content.
+  includeArchived: z.boolean().default(false),
 });
 
 const getMemoSchema = z.object({
@@ -785,7 +788,9 @@ export const memosRouter = router({
       // This public procedure is also used by authenticated admin contexts.
       // Only the trusted request context may widen visibility; input flags cannot do so.
       if (!ctx.isAdmin) {
-        conditions.push(eq(posts.draft, false), eq(posts.public, true));
+        conditions.push(eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt));
+      } else if (!input.includeArchived) {
+        conditions.push(isNull(posts.archivedAt));
       }
 
       // 搜索条件
@@ -1008,7 +1013,13 @@ export const memosRouter = router({
         }
 
         // 权限检查：非管理员只能查看已公开且非草稿的 memo
-        if ((!memo.public || memo.draft || !(await isClippingRowPublic(memo))) && !ctx.isAdmin) {
+        if (
+          (!memo.public ||
+            memo.draft ||
+            memo.archivedAt !== null ||
+            !(await isClippingRowPublic(memo))) &&
+          !ctx.isAdmin
+        ) {
           throw new TRPCError({
             code: "NOT_FOUND",
             message: "Memo 不存在",

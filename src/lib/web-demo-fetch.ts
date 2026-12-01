@@ -15,11 +15,8 @@ import type {
   FrontendPrincipal,
 } from "./assistant-contracts";
 import { presentAssistantGenerationJob } from "./assistant-generation-failure";
-import {
-  createConsoleWebDemoStore,
-  getConsoleWebDemoClippingArticle,
-  getConsoleWebDemoPersona,
-} from "./console-web-demo";
+import { WEB_DEMO_COMMAND_TOOLS } from "./command/web-demo-command-tools";
+import { createConsoleWebDemoStore, getConsoleWebDemoClippingArticle } from "./console-web-demo";
 import { projectCatalog } from "./project-catalog";
 import { positiveSearchTerms, searchHighlightSpans } from "./search/highlights";
 import { planNativeQuery } from "./search/native-query";
@@ -252,6 +249,92 @@ function demoFrontendAuth(environment: WebDemoEnvironment): FrontendAuthState {
     loggedOut: false,
     canStartAdmin: environment.persona === "admin",
   };
+}
+
+const READER_COMMAND_CAPABILITIES: Record<string, true> = {
+  "content.read": true,
+  "comment.create": true,
+  "ai.invoke": true,
+};
+
+function demoCommandToolDescriptors(isAdmin: boolean) {
+  const tools = isAdmin
+    ? WEB_DEMO_COMMAND_TOOLS
+    : WEB_DEMO_COMMAND_TOOLS.filter((tool) =>
+        tool.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])
+      );
+  return tools.map((tool) => ({
+    ...tool,
+    capabilities: [...tool.capabilities],
+  }));
+}
+
+/**
+ * Safe approval preview for one demo tool call. The publish/archive previews are the
+ * release-state shape the demo UI was designed around; LLM settings must never echo a
+ * submitted secret, mirroring the real tool's redaction.
+ */
+function demoApprovalPreview(name: string, input: Record<string, unknown>) {
+  if (/^(?:post|memo)\.(?:publish|archive)$/u.test(name))
+    return {
+      tool: name,
+      target: input.slug ?? null,
+      before: "draft",
+      after: name.endsWith("publish") ? "public" : "archived",
+    };
+  if (name === "config.llm.update")
+    return Object.fromEntries(
+      Object.entries(input).map(([tier, value]) =>
+        value && typeof value === "object" && "apiKeyInput" in value
+          ? [tier, { ...value, apiKeyInput: "<redacted>" }]
+          : [tier, value]
+      )
+    );
+  return input;
+}
+
+function demoInputContainsKey(value: unknown, key: string): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => demoInputContainsKey(item, key));
+  return Object.entries(value).some(
+    ([entryKey, entryValue]) => entryKey === key || demoInputContainsKey(entryValue, key)
+  );
+}
+
+const DEMO_LLM_TIER_KEYS = {
+  chat: ["model", "baseUrl"],
+  embedding: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
+  rerank: ["model", "useCustomProvider", "baseUrlMode", "baseUrl", "apiKeyMode"],
+} as const;
+
+/** The demo mirrors the real strict schema closely enough to refuse secrets and unknown keys. */
+function demoLlmInputError(input: Record<string, unknown>): string | null {
+  if (demoInputContainsKey(input, "apiKeyInput") || demoInputContainsKey(input, "clearApiKey"))
+    return "API keys are managed in the Console";
+  const topLevel = Object.keys(input);
+  if (topLevel.length !== 3 || !topLevel.every((key) => Object.hasOwn(DEMO_LLM_TIER_KEYS, key)))
+    return "Invalid tool input";
+  for (const [tier, allowed] of Object.entries(DEMO_LLM_TIER_KEYS)) {
+    const value = input[tier];
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "Invalid tool input";
+    const keys = Object.keys(value);
+    if (keys.some((key) => !(allowed as readonly string[]).includes(key)))
+      return "Invalid tool input";
+    if ((allowed as readonly string[]).some((key) => !keys.includes(key)))
+      return "Invalid tool input";
+  }
+  return null;
+}
+
+/** Stable per-tool/input demo challenge id; arbitrary strings never bypass approval. */
+function demoApprovalId(name: string, input: Record<string, unknown>): string {
+  const serialized = JSON.stringify(input);
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `demo-approval-${name.replace(/[^a-z0-9]+/giu, "-")}-${(hash >>> 0).toString(36)}`;
 }
 
 function demoAssistantQuota(environment: WebDemoEnvironment, scene: WebDemoScene) {
@@ -1668,23 +1751,19 @@ async function getConsoleWebDemoResponse(
   url: URL,
   method: string,
   body: Record<string, unknown>,
-  init?: RequestInit
+  init: RequestInit | undefined,
+  environment: WebDemoEnvironment
 ) {
-  const persona = getConsoleWebDemoPersona(window.location);
+  // The caller already resolved the environment for this request. Re-reading the
+  // URL here would disagree with the session whenever a product navigation left
+  // the identity in session storage only.
+  const persona = environment.persona;
   if (url.pathname === "/api/public/auth/me" && method === "GET") {
-    return jsonResponse(
-      demoPublicUser({
-        ...getWebDemoEnvironment(window.location, "admin"),
-        persona,
-      })
-    );
+    return jsonResponse(demoPublicUser(environment));
   }
 
   if (url.pathname === "/api/public/system-share" && method === "POST") {
-    const authError = requireDemoAdmin({
-      ...getWebDemoEnvironment(window.location, "admin"),
-      persona,
-    });
+    const authError = requireDemoAdmin(environment);
     if (authError) return authError;
     const share = await readSystemShareRequestBody(init);
     const submissionId = String(share.submissionId ?? "");
@@ -1893,7 +1972,7 @@ async function getDemoPublicResponse(
     return new Response(method === "HEAD" ? null : body, { status: 200, headers });
   }
   if (isConsoleWebDemoBuild()) {
-    const consoleResponse = await getConsoleWebDemoResponse(url, method, body, init);
+    const consoleResponse = await getConsoleWebDemoResponse(url, method, body, init, environment);
     if (consoleResponse) return consoleResponse;
   }
   const clippingChatMatch = url.pathname.match(
@@ -1945,6 +2024,175 @@ async function getDemoPublicResponse(
 
   if (url.pathname === "/api/public/frontend-auth/me" && method === "GET") {
     return jsonResponse(demoFrontendAuth(environment));
+  }
+
+  const toolsTrpcMatch = url.pathname.match(/^\/api\/trpc\/tools\.(list|execute)$/u);
+  if (toolsTrpcMatch) {
+    const headers = { "cache-control": "private, no-store" };
+    const principal = demoFrontendPrincipal(environment);
+    if (!principal) {
+      return jsonResponse(
+        [
+          {
+            error: {
+              message: "Frontend session required",
+              code: "FORBIDDEN",
+              data: { code: "FORBIDDEN", httpStatus: 403 },
+            },
+          },
+        ],
+        403,
+        headers
+      );
+    }
+    if (toolsTrpcMatch[1] === "list" && method === "GET") {
+      return jsonResponse(
+        [{ result: { data: demoCommandToolDescriptors(principal.isAdmin) } }],
+        200,
+        headers
+      );
+    }
+    if (toolsTrpcMatch[1] === "execute" && method === "POST") {
+      const request = readDemoRequestBody(init)["0"];
+      const call =
+        request && typeof request === "object" ? (request as Record<string, unknown>) : {};
+      const name = String(call.name ?? "");
+      const input =
+        call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
+      const tool = WEB_DEMO_COMMAND_TOOLS.find((item) => item.name === name);
+      if (!principal.isAdmin) {
+        if (!tool?.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: { code: "FORBIDDEN", message: "Administrator confirmation required" },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+      }
+      if (name === "config.llm.update") {
+        const validationMessage = demoLlmInputError(input);
+        if (validationMessage) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: { code: "VALIDATION", message: validationMessage },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+      }
+      if (name === "memo.create") {
+        const body = String(input.body ?? "");
+        return jsonResponse(
+          [
+            {
+              result: {
+                data: {
+                  status: "ok",
+                  data: {
+                    id: "memo-web-demo-0001",
+                    slug: "memo-web-demo-0001",
+                    title: body.slice(0, 60),
+                  },
+                },
+              },
+            },
+          ],
+          200,
+          headers
+        );
+      }
+      if (tool?.approval === "required") {
+        const approvalId = demoApprovalId(name, input);
+        if (typeof call.approvalId === "string" && call.approvalId !== approvalId) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: {
+                      code: "APPROVAL_EXPIRED",
+                      message: "This approval is invalid or has expired",
+                    },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+        if (typeof call.approvalId !== "string") {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "approval_required",
+                    approval: {
+                      id: approvalId,
+                      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+                      summary: `${name} 需要确认`,
+                      preview: demoApprovalPreview(name, input),
+                    },
+                  },
+                },
+              },
+            ],
+            200,
+            headers
+          );
+        }
+      }
+      if (tool && /^(?:post|memo)\.(?:publish|archive)$/u.test(name)) {
+        return jsonResponse(
+          [{ result: { data: { status: "ok", data: { slug: input.slug ?? null } } } }],
+          200,
+          headers
+        );
+      }
+      if (tool) {
+        return jsonResponse(
+          [
+            {
+              result: {
+                data: { status: "ok", data: { demo: true, tool: name, input } },
+              },
+            },
+          ],
+          200,
+          headers
+        );
+      }
+      return jsonResponse(
+        [
+          {
+            result: {
+              data: { status: "error", error: { code: "NOT_FOUND", message: "Unknown tool" } },
+            },
+          },
+        ],
+        200,
+        headers
+      );
+    }
   }
 
   if (url.pathname === "/api/public/frontend-auth/bootstrap" && method === "POST") {

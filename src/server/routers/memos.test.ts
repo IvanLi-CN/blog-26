@@ -1,5 +1,19 @@
-import { describe, expect, it } from "bun:test";
-import { buildSafeMemoResponse, type MemoRow, normalizeEscapedMilkdownMarkdown } from "./memos";
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { db, initializeDB } from "@/lib/db";
+import { posts } from "@/lib/schema";
+import type { TRPCContext } from "@/server/context";
+import {
+  buildSafeMemoResponse,
+  type MemoRow,
+  memosRouter,
+  normalizeEscapedMilkdownMarkdown,
+} from "./memos";
 
 const baseMemo: MemoRow = {
   id: "/memos/memo-1.md",
@@ -12,6 +26,7 @@ const baseMemo: MemoRow = {
   updateDate: null,
   draft: false,
   public: true,
+  archivedAt: null,
   category: null,
   tags: JSON.stringify(["t1"]),
   author: "admin@example.com",
@@ -91,5 +106,106 @@ describe("normalizeEscapedMilkdownMarkdown", () => {
         "\n"
       )
     );
+  });
+});
+
+describe("memos router archive visibility", () => {
+  const environment = {
+    DB_PATH: process.env.DB_PATH,
+    LOCAL_CONTENT_BASE_PATH: process.env.LOCAL_CONTENT_BASE_PATH,
+  };
+  let root: string;
+
+  function caller(isAdmin: boolean) {
+    const context: TRPCContext = {
+      req: new Request("http://localhost/api/trpc"),
+      resHeaders: new Headers(),
+      isAdmin,
+    };
+    return memosRouter.createCaller(context);
+  }
+
+  function memo(input: { id: string; slug: string; archivedAt?: number | null }) {
+    const now = Date.now();
+    return {
+      id: input.id,
+      slug: input.slug,
+      type: "memo",
+      title: `Title ${input.slug}`,
+      excerpt: `Excerpt ${input.slug}`,
+      body: `Body ${input.slug}`,
+      publishDate: now,
+      updateDate: now,
+      draft: false,
+      public: true,
+      archivedAt: input.archivedAt ?? null,
+      category: null,
+      tags: "[]",
+      author: "admin@example.com",
+      image: null,
+      metadata: null,
+      dataSource: "local",
+      contentHash: `hash-${input.id}`,
+      lastModified: now,
+      source: "local",
+      filePath: `Memos/${input.slug}.md`,
+    };
+  }
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "memos-router-"));
+    process.env.DB_PATH = join(root, "db.sqlite");
+    process.env.LOCAL_CONTENT_BASE_PATH = join(root, "local");
+    const sqlite = new Database(process.env.DB_PATH);
+    migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
+    sqlite.close();
+    await initializeDB(true);
+  });
+
+  beforeEach(async () => {
+    await db.delete(posts);
+    await db
+      .insert(posts)
+      .values([
+        memo({ id: "memo-active", slug: "active-memo" }),
+        memo({ id: "memo-archived", slug: "archived-memo", archivedAt: Date.now() }),
+      ]);
+  });
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(environment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it("keeps archived memos out of the public list even when includeArchived is requested", async () => {
+    const defaultList = await caller(false).list({ limit: 10 });
+    expect(defaultList.memos.map((item) => item.slug)).toEqual(["active-memo"]);
+
+    const requested = await caller(false).list({ limit: 10, includeArchived: true });
+    expect(requested.memos.map((item) => item.slug)).toEqual(["active-memo"]);
+  });
+
+  it("lets an admin include archived memos while hiding them by default", async () => {
+    const defaultList = await caller(true).list({ limit: 10 });
+    expect(defaultList.memos.map((item) => item.slug)).toEqual(["active-memo"]);
+
+    const included = await caller(true).list({ limit: 10, includeArchived: true });
+    expect(included.memos.map((item) => item.slug).sort()).toEqual([
+      "active-memo",
+      "archived-memo",
+    ]);
+  });
+
+  it("rejects public reads of archived memos but allows the admin view", async () => {
+    await expect(caller(false).bySlug({ slug: "archived-memo" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const adminView = await caller(true).bySlug({ slug: "archived-memo" });
+    expect(adminView.slug).toBe("archived-memo");
+    expect(adminView.isPublic).toBe(true);
   });
 });

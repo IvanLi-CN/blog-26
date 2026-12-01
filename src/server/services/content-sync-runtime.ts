@@ -14,6 +14,22 @@ import {
   PLAYBOOK_GITHUB_DEFAULT_REPOSITORY,
   readPlaybookGitHubSourceConfig,
 } from "@/lib/playbook/github-source";
+import { computePlaybookContentHash } from "@/lib/playbook/manifest";
+import {
+  type PlaybookProjection,
+  PlaybookProjectionInvalidError,
+  projectPlaybookSourceSnapshot,
+} from "@/lib/playbook/projection";
+import {
+  loadPlaybookSourceSnapshot,
+  type PlaybookSourceSnapshotCache,
+  type PlaybookSourceSnapshotResult,
+} from "@/lib/playbook/source-snapshot";
+import {
+  createPlaybookSourceSnapshotTransport,
+  type PlaybookSourceSnapshotTransport,
+} from "@/lib/playbook/source-snapshot-transport";
+import type { PlaybookGitHubSourceRevision } from "@/lib/playbook/types";
 import { contentTasks } from "@/lib/schema";
 import {
   assertContentTaskOwner,
@@ -26,6 +42,7 @@ import {
 } from "./content-tasks";
 import {
   getPlaybookSnapshotStore,
+  type PlaybookSnapshotCandidate,
   type PlaybookSnapshotIdentity,
   type PlaybookSnapshotSourceRevision,
   type PlaybookSnapshotStore,
@@ -35,6 +52,16 @@ import { ragCatalog, ragCoverage, runRagIndex, triggerRagIndex } from "./rag-ind
 
 export const PLAYBOOK_SYNC_INTERVAL_MS = 300000;
 export const PLAYBOOK_SYNC_REQUEST_KEY = "github-public-snapshot";
+export const PLAYBOOK_SOURCE_MODE_ENV = "STYLE_PLAYBOOK_SOURCE_MODE";
+
+export type PlaybookSourceMode = "source" | "legacy";
+
+/** Source mode is the default; `legacy` is a migration-only public-export read. */
+export function resolvePlaybookSourceMode(
+  env: Record<string, string | undefined> = process.env
+): PlaybookSourceMode {
+  return env[PLAYBOOK_SOURCE_MODE_ENV]?.trim().toLowerCase() === "legacy" ? "legacy" : "source";
+}
 
 export interface PlaybookSourceLoadOptions {
   signal?: AbortSignal;
@@ -46,10 +73,26 @@ export type PlaybookSourceLoader = (
   options?: PlaybookSourceLoadOptions
 ) => Promise<PlaybookGitHubSourceResult>;
 
+export interface PlaybookSourceSnapshotLoadOptions {
+  signal?: AbortSignal;
+  fixedSourceRevision?: PlaybookSnapshotSourceRevision & { provider: "github" };
+  transport?: PlaybookSourceSnapshotTransport;
+  cache?: PlaybookSourceSnapshotCache;
+}
+
+export type PlaybookSourceSnapshotLoader = (
+  config: PlaybookGitHubSourceConfig,
+  options?: PlaybookSourceSnapshotLoadOptions
+) => Promise<PlaybookSourceSnapshotResult>;
+
 export interface PlaybookRuntimeOptions {
   store?: PlaybookSnapshotStore;
   sourceLoader?: PlaybookSourceLoader;
+  sourceSnapshotLoader?: PlaybookSourceSnapshotLoader;
+  sourceTransport?: PlaybookSourceSnapshotTransport;
+  sourceCache?: PlaybookSourceSnapshotCache;
   seedPath?: string;
+  mode?: PlaybookSourceMode;
   now?: () => number;
 }
 
@@ -57,6 +100,15 @@ export interface PlaybookCheckResult {
   cancelled: boolean;
   adopted: boolean;
 }
+
+type PlaybookRuntimeCandidate = PlaybookSnapshotCandidate & {
+  sourceRevision: PlaybookGitHubSourceRevision;
+};
+
+type PlaybookCandidateOutcome =
+  | { status: "ready"; candidate: PlaybookRuntimeCandidate }
+  | { status: "unconfigured"; repository: string; ref: string }
+  | { status: "failed" | "invalid"; repository: string; ref: string; message: string };
 
 type SnapshotTaskTarget = {
   base?: PlaybookSnapshotIdentity | null;
@@ -131,6 +183,75 @@ function defaultSourceLoader(
   });
 }
 
+function defaultSourceSnapshotLoader(
+  config: PlaybookGitHubSourceConfig,
+  options: PlaybookSourceSnapshotLoadOptions = {}
+): Promise<PlaybookSourceSnapshotResult> {
+  const fixed = options.fixedSourceRevision;
+  const sourceConfig = fixed
+    ? { ...config, repository: fixed.repository, ref: fixed.commit }
+    : config;
+  if (!config.token)
+    return Promise.resolve({
+      status: "unconfigured" as const,
+      repository: config.repository,
+      ref: config.ref,
+      checkedAt: new Date().toISOString(),
+    });
+  const fetchImpl = Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(input, {
+        ...init,
+        signal: combineAbortSignals(init?.signal, options.signal),
+      }),
+    { preconnect: fetch.preconnect }
+  ) as typeof fetch;
+  const transport =
+    options.transport ?? createPlaybookSourceSnapshotTransport(config.token, fetchImpl);
+  return loadPlaybookSourceSnapshot(sourceConfig, {
+    transport,
+    ...(options.cache ? { cache: options.cache } : {}),
+  }).then((result) => {
+    if (result.status !== "ready" || !fixed) return result;
+    return { ...result, snapshot: { ...result.snapshot, sourceRevision: { ...fixed } } };
+  });
+}
+
+function sourceCandidateOutcome(
+  result: PlaybookSourceSnapshotResult,
+  checkedAt: number
+): PlaybookCandidateOutcome {
+  if (result.status !== "ready") return result;
+  let projection: PlaybookProjection;
+  try {
+    projection = projectPlaybookSourceSnapshot(result.snapshot, {
+      generatedAt: new Date(checkedAt).toISOString(),
+    });
+  } catch (error) {
+    if (!(error instanceof PlaybookProjectionInvalidError)) throw error;
+    return {
+      status: "invalid",
+      repository: result.snapshot.sourceRevision.repository,
+      ref: result.snapshot.sourceRevision.ref,
+      message: error.message,
+    };
+  }
+  return {
+    status: "ready",
+    candidate: {
+      ...projection.public,
+      sourceRevision: result.snapshot.sourceRevision,
+      contentHash: computePlaybookContentHash(projection.public),
+      sourceSnapshot: result.snapshot,
+      admin: projection.admin,
+    },
+  };
+}
+
+function legacyCandidateOutcome(result: PlaybookGitHubSourceResult): PlaybookCandidateOutcome {
+  return result.status === "ready" ? { status: "ready", candidate: result.snapshot } : result;
+}
+
 function snapshotIdentity(snapshot: {
   sourceRevision: PlaybookSnapshotSourceRevision;
   contentHash: string;
@@ -151,7 +272,7 @@ function parseTarget(value: string): SnapshotTaskTarget {
   }
 }
 
-function sourceConfigError(): PlaybookGitHubSourceResult {
+function sourceConfigError(): PlaybookCandidateOutcome {
   try {
     readPlaybookGitHubSourceConfig();
   } catch (error) {
@@ -170,21 +291,29 @@ function readSourceResult(
   config: PlaybookGitHubSourceConfig | null
 ):
   | { config: PlaybookGitHubSourceConfig; result: null }
-  | { config: null; result: PlaybookGitHubSourceResult } {
+  | { config: null; result: PlaybookCandidateOutcome } {
   if (!config) return { config: null, result: sourceConfigError() };
   return { config, result: null };
 }
 
-function resultPayload(result: PlaybookGitHubSourceResult, extra: Record<string, unknown> = {}) {
-  if (result.status === "ready")
+function resultPayload(result: PlaybookCandidateOutcome, extra: Record<string, unknown> = {}) {
+  if (result.status === "ready") {
+    const { candidate } = result;
     return {
       sourceStatus: result.status,
-      repository: result.snapshot.sourceRevision.repository,
-      ref: result.snapshot.sourceRevision.ref,
-      commit: result.snapshot.sourceRevision.commit,
-      contentHash: result.snapshot.contentHash,
+      repository: candidate.sourceRevision.repository,
+      ref: candidate.sourceRevision.ref,
+      commit: candidate.sourceRevision.commit,
+      contentHash: candidate.contentHash,
+      ...(candidate.sourceSnapshot
+        ? {
+            sourceContentHash: candidate.sourceSnapshot.contentHash,
+            sourceTree: candidate.sourceSnapshot.tree,
+          }
+        : {}),
       ...extra,
     };
+  }
   return {
     sourceStatus: result.status,
     repository: result.repository,
@@ -234,11 +363,13 @@ export function checkPlaybook(
 
     const store = options.store ?? getPlaybookSnapshotStore();
     const now = options.now ?? Date.now;
+    const mode = options.mode ?? resolvePlaybookSourceMode();
     const controller = taskControllers.get(task.id);
     let adopted = false;
     let terminal = false;
     try {
-      await store.seedIfEmpty(options.seedPath);
+      if (options.seedPath) await store.seedIfEmpty(options.seedPath);
+      else if (mode === "legacy") await store.seedIfEmpty();
       const current = store.getCurrent();
       const savedTarget = parseTarget(task.target);
       const base = current ? snapshotIdentity(current) : null;
@@ -271,10 +402,25 @@ export function checkPlaybook(
           : undefined;
       const sourceResult = configured.result
         ? configured.result
-        : await (options.sourceLoader ?? defaultSourceLoader)(configured.config, {
-            signal: controller?.signal,
-            fixedSourceRevision,
-          });
+        : mode === "source"
+          ? sourceCandidateOutcome(
+              await (options.sourceSnapshotLoader ?? defaultSourceSnapshotLoader)(
+                configured.config,
+                {
+                  signal: controller?.signal,
+                  fixedSourceRevision,
+                  ...(options.sourceTransport ? { transport: options.sourceTransport } : {}),
+                  ...(options.sourceCache ? { cache: options.sourceCache } : {}),
+                }
+              ),
+              now()
+            )
+          : legacyCandidateOutcome(
+              await (options.sourceLoader ?? defaultSourceLoader)(configured.config, {
+                signal: controller?.signal,
+                fixedSourceRevision,
+              })
+            );
 
       if (sourceResult.status === "unconfigured") {
         await updateContentTask(
@@ -302,7 +448,7 @@ export function checkPlaybook(
         throw new Error(sourceResult.message);
       }
 
-      const candidate = sourceResult.snapshot;
+      const candidate = sourceResult.candidate;
       const candidateIdentity = snapshotIdentity(candidate);
       if (
         resumeId &&
@@ -414,7 +560,11 @@ export interface ContentSyncRuntimeOptions extends PlaybookRuntimeOptions {
 
 export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions = {}) {
   const store = options.store ?? getPlaybookSnapshotStore();
-  await store.seedIfEmpty(options.seedPath);
+  const mode = options.mode ?? resolvePlaybookSourceMode();
+  const runtimeOptions: ContentSyncRuntimeOptions = { ...options, mode };
+  if (options.seedPath) await store.seedIfEmpty(options.seedPath);
+  else if (mode === "legacy") await store.seedIfEmpty();
+  store.compact();
   await ensureContentSourcesRegistered(getContentSourceManager());
   let recoveryFlight: Promise<void> | undefined;
   const recover = () => {
@@ -450,7 +600,7 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
         });
         if (!recoverable) continue;
         if (task.kind === "sync" && task.source === "playbook")
-          await checkPlaybook("recovery", task.id, options).catch(() =>
+          await checkPlaybook("recovery", task.id, runtimeOptions).catch(() =>
             finishContentTask(task.id, "failed", "Playbook recovery unavailable")
           );
         else if (task.kind === "rag") {
@@ -511,7 +661,7 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
 
   await recover();
   await prepare();
-  void checkPlaybook("automatic", undefined, options)
+  void checkPlaybook("automatic", undefined, runtimeOptions)
     .then(() => prepare())
     .catch(() => undefined);
   const schedule =
@@ -524,7 +674,7 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
   return schedule(
     () =>
       recover()
-        .then(() => checkPlaybook("automatic", undefined, options))
+        .then(() => checkPlaybook("automatic", undefined, runtimeOptions))
         .then(() => prepare())
         .then(() => undefined)
         .catch(() => undefined),

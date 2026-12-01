@@ -10,7 +10,9 @@
 
 组件采用内嵌 Tantivy，经受控原生绑定接入 Bun。组件探针与产品集成证据分别记录；产品运行时已覆盖受控查询、当前权限、事务恢复、三种模式、管理员策略和公开内容集成本。发行与交付状态见实现覆盖。选型不改变文件内容来源、SQLite 运行投影、公开权限及管理员边界，不新增独立服务部署。
 
-新搜索入口遇到 NEAR 位置语法时委托既有 SQLite FTS5 执行器，保持其计量和距离语义；不把 NEAR 静默重解释为普通关键词。旧内容列表与独立 semantic 继续由 search-full-text-fallback 拥有，不能为新引擎删除共享解析器能力。它们不变为新的页面模式。style-playbook-integration 继续拥有 Playbook 的公开 edition、内容与命中位置聚合，不纳入文章与 Memo 的 AI 执行链；共同排名和现代搜索入口由本主题拥有。
+新搜索入口遇到 NEAR 位置语法时委托既有 SQLite FTS5 执行器，保持其计量和距离语义；不把 NEAR 静默重解释为普通关键词。旧内容列表与独立 semantic 继续由 search-full-text-fallback 拥有，不能为新引擎删除共享解析器能力。它们不变为新的页面模式。style-playbook-authoring 拥有 Playbook 的源库、公开投影与版本，style-playbook-integration 继续拥有 Playbook 阅读内容和命中位置聚合；二者不纳入文章与 Memo 的 AI 执行链，共同排名和现代搜索入口由本主题拥有。
+
+管理员搜索默认使用 `visibility=all`，非管理员强制 `visibility=public`；管理员可显式传 `public` 模拟非管理员结果。可见性进入缓存身份和响应元信息，避免私有对象泄漏到公共缓存。该范围扩展不改变文章/Memo 的权限检查或公开 HTTP 数组响应。
 
 ## 跨来源搜索边界
 

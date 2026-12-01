@@ -16,6 +16,8 @@ import {
   getWebDemoSurfaces,
   normalizeWebDemoEnvironment,
   normalizeWebDemoState,
+  subscribeWebDemoRequestChanges,
+  WEB_DEMO_STATE_EVENT,
 } from "../../src/lib/web-demo-runtime";
 
 describe("Web Demo runtime state", () => {
@@ -270,5 +272,54 @@ describe("Web Demo runtime state", () => {
     };
 
     expect(getWebDemoStateChangeKeys(previous, next)).toEqual(["theme", "motion"]);
+  });
+
+  it("notifies request consumers when the simulated GitHub binding changes", () => {
+    const dataset: Record<string, string> = { webDemoBuild: "true" };
+    const listeners = new Map<string, Set<(event: Event) => void>>();
+    const fakeWindow = {
+      addEventListener(type: string, listener: (event: Event) => void) {
+        const current = listeners.get(type) ?? new Set();
+        current.add(listener);
+        listeners.set(type, current);
+      },
+      removeEventListener(type: string, listener: (event: Event) => void) {
+        listeners.get(type)?.delete(listener);
+      },
+      dispatchEvent(event: Event) {
+        listeners.get(event.type)?.forEach((listener) => {
+          listener(event);
+        });
+        return true;
+      },
+    };
+    const fakeDocument = { documentElement: { dataset } };
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const originalDocument = (globalThis as { document?: unknown }).document;
+    (globalThis as { window?: unknown }).window = fakeWindow;
+    (globalThis as { document?: unknown }).document = fakeDocument;
+    try {
+      const seen: string[][] = [];
+      const unsubscribe = subscribeWebDemoRequestChanges((detail) =>
+        seen.push(detail?.changed ?? [])
+      );
+      fakeWindow.dispatchEvent(
+        new CustomEvent(WEB_DEMO_STATE_EVENT, { detail: { changed: ["theme"] } })
+      );
+      expect(seen).toEqual([]);
+      fakeWindow.dispatchEvent(
+        new CustomEvent(WEB_DEMO_STATE_EVENT, { detail: { changed: ["githubBinding"] } })
+      );
+      expect(seen).toEqual([["githubBinding"]]);
+
+      unsubscribe();
+      fakeWindow.dispatchEvent(
+        new CustomEvent(WEB_DEMO_STATE_EVENT, { detail: { changed: ["persona"] } })
+      );
+      expect(seen).toEqual([["githubBinding"]]);
+    } finally {
+      (globalThis as { window?: unknown }).window = originalWindow;
+      (globalThis as { document?: unknown }).document = originalDocument;
+    }
   });
 });

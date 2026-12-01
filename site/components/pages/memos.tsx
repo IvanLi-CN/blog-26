@@ -1,7 +1,7 @@
-import { PublicMemoComposerIsland } from "@console-memo-authoring";
+import { PublicMemoComposerIsland, usePublicMemoAuth } from "@console-memo-authoring";
 import type { loadmemos } from "../../lib/page-data/memos";
 import MemoTimeline from "../MemoTimeline";
-export default function memosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
+export default function MemosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
   const {
     isConsoleWebDemo,
     isMemoListWebDemo,
@@ -21,6 +21,15 @@ export default function memosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
     renderedMemosHasMore,
     renderedMemosNextCursor,
   } = data;
+  // The page arrives with the identity the server resolved, but the Demo lets the
+  // operator change it afterwards. Follow the live session so an upgrade mounts
+  // the admin authoring surface and a downgrade falls back without a reload.
+  const { isAdmin } = usePublicMemoAuth(initialIsAdmin);
+  const memoAuthoringPage = isConsoleRuntime || isMemoListWebDemo;
+  // Keep the island mounted when the page arrived as admin: it owns the public
+  // timeline shown after a downgrade, so unmounting it would strand the page on
+  // server data that no longer applies.
+  const mountMemoAuthoring = memoAuthoringPage && (isAdmin || initialIsAdmin);
 
   return (
     <section className="nature-container memo-stream-page px-1 py-8 sm:px-6 sm:py-12 lg:py-16">
@@ -36,7 +45,7 @@ export default function memosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
         </p>
       </div>
 
-      {(isConsoleRuntime || isMemoListWebDemo) && initialIsAdmin ? (
+      {mountMemoAuthoring ? (
         <PublicMemoComposerIsland
           initialIsAdmin={initialIsAdmin}
           initialMemos={initialAuthorMemos}
@@ -51,7 +60,7 @@ export default function memosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
         />
       ) : null}
 
-      {(!isConsoleRuntime && !isMemoListWebDemo) || !initialIsAdmin ? (
+      {!mountMemoAuthoring ? (
         <MemoTimeline
           source={isMemoListWebDemo ? "demo" : isConsoleRuntime ? "database" : "snapshot"}
           initialMemos={renderedMemos}

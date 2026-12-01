@@ -37,5 +37,5 @@
 ## References
 
 - [内容库与内容仓库双向同步](../specs/content-git-sync/SPEC.md)
-- [GitHub 动态来源与数据库 Playbook 快照](./0030-github-source-and-database-playbook-snapshots.md)
+- [源库读写决策](./0047-source-library-playbook-authoring.md)
 - [术语表](../../GLOSSARY.md)

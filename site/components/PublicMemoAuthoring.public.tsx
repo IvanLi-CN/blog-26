@@ -11,3 +11,14 @@ export function PublicMemoDetailControlsIsland(_props?: {
 }) {
   return null;
 }
+
+export function usePublicMemoAuth(_initialIsAdmin = false) {
+  return {
+    user: null,
+    isAdmin: false,
+    isLoading: false,
+    isResolved: true,
+    isInitialAuthPending: false,
+    refetch: () => undefined,
+  };
+}

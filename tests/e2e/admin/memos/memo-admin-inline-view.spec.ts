@@ -89,7 +89,7 @@ test.describe("Inline memo admin view", () => {
       expect(requests).toHaveLength(0);
     }
     await expect(page.getByRole("searchbox", { name: "搜索实时 Memo" })).toHaveCount(0);
-    await expect(page.getByPlaceholder("搜索文章...")).toBeVisible();
+    await expect(page.getByTestId("command-box-trigger-header")).toBeVisible();
 
     const loadMoreRequest = page.waitForRequest(
       (request) => isMemoListRequest(request) && new URL(request.url()).searchParams.has("cursor")

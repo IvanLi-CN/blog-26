@@ -16,7 +16,7 @@
 | 页面 | 正式 `/admin/content-sync` build-time Web Demo；三个视口和明暗主题 | 桌面 4 + 移动 4 个 E2E 全部通过；四摘要、六指标、分块详情、chip 范围、上一版只读、补建/取消和未知状态；移动截图使用 393×852 移动模拟单屏 |
 | 构建 | Mock admin 与 Storybook 构建通过 | 页面不复制到 Storybook；可复用覆盖指标保留独立 Stories |
 
-Mock 重启的重现入口为 `DB_PATH`、`LOCAL_CONTENT_BASE_PATH`、`PLAYBOOK_CACHE_DIR` 指向同一个临时目录，先执行 `tests/lib/rag-index-restart-fixture.ts write`，再在独立进程执行 `read`；测试封装管理完整合成配置和清理。旧程序回读使用候选 write 生成的数据目录，解包上述 baseline 的源码/迁移，在相同隔离配置中调用旧 db、cache、semanticSearchPosts 和 vectorizeOneBySlug；请求只路由到合成 Mock。
+Mock 重启的重现入口为 `DB_PATH`、`LOCAL_CONTENT_BASE_PATH`、`SEARCH_INDEX_PATH` 指向同一个临时目录，先执行 `tests/lib/rag-index-restart-fixture.ts write`，再在独立进程执行 `read`；测试封装管理完整合成配置和清理。旧程序回读使用候选 write 生成的数据目录，解包上述 baseline 的源码/迁移，在相同隔离配置中调用旧 db、快照存储、semanticSearchPosts 和 vectorizeOneBySlug；请求只路由到合成 Mock。
 
 旧程序回读结果：
 

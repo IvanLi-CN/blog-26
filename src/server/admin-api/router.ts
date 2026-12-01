@@ -58,7 +58,7 @@ import {
   suggestTagIcon,
 } from "@/server/services/tag-icons";
 import { getTagSummaries } from "@/server/services/tag-service";
-import { handlePlaybookSupplementSyncRequest } from "./playbook-supplement";
+import { handlePlaybookAuthoringRequest } from "./playbook-authoring";
 
 function json(data: unknown, init: ResponseInit = {}, extraHeaders?: Headers) {
   const headers = new Headers(init.headers);
@@ -204,13 +204,14 @@ function withExtraHeaders(request: Request, extraHeaders: HeadersInit) {
 
 async function createAdminCallerForRequest(request: Request) {
   const state = await createCallerForRequest(request);
-  if (!state.ctx.user) {
+  const user = state.ctx.user;
+  if (!user) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: "Unauthorized" });
   }
   if (!state.ctx.isAdmin) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden" });
   }
-  return state;
+  return { ...state, ctx: { ...state.ctx, user } };
 }
 
 function buildTagIconOverview(
@@ -272,8 +273,6 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     const url = new URL(request.url);
     const pathname = subPath.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
 
-    if (pathname === "/playbook/supplement") return handlePlaybookSupplementSyncRequest(request);
-
     if (pathname === "/session") {
       if (request.method !== "GET") return methodNotAllowed(request.method);
       const { ctx, resHeaders } = await createCallerForRequest(request);
@@ -328,19 +327,19 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       return json(await caller.admin.githubBinding.unbind(), { status: 200 }, resHeaders);
     }
 
-    if (pathname === "/playbook") {
-      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
-      const kind = getString(url.searchParams.get("kind"));
-      return json(
-        await caller.admin.playbook.browse({
-          query: getString(url.searchParams.get("q")),
-          kind: kind === "project" || kind === "topic" || kind === "search" ? kind : "all",
-          slug: getString(url.searchParams.get("slug")),
-          limit: getNumber(url.searchParams.get("limit"), 50),
-        }),
-        { status: 200, headers: { "cache-control": "no-store" } },
-        resHeaders
+    if (
+      pathname === "/playbook/objects" ||
+      pathname.startsWith("/playbook/objects/") ||
+      pathname === "/playbook/publish" ||
+      pathname === "/playbook/status"
+    ) {
+      const response = await handlePlaybookAuthoringRequest(
+        request,
+        pathname,
+        { id: ctx.user.id, source: "admin" },
+        { resHeaders }
       );
+      if (response) return response;
     }
 
     if (pathname === "/search-settings") {

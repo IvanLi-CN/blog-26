@@ -16,6 +16,11 @@ import type { SearchSuggestionItem, SearchSuggestionReason } from "@/lib/ai/sear
 import { publicErrorMessage } from "@/lib/public-error-presets";
 import { type SearchMode, type SearchReason, searchModeSchema } from "@/lib/search/settings";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
+import {
+  isWebDemoBuildEnabled,
+  WEB_DEMO_STATE_EVENT,
+  type WebDemoStateChangeDetail,
+} from "@/lib/web-demo-runtime";
 import { toPublicApiUrl, toPublicSitePath } from "../lib/runtime-urls";
 
 const SEARCH_RESULTS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -363,6 +368,20 @@ export default function SearchPageIsland({
       suggestionsAbortRef.current?.abort();
       window.removeEventListener("popstate", handlePopstate);
     };
+  }, [syncFromLocation]);
+
+  useEffect(() => {
+    if (!isWebDemoBuildEnabled()) return;
+    const handleDemoState = (event: Event) => {
+      const changed = (event as CustomEvent<WebDemoStateChangeDetail>).detail?.changed ?? [];
+      // Search results are produced by the mock on each request, so the scene and
+      // data presets only reach them through a new search. Keep the URL and the
+      // visible results in step instead of relying on a route reload.
+      if (!changed.includes("scene") && !changed.includes("data")) return;
+      syncFromLocation();
+    };
+    window.addEventListener(WEB_DEMO_STATE_EVENT, handleDemoState);
+    return () => window.removeEventListener(WEB_DEMO_STATE_EVENT, handleDemoState);
   }, [syncFromLocation]);
 
   const canSearch = useMemo(() => query.trim().length > 0, [query]);

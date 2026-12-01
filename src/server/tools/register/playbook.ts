@@ -1,0 +1,253 @@
+import { z } from "zod";
+import type { PlaybookObjectKind } from "@/lib/playbook/authoring";
+import {
+  getPlaybookActionService,
+  type PlaybookActionError,
+  type PlaybookActionService,
+  toPlaybookActionError,
+} from "@/server/services/playbook-actions";
+import { getPlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
+import { defineTool } from "../registry";
+import { ok, toolError } from "../result";
+import type { AnyToolDescriptor, ToolErrorCode, ToolExecutionContext, ToolResult } from "../types";
+
+const kindSchema = z.enum(["topic", "project", "policy"]);
+const baseRefShape = {
+  baseHash: z.string().nullable().optional(),
+  baseCommit: z.string().nullable().optional(),
+};
+const objectShape = { kind: kindSchema, slug: z.string().min(1).max(200) };
+
+const listInput = z.object({ kind: kindSchema.optional() });
+const getInput = z.object(objectShape);
+const createInput = z.object({
+  ...objectShape,
+  frontmatter: z.record(z.string(), z.unknown()).optional(),
+  body: z.string().max(1_000_000).default(""),
+  record: z.record(z.string(), z.unknown()).optional(),
+  resources: z
+    .array(
+      z.object({
+        path: z.string().min(1),
+        text: z.string().optional(),
+        base64: z.string().optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+});
+const updateInput = z.object({
+  ...objectShape,
+  ...baseRefShape,
+  frontmatter: z.record(z.string(), z.unknown()).optional(),
+  body: z.string().max(1_000_000).optional(),
+  record: z.record(z.string(), z.unknown()).optional(),
+});
+const publishInput = z.object({
+  objects: z
+    .array(
+      z.object({
+        kind: kindSchema,
+        slug: z.string().min(1).max(200),
+        resolutions: z
+          .array(
+            z.object({
+              conflictId: z.string().min(1),
+              choice: z.enum(["local", "remote"]),
+            })
+          )
+          .optional(),
+      })
+    )
+    .min(1)
+    .max(50),
+});
+const withdrawInput = z.object({ ...objectShape, ...baseRefShape });
+
+const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
+  validation: "VALIDATION",
+  "not-found": "NOT_FOUND",
+  "base-conflict": "CONFLICT",
+  upstream: "UPSTREAM_FAILED",
+  unconfigured: "UPSTREAM_FAILED",
+  unavailable: "UPSTREAM_FAILED",
+};
+
+function playbookFailure<T>(error: unknown): ToolResult<T> {
+  const failure = toPlaybookActionError(error);
+  return toolError(ERROR_CODES[failure.code], failure.message, {
+    ...(failure.path ? { path: failure.path } : {}),
+    ...(failure.blockers ? { blockers: failure.blockers } : {}),
+    ...(failure.conflicts ? { conflicts: failure.conflicts } : {}),
+  });
+}
+
+function actionFailure<T>(error: PlaybookActionError): ToolResult<T> {
+  return toolError(ERROR_CODES[error.code], error.message, {
+    ...(error.path ? { path: error.path } : {}),
+    ...(error.blockers ? { blockers: error.blockers } : {}),
+    ...(error.conflicts ? { conflicts: error.conflicts } : {}),
+  });
+}
+
+function actorFor(ctx: ToolExecutionContext) {
+  return {
+    id: ctx.principal.userId ?? ctx.principal.email ?? "tool",
+    source: (ctx.surface === "mcp" ? "mcp" : "admin") as "mcp" | "admin",
+  };
+}
+
+function publicCatalog() {
+  return getPlaybookSnapshotStore().getCurrent()?.catalog ?? null;
+}
+
+function publicObjectList(kind?: PlaybookObjectKind) {
+  const catalog = publicCatalog();
+  if (!catalog) return [];
+  const objects: Array<Record<string, unknown>> = [];
+  if (!kind || kind === "project")
+    for (const item of catalog.snapshot.projects)
+      objects.push({
+        key: `project:${item.slug}`,
+        kind: "project",
+        slug: item.slug,
+        name: item.name,
+        visibility: "public",
+      });
+  if (!kind || kind === "topic")
+    for (const item of catalog.snapshot.topics)
+      objects.push({
+        key: `topic:${item.slug}`,
+        kind: "topic",
+        slug: item.slug,
+        name: item.token,
+        visibility: "public",
+      });
+  return objects;
+}
+
+function publicObjectDetail(kind: PlaybookObjectKind, slug: string) {
+  const catalog = publicCatalog();
+  if (!catalog) return null;
+  if (kind === "project")
+    return catalog.project_details.find((detail) => detail.item.slug === slug) ?? null;
+  if (kind === "topic")
+    return catalog.topic_details.find((detail) => detail.item.slug === slug) ?? null;
+  // Policies stay private in the public projection.
+  return null;
+}
+
+export function createPlaybookTools(
+  service: PlaybookActionService = getPlaybookActionService()
+): AnyToolDescriptor[] {
+  return [
+    defineTool<z.infer<typeof listInput>, { objects: unknown[] }>({
+      name: "playbook.list",
+      title: "List Playbook objects",
+      description:
+        "List Playbook topics, projects, and policies with draft state. Non-administrators only see the published public catalog.",
+      input: listInput,
+      capabilities: ["content.read"],
+      approval: "none",
+      readOnly: true,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          if (ctx.principal.kind !== "admin") return ok({ objects: publicObjectList(input.kind) });
+          return ok({ objects: await service.list(input.kind ? { kind: input.kind } : {}) });
+        } catch (error) {
+          return playbookFailure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof getInput>, unknown>({
+      name: "playbook.get",
+      title: "Get Playbook object",
+      description:
+        "Read one Playbook object, its source files, draft files, and resources. Non-administrators only receive the published public projection.",
+      input: getInput,
+      capabilities: ["content.read"],
+      approval: "none",
+      readOnly: true,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        if (ctx.principal.kind !== "admin") {
+          const detail = publicObjectDetail(input.kind, input.slug);
+          return detail ? ok(detail) : toolError("NOT_FOUND", "Playbook object not found");
+        }
+        const result = await service.get({ kind: input.kind, slug: input.slug });
+        return result.ok ? ok(result.value) : actionFailure(result.error);
+      },
+    }),
+
+    defineTool<z.infer<typeof createInput>, unknown>({
+      name: "playbook.create_draft",
+      title: "Create Playbook draft",
+      description:
+        "Create a Playbook object draft. Nothing is published until a later batch publish.",
+      input: createInput,
+      capabilities: ["content.write"],
+      approval: "none",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        const result = await service.create({ actor: actorFor(ctx), ...input });
+        return result.ok ? ok(result.value) : actionFailure(result.error);
+      },
+    }),
+
+    defineTool<z.infer<typeof updateInput>, unknown>({
+      name: "playbook.update_draft",
+      title: "Update Playbook draft",
+      description:
+        "Update a Playbook object draft, optionally asserting the base hash or commit. A stale assertion returns a recoverable conflict.",
+      input: updateInput,
+      capabilities: ["content.write"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        const result = await service.update({ actor: actorFor(ctx), ...input });
+        return result.ok ? ok(result.value) : actionFailure(result.error);
+      },
+    }),
+
+    defineTool<z.infer<typeof publishInput>, unknown>({
+      name: "playbook.publish_batch",
+      title: "Publish Playbook batch",
+      description:
+        "Publish one batch of Playbook drafts with the existing snapshot, conflict, and audit semantics.",
+      input: publishInput,
+      capabilities: ["content.publish"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          return ok(await service.publish({ actor: actorFor(ctx), objects: input.objects }));
+        } catch (error) {
+          return playbookFailure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof withdrawInput>, unknown>({
+      name: "playbook.withdraw",
+      title: "Withdraw Playbook draft",
+      description:
+        "Discard an unpublished Playbook draft while keeping the published object and audit history.",
+      input: withdrawInput,
+      capabilities: ["content.publish"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        const result = await service.withdraw({ actor: actorFor(ctx), ...input });
+        return result.ok ? ok(result.value) : actionFailure(result.error);
+      },
+    }),
+  ];
+}
+
+export const playbookTools: AnyToolDescriptor[] = createPlaybookTools();
