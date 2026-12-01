@@ -176,6 +176,27 @@ describe("CommandBox curated commands", () => {
     expect(readerLabels[0]).toContain("搜索");
   });
 
+  test("empty admin input suggests curated commands and arrow keys move the active option", async () => {
+    const view = renderBox({ initialText: "" });
+    const input = view.getByTestId("command-box-input");
+
+    expect(view.getByTestId("command-option-new-post")).toBeTruthy();
+    expect(view.getByTestId("command-option-open-admin")).toBeTruthy();
+    expect(view.queryByTestId("command-option-curated-search")).toBeNull();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(input.getAttribute("aria-activedescendant")).toContain("command-option-new-memo")
+    );
+  });
+
+  test("empty reader input keeps the exploration empty state", () => {
+    const view = renderBox({ principal: "reader", initialText: "" });
+
+    expect(view.queryAllByRole("option")).toHaveLength(0);
+    expect(view.getByTestId("command-box-empty")).toBeTruthy();
+  });
+
   test("curated admin console command opens the dashboard", () => {
     const navigated: string[] = [];
     const view = renderBox({

@@ -1001,7 +1001,9 @@ export default function CommandBox({
                             ? "? 把当前文字交给知识助手"
                             : composeMode
                               ? "回车创建，Esc 返回"
-                              : "回车 AI 搜索；> 命令；? 助手"}
+                              : !text.trim() && optionCount > 0
+                                ? "选择指令，或输入关键词搜索"
+                                : "回车 AI 搜索；> 命令；? 助手"}
                       </div>
                       {optionCount > 0 ? (
                         <div
