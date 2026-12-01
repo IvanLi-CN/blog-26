@@ -13,7 +13,7 @@ describe("console response cache policy", () => {
   test("keeps admin preview assets private", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
-      "https://console.ivanli.cc/api/admin/preview/assets/post/draft/abc123/cover.webp",
+      "https://console.example.test/api/admin/preview/assets/post/draft/abc123/cover.webp",
       async () => new Response("private asset")
     );
 
@@ -24,7 +24,7 @@ describe("console response cache policy", () => {
   test("keeps public media assets cacheable", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
-      "https://console.ivanli.cc/api/public/assets/post/public/abc123/cover.webp",
+      "https://console.example.test/api/public/assets/post/public/abc123/cover.webp",
       async () => new Response("public asset")
     );
 
@@ -34,7 +34,7 @@ describe("console response cache policy", () => {
   test("keeps file API assets private", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
-      "https://console.ivanli.cc/api/files/local/drafts/private.webp",
+      "https://console.example.test/api/files/local/drafts/private.webp",
       async () => new Response("private file")
     );
 
@@ -44,7 +44,7 @@ describe("console response cache policy", () => {
   test("does not make dynamic feeds immutable", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
-      "https://console.ivanli.cc/feed.xml",
+      "https://console.example.test/feed.xml",
       async () => new Response("<rss />", { headers: { "cache-control": "public, max-age=3600" } })
     );
 
@@ -55,7 +55,7 @@ describe("console response cache policy", () => {
   test("preserves no-transform from streamed API responses", async () => {
     process.env.BLOG_BUILD_TARGET = "console";
     const response = await applyMiddleware(
-      "https://console.ivanli.cc/api/admin/playbook/objects",
+      "https://console.example.test/api/admin/playbook/objects",
       async () =>
         new Response("event: progress\n\n", {
           headers: {
