@@ -2246,46 +2246,48 @@ export function EditorFileBrowser({
                     {selectionMode ? "复选框已开" : "批量选择"}
                   </span>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="@max-[19rem]:px-2"
-                  onClick={() => onCreateFile(normalizeTreePath(browserPath))}
-                  disabled={!canCreateInBrowserPath || hasTreePendingState}
-                  title="新建文件"
-                  aria-label="新建文件"
-                >
-                  <FilePlus2 className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="@max-[19rem]:px-2"
-                  onClick={() => onCreateDirectory(normalizeTreePath(browserPath))}
-                  disabled={!canCreateInBrowserPath || hasTreePendingState}
-                  title="新建目录"
-                  aria-label="新建目录"
-                >
-                  <FolderPlus className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="@max-[19rem]:px-2"
-                  onClick={onNavigateUp}
-                  disabled={!browserPath || hasTreePendingState}
-                >
-                  <FolderUp className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="@max-[19rem]:px-2"
-                  onClick={onRefresh}
-                  disabled={hasTreePendingState}
-                >
-                  <RefreshCcw className="size-4" />
-                </Button>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={() => onCreateFile(normalizeTreePath(browserPath))}
+                    disabled={!canCreateInBrowserPath || hasTreePendingState}
+                    title="新建文件"
+                    aria-label="新建文件"
+                  >
+                    <FilePlus2 className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={() => onCreateDirectory(normalizeTreePath(browserPath))}
+                    disabled={!canCreateInBrowserPath || hasTreePendingState}
+                    title="新建目录"
+                    aria-label="新建目录"
+                  >
+                    <FolderPlus className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={onNavigateUp}
+                    disabled={!browserPath || hasTreePendingState}
+                  >
+                    <FolderUp className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={onRefresh}
+                    disabled={hasTreePendingState}
+                  >
+                    <RefreshCcw className="size-4" />
+                  </Button>
+                </div>
               </div>
 
               <div
