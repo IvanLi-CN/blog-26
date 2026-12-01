@@ -48,8 +48,8 @@ await mkdir(resolve(inputs, "media"), { recursive: true });
 await writeFile(resolve(inputs, "media/snapshot.json"), snapshot);
 await packagePublicMedia({
   siteDistDir: resolve(inputs, "media"),
-  mediaOrigin: "https://console.ivanli.cc",
-  siteUrl: "https://ivanli.cc",
+  mediaOrigin: "https://console.example.test",
+  siteUrl: "https://site.example.test",
   fetchImpl: async () =>
     new Response(Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAA==", "base64")),
 });
@@ -93,8 +93,8 @@ const config = frozenConfigSchema.parse({
     rustVersion: "1.91.0",
   },
   env: {
-    PUBLIC_API_BASE_URL: "https://console.ivanli.cc",
-    PUBLIC_SITE_URL: "https://ivanli.cc",
+    PUBLIC_API_BASE_URL: "https://console.example.test",
+    PUBLIC_SITE_URL: "https://site.example.test",
     PUBLIC_SITE_BASE_PATH: "/",
     PUBLIC_ASSISTANT_LAUNCHER_DEFAULT: "true",
   },
