@@ -318,7 +318,9 @@ export async function aiAsk(
 
   let citations = uniqueCitations(siteCitations(envelope));
   let webSearchUsed = false;
-  if (citations.length === 0) {
+  // On the assistant surface the private conversation context has already replaced
+  // the raw question; sending that question to a public web search would bypass it.
+  if (citations.length === 0 && ctx.surface !== "assistant") {
     const webConfig = (dependencies.webConfig ?? getWebSearchConfig)();
     if (webConfig.token) {
       try {
@@ -488,11 +490,12 @@ export async function aiTagSuggest(
   dependencies: AiToolDependencies = {}
 ): Promise<AiTagSuggestionResult> {
   const metering = await buildAiUsageContext(ctx, "ai-tag-suggest");
+  const isAdmin = ctx.principal.kind === "admin";
   let known: string[] = [];
   try {
     const summaries = await (dependencies.knownTags ?? getTagSummaries)({
-      includeDrafts: true,
-      includeUnpublished: true,
+      includeDrafts: isAdmin,
+      includeUnpublished: isAdmin,
     });
     known = summaries.slice(0, 200).map((item) => item.name);
   } catch {

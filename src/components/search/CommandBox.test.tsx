@@ -321,6 +321,112 @@ describe("CommandBox curated commands", () => {
       ])
     );
   });
+
+  test("shows a generic approval challenge and an approval error instead of the composer", async () => {
+    const calls: Array<{ name: string; approvalId?: string }> = [];
+    const descriptor: CommandToolDescriptor = {
+      ...catalogTool("memo.publish", "Publish memo", {
+        type: "object",
+        properties: { slug: { type: "string" } },
+        required: ["slug"],
+      }),
+      approval: "required",
+    };
+    const view = renderBox(
+      {
+        initialText: ">",
+        list: async () => [descriptor],
+      },
+      async (name, _input, options) => {
+        calls.push({ name, approvalId: options?.approvalId });
+        if (!options?.approvalId) {
+          return {
+            status: "approval_required",
+            approval: {
+              id: "approval-generic",
+              expiresAt: Date.now() + 300_000,
+              summary: "发布闪念 arch",
+              preview: { slug: "arch", before: "draft", after: "public" },
+            },
+          };
+        }
+        return {
+          status: "error",
+          error: { code: "APPROVAL_EXPIRED", message: "审批已过期" },
+        };
+      }
+    );
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.publish")).toBeTruthy());
+    fireEvent.click(view.getByTestId("command-option-tool-memo.publish"));
+    const toolInput = view.getByTestId("command-box-tool-input");
+    fireEvent.change(toolInput, { target: { value: '{"slug":"arch"}' } });
+    fireEvent.click(view.getByTestId("command-box-tool-execute"));
+
+    await waitFor(() => expect(view.getByTestId("command-box-approval")).toBeTruthy());
+    expect(view.queryByTestId("command-box-tool")).toBeNull();
+    fireEvent.click(view.getByTestId("command-box-confirm"));
+    await waitFor(() =>
+      expect(view.getByTestId("command-box-approval-error").textContent).toContain("审批已过期")
+    );
+    expect(calls).toEqual([
+      { name: "memo.publish", approvalId: undefined },
+      { name: "memo.publish", approvalId: "approval-generic" },
+    ]);
+  });
+
+  test("does not seed optional JSON fields into the tool composer", async () => {
+    const descriptor = catalogTool("memo.list", "List memos", {
+      type: "object",
+      properties: {
+        page: { type: "integer" },
+        search: { type: "string" },
+        scope: { type: "string", enum: ["public", "private"] },
+      },
+      required: ["page"],
+    });
+    const view = renderBox({
+      initialText: ">",
+      list: async () => [descriptor],
+    });
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.list")).toBeTruthy());
+    fireEvent.click(view.getByTestId("command-option-tool-memo.list"));
+    const input = view.getByTestId("command-box-tool-input") as HTMLTextAreaElement;
+    const skeleton = JSON.parse(input.value) as Record<string, unknown>;
+    expect(skeleton).toEqual({ page: 0 });
+    expect(skeleton).not.toHaveProperty("search");
+    expect(skeleton).not.toHaveProperty("scope");
+  });
+
+  test("reuses the generic tool request id when retrying a failed call", async () => {
+    const requestIds: Array<string | undefined> = [];
+    const descriptor = catalogTool("memo.list", "List memos", {
+      type: "object",
+      properties: {},
+    });
+    const view = renderBox(
+      {
+        initialText: ">",
+        list: async () => [descriptor],
+      },
+      async (_name, _input, options) => {
+        requestIds.push(options?.clientRequestId);
+        return {
+          status: "error",
+          error: { code: "UPSTREAM_FAILED", message: "暂时不可用" },
+        };
+      }
+    );
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.list")).toBeTruthy());
+    fireEvent.click(view.getByTestId("command-option-tool-memo.list"));
+    await waitFor(() => expect(view.getByTestId("command-box-retry")).toBeTruthy());
+    fireEvent.click(view.getByTestId("command-box-retry"));
+    await waitFor(() => expect(requestIds).toHaveLength(2));
+    expect(requestIds[0]).toBeTruthy();
+    expect(requestIds[1]).toBe(requestIds[0]);
+  });
 });
 
 describe("CommandBox keyboard and focus", () => {

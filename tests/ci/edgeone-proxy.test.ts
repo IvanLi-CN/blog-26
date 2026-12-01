@@ -9,7 +9,7 @@ afterEach(() => {
 
 function context(
   request: Request,
-  backendOrigin = "https://console.ivanli.cc",
+  backendOrigin = "https://backend.example.test",
   extraEnv: Record<string, string> = {}
 ) {
   return {
@@ -50,7 +50,9 @@ describe("EdgeOne Makers API proxy", () => {
 
     expect(response.status).toBe(201);
     expect(response.headers.get("set-cookie")).toBeNull();
-    expect(upstreamRequest?.url).toBe("https://console.ivanli.cc/api/public/comments?slug=hello");
+    expect(upstreamRequest?.url).toBe(
+      "https://backend.example.test/api/public/comments?slug=hello"
+    );
     expect(upstreamRequest?.method).toBe("POST");
     expect(upstreamRequest?.headers.get("cookie")).toBeNull();
     expect(upstreamRequest?.headers.get("authorization")).toBeNull();
@@ -59,6 +61,21 @@ describe("EdgeOne Makers API proxy", () => {
     expect(upstreamRequest?.headers.get("x-forwarded-host")).toBe("ivanli.cc");
     expect(upstreamRequest?.headers.get("x-forwarded-proto")).toBe("https");
     expect(await upstreamRequest?.text()).toBe('{"body":"hello"}');
+  });
+
+  test("forwards client cancellation to the backend", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    globalThis.fetch = (async (input) => {
+      upstreamSignal = input instanceof Request ? input.signal : undefined;
+      return new Response("ok");
+    }) as typeof fetch;
+    const controller = new AbortController();
+    const request = new Request("https://ivanli.cc/api/health", { signal: controller.signal });
+    controller.abort();
+
+    await createProxyHandler()(context(request));
+
+    expect(upstreamSignal?.aborted).toBe(true);
   });
 
   test("strips a configured SSO identity header on public fallback requests", async () => {
@@ -73,7 +90,7 @@ describe("EdgeOne Makers API proxy", () => {
         new Request("https://ivanli.cc/api/health", {
           headers: { "x-sso-email": "admin@example.com" },
         }),
-        "https://console.ivanli.cc",
+        "https://backend.example.test",
         { SSO_EMAIL_HEADER_NAME: "X-SSO-Email" }
       )
     );
@@ -90,7 +107,7 @@ describe("EdgeOne Makers API proxy", () => {
 
     await createProxyHandler()(
       context(
-        new Request("https://console.ivanli.cc/api/health", {
+        new Request("https://backend.example.test/api/health", {
           headers: {
             authorization: "Bearer token",
             cookie: "session=existing",

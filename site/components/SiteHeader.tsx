@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import ThemeToggle from "@/components/common/ThemeToggle";
 import { CommandBoxTrigger } from "@/components/search/CommandBox";
 import Icon from "@/components/ui/Icon";
@@ -26,6 +26,10 @@ export default function SiteHeader(props: Props) {
     testId,
   } = props;
   const isSearchPage = pathname === "/search";
+  const [isMounted, setIsMounted] = useState(false);
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
   useLayoutEffect(() => {
     void import("@/lib/public-header-scroll").then(() => {
       window.dispatchEvent(new Event("resize"));
@@ -119,8 +123,12 @@ export default function SiteHeader(props: Props) {
                     <Icon name="tabler:search" className="nature-header-tool-icon h-5 w-5" />
                   </a>
                 </noscript>
-                <CommandBoxTrigger variant="header" className="hidden xl:flex" />
-                <CommandBoxTrigger variant="icon" className="xl:hidden" />
+                {isMounted ? (
+                  <>
+                    <CommandBoxTrigger variant="header" className="hidden xl:flex" />
+                    <CommandBoxTrigger variant="icon" className="xl:hidden" />
+                  </>
+                ) : null}
               </>
             )}
             <ThemeToggle compactOnMobile iconClass="h-4 w-4" />

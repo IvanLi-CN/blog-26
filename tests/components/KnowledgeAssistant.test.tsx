@@ -1267,8 +1267,154 @@ describe.serial("KnowledgeAssistant interaction boundaries", () => {
     await waitFor(() => expect(view.getByTestId("assistant-approval-status")).toBeTruthy());
     expect(view.getByTestId("assistant-approval-status").textContent).toContain("已执行完成");
     expect(confirmCalls).toHaveLength(1);
-    expect(confirmCalls[0].pathname).toContain("/approval-1/confirm");
+    expect(confirmCalls[0].pathname).toBe(
+      "/api/public/chat/conversations/approval-conversation/approvals/approval-1/confirm"
+    );
     expect(confirmCalls[0].body).toEqual({ decision: "confirm" });
+  });
+
+  test("cancels through the conversation-scoped approval endpoint and shows the expired state", async () => {
+    const selected = conversation("approval-cancel", "general", null);
+    const approval = {
+      id: "approval-cancel-1",
+      tool: "post.publish",
+      title: "Publish post",
+      summary: "Publish post requires confirmation",
+      preview: { slug: "release-notes", action: "publish" },
+      status: "pending" as const,
+      expiresAt: Date.now() + 300_000,
+    };
+    const cancelCalls: Array<{ pathname: string; body: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/frontend-auth/me") return json(auth);
+      if (url.pathname === "/api/public/chat/quota") return json(quota);
+      if (url.pathname.includes("/approvals/")) {
+        cancelCalls.push({
+          pathname: url.pathname,
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+        });
+        return json({
+          messageId: "approval-cancel-message",
+          approval: {
+            ...approval,
+            status: "expired",
+            result: {
+              status: "error",
+              error: { code: "APPROVAL_EXPIRED", message: "Approval cancelled" },
+            },
+          },
+          result: {
+            status: "error",
+            error: { code: "APPROVAL_EXPIRED", message: "Approval cancelled" },
+          },
+        });
+      }
+      if (url.pathname === "/api/public/chat" && url.searchParams.has("conversation")) {
+        return json({
+          conversation: selected,
+          messages: [
+            {
+              id: "approval-cancel-message",
+              conversationId: selected.id,
+              sequence: 1,
+              role: "assistant",
+              content: "准备发布。",
+              status: "completed",
+              clientRequestId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              completedAt: 1,
+              citations: [],
+              approvals: [approval],
+            },
+          ],
+          generationJobs: [],
+          activeGenerationJob: null,
+        });
+      }
+      if (url.pathname === "/api/public/chat") return json({ conversations: [selected], quota });
+      throw new Error(`Unexpected request: ${url.pathname} ${init?.method ?? "GET"}`);
+    }) as typeof fetch;
+
+    window.history.replaceState({}, "", "/chat?conversation=approval-cancel");
+    const view = render(<KnowledgeAssistant fullPage />);
+    const card = await waitFor(() => view.getByTestId("assistant-approval-card"));
+    fireEvent.click(within(card).getByTestId("assistant-approval-cancel"));
+    await waitFor(() => expect(card.getAttribute("data-status")).toBe("expired"));
+    expect(within(card).queryByTestId("assistant-approval-confirm")).toBeNull();
+    expect(within(card).queryByTestId("assistant-approval-cancel")).toBeNull();
+    expect(view.getByTestId("assistant-approval-status").textContent).toContain(
+      "审批已失效或已取消，未执行。"
+    );
+    expect(cancelCalls).toHaveLength(1);
+    expect(cancelCalls[0].pathname).toBe(
+      "/api/public/chat/conversations/approval-cancel/approvals/approval-cancel-1/confirm"
+    );
+    expect(cancelCalls[0].body).toEqual({ decision: "cancel" });
+  });
+
+  test("renders an already-expired approval without offering actions", async () => {
+    const selected = conversation("approval-expired", "general", null);
+    const approval = {
+      id: "approval-expired-1",
+      tool: "post.publish",
+      title: "Publish post",
+      summary: "Publish post requires confirmation",
+      preview: { slug: "release-notes" },
+      status: "expired" as const,
+      expiresAt: Date.now() - 1000,
+      result: {
+        status: "error" as const,
+        error: { code: "APPROVAL_EXPIRED", message: "This approval has expired" },
+      },
+    };
+    const approvalCalls: string[] = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/frontend-auth/me") return json(auth);
+      if (url.pathname === "/api/public/chat/quota") return json(quota);
+      if (url.pathname.includes("/approvals/")) {
+        approvalCalls.push(url.pathname);
+        return json({ error: "unexpected" }, 500);
+      }
+      if (url.pathname === "/api/public/chat" && url.searchParams.has("conversation")) {
+        return json({
+          conversation: selected,
+          messages: [
+            {
+              id: "approval-expired-message",
+              conversationId: selected.id,
+              sequence: 1,
+              role: "assistant",
+              content: "准备发布。",
+              status: "completed",
+              clientRequestId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              completedAt: 1,
+              citations: [],
+              approvals: [approval],
+            },
+          ],
+          generationJobs: [],
+          activeGenerationJob: null,
+        });
+      }
+      if (url.pathname === "/api/public/chat") return json({ conversations: [selected], quota });
+      throw new Error(`Unexpected request: ${url.pathname} ${init?.method ?? "GET"}`);
+    }) as typeof fetch;
+
+    window.history.replaceState({}, "", "/chat?conversation=approval-expired");
+    const view = render(<KnowledgeAssistant fullPage />);
+    const card = await waitFor(() => view.getByTestId("assistant-approval-card"));
+    expect(card.getAttribute("data-status")).toBe("expired");
+    expect(within(card).queryByTestId("assistant-approval-confirm")).toBeNull();
+    expect(within(card).queryByTestId("assistant-approval-cancel")).toBeNull();
+    expect(within(card).getByTestId("assistant-approval-status").textContent).toContain(
+      "审批已失效或已取消，未执行。"
+    );
+    expect(approvalCalls).toHaveLength(0);
   });
 
   test("renders an execution failure on the approval card", async () => {

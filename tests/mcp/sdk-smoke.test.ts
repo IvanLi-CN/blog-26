@@ -333,16 +333,27 @@ if (!ENABLE) {
         expect(toolNames).not.toContain("post.update");
         expect(toolNames.some((name) => name.includes("_"))).toBe(false);
 
-        const denied = await client
-          .callTool({
-            name: "memo.create",
-            arguments: { body: "deny-without-write-scope" },
-          })
-          .catch((error) => error);
-        // The SDK may throw for an unknown tool or resolve with an error result;
-        // both mean the read-only token could not execute the write.
-        if (denied instanceof Error) return;
+        // A successful read through the same session proves the denial below is a
+        // protocol decision, not a broken transport.
+        const allowed = await client.callTool({
+          name: "memo.list",
+          arguments: { page: 1, limit: 1 },
+        });
+        expect(allowed.isError).toBeFalsy();
+
+        const denied = await client.callTool({
+          name: "memo.create",
+          arguments: { body: "deny-without-write-scope" },
+        });
+        // memo.create is never registered for a read-only PAT; SDK 1.30 returns
+        // the server's unknown-tool rejection as a resolved error result.
         expect(denied.isError).toBe(true);
+        const deniedText = (denied.content ?? [])
+          .filter((item) => item.type === "text")
+          .map((item) => ("text" in item && typeof item.text === "string" ? item.text : ""))
+          .join("\n");
+        expect(deniedText).toContain("memo.create");
+        expect(deniedText).toContain("not found");
       } finally {
         await closeOfficialMcpClient(client, transport);
       }

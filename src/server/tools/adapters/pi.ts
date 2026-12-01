@@ -15,7 +15,6 @@ export interface PiToolOptions {
   metering?: AiUsageContext;
   /** Called once for every approval challenge the catalog creates for this turn. */
   onApprovalRequired?: (challenge: ToolApprovalChallenge, toolName: string) => void | Promise<void>;
-  /** Receives the exact catalog envelope before it is shown to the model. */
   /** Receives the catalog envelope and may return the model-facing replacement. */
   onToolResult?: (toolName: string, result: ToolResult<unknown>) => ToolResult<unknown> | undefined;
   registry?: Pick<ToolRegistry, "listTools" | "executeTool">;
@@ -71,7 +70,6 @@ export function createPiTools(principal: ToolPrincipal, options: PiToolOptions =
           },
           approvalId: options.approvalId,
         });
-        options.onToolResult?.(tool.name, result);
         const presented = options.onToolResult?.(tool.name, result) ?? result;
         if (result.status === "approval_required") {
           await options.onApprovalRequired?.(result.approval, tool.name);

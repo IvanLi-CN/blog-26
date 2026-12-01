@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AssistantToolApproval } from "@/lib/assistant-contracts";
 import { publicErrorMessage } from "@/lib/public-error-presets";
 import { AssistantClientError, confirmAssistantApproval } from "../lib/assistant-client";
@@ -49,17 +49,34 @@ function statusNote(approval: AssistantToolApproval) {
   return null;
 }
 
+function kickerLabel(status: AssistantToolApproval["status"]) {
+  if (status === "confirmed") return "已执行";
+  if (status === "failed") return "执行失败";
+  if (status === "expired") return "已失效";
+  return "需要确认";
+}
+
 export function AssistantApprovalCard({ conversationId, approval, onResolved }: Props) {
   const headingId = useId();
   const [busy, setBusy] = useState<"confirm" | "cancel" | null>(null);
   const [local, setLocal] = useState<AssistantToolApproval | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const statusRef = useRef<HTMLParagraphElement | null>(null);
+  const focusStatus = useRef(false);
   const current = approval.status === "pending" && local ? local : approval;
   const rows = previewRows(current.preview);
   const note = statusNote(current);
 
+  // After a decision settles, the buttons disappear; move focus to the outcome.
+  useEffect(() => {
+    if (!focusStatus.current || current.status === "pending") return;
+    focusStatus.current = false;
+    statusRef.current?.focus();
+  }, [current.status]);
+
   const decide = async (decision: "confirm" | "cancel") => {
     if (busy) return;
+    focusStatus.current = true;
     setBusy(decision);
     setError(null);
     try {
@@ -101,7 +118,7 @@ export function AssistantApprovalCard({ conversationId, approval, onResolved }: 
         </span>
         <div className="knowledge-assistant-approval-title">
           <p id={headingId} className="knowledge-assistant-approval-kicker">
-            需要确认 · {current.title}
+            {kickerLabel(current.status)} · {current.title}
           </p>
           <p className="knowledge-assistant-approval-summary">{current.summary}</p>
         </div>
@@ -140,8 +157,10 @@ export function AssistantApprovalCard({ conversationId, approval, onResolved }: 
       ) : null}
       {note ? (
         <p
+          ref={statusRef}
           className="knowledge-assistant-approval-status"
           role={current.status === "failed" ? "alert" : "status"}
+          tabIndex={-1}
           data-testid="assistant-approval-status"
         >
           {note}

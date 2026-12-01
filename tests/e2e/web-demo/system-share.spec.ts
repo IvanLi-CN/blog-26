@@ -746,6 +746,8 @@ test.describe("Console system share Web Demo", () => {
     // Fixed top that centres the notice on the first row at this width.
     expect(box.y).toBeGreaterThanOrEqual(20);
     expect(box.y).toBeLessThanOrEqual(24);
+    // Linux font metrics measure ~3.53px here; keep the original 4px visual
+    // tolerance rather than tightening it without a layout change.
     expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2))).toBeLessThanOrEqual(4);
   });
 
