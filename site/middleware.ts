@@ -36,7 +36,16 @@ export const onRequest: MiddlewareHandler = async ({ request, url }, next) => {
     });
   }
 
-  headers.set("cache-control", "private, no-store");
+  // Keep the middleware's private-by-default rule while preserving a handler's explicit
+  // no-transform: SSE streams rely on it reaching the edge, and private/no-store do not
+  // forbid proxy transformations on their own.
+  const preservesNoTransform = (response.headers.get("cache-control") ?? "")
+    .split(",")
+    .some((directive) => directive.trim().toLowerCase() === "no-transform");
+  headers.set(
+    "cache-control",
+    preservesNoTransform ? "private, no-store, no-transform" : "private, no-store"
+  );
   headers.set("x-robots-tag", "noindex, nofollow");
   return new Response(response.body, {
     status: response.status,

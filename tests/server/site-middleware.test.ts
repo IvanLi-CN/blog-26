@@ -51,4 +51,24 @@ describe("console response cache policy", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
+
+  test("preserves no-transform from streamed API responses", async () => {
+    process.env.BLOG_BUILD_TARGET = "console";
+    const response = await applyMiddleware(
+      "https://console.ivanli.cc/api/admin/playbook/objects",
+      async () =>
+        new Response("event: progress\n\n", {
+          headers: {
+            "cache-control": "no-store, no-transform",
+            "content-type": "text/event-stream; charset=utf-8",
+            "x-accel-buffering": "no",
+          },
+        })
+    );
+
+    expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  });
 });
