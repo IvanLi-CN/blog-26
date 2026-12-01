@@ -315,6 +315,7 @@ describe("PlaybookTree", () => {
           checkedKeys={["topic:delivery"]}
           onSelect={() => undefined}
           onToggleCheck={() => undefined}
+          onCreate={() => undefined}
         />
       </QueryClientProvider>
     );

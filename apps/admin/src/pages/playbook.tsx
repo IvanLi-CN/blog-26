@@ -376,7 +376,7 @@ function ResourceFolderRows({
         <div key={child.path} className="space-y-0.5">
           <div
             className="flex min-w-0 items-center gap-1 rounded-xl px-1 py-0.5 text-xs text-muted-foreground"
-            style={{ paddingLeft: depth * 12 }}
+            style={{ paddingLeft: depth * 14 + 6 }}
           >
             <Folder className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{child.name}</span>
@@ -397,8 +397,8 @@ function ResourceFolderRows({
           type="button"
           variant="bare"
           size="sm"
-          className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-xs"
-          style={{ paddingLeft: depth * 12 }}
+          className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-left text-xs"
+          style={{ paddingLeft: depth * 14 + 6 }}
           title={file.relativePath}
           onClick={() => onEdit(file)}
         >
@@ -481,7 +481,8 @@ function PlaybookTreeObject({
             type="button"
             variant="bare"
             size="sm"
-            className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-xs font-medium text-foreground"
+            className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-left text-xs font-medium text-foreground"
+            style={{ paddingLeft: 6 }}
             title={object.path}
             onClick={onSelect}
           >
@@ -690,12 +691,14 @@ export function PlaybookTree({
   checkedKeys,
   onSelect,
   onToggleCheck,
+  onCreate,
 }: {
   objects: PlaybookObjectSummary[];
   selectedKey: string | null;
   checkedKeys: string[];
   onSelect: (key: string) => void;
   onToggleCheck: (key: string) => void;
+  onCreate: (kind: PlaybookObjectKind) => void;
 }) {
   const [editor, setEditor] = useState<ResourceEditorTarget | null>(null);
   const grouped = KIND_ORDER.map((kind) => ({
@@ -734,7 +737,20 @@ export function PlaybookTree({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {PLAYBOOK_KIND_LABELS[group.kind]}
             </h3>
-            <span className="text-xs text-muted-foreground">{group.entries.length}</span>
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-muted-foreground">{group.entries.length}</span>
+              <Button
+                type="button"
+                variant="bare"
+                size="sm"
+                className="size-6 p-0"
+                aria-label={`新建${PLAYBOOK_KIND_LABELS[group.kind]}`}
+                title={`新建${PLAYBOOK_KIND_LABELS[group.kind]}`}
+                onClick={() => onCreate(group.kind)}
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            </div>
           </div>
           {group.entries.map((object) => (
             <PlaybookTreeObject
@@ -763,15 +779,20 @@ export function PlaybookTree({
 export function PlaybookCreateDialog({
   open,
   pending,
+  initialKind = "topic",
   onOpenChange,
   onCreate,
 }: {
   open: boolean;
   pending: boolean;
+  initialKind?: PlaybookObjectKind;
   onOpenChange: (open: boolean) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
 }) {
-  const [kind, setKind] = useState<PlaybookObjectKind>("topic");
+  const [kind, setKind] = useState<PlaybookObjectKind>(initialKind);
+  useEffect(() => {
+    if (open) setKind(initialKind);
+  }, [initialKind, open]);
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
@@ -1571,6 +1592,12 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [objectInfoOpen, setObjectInfoOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [publishPanelOpen, setPublishPanelOpen] = useState(false);
+  const [createKind, setCreateKind] = useState<PlaybookObjectKind>("topic");
+
+  const openCreate = useCallback((kind: PlaybookObjectKind) => {
+    setCreateKind(kind);
+    setCreateOpen(true);
+  }, []);
 
   const sidebarPanel = useMemo(
     () => ({
@@ -1584,10 +1611,11 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           checkedKeys={props.checkedKeys}
           onSelect={props.onOpen}
           onToggleCheck={props.onToggleCheck}
+          onCreate={openCreate}
         />
       ),
     }),
-    [active?.key, props.checkedKeys, props.objects, props.onOpen, props.onToggleCheck]
+    [active?.key, openCreate, props.checkedKeys, props.objects, props.onOpen, props.onToggleCheck]
   );
   useAppShellSidebar(sidebarPanel);
 
@@ -1597,7 +1625,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         title="还没有可用的 Playbook 对象"
         description="对象树只读取已采用的 Playbook 版本；具体原因与同步状态见「历史」。"
         action={
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button onClick={() => openCreate("topic")}>
             <Plus className="size-4" />
             新建对象
           </Button>
@@ -1617,7 +1645,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         description="对象树、源文件草稿、公共/私有预览边界，以及批次发布身份。跨来源同步仍由内容同步页负责。"
         actions={
           <>
-            <Button variant="outline" onClick={() => setCreateOpen(true)}>
+            <Button variant="outline" onClick={() => openCreate("topic")}>
               <Plus className="size-4" />
               新建对象
             </Button>
@@ -1746,6 +1774,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       <PlaybookCreateDialog
         open={createOpen}
         pending={props.pending}
+        initialKind={createKind}
         onOpenChange={setCreateOpen}
         onCreate={props.onCreate}
       />
