@@ -13,6 +13,7 @@ import {
   type PlaybookPreviewView,
   type PlaybookPublishResult,
   type PlaybookResourceView,
+  type PlaybookSourceProgress,
   type PlaybookStatusResult,
 } from "@/lib/admin-api-client";
 import { ContentTextDiff } from "~/components/content-text-diff";
@@ -1035,6 +1036,7 @@ export interface PlaybookWorkspaceProps {
   pending: boolean;
   error: string | null;
   publishResult: PlaybookPublishResult | null;
+  sourceProgress?: PlaybookSourceProgress | null;
   resolutions: Record<string, PlaybookMergeChoice>;
   onSelect: (key: string) => void;
   onToggleCheck: (key: string) => void;
@@ -1059,6 +1061,12 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         description="对象树、源文件草稿、公共/私有预览边界，以及批次发布身份。跨来源同步仍由内容同步页负责。"
         actions={<Badge tone="outline">仅管理员</Badge>}
       />
+      <p
+        className={props.sourceProgress ? "text-xs text-muted-foreground" : "sr-only"}
+        aria-live="polite"
+      >
+        {props.sourceProgress ? describeSourceProgress(props.sourceProgress) : ""}
+      </p>
       {props.error ? <Alert tone="danger">{props.error}</Alert> : null}
       {props.loading && props.objects.length === 0 ? (
         <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -1128,6 +1136,47 @@ function parseSelectedKey(key: string | null): { kind: PlaybookObjectKind; slug:
   return { kind: kind as PlaybookObjectKind, slug: key.slice(index + 1) };
 }
 
+function describeSourceProgress(progress: PlaybookSourceProgress): string {
+  switch (progress.phase) {
+    case "revision":
+      return "正在解析源库修订…";
+    case "tree":
+      return "正在读取源库目录…";
+    case "files":
+      return `正在读取源库文件 ${progress.done}/${progress.total}…`;
+    case "parse":
+      return `正在解析对象 ${progress.done}/${progress.total}…`;
+  }
+}
+
+const SOURCE_PHASE_ORDER = ["revision", "tree", "files", "parse"] as const;
+
+/** Keep the visible stage monotonic and avoid per-file announcement churn. */
+function isNoteworthyProgress(
+  previous: PlaybookSourceProgress,
+  next: PlaybookSourceProgress
+): boolean {
+  if (previous.phase !== next.phase) return true;
+  if (!("done" in previous) || !("done" in next)) return false;
+  return next.done === next.total || next.done <= 1 || next.done - previous.done >= 5;
+}
+
+function mergeSourceProgress(entries: PlaybookSourceProgress[]): PlaybookSourceProgress | null {
+  let best: PlaybookSourceProgress | null = null;
+  for (const entry of entries) {
+    if (!best) {
+      best = entry;
+      continue;
+    }
+    const rank = SOURCE_PHASE_ORDER.indexOf(entry.phase);
+    const bestRank = SOURCE_PHASE_ORDER.indexOf(best.phase);
+    if (rank > bestRank) best = entry;
+    else if (rank === bestRank && "done" in entry && "done" in best && entry.done > best.done)
+      best = entry;
+  }
+  return best;
+}
+
 export function PlaybookPage() {
   const queryClient = useQueryClient();
   const [selectedKey, setSelectedKey] = useState<string | null>(() =>
@@ -1140,10 +1189,19 @@ export function PlaybookPage() {
   const [resolutions, setResolutions] = useState<Record<string, PlaybookMergeChoice>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
+  const [progressByQuery, setProgressByQuery] = useState<Record<string, PlaybookSourceProgress>>(
+    {}
+  );
+  const trackProgress = (query: string) => (progress: PlaybookSourceProgress) =>
+    setProgressByQuery((current) => {
+      const previous = current[query];
+      if (previous && !isNoteworthyProgress(previous, progress)) return current;
+      return { ...current, [query]: progress };
+    });
 
   const objectsQuery = useQuery({
     queryKey: ["playbook-authoring", "objects"],
-    queryFn: () => adminApi.listPlaybookObjects(),
+    queryFn: () => adminApi.listPlaybookObjects({}, trackProgress("objects")),
   });
   const objects = objectsQuery.data?.objects ?? [];
   const selected = objects.find((object) => object.key === selectedKey) ?? null;
@@ -1161,7 +1219,12 @@ export function PlaybookPage() {
 
   const detailQuery = useQuery({
     queryKey: ["playbook-authoring", "object", selection?.kind, selection?.slug],
-    queryFn: () => adminApi.getPlaybookObject(selection?.kind ?? "topic", selection?.slug ?? ""),
+    queryFn: () =>
+      adminApi.getPlaybookObject(
+        selection?.kind ?? "topic",
+        selection?.slug ?? "",
+        trackProgress("detail")
+      ),
     enabled: Boolean(selection),
   });
   const detail = selection ? (detailQuery.data ?? null) : null;
@@ -1177,14 +1240,44 @@ export function PlaybookPage() {
   const previewQuery = useQuery({
     queryKey: ["playbook-authoring", "preview", selection?.kind, selection?.slug],
     queryFn: () =>
-      adminApi.previewPlaybookObject(selection?.kind ?? "topic", selection?.slug ?? ""),
+      adminApi.previewPlaybookObject(
+        selection?.kind ?? "topic",
+        selection?.slug ?? "",
+        trackProgress("preview")
+      ),
     enabled: Boolean(selection),
   });
 
   const statusQuery = useQuery({
     queryKey: ["playbook-authoring", "status"],
-    queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }),
+    queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }, trackProgress("status")),
   });
+
+  useEffect(() => {
+    setProgressByQuery((current) => {
+      const fetching = {
+        objects: objectsQuery.isFetching,
+        detail: detailQuery.isFetching,
+        preview: previewQuery.isFetching,
+        status: statusQuery.isFetching,
+      };
+      const next = { ...current };
+      let changed = false;
+      for (const [query, active] of Object.entries(fetching))
+        if (!active && next[query]) {
+          delete next[query];
+          changed = true;
+        }
+      return changed ? next : current;
+    });
+  }, [
+    objectsQuery.isFetching,
+    detailQuery.isFetching,
+    previewQuery.isFetching,
+    statusQuery.isFetching,
+  ]);
+
+  const sourceProgress = mergeSourceProgress(Object.values(progressByQuery));
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["playbook-authoring"] });
@@ -1352,6 +1445,7 @@ export function PlaybookPage() {
         (detailQuery.isError ? getErrorMessage(detailQuery.error) : null)
       }
       publishResult={publishResult}
+      sourceProgress={sourceProgress}
       resolutions={resolutions}
       onSelect={setSelectedKey}
       onToggleCheck={toggleCheck}

@@ -6,6 +6,7 @@ import type {
   PlaybookObjectSummary,
   PlaybookPreviewView,
   PlaybookPublishResult,
+  PlaybookSourceProgress,
   PlaybookStatusResult,
 } from "@/lib/admin-api-client";
 import {
@@ -318,6 +319,26 @@ describe("PlaybookWorkspace", () => {
     expect(getByTestId("playbook-batch")).toBeTruthy();
     expect(getByTestId("playbook-status")).toBeTruthy();
     expect(getAllByText("batch-123").length).toBeGreaterThan(0);
+  });
+
+  test("renders streamed source read progress", () => {
+    const cases: Array<{ progress: PlaybookSourceProgress; label: string }> = [
+      { progress: { phase: "revision" }, label: "正在解析源库修订…" },
+      { progress: { phase: "tree" }, label: "正在读取源库目录…" },
+      { progress: { phase: "files", done: 12, total: 63 }, label: "正在读取源库文件 12/63…" },
+      { progress: { phase: "parse", done: 3, total: 5 }, label: "正在解析对象 3/5…" },
+    ];
+    for (const entry of cases) {
+      const { getByText, unmount } = render(
+        <PlaybookWorkspace {...workspaceProps({ sourceProgress: entry.progress })} />
+      );
+      expect(getByText(entry.label)).toBeTruthy();
+      unmount();
+    }
+
+    const { container, unmount } = render(<PlaybookWorkspace {...workspaceProps()} />);
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("");
+    unmount();
   });
 });
 
