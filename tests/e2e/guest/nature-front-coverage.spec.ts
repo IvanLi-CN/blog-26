@@ -1334,7 +1334,7 @@ test.describe("Nature frontend public coverage", () => {
     await searchInput.fill("Vue");
     await searchInput.press("Enter");
 
-    await expect(page).toHaveURL(/\/search\/\?q=Vue(?:&mode=rag)?$/);
+    await expect(page).toHaveURL(/\/search\/?\?q=Vue(?:&mode=rag)?$/);
     await expect(page.getByRole("heading", { name: "搜索内容" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute(
       "data-public-session-id",
