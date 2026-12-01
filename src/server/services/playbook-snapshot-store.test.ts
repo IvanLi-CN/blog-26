@@ -17,6 +17,7 @@ import {
   PLAYBOOK_SOURCE_ARTIFACT_PREFIXES,
   PLAYBOOK_SOURCE_PREFIXES,
   type PlaybookSourceFile,
+  type PlaybookSourceObject,
   type PlaybookSourceProject,
   type PlaybookSourceResource,
   type PlaybookSourceSnapshot,
@@ -433,7 +434,7 @@ function legacyEncodedFile(file: PlaybookSourceFile) {
 
 /** The previous duplicated payload format: every object embeds full file bodies. */
 function legacyEncodeSnapshot(snapshot: PlaybookSourceSnapshot) {
-  const base = (object: PlaybookSourceTopic | PlaybookSourceProject) => ({
+  const base = (object: PlaybookSourceObject) => ({
     slug: object.slug,
     path: object.path,
     frontmatter: object.frontmatter,

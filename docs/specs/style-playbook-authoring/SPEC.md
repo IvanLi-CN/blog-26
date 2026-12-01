@@ -368,13 +368,14 @@
 
 - Method: 用 SSE 与 JSON 调用只读浏览 action（`list`、`get`、`preview`、`status`）与需要源库读取的 `publish`，检查响应头；对后者注入读取失败、客户端中止与并发冷请求。
 - covers: `REQ-PBA-020`
-- Pass condition: SSE 首字节立即到达且心跳持续，进度含阶段与总量；失败得到结构化 `error`，不是网关错误；`cache-control` 包含 `no-store` 与 `no-transform`，`x-accel-buffering` 为 `no`；中止后不继续读取；并发请求只触发一次 canonical 读取；JSON 调用者的状态码与响应体不变；管理端工作区显示阶段与已完成/总数；热态不额外变慢。
+- Pass condition: 对 `publish`，SSE 首字节立即到达且心跳持续，进度含阶段与总量；只读浏览以 `progress`（`revision`）开始后直接得到 `result`，不出现阶段进度；失败得到结构化 `error`，不是网关错误；`cache-control` 包含 `no-store` 与 `no-transform`，`x-accel-buffering` 为 `no`；中止后不继续读取；`publish` 的并发请求只触发一次 canonical 读取；JSON 调用者的状态码与响应体不变；管理端工作区在 `publish` 等待结构内显示阶段与已完成/总数；热态不额外变慢。
 
 ## Related ADRs
 
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
 - [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
 - [管理端 Playbook 读取进度流](../../adr/0048-admin-playbook-streaming-read-progress.md)
+- [管理端只读已采用版本](../../adr/0051-adopted-version-admin-reads.md)
 
 ## References
 

@@ -976,6 +976,13 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
             ；已采用内容未改变。
           </Alert>
         ) : null}
+        {status?.adopted && status.drift.state === "unknown" ? (
+          <Alert>
+            最近一次同步检查未能确定上游版本
+            {status.drift.checkedAt ? `（最近检查 ${formatDateTime(status.drift.checkedAt)}）` : ""}
+            ；已采用内容不受影响。
+          </Alert>
+        ) : null}
         {status?.sourceError ? <Alert tone="warning">{status.sourceError}</Alert> : null}
         <div className="space-y-1.5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1099,7 +1106,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         <>
           <EmptyState
             title="还没有可用的 Playbook 对象"
-            description="已采用版本中还没有对象，或尚未采用任何版本。可先在内容同步页执行一次 Playbook 同步。"
+            description="对象树只读取已采用的 Playbook 版本；具体原因与下一步见下方草稿与历史。"
           />
           <PlaybookStatusPanel status={props.status} />
         </>

@@ -1318,6 +1318,71 @@ describe("adopted Playbook version reads", () => {
     });
   });
 
+  test("keeps every draft mutation on the adopted version without upstream access", async () => {
+    await adoptSource(new SourceHarness(fixtureFiles()));
+    const service = unavailableService();
+
+    const created = await service.create({
+      actor,
+      kind: "topic",
+      slug: "adopted-topic",
+      body: "# Topic: Adopted\n\n## Definition\n\nAdopted definition.",
+      frontmatter: {
+        token: "已采用主题",
+        catalog_visibility: "public",
+        catalog_categories: ["工程"],
+        related_projects: [],
+        routing: [{ group: "engineering", match: ["adopted"] }],
+      },
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    expect(created.value.draft?.operation).toBe("create");
+
+    const written = await service.writeResource({
+      actor,
+      kind: "topic",
+      slug: "adopted-topic",
+      path: "assets/note.md",
+      text: "# Note\n",
+    });
+    expect(written.ok).toBe(true);
+
+    const read = await service.readResource({
+      actor,
+      kind: "topic",
+      slug: "adopted-topic",
+      path: "assets/note.md",
+    });
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.value.text).toContain("# Note");
+
+    const removed = await service.deleteResource({
+      actor,
+      kind: "topic",
+      slug: "adopted-topic",
+      path: "assets/note.md",
+    });
+    expect(removed.ok).toBe(true);
+
+    const moved = await service.move({
+      actor,
+      kind: "topic",
+      slug: "adopted-topic",
+      toSlug: "adopted-renamed",
+      baseHash: null,
+    });
+    expect(moved.ok).toBe(true);
+    if (moved.ok) expect(moved.value.slug).toBe("adopted-renamed");
+
+    const deletion = await service.delete({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+    });
+    expect(deletion.ok).toBe(true);
+    if (deletion.ok) expect(deletion.value.draft?.operation).toBe("delete");
+  });
+
   test("edits on the adopted base after upstream moved, then merges at publish", async () => {
     const files = fixtureFiles();
     const source = new SourceHarness(files);

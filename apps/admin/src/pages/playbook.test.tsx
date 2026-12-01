@@ -305,8 +305,30 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getByText } = render(<PlaybookWorkspace {...workspaceProps({ objects: [] })} />);
+      const { getByTestId, getByText } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [] })} />
+      );
       expect(getByText("还没有可用的 Playbook 对象")).toBeTruthy();
+      expect(getByTestId("playbook-status")).toBeTruthy();
+      expect(getByText("已采用版本")).toBeTruthy();
+    } finally {
+      console.error = consoleError;
+    }
+  });
+
+  test("surfaces the missing adopted version in the empty tree", () => {
+    const consoleError = console.error;
+    console.error = () => undefined;
+    try {
+      const payload: PlaybookStatusResult = {
+        ...status(),
+        adopted: null,
+        drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
+      };
+      const { getByText } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [], status: payload })} />
+      );
+      expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
@@ -577,9 +599,19 @@ describe("PlaybookBatchPanel and status", () => {
     };
     const { getByText } = render(<PlaybookStatusPanel status={drifted} />);
     expect(getByText("已采用版本")).toBeTruthy();
+    expect(getByText(/IvanLi-CN\/style-playbook-skills@aaaaaaaa/)).toBeTruthy();
     expect(getByText(/dddddddd/)).toBeTruthy();
     expect(getByText(/最近检查/)).toBeTruthy();
     expect(getByText(/已采用内容未改变/)).toBeTruthy();
+  });
+
+  test("shows when the last check could not determine upstream", () => {
+    const payload: PlaybookStatusResult = {
+      ...status(),
+      drift: { state: "unknown", candidateCommit: null, checkedAt: now, message: null },
+    };
+    const { getByText } = render(<PlaybookStatusPanel status={payload} />);
+    expect(getByText(/未能确定上游版本/)).toBeTruthy();
   });
 
   test("does not claim a missing adopted version before status loads", () => {
