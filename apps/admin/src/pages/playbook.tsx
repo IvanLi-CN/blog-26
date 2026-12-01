@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   ArrowRightLeft,
-  ChevronDown,
+  CheckSquare,
   ChevronRight,
   Code2,
   Columns2,
@@ -11,6 +11,7 @@ import {
   FileText,
   Folder,
   FolderTree,
+  FolderUp,
   History,
   Info,
   Plus,
@@ -44,6 +45,7 @@ import {
   type PlaybookSourceProgress,
   type PlaybookStatusResult,
 } from "@/lib/admin-api-client";
+import { cn } from "@/lib/utils";
 import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
@@ -58,6 +60,10 @@ import {
   CardTitle,
   Checkbox,
   ConfirmDialog,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -244,6 +250,12 @@ type ResourceEditorTarget = {
   object: PlaybookObjectSummary;
   resource: PlaybookResourceView | null;
   isNew: boolean;
+  prefix?: string;
+};
+
+type BrowserUploadTarget = {
+  object: PlaybookObjectSummary;
+  prefix: string;
 };
 
 type ResourceFolderNode = {
@@ -293,243 +305,16 @@ function buildResourceTree(resources: PlaybookResourceView[]): ResourceFolderNod
   return root;
 }
 
-function PlaybookUploadButton({
-  object,
-  prefix,
-  onUploaded,
-}: {
-  object: PlaybookObjectSummary;
-  prefix: string;
-  onUploaded: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-
-  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])];
-    event.target.value = "";
-    if (files.length === 0) return;
-    setBusy(true);
-    try {
-      for (const file of files) {
-        const path = joinResourcePath(prefix, file.name);
-        const text = isTextResource(file.type, file.name) ? await file.text() : undefined;
-        await adminApi.writePlaybookResource(object.kind, object.slug, {
-          path,
-          ...(text !== undefined
-            ? { text }
-            : { base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }),
-          baseHash: object.baseHash,
-          baseCommit: object.baseCommit,
-        });
-      }
-      showAdminToast("success", `已写入 ${files.length} 个文件`);
-      onUploaded();
-    } catch (error) {
-      showAdminToast("danger", getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+function treeIndent(depth: number) {
+  return {
+    paddingLeft: `calc(var(--admin-tree-indent-base) + ${depth} * var(--admin-tree-indent-step))`,
   };
-
-  return (
-    <>
-      <Input ref={inputRef} type="file" multiple className="hidden" onChange={upload} />
-      <Button
-        type="button"
-        variant="bare"
-        size="sm"
-        className="size-7 shrink-0 p-0"
-        title={`上传文件到 ${prefix || "对象根目录"}`}
-        aria-label={`上传文件到 ${prefix || "对象根目录"}`}
-        disabled={busy}
-        onClick={() => inputRef.current?.click()}
-      >
-        {busy ? <Spinner /> : <Upload className="size-3.5" />}
-      </Button>
-    </>
-  );
 }
 
-function ResourceFolderRows({
-  folder,
-  object,
-  depth,
-  onEdit,
-  onUploaded,
-}: {
-  folder: ResourceFolderNode;
-  object: PlaybookObjectSummary;
-  depth: number;
-  onEdit: (resource: PlaybookResourceView) => void;
-  onUploaded: () => void;
-}) {
-  const folders = [...folder.folders.values()].sort((left, right) =>
-    left.name.localeCompare(right.name)
-  );
-  const files = [...folder.files].sort((left, right) =>
-    left.relativePath.localeCompare(right.relativePath)
-  );
-  return (
-    <div className="space-y-0.5">
-      {folders.map((child) => (
-        <div key={child.path} className="space-y-0.5">
-          <div
-            className="flex min-w-0 items-center gap-1 rounded-xl px-1 py-0.5 text-xs text-muted-foreground"
-            style={{ paddingLeft: depth * 14 + 6 }}
-          >
-            <Folder className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{child.name}</span>
-            <PlaybookUploadButton object={object} prefix={child.path} onUploaded={onUploaded} />
-          </div>
-          <ResourceFolderRows
-            folder={child}
-            object={object}
-            depth={depth + 1}
-            onEdit={onEdit}
-            onUploaded={onUploaded}
-          />
-        </div>
-      ))}
-      {files.map((file) => (
-        <Button
-          key={file.relativePath}
-          type="button"
-          variant="bare"
-          size="sm"
-          className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-left text-xs"
-          style={{ paddingLeft: depth * 14 + 6 }}
-          title={file.relativePath}
-          onClick={() => onEdit(file)}
-        >
-          <FileText className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{baseName(file.relativePath)}</span>
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-function PlaybookTreeObject({
-  object,
-  selected,
-  checked,
-  onSelect,
-  onToggleCheck,
-  onEdit,
-}: {
-  object: PlaybookObjectSummary;
-  selected: boolean;
-  checked: boolean;
-  onSelect: () => void;
-  onToggleCheck: () => void;
-  onEdit: (target: ResourceEditorTarget) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const queryClient = useQueryClient();
-  const resourcesQuery = useQuery({
-    queryKey: ["playbook-object-resources", object.key],
-    queryFn: () => adminApi.listPlaybookResources(object.kind, object.slug),
-    enabled: expanded,
-  });
-  const resources = resourcesQuery.data?.resources ?? [];
-  const resourceTree = buildResourceTree(resources);
-  const refreshResources = () => {
-    void queryClient.invalidateQueries({ queryKey: ["playbook-object-resources", object.key] });
-  };
-
-  return (
-    <div className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <Button
-          type="button"
-          variant="bare"
-          size="sm"
-          className="size-6 shrink-0 p-0"
-          aria-label={expanded ? `折叠 ${object.key}` : `展开 ${object.key}`}
-          onClick={() => setExpanded((current) => !current)}
-        >
-          {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-        </Button>
-        <Checkbox
-          checked={checked}
-          disabled={!object.draft}
-          aria-label={`选择 ${object.key}`}
-          onCheckedChange={onToggleCheck}
-        />
-        <Button
-          variant={selected ? "selected" : "quiet"}
-          size="content"
-          className="min-w-0 flex-1 justify-between gap-2"
-          aria-pressed={selected}
-          onClick={onSelect}
-        >
-          <span className="min-w-0 truncate text-left">{object.slug}</span>
-          <span className="flex shrink-0 items-center gap-1">
-            {object.draft ? (
-              <Badge tone="default">{statusLabel(OPERATION_LABELS, object.draft.operation)}</Badge>
-            ) : null}
-            <Badge tone={visibilityTone(object.visibility)}>
-              {visibilityLabel(object.visibility)}
-            </Badge>
-          </span>
-        </Button>
-      </div>
-      {expanded ? (
-        <div className="mt-1 ml-6 space-y-1 border-l border-border/48 pl-2">
-          <Button
-            type="button"
-            variant="bare"
-            size="sm"
-            className="h-7 w-full min-w-0 justify-start gap-1 px-1 text-left text-xs font-medium text-foreground"
-            style={{ paddingLeft: 6 }}
-            title={object.path}
-            onClick={onSelect}
-          >
-            <FileText className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{baseName(object.path)}</span>
-          </Button>
-          {resourcesQuery.isLoading ? (
-            <div className="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground">
-              <Spinner /> 读取文件…
-            </div>
-          ) : null}
-          {resourcesQuery.isError ? (
-            <p className="px-1 text-xs text-destructive">{getErrorMessage(resourcesQuery.error)}</p>
-          ) : null}
-          <ResourceFolderRows
-            folder={resourceTree}
-            object={object}
-            depth={0}
-            onEdit={(resource) => onEdit({ object, resource, isNew: false })}
-            onUploaded={refreshResources}
-          />
-          <div className="flex items-center gap-1 pt-1">
-            <PlaybookUploadButton object={object} prefix="" onUploaded={refreshResources} />
-            <Button
-              type="button"
-              variant="bare"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              onClick={() => onEdit({ object, resource: null, isNew: true })}
-            >
-              <FilePlus2 className="size-3.5" />
-              新建文件
-            </Button>
-            <Button
-              type="button"
-              variant="bare"
-              size="sm"
-              className="size-7 p-0"
-              aria-label={`刷新 ${object.key} 的文件`}
-              onClick={() => void resourcesQuery.refetch()}
-            >
-              <RefreshCcw className="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </div>
+function treeRowClass(selected = false) {
+  return cn(
+    "relative flex w-full min-w-0 items-center justify-between gap-1 overflow-hidden rounded-2xl border border-transparent py-0.5 text-left text-sm transition hover:bg-muted/40 hover:text-foreground",
+    selected && "border-primary/35 bg-primary/10 text-primary shadow-sm"
   );
 }
 
@@ -548,7 +333,7 @@ function PlaybookResourceDialog({
 
   useEffect(() => {
     if (!target) return;
-    setPath(target.resource?.relativePath ?? "");
+    setPath(target.resource?.relativePath ?? (target.prefix ? `${target.prefix}/` : ""));
     setText(target.resource?.text ?? "");
     setDeleteOpen(false);
   }, [target]);
@@ -685,6 +470,261 @@ function PlaybookResourceDialog({
   );
 }
 
+function PlaybookBrowserObject({
+  object,
+  selected,
+  selectionMode,
+  checked,
+  expanded,
+  onToggle,
+  onToggleCheck,
+  onSelect,
+  onPath,
+  onEdit,
+  onUpload,
+}: {
+  object: PlaybookObjectSummary;
+  selected: boolean;
+  selectionMode: boolean;
+  checked: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onToggleCheck: () => void;
+  onSelect: () => void;
+  onPath: (path: string) => void;
+  onEdit: (target: ResourceEditorTarget) => void;
+  onUpload: (target: BrowserUploadTarget) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set());
+  const resourcesQuery = useQuery({
+    queryKey: ["playbook-object-resources", object.key],
+    queryFn: () => adminApi.listPlaybookResources(object.kind, object.slug),
+    enabled: expanded,
+  });
+  const resourceTree = buildResourceTree(resourcesQuery.data?.resources ?? []);
+  const refreshResources = () => {
+    void queryClient.invalidateQueries({ queryKey: ["playbook-object-resources", object.key] });
+  };
+  const toggleFolder = (path: string) => {
+    setOpenFolders((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+    onPath(path);
+  };
+
+  const renderFolder = (folder: ResourceFolderNode, depth: number) => (
+    <div key={folder.path} className="space-y-0.5">
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="bare"
+            size="sm"
+            className={cn(treeRowClass(), "h-7 justify-start gap-1 p-0 text-xs")}
+            style={treeIndent(depth)}
+            aria-expanded={openFolders.has(folder.path)}
+            onClick={() => toggleFolder(folder.path)}
+          >
+            <ChevronRight
+              className={cn(
+                "size-3.5 shrink-0 transition-transform",
+                openFolders.has(folder.path) && "rotate-90"
+              )}
+            />
+            <Folder className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left">{folder.name}</span>
+          </Button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem
+            onSelect={() => onEdit({ object, resource: null, isNew: true, prefix: folder.path })}
+          >
+            <FilePlus2 className="size-4" />
+            新建文件
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => onUpload({ object, prefix: folder.path })}>
+            <Upload className="size-4" />
+            上传到此目录
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      {openFolders.has(folder.path) ? (
+        <div className="space-y-0.5">
+          {[...folder.folders.values()]
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map((child) => renderFolder(child, depth + 1))}
+          {[...folder.files]
+            .sort((left, right) => left.relativePath.localeCompare(right.relativePath))
+            .map((file) => (
+              <ContextMenu key={file.relativePath}>
+                <ContextMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="bare"
+                    size="sm"
+                    className={cn(treeRowClass(), "h-7 justify-start gap-1 p-0 text-xs")}
+                    style={treeIndent(depth + 1)}
+                    title={file.relativePath}
+                    onClick={() => onEdit({ object, resource: file, isNew: false })}
+                  >
+                    <FileText className="size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {baseName(file.relativePath)}
+                    </span>
+                  </Button>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onSelect={() => onEdit({ object, resource: file, isNew: false })}
+                  >
+                    <FileText className="size-4" />
+                    打开
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => onUpload({ object, prefix: folder.path })}>
+                    <Upload className="size-4" />
+                    上传到此目录
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ))}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div className="space-y-0.5">
+      <div className="flex min-w-0 items-center gap-1">
+        {selectionMode ? (
+          <span className="pl-1">
+            <Checkbox
+              checked={checked}
+              disabled={!object.draft}
+              aria-label={`选择 ${object.key}`}
+              onCheckedChange={onToggleCheck}
+            />
+          </span>
+        ) : null}
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="bare"
+              size="sm"
+              className={cn(
+                treeRowClass(selected),
+                "h-7 min-w-0 flex-1 justify-start gap-1 p-0 text-xs"
+              )}
+              style={treeIndent(1)}
+              aria-expanded={expanded}
+              onClick={onToggle}
+            >
+              <ChevronRight
+                className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")}
+              />
+              <Folder className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-left">{object.slug}</span>
+            </Button>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem onSelect={() => onEdit({ object, resource: null, isNew: true })}>
+              <FilePlus2 className="size-4" />
+              新建文件
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => onUpload({ object, prefix: "" })}>
+              <Upload className="size-4" />
+              上传文件
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={refreshResources}>
+              <RefreshCcw className="size-4" />
+              刷新文件
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      </div>
+      {expanded ? (
+        <div className="space-y-0.5">
+          <ContextMenu>
+            <ContextMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="bare"
+                size="sm"
+                className={cn(treeRowClass(), "h-7 justify-start gap-1 p-0 text-xs font-medium")}
+                style={treeIndent(2)}
+                title={object.path}
+                onClick={onSelect}
+              >
+                <FileText className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-left">{baseName(object.path)}</span>
+              </Button>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuItem onSelect={onSelect}>
+                <FileText className="size-4" />
+                打开
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onUpload({ object, prefix: "" })}>
+                <Upload className="size-4" />
+                上传文件
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+          {resourcesQuery.isLoading ? (
+            <div className="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground">
+              <Spinner /> 读取文件…
+            </div>
+          ) : null}
+          {resourcesQuery.isError ? (
+            <p className="px-1 text-xs text-destructive">{getErrorMessage(resourcesQuery.error)}</p>
+          ) : null}
+          {[...resourceTree.folders.values()]
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map((folder) => renderFolder(folder, 2))}
+          {[...resourceTree.files]
+            .sort((left, right) => left.relativePath.localeCompare(right.relativePath))
+            .map((file) => (
+              <ContextMenu key={file.relativePath}>
+                <ContextMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="bare"
+                    size="sm"
+                    className={cn(treeRowClass(), "h-7 justify-start gap-1 p-0 text-xs")}
+                    style={treeIndent(2)}
+                    title={file.relativePath}
+                    onClick={() => onEdit({ object, resource: file, isNew: false })}
+                  >
+                    <FileText className="size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {baseName(file.relativePath)}
+                    </span>
+                  </Button>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onSelect={() => onEdit({ object, resource: file, isNew: false })}
+                  >
+                    <FileText className="size-4" />
+                    打开
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => onUpload({ object, prefix: "" })}>
+                    <Upload className="size-4" />
+                    上传到对象根目录
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function PlaybookTree({
   objects,
   selectedKey,
@@ -692,6 +732,7 @@ export function PlaybookTree({
   onSelect,
   onToggleCheck,
   onCreate,
+  onRefresh,
 }: {
   objects: PlaybookObjectSummary[];
   selectedKey: string | null;
@@ -699,78 +740,232 @@ export function PlaybookTree({
   onSelect: (key: string) => void;
   onToggleCheck: (key: string) => void;
   onCreate: (kind: PlaybookObjectKind) => void;
+  onRefresh: () => void;
 }) {
+  const queryClient = useQueryClient();
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<PlaybookObjectKind>>(
+    () => new Set(KIND_ORDER)
+  );
+  const [expandedObjects, setExpandedObjects] = useState<Set<string>>(new Set());
+  const [currentPath, setCurrentPath] = useState("");
   const [editor, setEditor] = useState<ResourceEditorTarget | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const uploadTargetRef = useRef<BrowserUploadTarget | null>(null);
+  const draftKeys = objects.filter((object) => object.draft !== null).map((object) => object.key);
   const grouped = KIND_ORDER.map((kind) => ({
     kind,
-    entries: objects.filter((object) => object.kind === kind),
+    label: PLAYBOOK_KIND_LABELS[kind],
+    entries: objects
+      .filter((object) => object.kind === kind)
+      .sort((left, right) => left.slug.localeCompare(right.slug)),
   })).filter((group) => group.entries.length > 0);
-  const draftKeys = objects.filter((object) => object.draft !== null).map((object) => object.key);
+
+  const toggleGroup = (kind: PlaybookObjectKind, label: string) => {
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      return next;
+    });
+    setCurrentPath((current) => (current.startsWith(label) ? "" : label));
+  };
+
+  const toggleObject = (object: PlaybookObjectSummary, groupLabel: string) => {
+    setExpandedObjects((current) => {
+      const next = new Set(current);
+      if (next.has(object.key)) next.delete(object.key);
+      else next.add(object.key);
+      return next;
+    });
+    setCurrentPath(`${groupLabel}/${object.slug}`);
+  };
+
+  const startUpload = (target: BrowserUploadTarget) => {
+    uploadTargetRef.current = target;
+    uploadInputRef.current?.click();
+  };
+
+  const uploadFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";
+    const target = uploadTargetRef.current;
+    uploadTargetRef.current = null;
+    if (!target || files.length === 0) return;
+    try {
+      for (const file of files) {
+        const path = joinResourcePath(target.prefix, file.name);
+        const text = isTextResource(file.type, file.name) ? await file.text() : undefined;
+        await adminApi.writePlaybookResource(target.object.kind, target.object.slug, {
+          path,
+          ...(text !== undefined
+            ? { text }
+            : { base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }),
+          baseHash: target.object.baseHash,
+          baseCommit: target.object.baseCommit,
+        });
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["playbook-object-resources", target.object.key],
+      });
+      showAdminToast("success", `已写入 ${files.length} 个文件`);
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+    }
+  };
 
   return (
-    <div className="space-y-4" data-testid="playbook-tree">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
-          <FolderTree className="size-4 text-primary" />
-          对象树
-        </span>
-        <Badge tone="outline">{objects.length} 个对象</Badge>
+    <div className="flex h-full min-h-0 flex-col" data-testid="playbook-tree">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/54 py-3">
+        <div>
+          <div className="font-medium">文件浏览器</div>
+          <div className="text-xs text-muted-foreground">浏览 Playbook 源库，打开对象文件。</div>
+        </div>
       </div>
-      <Button
-        variant="quiet"
-        size="sm"
-        className="w-full justify-start"
-        disabled={draftKeys.length === 0}
-        onClick={() =>
-          draftKeys
-            .filter((key) => !checkedKeys.includes(key))
-            .forEach((key) => {
-              onToggleCheck(key);
-            })
-        }
-      >
-        全选有草稿对象
-      </Button>
-      {grouped.map((group) => (
-        <section key={group.kind} className="space-y-1.5">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {PLAYBOOK_KIND_LABELS[group.kind]}
-            </h3>
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground">{group.entries.length}</span>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-4">
+        <div className="grid min-w-0 shrink-0 gap-2 pb-4">
+          <div className="@container flex min-w-0 flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant={selectionMode ? "selected" : "outline"}
+              onClick={() => setSelectionMode((current) => !current)}
+              title="切换批量选择模式"
+              aria-label="切换批量选择模式"
+            >
+              <CheckSquare className="size-4" />
+              <span className="@max-[17rem]:hidden">
+                {selectionMode ? "复选框已开" : "批量选择"}
+              </span>
+            </Button>
+            <div className="ml-auto flex items-center gap-2">
               <Button
-                type="button"
-                variant="bare"
                 size="sm"
-                className="size-6 p-0"
-                aria-label={`新建${PLAYBOOK_KIND_LABELS[group.kind]}`}
-                title={`新建${PLAYBOOK_KIND_LABELS[group.kind]}`}
-                onClick={() => onCreate(group.kind)}
+                variant="outline"
+                className="@max-[19rem]:px-2"
+                onClick={() => onCreate("topic")}
+                title="新建对象"
+                aria-label="新建对象"
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-4" />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="@max-[19rem]:px-2"
+                onClick={() => {
+                  setExpandedObjects(new Set());
+                  setExpandedGroups(new Set());
+                  setCurrentPath("");
+                }}
+                title="上一级"
+                aria-label="上一级"
+              >
+                <FolderUp className="size-4" />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="@max-[19rem]:px-2"
+                onClick={onRefresh}
+                title="刷新"
+                aria-label="刷新"
+              >
+                <RefreshCcw className="size-4" />
               </Button>
             </div>
           </div>
-          {group.entries.map((object) => (
-            <PlaybookTreeObject
-              key={object.key}
-              object={object}
-              selected={selectedKey === object.key}
-              checked={checkedKeys.includes(object.key)}
-              onSelect={() => onSelect(object.key)}
-              onToggleCheck={() => onToggleCheck(object.key)}
-              onEdit={setEditor}
-            />
+          <div
+            className="min-w-0 truncate rounded-2xl bg-muted/32 px-3 py-2 text-xs text-muted-foreground"
+            title={currentPath || "根目录"}
+          >
+            {currentPath || "根目录"}
+          </div>
+          {selectionMode ? (
+            <div className="flex items-center justify-between gap-2 rounded-2xl bg-muted/24 px-3 py-2">
+              <span className="text-xs text-muted-foreground">{checkedKeys.length} 个草稿</span>
+              <Button
+                variant="quiet"
+                size="sm"
+                disabled={draftKeys.length === 0}
+                onClick={() =>
+                  draftKeys
+                    .filter((key) => !checkedKeys.includes(key))
+                    .forEach((key) => {
+                      onToggleCheck(key);
+                    })
+                }
+              >
+                全选有草稿对象
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="admin-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden pr-0">
+          {grouped.map((group) => (
+            <div key={group.kind} className="space-y-0.5">
+              <ContextMenu>
+                <ContextMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="bare"
+                    size="sm"
+                    className={cn(
+                      treeRowClass(),
+                      "h-7 justify-start gap-1 p-0 text-xs font-semibold"
+                    )}
+                    style={treeIndent(0)}
+                    aria-expanded={expandedGroups.has(group.kind)}
+                    onClick={() => toggleGroup(group.kind, group.label)}
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "size-3.5 shrink-0 transition-transform",
+                        expandedGroups.has(group.kind) && "rotate-90"
+                      )}
+                    />
+                    <FolderTree className="size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {group.entries.length}
+                    </span>
+                  </Button>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onSelect={() => onCreate(group.kind)}>
+                    <Plus className="size-4" />
+                    新建{group.label}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+              {expandedGroups.has(group.kind)
+                ? group.entries.map((object) => (
+                    <PlaybookBrowserObject
+                      key={object.key}
+                      object={object}
+                      selected={selectedKey === object.key}
+                      selectionMode={selectionMode}
+                      checked={checkedKeys.includes(object.key)}
+                      expanded={expandedObjects.has(object.key)}
+                      onToggle={() => toggleObject(object, group.label)}
+                      onToggleCheck={() => onToggleCheck(object.key)}
+                      onSelect={() => onSelect(object.key)}
+                      onPath={(path) => setCurrentPath(`${group.label}/${object.slug}/${path}`)}
+                      onEdit={setEditor}
+                      onUpload={startUpload}
+                    />
+                  ))
+                : null}
+            </div>
           ))}
-        </section>
-      ))}
-      {objects.length === 0 ? (
-        <p className="px-1 text-sm text-muted-foreground">还没有可用的 Playbook 对象。</p>
-      ) : null}
-      <p className="px-1 text-xs text-muted-foreground">
-        勾选带草稿的对象组成发布批次；展开对象管理其目录文件。
-      </p>
+          {objects.length === 0 ? (
+            <p className="px-1 text-sm text-muted-foreground">还没有可用的 Playbook 对象。</p>
+          ) : null}
+        </div>
+      </div>
+
+      <Input ref={uploadInputRef} type="file" multiple className="hidden" onChange={uploadFiles} />
       <PlaybookResourceDialog target={editor} onClose={() => setEditor(null)} />
     </div>
   );
@@ -1612,10 +1807,19 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           onSelect={props.onOpen}
           onToggleCheck={props.onToggleCheck}
           onCreate={openCreate}
+          onRefresh={props.onRefresh}
         />
       ),
     }),
-    [active?.key, openCreate, props.checkedKeys, props.objects, props.onOpen, props.onToggleCheck]
+    [
+      active?.key,
+      openCreate,
+      props.checkedKeys,
+      props.objects,
+      props.onOpen,
+      props.onRefresh,
+      props.onToggleCheck,
+    ]
   );
   useAppShellSidebar(sidebarPanel);
 
