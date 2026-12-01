@@ -105,10 +105,9 @@ async function persist(
   message: AssistantMessage,
   next: AssistantToolApproval
 ) {
-  const approvals = (message.approvals ?? []).map((approval) =>
-    approval.id === next.id ? next : approval
-  );
-  await storage.updateMessageApprovals(message.id, message.conversationId, principal.id, approvals);
+  // Only the decision's own record is sent: storage merges by id, so a stale
+  // snapshot of the other approvals cannot overwrite a concurrent decision.
+  await storage.updateMessageApprovals(message.id, message.conversationId, principal.id, [next]);
 }
 
 function replay(

@@ -84,8 +84,21 @@ type CommandToast = {
 
 const COMMAND_USAGE_KEY = "public-command-box:usage:v1";
 const MEMO_TOAST_KEY = "public-command-box:memo-created";
-const HEADER_SHORTCUT =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+const DEFAULT_HEADER_SHORTCUT = "Ctrl K";
+
+function detectHeaderShortcut() {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⌘K"
+    : DEFAULT_HEADER_SHORTCUT;
+}
+
+function useHeaderShortcut() {
+  const [shortcut, setShortcut] = useState(DEFAULT_HEADER_SHORTCUT);
+  useEffect(() => {
+    setShortcut(detectHeaderShortcut());
+  }, []);
+  return shortcut;
+}
 
 function readCommandUsage(): CommandUsage {
   if (typeof window === "undefined") return {};
@@ -118,6 +131,11 @@ function toolInputSkeleton(schema: unknown): Record<string, unknown> {
   if (!("properties" in schema)) return {};
   const properties = schema.properties;
   if (!properties || typeof properties !== "object" || Array.isArray(properties)) return {};
+  const required = new Set<string>(
+    "required" in schema && Array.isArray(schema.required)
+      ? schema.required.filter((value): value is string => typeof value === "string")
+      : []
+  );
   const skeleton: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(properties)) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
@@ -129,6 +147,7 @@ function toolInputSkeleton(schema: unknown): Record<string, unknown> {
       skeleton[key] = raw.enum[0];
       continue;
     }
+    if (!required.has(key)) continue;
     if (!("type" in raw)) continue;
     switch (raw.type) {
       case "string":
@@ -300,6 +319,7 @@ export default function CommandBox({
   const retryRef = useRef<(() => void) | null>(null);
   const loadedPrincipalRef = useRef<CommandPrincipal | null>(null);
   const pendingToastLoadedRef = useRef(false);
+  const headerShortcut = useHeaderShortcut();
 
   const setOpenState = useCallback(
     (next: boolean) => {
@@ -454,7 +474,10 @@ export default function CommandBox({
         setToolDescriptors([]);
         setCommandSurface(null);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (loadedPrincipalRef.current === principal) loadedPrincipalRef.current = null;
+    };
   }, [isOpen, list, principal]);
 
   const go = useCallback(
@@ -528,12 +551,15 @@ export default function CommandBox({
     onSuccess?.(result.data);
   }
 
-  async function runGenericTool(tool: string, input: Record<string, unknown>) {
-    const clientRequestId = createClientRequestId();
+  async function runGenericTool(
+    tool: string,
+    input: Record<string, unknown>,
+    clientRequestId = createClientRequestId()
+  ) {
     setBusy(true);
     setError(null);
     retryRef.current = () => {
-      void runGenericTool(tool, input);
+      void runGenericTool(tool, input, clientRequestId);
     };
     const result = await execute(tool, input, { clientRequestId });
     setBusy(false);
@@ -894,7 +920,7 @@ export default function CommandBox({
                     </button>
                   </div>
                 </div>
-              ) : toolCompose ? (
+              ) : toolCompose && !approval ? (
                 <div className="nature-command-tool" data-testid="command-box-tool">
                   <div className="nature-command-hint">输入 JSON 参数，⌘↵ 执行</div>
                   {toolCompose.description ? (
@@ -955,6 +981,15 @@ export default function CommandBox({
                     <p>{approval.approval.summary}</p>
                   </div>
                   {preview ? <pre className="nature-command-preview">{preview}</pre> : null}
+                  {error ? (
+                    <div
+                      role="alert"
+                      className="nature-command-error"
+                      data-testid="command-box-approval-error"
+                    >
+                      <span>{error}</span>
+                    </div>
+                  ) : null}
                   <div className="nature-command-approval-actions">
                     <button
                       ref={confirmRef}
@@ -1071,7 +1106,7 @@ export default function CommandBox({
                 <span>
                   <kbd className="nature-command-kbd">Esc</kbd> 关闭
                 </span>
-                {!approval ? <span className="ml-auto">{HEADER_SHORTCUT}</span> : null}
+                {!approval ? <span className="ml-auto">{headerShortcut}</span> : null}
               </footer>
             </div>
           </div>,
@@ -1150,6 +1185,7 @@ export function CommandBoxTrigger({
   placeholder = "搜索文章...",
   label = "搜索",
 }: CommandBoxTriggerProps) {
+  const headerShortcut = useHeaderShortcut();
   if (variant === "icon") {
     return (
       <button
@@ -1209,7 +1245,7 @@ export function CommandBoxTrigger({
       <span className="min-w-0 flex-1 truncate text-sm text-[color:var(--nature-text-faint)]">
         {placeholder}
       </span>
-      <kbd className="nature-command-kbd hidden sm:inline-flex">{HEADER_SHORTCUT}</kbd>
+      <kbd className="nature-command-kbd hidden sm:inline-flex">{headerShortcut}</kbd>
     </button>
   );
 }

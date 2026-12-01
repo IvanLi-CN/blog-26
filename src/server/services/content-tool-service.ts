@@ -167,7 +167,9 @@ const PUBLIC_METADATA_KEYS = new Set([
  */
 function publicContentView(row: Post, includeBody: boolean): ContentToolView {
   const view = toContentToolView(row, includeBody);
-  if (row.type !== "memo") return view;
+  // Author is internal attribution; public and reader views never expose it.
+  const publicView: ContentToolView = { ...view, author: null };
+  if (row.type !== "memo") return publicView;
   const metadata = parseMetadataObject(row.metadata);
   const publicRow: Post = {
     ...row,
@@ -181,7 +183,7 @@ function publicContentView(row: Post, includeBody: boolean): ContentToolView {
     Object.entries(metadata).filter(([key]) => PUBLIC_METADATA_KEYS.has(key))
   );
   if (attachments.length > 0) sanitized.attachments = attachments;
-  return { ...view, metadata: sanitized };
+  return { ...publicView, metadata: sanitized };
 }
 
 async function ensureDatabase(): Promise<void> {
@@ -212,21 +214,42 @@ export async function listContent(
   }
 
   const offset = (input.page - 1) * input.limit;
-  const rows = await db
-    .select()
-    .from(posts)
-    .where(and(...conditions))
-    .orderBy(desc(posts.publishDate), asc(posts.id))
-    .limit(input.limit + 1)
-    .offset(offset);
+  // Only memo rows can be hidden by the clipping projection. Page numbers count
+  // visible rows, so hidden clippings never shrink a page or drop hasMore.
   const visibleRows =
-    principalKind === "admin"
-      ? rows
-      : (
-          await withClippingVisibilityLock(async () =>
-            Promise.all(rows.map(async (row) => ((await isClippingRowPublic(row)) ? row : null)))
-          )
-        ).filter((row): row is Post => row !== null);
+    principalKind === "admin" || input.kind !== "memo"
+      ? await db
+          .select()
+          .from(posts)
+          .where(and(...conditions))
+          .orderBy(desc(posts.publishDate), asc(posts.id))
+          .limit(input.limit + 1)
+          .offset(offset)
+      : await withClippingVisibilityLock(async () => {
+          const visible: Post[] = [];
+          let seen = 0;
+          let rawOffset = 0;
+          while (visible.length <= input.limit) {
+            const rows = await db
+              .select()
+              .from(posts)
+              .where(and(...conditions))
+              .orderBy(desc(posts.publishDate), asc(posts.id))
+              .limit(input.limit + 1)
+              .offset(rawOffset);
+            if (rows.length === 0) break;
+            rawOffset += rows.length;
+            for (const row of rows) {
+              if (!(await isClippingRowPublic(row))) continue;
+              seen += 1;
+              if (seen <= offset) continue;
+              visible.push(row);
+              if (visible.length > input.limit) break;
+            }
+            if (rows.length < input.limit + 1) break;
+          }
+          return visible;
+        });
   const hasMore = visibleRows.length > input.limit;
   return {
     items: visibleRows

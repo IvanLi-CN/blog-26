@@ -73,6 +73,18 @@ const readCapabilities = ["config.read"] as const;
 const writeCapabilities = ["config.write"] as const;
 const surfaces = ["mcp", "assistant", "command"] as const;
 
+/**
+ * Secrets are Console-only. Tool surfaces reject raw API keys so an approval
+ * record, audit row, or error detail can never hold one.
+ */
+const toolLlmSettingsInput = adminLlmSettingsUpdateSchema
+  .extend({
+    chat: adminLlmSettingsUpdateSchema.shape.chat.omit({ apiKeyInput: true }).strict(),
+    embedding: adminLlmSettingsUpdateSchema.shape.embedding.omit({ apiKeyInput: true }).strict(),
+    rerank: adminLlmSettingsUpdateSchema.shape.rerank.omit({ apiKeyInput: true }).strict(),
+  })
+  .strict();
+
 function redactApiKey(input: unknown): unknown {
   const parsed = adminLlmSettingsUpdateSchema.parse(input);
   const redactTier = <T extends { apiKeyInput?: string }>(tier: T) => ({
@@ -239,12 +251,12 @@ export const configTools: AnyToolDescriptor[] = [
     },
   }),
 
-  defineTool<z.infer<typeof adminLlmSettingsUpdateSchema>, unknown>({
+  defineTool<z.infer<typeof toolLlmSettingsInput>, unknown>({
     name: "config.llm.update",
     title: "Update LLM settings",
     description:
-      "Update chat, embedding, and rerank settings. Secret inputs are accepted but never echoed, audited, or shown in the approval preview.",
-    input: adminLlmSettingsUpdateSchema,
+      "Update chat, embedding, and rerank settings. API keys are managed in the Console; this tool rejects secret inputs.",
+    input: toolLlmSettingsInput,
     capabilities: [...writeCapabilities],
     approval: "required",
     readOnly: false,

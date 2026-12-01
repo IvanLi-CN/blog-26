@@ -59,8 +59,25 @@ type ContentView = {
   draft: boolean;
   public: boolean;
   archivedAt: string | null;
+  author: string | null;
   slugTo?: string;
 };
+
+function memoRow(id: string, publishDate: number, metadata?: string) {
+  return {
+    id,
+    slug: id.replace(/^Memos\//u, "").replace(/\.md$/u, ""),
+    type: "memo" as const,
+    title: id,
+    body: "Memo body",
+    publishDate,
+    draft: false,
+    public: true,
+    metadata: metadata ?? null,
+    contentHash: `hash-${id}`,
+    lastModified: publishDate,
+  };
+}
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "content-tools-"));
@@ -241,5 +258,56 @@ describe("archived search visibility", () => {
     expect(row?.slug).toBe(created.slug);
     expect(row?.archivedAt).not.toBeNull();
     expect(row?.public).toBe(false);
+  });
+});
+
+describe("public memo views", () => {
+  test("reader pagination counts visible memos across a hidden clipping window", async () => {
+    await db
+      .insert(posts)
+      .values([
+        memoRow("Memos/a.md", 5_000),
+        memoRow("Memos/hidden-a.md", 4_000, JSON.stringify({ clipping: true, draft: true })),
+        memoRow("Memos/b.md", 3_000),
+        memoRow(
+          "Memos/hidden-b.md",
+          2_000,
+          JSON.stringify({ authoredClipping: true, public: false })
+        ),
+        memoRow("Memos/c.md", 1_000),
+      ]);
+
+    const first = data<{ items: ContentView[]; hasMore: boolean }>(
+      await run(reader, "memo.list", { page: 1, limit: 2 })
+    );
+    expect(first.items.map((item) => item.slug)).toEqual(["a", "b"]);
+    expect(first.hasMore).toBe(true);
+
+    const second = data<{ items: ContentView[]; hasMore: boolean }>(
+      await run(reader, "memo.list", { page: 2, limit: 2 })
+    );
+    expect(second.items.map((item) => item.slug)).toEqual(["c"]);
+    expect(second.hasMore).toBe(false);
+  });
+
+  test("reader views never expose the author while admins keep it", async () => {
+    const created = data<ContentView>(
+      await run(admin, "memo.create", {
+        title: "Authored memo",
+        body: "Authored memo body",
+        author: "Internal Author",
+      })
+    );
+    await run(admin, "memo.publish", { slug: created.slug });
+
+    const readerView = data<ContentView>(await run(reader, "memo.get", { slug: created.slug }));
+    expect(readerView.author).toBeNull();
+    const readerList = data<{ items: ContentView[] }>(
+      await run(reader, "memo.list", { page: 1, limit: 10 })
+    );
+    expect(readerList.items.find((item) => item.slug === created.slug)?.author).toBeNull();
+
+    const adminView = data<ContentView>(await run(admin, "memo.get", { slug: created.slug }));
+    expect(adminView.author).toBe("Internal Author");
   });
 });

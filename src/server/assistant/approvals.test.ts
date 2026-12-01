@@ -307,6 +307,101 @@ describe("assistant tool approvals", () => {
     ).rejects.toMatchObject({ code: "approval-expired" });
   });
 
+  it("merges approval updates by id instead of replacing the message array", async () => {
+    const storage = createAssistantStorage();
+    const conversation = await storage.createConversation({ frontendUserId: owner });
+    const message = await storage.appendMessage({
+      conversationId: conversation.id,
+      frontendUserId: owner,
+      role: "assistant",
+      content: "等待确认",
+      status: "completed",
+    });
+    const first: AssistantToolApproval = {
+      id: "approval-a",
+      tool: "config.assistant_quota.update",
+      title: "A",
+      summary: "A",
+      preview: {},
+      status: "pending",
+      expiresAt: Date.now() + 60_000,
+    };
+    const second: AssistantToolApproval = { ...first, id: "approval-b", title: "B" };
+
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [first, second]);
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [
+      { ...first, status: "confirmed" },
+    ]);
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [
+      { ...second, status: "expired" },
+    ]);
+
+    const messages = await storage.listMessages(conversation.id, owner);
+    expect(messages[0]?.approvals).toMatchObject([
+      { id: "approval-a", status: "confirmed" },
+      { id: "approval-b", status: "expired" },
+    ]);
+  });
+
+  it("keeps two approvals on one message when they settle concurrently", async () => {
+    const storage = createAssistantStorage();
+    const principal = principalFor(owner);
+    const conversation = await storage.createConversation({ frontendUserId: owner });
+    const message = await storage.appendMessage({
+      conversationId: conversation.id,
+      frontendUserId: owner,
+      role: "assistant",
+      content: "等待确认",
+      status: "completed",
+    });
+    const service = createAssistantServiceForTest({
+      storage,
+      runtime: createAssistantRuntimeForTest({
+        storage,
+        generate: async () => ({ content: "", citations: [] }),
+      }),
+    });
+    const tool = "config.assistant_quota.update";
+    const firstInput = { tokenHourlyLimit: 101 };
+    const secondInput = { tokenHourlyLimit: 102 };
+    const first = await createToolApproval({
+      principal: { kind: "admin", userId: owner, scopes: [...ALL_TOOL_CAPABILITIES] },
+      surface: "assistant",
+      tool,
+      inputHash: digestToolInput(firstInput),
+      input: firstInput,
+      summary: "first",
+      preview: firstInput,
+    });
+    const second = await createToolApproval({
+      principal: { kind: "admin", userId: owner, scopes: [...ALL_TOOL_CAPABILITIES] },
+      surface: "assistant",
+      tool,
+      inputHash: digestToolInput(secondInput),
+      input: secondInput,
+      summary: "second",
+      preview: secondInput,
+    });
+    await storage.updateMessageApprovals(message.id, conversation.id, owner, [
+      approvalRecord(first, tool),
+      approvalRecord(second, tool),
+    ]);
+
+    const [firstResolution, secondResolution] = await Promise.all([
+      service.confirmApproval(principal, conversation.id, first.id),
+      service.confirmApproval(principal, conversation.id, second.id),
+    ]);
+    expect(firstResolution.approval.status).toBe("confirmed");
+    expect(secondResolution.approval.status).toBe("confirmed");
+
+    const messages = await storage.listMessages(conversation.id, owner);
+    const statuses = Object.fromEntries(
+      (messages[0]?.approvals ?? []).map((approval) => [approval.id, approval.status])
+    );
+    expect(statuses[first.id]).toBe("confirmed");
+    expect(statuses[second.id]).toBe("confirmed");
+  });
+
   it("confirms through the authenticated assistant API", async () => {
     const storage = createAssistantStorage();
     const conversation = await storage.createConversation({ frontendUserId: owner });

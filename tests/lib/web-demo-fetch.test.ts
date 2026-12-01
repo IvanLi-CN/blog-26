@@ -549,6 +549,112 @@ describe("webDemoFetch", () => {
     expect((await webDemoFetch("/api/trpc/tools.list?batch=1")).status).toBe(403);
   });
 
+  it("challenges every approval-required demo tool and replays the approval", async () => {
+    installBrowser("?d_persona=admin&d_connection=online&d_delay=normal");
+    const execute = async (body: unknown) => {
+      const response = await webDemoFetch("/api/trpc/tools.execute?batch=1", {
+        method: "POST",
+        body: JSON.stringify({ "0": body }),
+      });
+      expect(response.status).toBe(200);
+      return (
+        (await response.json()) as Array<{
+          result: {
+            data: {
+              status: string;
+              approval?: { id: string; preview: unknown };
+              data?: unknown;
+            };
+          };
+        }>
+      )[0].result.data;
+    };
+
+    const renameChallenge = await execute({
+      name: "tag.rename",
+      input: { from: "Tools", to: "Beta" },
+    });
+    expect(renameChallenge.status).toBe("approval_required");
+    expect(renameChallenge.approval?.preview).toEqual({ from: "Tools", to: "Beta" });
+
+    const renameReplay = await execute({
+      name: "tag.rename",
+      input: { from: "Tools", to: "Beta" },
+      approvalId: renameChallenge.approval?.id,
+    });
+    expect(renameReplay).toEqual({
+      status: "ok",
+      data: { demo: true, tool: "tag.rename", input: { from: "Tools", to: "Beta" } },
+    });
+
+    const llmInput = {
+      chat: {
+        model: "gpt-5.1",
+        baseUrl: "https://api.example.com",
+      },
+      embedding: {
+        model: "text-embedding-3-large",
+        useCustomProvider: false,
+        baseUrlMode: "inherit",
+        baseUrl: "",
+        apiKeyMode: "inherit",
+      },
+      rerank: {
+        model: "bge-reranker",
+        useCustomProvider: false,
+        baseUrlMode: "inherit",
+        baseUrl: "",
+        apiKeyMode: "inherit",
+      },
+    };
+    const llmChallenge = await execute({ name: "config.llm.update", input: llmInput });
+    expect(llmChallenge.status).toBe("approval_required");
+    expect(llmChallenge.approval?.preview).toMatchObject({
+      chat: { model: "gpt-5.1" },
+    });
+
+    const llmReplay = await execute({
+      name: "config.llm.update",
+      input: llmInput,
+      approvalId: llmChallenge.approval?.id,
+    });
+    expect(llmReplay).toMatchObject({
+      status: "ok",
+      data: { demo: true, tool: "config.llm.update" },
+    });
+  });
+
+  it("keeps reader tool listings and executions read-only", async () => {
+    installBrowser("?d_persona=user&d_connection=online&d_delay=normal");
+    const listResponse = await webDemoFetch(
+      "/api/trpc/tools.list?batch=1&input=%7B%220%22%3A%7B%7D%7D"
+    );
+    expect(listResponse.status).toBe(200);
+    const names = (
+      (await listResponse.json()) as Array<{ result: { data: Array<{ name: string }> } }>
+    )[0].result.data.map((tool) => tool.name);
+    expect(names).toContain("post.list");
+    expect(names).toContain("comment.create");
+    for (const writeTool of ["post.publish", "memo.archive", "tag.rename", "config.llm.update"])
+      expect(names).not.toContain(writeTool);
+
+    const executeResponse = await webDemoFetch("/api/trpc/tools.execute?batch=1", {
+      method: "POST",
+      body: JSON.stringify({ "0": { name: "post.publish", input: { slug: "hello-world" } } }),
+    });
+    expect(executeResponse.status).toBe(200);
+    expect(await executeResponse.json()).toEqual([
+      {
+        result: {
+          data: {
+            status: "error",
+            error: { code: "FORBIDDEN", message: "Administrator confirmation required" },
+          },
+        },
+      },
+    ]);
+  });
+
   it("keeps valid empty comments distinct from an unavailable target", async () => {
     installBrowser("?d_data=empty&d_connection=online");
     const emptyResponse = await webDemoFetch(

@@ -5,6 +5,7 @@ import { db, initializeDB } from "@/lib/db";
 import { projectCatalog } from "@/lib/project-catalog";
 import { comments, posts, readers } from "@/lib/schema";
 import { isClippingRowPublic } from "@/server/clipping/projection";
+import { consumeCommentRateLimit } from "@/server/routers/comments";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../types";
@@ -16,7 +17,7 @@ type PrincipalKind = "admin" | "reader" | "pat";
 
 class CommentToolError extends Error {
   constructor(
-    readonly code: "NOT_FOUND" | "CONFLICT" | "VALIDATION" | "FORBIDDEN",
+    readonly code: "NOT_FOUND" | "CONFLICT" | "VALIDATION" | "FORBIDDEN" | "RATE_LIMITED",
     message: string
   ) {
     super(message);
@@ -213,12 +214,14 @@ async function createCommentTool(ctx: ToolExecutionContext, input: z.infer<typeo
   // Creating a comment keeps the existing rule: the target must be publicly readable.
   await resolveTarget(target, ctx.principal.kind, false);
   const submissionKey = input.submissionKey ?? randomUUID();
+  const frontendUserId = ctx.principal.frontendUserId ?? null;
   const owner = ctx.principal.userId
-    ? or(
-        eq(comments.readerId, ctx.principal.userId),
-        eq(comments.frontendUserId, ctx.principal.userId)
-      )
-    : undefined;
+    ? frontendUserId
+      ? or(eq(comments.readerId, ctx.principal.userId), eq(comments.frontendUserId, frontendUserId))
+      : eq(comments.readerId, ctx.principal.userId)
+    : frontendUserId
+      ? eq(comments.frontendUserId, frontendUserId)
+      : undefined;
 
   if (owner) {
     const existing = await db
@@ -238,6 +241,10 @@ async function createCommentTool(ctx: ToolExecutionContext, input: z.infer<typeo
       return { comment: toView(existing) };
     }
   }
+
+  const rateLimitKey = frontendUserId ?? ctx.principal.userId ?? ctx.principal.email ?? "anonymous";
+  if (!consumeCommentRateLimit(rateLimitKey))
+    throw new CommentToolError("RATE_LIMITED", "评论提交过于频繁，请稍后再试");
 
   let rootId: string | null = null;
   if (input.parentId) {
@@ -267,7 +274,7 @@ async function createCommentTool(ctx: ToolExecutionContext, input: z.infer<typeo
       authorName: identity.authorName,
       authorEmail: identity.authorEmail,
       readerId: identity.readerId,
-      frontendUserId: null,
+      frontendUserId,
       parentId: input.parentId ?? null,
       rootId,
       authorRole,

@@ -154,6 +154,29 @@ const rateBuckets = new Map<
   { minuteStart: number; minute: number; hourStart: number; hour: number }
 >();
 
+/**
+ * Shared comment submission limiter: five per minute and thirty per hour per identity.
+ * Returns false instead of throwing so tool callers can map it to their own error shape.
+ */
+export function consumeCommentRateLimit(key: string, now = Date.now()): boolean {
+  const existing = rateBuckets.get(key);
+  if (!existing || now - existing.hourStart >= 60 * 60 * 1000) {
+    rateBuckets.set(key, { minuteStart: now, minute: 1, hourStart: now, hour: 1 });
+    return true;
+  }
+  const minuteStart = now - existing.minuteStart >= 60 * 1000 ? now : existing.minuteStart;
+  const minute = minuteStart === now ? 1 : existing.minute + 1;
+  const hour = existing.hour + 1;
+  if (minute > 5 || hour > 30) return false;
+  rateBuckets.set(key, { minuteStart, minute, hourStart: existing.hourStart, hour });
+  return true;
+}
+
+/** Test isolation helper; production callers never need to clear the buckets. */
+export function clearCommentRateLimits() {
+  rateBuckets.clear();
+}
+
 function normalizeTarget(input: { target?: Target; postSlug?: string }): Target {
   if (input.target) return input.target;
   return { type: "article", key: input.postSlug?.trim() || "" };
@@ -243,19 +266,9 @@ function withPublicTargetConsistency<T>(target: Target, operation: () => T | Pro
 }
 
 function enforceRateLimit(readerId: string) {
-  const now = Date.now();
-  const existing = rateBuckets.get(readerId);
-  if (!existing || now - existing.hourStart >= 60 * 60 * 1000) {
-    rateBuckets.set(readerId, { minuteStart: now, minute: 1, hourStart: now, hour: 1 });
-    return;
-  }
-  const minuteStart = now - existing.minuteStart >= 60 * 1000 ? now : existing.minuteStart;
-  const minute = minuteStart === now ? 1 : existing.minute + 1;
-  const hour = existing.hour + 1;
-  if (minute > 5 || hour > 30) {
+  if (!consumeCommentRateLimit(readerId)) {
     throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "评论提交过于频繁，请稍后再试" });
   }
-  rateBuckets.set(readerId, { minuteStart, minute, hourStart: existing.hourStart, hour });
 }
 
 function loadAuthorMaps(rows: Array<typeof comments.$inferSelect>, database: CommentDatabase = db) {

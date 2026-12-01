@@ -240,6 +240,35 @@ describe("tag.rename", () => {
     expect(hashed?.contentHash).not.toBe("hash-posts/a.md");
   });
 
+  test("normalizes non-canonical metadata tags before matching the rename", async () => {
+    const nfd = "Cafe\u0301";
+    await db.insert(posts).values([
+      {
+        ...content({ id: "posts/nfd.md", type: "post", tags: ["Café"] }),
+        metadata: JSON.stringify({ tags: [`#${nfd}`, ` ${nfd} `], content: "body posts/nfd.md" }),
+      },
+      {
+        ...content({ id: "posts/child.md", type: "post", tags: ["Café/Roast"] }),
+        metadata: JSON.stringify({ tags: ["#Café/Roast"], content: "body posts/child.md" }),
+      },
+      {
+        ...content({ id: "posts/stray.md", type: "post", tags: ["Other"] }),
+        metadata: JSON.stringify({ tags: ["Other"], content: "body posts/stray.md" }),
+      },
+    ]);
+
+    const summary = data<{ contentRows: number }>(
+      await execute(admin, { from: nfd, to: "Coffee" })
+    );
+    expect(summary.contentRows).toBe(2);
+
+    expect(await storedTags("posts/nfd.md")).toEqual(["Coffee"]);
+    expect(await storedMetadataTags("posts/nfd.md")).toEqual(["Coffee"]);
+    expect(await storedTags("posts/child.md")).toEqual(["Coffee/Roast"]);
+    expect(await storedMetadataTags("posts/child.md")).toEqual(["Coffee/Roast"]);
+    expect(await storedMetadataTags("posts/stray.md")).toEqual(["Other"]);
+  });
+
   test("rejects an existing target instead of merging identities", async () => {
     await db
       .insert(posts)
