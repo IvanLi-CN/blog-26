@@ -26,15 +26,19 @@ export interface PlaybookSourceTreeEntry {
 }
 
 export interface PlaybookSourceSnapshotTransport {
-  resolveRevision(input: { repository: string; ref: string }): Promise<{
+  resolveRevision(input: { repository: string; ref: string; signal?: AbortSignal }): Promise<{
     commit: string;
     tree: string;
   }>;
-  readTree(input: { repository: string; tree: string }): Promise<{
+  readTree(input: { repository: string; tree: string; signal?: AbortSignal }): Promise<{
     truncated: boolean;
     entries: PlaybookSourceTreeEntry[];
   }>;
-  readBlob(input: { repository: string; blobSha: string }): Promise<Uint8Array>;
+  readBlob(input: {
+    repository: string;
+    blobSha: string;
+    signal?: AbortSignal;
+  }): Promise<Uint8Array>;
 }
 
 export interface PlaybookSourceSnapshotTransportOptions {
@@ -64,15 +68,27 @@ export function createPlaybookSourceSnapshotTransport(
     "X-GitHub-Api-Version": "2022-11-28",
   };
 
-  async function request(path: string, accept: string): Promise<Response> {
+  function requestSignal(signal: AbortSignal | undefined): AbortSignal {
+    const timeout = AbortSignal.timeout(requestTimeoutMs);
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  }
+
+  function abortReason(signal: AbortSignal | undefined): Error {
+    return signal?.reason instanceof Error
+      ? signal.reason
+      : new DOMException("Playbook source request aborted", "AbortError");
+  }
+
+  async function request(path: string, accept: string, signal?: AbortSignal): Promise<Response> {
     let response: Response;
     try {
       response = await fetchImpl(`${apiBase}${path}`, {
         headers: { ...headers, Accept: accept },
         redirect: "error",
-        signal: AbortSignal.timeout(requestTimeoutMs),
+        signal: requestSignal(signal),
       });
     } catch (error) {
+      if (signal?.aborted) throw abortReason(signal);
       throw new PlaybookSourceSnapshotReadError("GitHub Playbook source request failed", {
         cause: error,
       });
@@ -115,8 +131,12 @@ export function createPlaybookSourceSnapshotTransport(
     return Buffer.concat(parts);
   }
 
-  async function readJson(path: string, label: string): Promise<Record<string, unknown>> {
-    const response = await request(path, headers.Accept);
+  async function readJson(
+    path: string,
+    label: string,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    const response = await request(path, headers.Accept, signal);
     const bytes = await readBytes(response, label);
     let value: unknown;
     try {
@@ -130,10 +150,11 @@ export function createPlaybookSourceSnapshotTransport(
   }
 
   return {
-    async resolveRevision({ repository, ref }) {
+    async resolveRevision({ repository, ref, signal }) {
       const payload = await readJson(
         `/repos/${repository}/commits/${encodeURIComponent(ref)}`,
-        "GitHub commit response"
+        "GitHub commit response",
+        signal
       );
       const commitTree = payload.commit;
       const tree =
@@ -150,10 +171,11 @@ export function createPlaybookSourceSnapshotTransport(
       };
     },
 
-    async readTree({ repository, tree }) {
+    async readTree({ repository, tree, signal }) {
       const payload = await readJson(
         `/repos/${repository}/git/trees/${assertSha(tree, "tree")}?recursive=1`,
-        "GitHub tree response"
+        "GitHub tree response",
+        signal
       );
       if (payload.truncated === true)
         throw new PlaybookSourceSnapshotInvalidError("GitHub Playbook source tree is truncated");
@@ -177,10 +199,11 @@ export function createPlaybookSourceSnapshotTransport(
       return { truncated: false, entries };
     },
 
-    async readBlob({ repository, blobSha }) {
+    async readBlob({ repository, blobSha, signal }) {
       const response = await request(
         `/repos/${repository}/git/blobs/${assertSha(blobSha, "blob")}`,
-        "application/vnd.github.raw+json"
+        "application/vnd.github.raw+json",
+        signal
       );
       return readBytes(response, "GitHub blob response");
     },

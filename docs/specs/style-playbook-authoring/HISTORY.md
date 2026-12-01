@@ -18,6 +18,7 @@
 - 旧 `/api/admin/playbook` 只读 browse 接口及其 tRPC 路由已移除，管理员统一使用 `/api/admin/playbook/objects|publish|status` 与 `/admin/playbook` 工作区。
 - 生产运行时不再使用镜像 seed 作为回退；没有 current 时等待源库读取。测试/开发 fixture 仍可使用 seed 构造数据。
 - 对象级上游生成物（Topic tag report、项目 fingerprint）不进入源库快照或公开投影，只在删除、移动和过期检查时按对象身份读取。
+- 管理端 Playbook 读取不再以网关超时结束：声明 `Accept: text/event-stream` 的请求先收到阶段进度与心跳，再收到 `result` 或结构化 `error`；同一 commit 的并发读取合并为一次，最后一个客户端取消后停止。未声明 SSE 的调用者保持原 JSON 响应。
 - Topic 标题以正文 H1 的纯文本化结果为准；frontmatter 中未定义的字段不参与标题、身份、关系或发布校验。项目正文 `## Taxonomy` 的 `- Tags:` 暂时用于派生项目展示标签，但不是 Topic 引用，也不参与删除阻塞。
 
 ## Related Changes
