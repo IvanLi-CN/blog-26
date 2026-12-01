@@ -35,6 +35,7 @@ function errorStatus(error: PlaybookActionError): number {
     case "base-conflict":
       return 409;
     case "unconfigured":
+    case "unavailable":
       return 503;
     default:
       return 502;

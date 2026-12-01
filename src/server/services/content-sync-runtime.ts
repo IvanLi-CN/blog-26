@@ -564,6 +564,7 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
   const runtimeOptions: ContentSyncRuntimeOptions = { ...options, mode };
   if (options.seedPath) await store.seedIfEmpty(options.seedPath);
   else if (mode === "legacy") await store.seedIfEmpty();
+  store.compact();
   await ensureContentSourcesRegistered(getContentSourceManager());
   let recoveryFlight: Promise<void> | undefined;
   const recover = () => {

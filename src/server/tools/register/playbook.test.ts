@@ -11,7 +11,9 @@ import {
   playbookDrafts,
   playbookPublishBatches,
   playbookPublishBatchItems,
+  playbookSnapshots,
 } from "@/lib/schema";
+import { PlaybookActionService } from "@/server/services/playbook-actions";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "@/server/tools/types";
 import { createPlaybookActionsHarness } from "../../../../tests/lib/playbook-actions-harness";
@@ -56,6 +58,7 @@ beforeEach(async () => {
   await db.delete(playbookPublishBatchItems);
   await db.delete(playbookPublishBatches);
   await db.delete(playbookDrafts);
+  await db.delete(playbookSnapshots);
 });
 
 afterAll(() => {
@@ -73,6 +76,17 @@ describe("playbook tools", () => {
     expect(tool(tools, "playbook.publish_batch").approval).toBe("required");
     expect(tool(tools, "playbook.withdraw").approval).toBe("required");
     expect(tool(tools, "playbook.list").readOnly).toBe(true);
+  });
+
+  test("maps an unavailable read to an upstream failure", async () => {
+    const service = new PlaybookActionService({
+      config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "" },
+      sourceTransport: null,
+      writeTransport: null,
+    });
+    const tools = createPlaybookTools(service);
+    const result = await tool(tools, "playbook.list").execute(ctx, {});
+    expect(result).toMatchObject({ status: "error", error: { code: "UPSTREAM_FAILED" } });
   });
 
   test("update_draft returns a recoverable conflict for a stale base hash", async () => {

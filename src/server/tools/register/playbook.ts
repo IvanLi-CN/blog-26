@@ -70,6 +70,7 @@ const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
   "base-conflict": "CONFLICT",
   upstream: "UPSTREAM_FAILED",
   unconfigured: "UPSTREAM_FAILED",
+  unavailable: "UPSTREAM_FAILED",
 };
 
 function playbookFailure<T>(error: unknown): ToolResult<T> {

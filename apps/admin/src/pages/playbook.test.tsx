@@ -181,6 +181,16 @@ function status(): PlaybookStatusResult {
       },
     ],
     sourceError: null,
+    adopted: {
+      provider: "github",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "a".repeat(40),
+      contentHash: "b".repeat(64),
+      adoptedAt: now,
+      checkedAt: now,
+    },
+    drift: { state: "none", candidateCommit: "a".repeat(40), checkedAt: now, message: null },
   };
 }
 
@@ -295,8 +305,30 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getByText } = render(<PlaybookWorkspace {...workspaceProps({ objects: [] })} />);
+      const { getByTestId, getByText } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [] })} />
+      );
       expect(getByText("还没有可用的 Playbook 对象")).toBeTruthy();
+      expect(getByTestId("playbook-status")).toBeTruthy();
+      expect(getByText("已采用版本")).toBeTruthy();
+    } finally {
+      console.error = consoleError;
+    }
+  });
+
+  test("surfaces the missing adopted version in the empty tree", () => {
+    const consoleError = console.error;
+    console.error = () => undefined;
+    try {
+      const payload: PlaybookStatusResult = {
+        ...status(),
+        adopted: null,
+        drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
+      };
+      const { getByText } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [], status: payload })} />
+      );
+      expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
@@ -552,5 +584,38 @@ describe("PlaybookBatchPanel and status", () => {
     expect(getByText("修改")).toBeTruthy();
     expect(getByText("batch-123")).toBeTruthy();
     expect(getByText("publish")).toBeTruthy();
+    expect(getByText("已采用版本")).toBeTruthy();
+  });
+
+  test("shows upstream drift without replacing the adopted identity", () => {
+    const drifted: PlaybookStatusResult = {
+      ...status(),
+      drift: {
+        state: "stale",
+        candidateCommit: "d".repeat(40),
+        checkedAt: now,
+        message: null,
+      },
+    };
+    const { getByText } = render(<PlaybookStatusPanel status={drifted} />);
+    expect(getByText("已采用版本")).toBeTruthy();
+    expect(getByText(/IvanLi-CN\/style-playbook-skills@aaaaaaaa/)).toBeTruthy();
+    expect(getByText(/dddddddd/)).toBeTruthy();
+    expect(getByText(/最近检查/)).toBeTruthy();
+    expect(getByText(/已采用内容未改变/)).toBeTruthy();
+  });
+
+  test("shows when the last check could not determine upstream", () => {
+    const payload: PlaybookStatusResult = {
+      ...status(),
+      drift: { state: "unknown", candidateCommit: null, checkedAt: now, message: null },
+    };
+    const { getByText } = render(<PlaybookStatusPanel status={payload} />);
+    expect(getByText(/未能确定上游版本/)).toBeTruthy();
+  });
+
+  test("does not claim a missing adopted version before status loads", () => {
+    const { queryByText } = render(<PlaybookStatusPanel status={null} />);
+    expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
   });
 });

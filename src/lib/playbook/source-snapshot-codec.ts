@@ -93,6 +93,68 @@ const encodedSnapshotSchema = z.strictObject({
   policies: z.array(encodedPolicySchema),
 });
 
+/** One file body per path: text only when it reproduces the exact bytes, else base64. */
+const encodedFileBodySchema = z.union([
+  z.strictObject({
+    path: safePathSchema,
+    blobSha: commitSchema,
+    sha256: digestSchema,
+    text: z.string(),
+  }),
+  z.strictObject({
+    path: safePathSchema,
+    blobSha: commitSchema,
+    sha256: digestSchema,
+    bytes: base64Schema,
+  }),
+]);
+
+const encodedObjectReferenceBase = {
+  slug: slugSchema,
+  path: safePathSchema,
+  frontmatter: z.record(z.string(), z.unknown()),
+  body: z.string(),
+  sourceHash: digestSchema,
+  files: z.array(safePathSchema).min(1),
+  resources: z.array(z.strictObject({ path: safePathSchema, relativePath: safePathSchema })),
+  generatedArtifacts: z.array(
+    z.strictObject({
+      kind: z.enum(["topic-report", "project-fingerprint"]),
+      path: safePathSchema,
+      metadata: z.unknown(),
+    })
+  ),
+  visibility: z.enum(["public", "private"]).nullable(),
+};
+
+const encodedTopicReferenceSchema = z.strictObject({
+  kind: z.literal("topic"),
+  ...encodedObjectReferenceBase,
+});
+const encodedProjectReferenceSchema = z.strictObject({
+  kind: z.literal("project"),
+  ...encodedObjectReferenceBase,
+  record: safePathSchema,
+  recordMetadata: z.record(z.string(), z.unknown()),
+  sourceVisibility: z.enum(["public", "private"]).nullable(),
+});
+const encodedPolicyReferenceSchema = z.strictObject({
+  kind: z.literal("policy"),
+  ...encodedObjectReferenceBase,
+});
+
+const encodedSnapshotV2Schema = z.strictObject({
+  version: z.literal(2),
+  sourceRevision: githubSourceRevisionSchema,
+  tree: commitSchema,
+  contentHash: digestSchema,
+  files: z.array(encodedFileBodySchema).min(1),
+  artifacts: z.array(encodedFileBodySchema),
+  topics: z.array(encodedTopicReferenceSchema),
+  projects: z.array(encodedProjectReferenceSchema),
+  policies: z.array(encodedPolicyReferenceSchema),
+});
+
 const identitySchema = z.strictObject({
   sourceRevision: githubSourceRevisionSchema,
   tree: commitSchema,
@@ -109,34 +171,27 @@ type EncodedTopic = z.infer<typeof encodedTopicSchema>;
 type EncodedProject = z.infer<typeof encodedProjectSchema>;
 type EncodedPolicy = z.infer<typeof encodedPolicySchema>;
 
-function encodeFile(file: PlaybookSourceFile): EncodedFile {
-  return {
+type EncodedFileBody = z.infer<typeof encodedFileBodySchema>;
+type EncodedSnapshotV2 = z.infer<typeof encodedSnapshotV2Schema>;
+type EncodedTopicReference = z.infer<typeof encodedTopicReferenceSchema>;
+type EncodedProjectReference = z.infer<typeof encodedProjectReferenceSchema>;
+type EncodedPolicyReference = z.infer<typeof encodedPolicyReferenceSchema>;
+
+function encodeFileBody(file: PlaybookSourceFile): EncodedFileBody {
+  const identity = {
     path: file.path,
     blobSha: file.blobSha,
     sha256: file.sha256,
-    bytes: Buffer.from(file.bytes).toString("base64"),
-    text: file.text,
   };
+  const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
+  // A decoded text (for example one whose leading BOM was stripped) may not
+  // reproduce the original bytes; only then fall back to the byte payload.
+  if (file.text !== null && Buffer.from(file.text, "utf8").equals(bytes))
+    return { ...identity, text: file.text };
+  return { ...identity, bytes: bytes.toString("base64") };
 }
 
-function encodeResource(resource: PlaybookSourceResource): EncodedResource {
-  return {
-    path: resource.path,
-    relativePath: resource.relativePath,
-    file: encodeFile(resource.file),
-  };
-}
-
-function encodeArtifact(artifact: PlaybookSourceGeneratedArtifact): EncodedArtifact {
-  return {
-    kind: artifact.kind,
-    path: artifact.path,
-    file: encodeFile(artifact.file),
-    metadata: artifact.metadata,
-  };
-}
-
-function encodeObjectBase(
+function encodeObjectReference(
   object: PlaybookSourceTopic | PlaybookSourceProject | PlaybookSourcePolicy
 ) {
   return {
@@ -145,37 +200,50 @@ function encodeObjectBase(
     frontmatter: object.frontmatter,
     body: object.body,
     sourceHash: object.sourceHash,
-    files: object.files.map(encodeFile),
-    resources: object.resources.map(encodeResource),
-    generatedArtifacts: object.generatedArtifacts.map(encodeArtifact),
+    files: object.files.map((file) => file.path),
+    resources: object.resources.map((resource) => ({
+      path: resource.path,
+      relativePath: resource.relativePath,
+    })),
+    generatedArtifacts: object.generatedArtifacts.map((artifact) => ({
+      kind: artifact.kind,
+      path: artifact.path,
+      metadata: artifact.metadata,
+    })),
     visibility: object.visibility,
   };
 }
 
-/** Serializes the complete source snapshot, including file bytes, for durable storage. */
+/**
+ * Serializes the complete source snapshot for durable storage.
+ *
+ * Every distinct file body is stored once; objects reference files by path.
+ * Text files store text, binary files store base64 bytes.
+ */
 export function encodePlaybookSourceSnapshot(snapshot: PlaybookSourceSnapshot) {
   return JSON.stringify({
+    version: 2,
     sourceRevision: snapshot.sourceRevision,
     tree: snapshot.tree,
     contentHash: snapshot.contentHash,
-    files: snapshot.files.map(encodeFile),
-    artifacts: snapshot.artifacts.map(encodeFile),
+    files: snapshot.files.map(encodeFileBody),
+    artifacts: snapshot.artifacts.map(encodeFileBody),
     topics: snapshot.topics.map((topic) => ({
       kind: "topic" as const,
-      ...encodeObjectBase(topic),
+      ...encodeObjectReference(topic),
     })),
     projects: snapshot.projects.map((project) => ({
       kind: "project" as const,
-      ...encodeObjectBase(project),
-      record: encodeFile(project.record),
+      ...encodeObjectReference(project),
+      record: project.record.path,
       recordMetadata: project.recordMetadata,
       sourceVisibility: project.sourceVisibility,
     })),
     policies: snapshot.policies.map((policy) => ({
       kind: "policy" as const,
-      ...encodeObjectBase(policy),
+      ...encodeObjectReference(policy),
     })),
-  });
+  } satisfies EncodedSnapshotV2);
 }
 
 function decodeText(bytes: Uint8Array) {
@@ -249,7 +317,13 @@ function assertSortedUnique(paths: string[], label: string) {
 
 /** Parses and validates a stored source snapshot, recomputing every content identity. */
 export function decodePlaybookSourceSnapshot(text: string): PlaybookSourceSnapshot {
-  const encoded = encodedSnapshotSchema.parse(JSON.parse(text));
+  const parsed: unknown = JSON.parse(text);
+  if (typeof parsed === "object" && parsed !== null && "version" in parsed)
+    return decodeSnapshotV2(encodedSnapshotV2Schema.parse(parsed));
+  return decodeSnapshotV1(encodedSnapshotSchema.parse(parsed));
+}
+
+function decodeSnapshotV1(encoded: z.infer<typeof encodedSnapshotSchema>): PlaybookSourceSnapshot {
   const files = encoded.files.map(decodeFile);
   const artifacts = encoded.artifacts.map(decodeFile);
   const topics: PlaybookSourceTopic[] = encoded.topics.map((topic) => ({
@@ -290,6 +364,105 @@ export function decodePlaybookSourceSnapshot(text: string): PlaybookSourceSnapsh
       assertConsistentFile(artifact.path, artifact.file, seen);
   }
   for (const project of projects) assertConsistentFile(project.record.path, project.record, seen);
+
+  const contentHash = computePlaybookSourceContentHash(files);
+  if (contentHash !== encoded.contentHash)
+    throw new Error("Playbook source snapshot content hash mismatch");
+  return {
+    sourceRevision: encoded.sourceRevision,
+    tree: encoded.tree,
+    contentHash,
+    files,
+    artifacts,
+    topics,
+    projects,
+    policies,
+  };
+}
+
+function decodeFileBody(entry: EncodedFileBody): PlaybookSourceFile {
+  const bytes =
+    "text" in entry
+      ? new TextEncoder().encode(entry.text)
+      : Uint8Array.from(Buffer.from(entry.bytes, "base64"));
+  if (sha256(bytes) !== entry.sha256)
+    throw new Error(`Playbook source file digest mismatch: ${entry.path}`);
+  const text = decodeText(bytes);
+  if ("text" in entry && text !== entry.text)
+    throw new Error(`Playbook source file text does not match its bytes: ${entry.path}`);
+  return { path: entry.path, blobSha: entry.blobSha, sha256: entry.sha256, bytes, text };
+}
+
+type EncodedReference = EncodedTopicReference | EncodedProjectReference | EncodedPolicyReference;
+
+function decodeObjectReference(
+  reference: EncodedReference,
+  resolve: (path: string) => PlaybookSourceFile
+) {
+  return {
+    slug: reference.slug,
+    path: reference.path,
+    frontmatter: reference.frontmatter,
+    body: reference.body,
+    sourceHash: reference.sourceHash,
+    files: reference.files.map(resolve),
+    resources: reference.resources.map((resource) => ({
+      path: resource.path,
+      relativePath: resource.relativePath,
+      file: resolve(resource.path),
+    })),
+    generatedArtifacts: reference.generatedArtifacts.map((artifact) => ({
+      kind: artifact.kind as PlaybookSourceArtifactKind,
+      path: artifact.path,
+      file: resolve(artifact.path),
+      metadata: artifact.metadata,
+    })),
+    visibility: reference.visibility as PlaybookSourceVisibility,
+  };
+}
+
+function decodeSnapshotV2(encoded: EncodedSnapshotV2): PlaybookSourceSnapshot {
+  const files = encoded.files.map(decodeFileBody);
+  const artifacts = encoded.artifacts.map(decodeFileBody);
+  assertSortedUnique(
+    files.map((file) => file.path),
+    "files"
+  );
+  assertSortedUnique(
+    artifacts.map((file) => file.path),
+    "artifacts"
+  );
+  const bodyByPath = new Map<string, PlaybookSourceFile>();
+  for (const file of [...files, ...artifacts]) {
+    if (bodyByPath.has(file.path))
+      throw new Error(`Playbook source file is stored twice: ${file.path}`);
+    bodyByPath.set(file.path, file);
+  }
+  const resolve = (path: string) => {
+    const file = bodyByPath.get(path);
+    if (!file) throw new Error(`Playbook source file is missing: ${path}`);
+    return file;
+  };
+
+  const topics: PlaybookSourceTopic[] = encoded.topics.map((topic) => ({
+    kind: "topic",
+    ...decodeObjectReference(topic, resolve),
+  }));
+  const projects: PlaybookSourceProject[] = encoded.projects.map((project) => ({
+    kind: "project",
+    ...decodeObjectReference(project, resolve),
+    record: resolve(project.record),
+    recordMetadata: project.recordMetadata,
+    sourceVisibility: project.sourceVisibility as PlaybookSourceVisibility,
+  }));
+  const policies: PlaybookSourcePolicy[] = encoded.policies.map((policy) => ({
+    kind: "policy",
+    ...decodeObjectReference(policy, resolve),
+  }));
+  for (const object of [...topics, ...projects, ...policies]) {
+    if (!bodyByPath.has(object.path))
+      throw new Error(`Playbook source object document is missing: ${object.path}`);
+  }
 
   const contentHash = computePlaybookSourceContentHash(files);
   if (contentHash !== encoded.contentHash)

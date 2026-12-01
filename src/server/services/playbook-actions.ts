@@ -32,7 +32,7 @@ import {
   type PlaybookMergeConflict,
   type PlaybookMergeResolution,
 } from "@/lib/playbook/merge";
-import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
+import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
 import {
   createPlaybookSourceSnapshotCache,
   isPlaybookSourceAbort,
@@ -48,7 +48,7 @@ import {
   createPlaybookSourceSnapshotTransport,
   type PlaybookSourceSnapshotTransport,
 } from "@/lib/playbook/source-snapshot-transport";
-import type { PlaybookPolicySkillDetail } from "@/lib/playbook/types";
+import type { PlaybookNormalizedSnapshot, PlaybookPolicySkillDetail } from "@/lib/playbook/types";
 import {
   PlaybookActionStore,
   type PlaybookAuditRecord,
@@ -61,6 +61,11 @@ import {
   type PlaybookDraftStatus,
   type PlaybookStoredFile,
 } from "./playbook-action-store";
+import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
+import {
+  getPlaybookSnapshotStore,
+  type PlaybookSnapshotSourceRevision,
+} from "./playbook-snapshot-store";
 
 export type PlaybookActionSource = "admin" | "mcp";
 
@@ -74,7 +79,37 @@ export type PlaybookActionErrorCode =
   | "not-found"
   | "base-conflict"
   | "upstream"
-  | "unconfigured";
+  | "unconfigured"
+  | "unavailable";
+
+/** The adopted Playbook version that admin browsing must share with public reads. */
+export interface PlaybookEditionView {
+  sourceRevision: PlaybookSnapshotSourceRevision;
+  contentHash: string;
+  catalog: PlaybookNormalizedSnapshot["catalog"];
+  /** Administrator projection persisted with the same version; null for seed rows. */
+  admin: PlaybookAdministratorProjection | null;
+  /** Complete source library snapshot; null for seed rows. */
+  sourceSnapshot: PlaybookSourceSnapshot | null;
+  adoptedAt: number;
+  checkedAt: number;
+}
+
+export type PlaybookEditionReader = () => Promise<PlaybookEditionView | null>;
+
+async function readAdoptedEdition(): Promise<PlaybookEditionView | null> {
+  const current = getPlaybookSnapshotStore().getCurrent();
+  if (!current) return null;
+  return {
+    sourceRevision: current.sourceRevision,
+    contentHash: current.contentHash,
+    catalog: current.catalog,
+    admin: current.admin,
+    sourceSnapshot: current.sourceSnapshot,
+    adoptedAt: current.adoptedAt,
+    checkedAt: current.checkedAt,
+  };
+}
 
 export interface PlaybookActionError {
   code: PlaybookActionErrorCode;
@@ -103,6 +138,8 @@ export interface PlaybookActionServiceOptions {
   store?: PlaybookActionStore;
   clock?: { now(): Date };
   generateId?: () => string;
+  /** Adopted-version reader; defaults to the persisted Playbook version store. */
+  edition?: PlaybookEditionReader;
 }
 
 export interface PlaybookFileView {
@@ -236,7 +273,20 @@ export interface PlaybookStatusResult {
   drafts: PlaybookDraftView[];
   batches: PlaybookBatchDetail[];
   audits: PlaybookAuditRecord[];
+  /** Error reported by the last persisted Playbook sync check. */
   sourceError: string | null;
+  /** Adopted version identity; null when no version has been adopted. */
+  adopted: {
+    provider: string;
+    repository: string;
+    ref: string;
+    commit: string;
+    contentHash: string;
+    adoptedAt: number;
+    checkedAt: number;
+  } | null;
+  /** Upstream drift recorded by the last explicit check; never re-read on status. */
+  drift: PlaybookDrift;
 }
 
 export interface PlaybookCreateInput {
@@ -619,6 +669,7 @@ export class PlaybookActionService {
   private readonly clock: { now(): Date };
   private readonly generateId: () => string;
   private readonly sourceCache: PlaybookSourceSnapshotCache;
+  private readonly readEdition: PlaybookEditionReader;
   private readonly maxBatchObjects = 50;
 
   constructor(private readonly options: PlaybookActionServiceOptions) {
@@ -626,13 +677,14 @@ export class PlaybookActionService {
     this.clock = options.clock ?? { now: () => new Date() };
     this.generateId = options.generateId ?? (() => randomUUID());
     this.sourceCache = options.sourceCache ?? createPlaybookSourceSnapshotCache();
+    this.readEdition = options.edition ?? readAdoptedEdition;
   }
 
   async list(
     input: { kind?: PlaybookObjectKind } = {},
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookObjectSummary[]> {
-    const snapshot = await this.loadSnapshot(control);
+    const snapshot = await this.adoptedSource();
     const drafts = this.store.listDrafts();
     const summaries: PlaybookObjectSummary[] = [];
     const objects = [
@@ -693,10 +745,10 @@ export class PlaybookActionService {
       kind: PlaybookObjectKind;
       slug: string;
     },
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectDetail>> {
     try {
-      const snapshot = await this.loadSnapshot(control);
+      const snapshot = await this.adoptedSource();
       const draft = this.store.findDraft(input.kind, input.slug);
       const object = sourceObject(snapshot, input.kind, input.slug);
       if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -779,26 +831,23 @@ export class PlaybookActionService {
       kind: PlaybookObjectKind;
       slug: string;
     },
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookPreviewView>> {
     try {
-      const snapshot = await this.loadSnapshot(control);
+      const edition = await this.adoptedEdition();
+      const snapshot = edition.sourceSnapshot;
       const draft = this.store.findDraft(input.kind, input.slug);
-      const object = sourceObject(snapshot, input.kind, input.slug);
+      const object = snapshot ? sourceObject(snapshot, input.kind, input.slug) : undefined;
       if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
       const slug = draft ? effectiveDraftSlug(draft) : input.slug;
       const paths = playbookObjectPaths(input.kind, slug);
       const visibility = object ? objectVisibility(object) : "unknown";
-      let publicDocument: PlaybookPreviewDocument | null = null;
-      let fullDocument: PlaybookPreviewDocument | null = null;
-      let publicError: string | null = null;
-      try {
-        const projection = projectPlaybookSourceSnapshot(snapshot);
-        publicDocument = previewFromCatalog(projection.public.catalog, input.kind, slug);
-        fullDocument = previewFromCatalog(projection.admin.catalog, input.kind, slug);
-      } catch (error) {
-        publicError = error instanceof Error ? error.message : String(error);
-      }
+      // Both documents come from the projections persisted with the adopted version,
+      // so the public preview is exactly what the public API serves for it.
+      const publicDocument = previewFromCatalog(edition.catalog, input.kind, slug);
+      const fullDocument = edition.admin
+        ? previewFromCatalog(edition.admin.catalog, input.kind, slug)
+        : null;
       const draftDocumentText =
         draft && draft.operation !== "delete"
           ? documentTextFrom(filesFromDraft(draft), paths.document)
@@ -811,10 +860,10 @@ export class PlaybookActionService {
           slug,
           visibility,
           baseHash: object?.sourceHash ?? null,
-          baseCommit: object ? snapshot.sourceRevision.commit : null,
+          baseCommit: object ? edition.sourceRevision.commit : null,
           public: publicDocument,
           full: fullDocument,
-          publicError,
+          publicError: null,
           draft: draftDocumentText
             ? draftPreview(slug, draftDocumentText, draft?.updatedAt ?? 0)
             : null,
@@ -828,7 +877,7 @@ export class PlaybookActionService {
 
   async create(
     input: PlaybookCreateInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -841,7 +890,7 @@ export class PlaybookActionService {
         if (!isPlaybookObjectKind(input.kind))
           invalid(`Unknown Playbook object kind: ${input.kind}`);
         if (!isPlaybookSlug(input.slug)) invalid(`Playbook slug is invalid: ${input.slug}`);
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const key = playbookObjectKey(input.kind, input.slug);
         if (this.store.getDraft(key)) invalid(`Playbook draft already exists: ${key}`);
         if (sourceObject(snapshot, input.kind, input.slug))
@@ -906,7 +955,7 @@ export class PlaybookActionService {
 
   async update(
     input: PlaybookUpdateInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -917,7 +966,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1017,7 +1066,7 @@ export class PlaybookActionService {
 
   async delete(
     input: PlaybookObjectRef,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1028,7 +1077,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1112,7 +1161,7 @@ export class PlaybookActionService {
 
   async move(
     input: PlaybookMoveInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1125,7 +1174,7 @@ export class PlaybookActionService {
       async () => {
         if (!isPlaybookSlug(input.toSlug)) invalid(`Playbook slug is invalid: ${input.toSlug}`);
         if (input.toSlug === input.slug) invalid("Playbook move target equals the current slug");
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1219,10 +1268,10 @@ export class PlaybookActionService {
       kind: PlaybookObjectKind;
       slug: string;
     },
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<{ key: string; resources: PlaybookResourceView[] }>> {
     try {
-      const snapshot = await this.loadSnapshot(control);
+      const snapshot = await this.adoptedSource();
       const draft = this.store.findDraft(input.kind, input.slug);
       const object = sourceObject(snapshot, input.kind, input.slug);
       if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1244,10 +1293,10 @@ export class PlaybookActionService {
 
   async readResource(
     input: PlaybookResourceInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookResourceView>> {
     try {
-      const snapshot = await this.loadSnapshot(control);
+      const snapshot = await this.adoptedSource();
       const draft = this.store.findDraft(input.kind, input.slug);
       const object = sourceObject(snapshot, input.kind, input.slug);
       if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1265,7 +1314,7 @@ export class PlaybookActionService {
 
   async writeResource(
     input: PlaybookWriteResourceInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookResourceView>> {
     return this.runAction(
       {
@@ -1276,7 +1325,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1324,7 +1373,7 @@ export class PlaybookActionService {
 
   async deleteResource(
     input: PlaybookResourceInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<{ key: string; path: string }>> {
     return this.runAction(
       {
@@ -1335,7 +1384,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1451,16 +1500,12 @@ export class PlaybookActionService {
 
   async status(
     input: PlaybookStatusInput = {},
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookStatusResult> {
-    let sourceError: string | null = null;
-    try {
-      const snapshot = await this.loadSnapshot(control);
-      this.reconcileDrafts(snapshot);
-    } catch (error) {
-      if (isPlaybookSourceAbort(error) || control?.signal?.aborted) throw error;
-      sourceError = error instanceof Error ? error.message : String(error);
-    }
+    const edition = await this.readEdition();
+    // Drafts reconcile against the adopted version, like every other admin read.
+    if (edition?.sourceSnapshot) this.reconcileDrafts(edition.sourceSnapshot);
+    const drift = readPlaybookDrift(edition?.sourceRevision.commit ?? null);
     const drafts = this.store
       .listDrafts()
       .filter((draft) => (input.kind ? draft.kind === input.kind : true))
@@ -1482,7 +1527,19 @@ export class PlaybookActionService {
       drafts: drafts.map((draft) => this.draftView(draft)),
       batches,
       audits,
-      sourceError,
+      sourceError: drift.message,
+      adopted: edition
+        ? {
+            provider: edition.sourceRevision.provider,
+            repository: edition.sourceRevision.repository,
+            ref: edition.sourceRevision.ref,
+            commit: edition.sourceRevision.commit,
+            contentHash: edition.contentHash,
+            adoptedAt: edition.adoptedAt,
+            checkedAt: edition.checkedAt,
+          }
+        : null,
+      drift,
     };
   }
 
@@ -2246,6 +2303,26 @@ export class PlaybookActionService {
     };
   }
 
+  /** The adopted version every admin read must share with public reads. */
+  private async adoptedEdition(): Promise<PlaybookEditionView> {
+    const edition = await this.readEdition();
+    if (!edition)
+      throw new ActionResultFailure("unavailable", "No Playbook version has been adopted");
+    return edition;
+  }
+
+  /** Browsing needs the complete source library snapshot persisted with the version. */
+  private async adoptedSource(): Promise<PlaybookSourceSnapshot> {
+    const edition = await this.adoptedEdition();
+    if (!edition.sourceSnapshot)
+      throw new ActionResultFailure(
+        "unavailable",
+        "The adopted Playbook version has no source snapshot"
+      );
+    return edition.sourceSnapshot;
+  }
+
+  /** Explicit baseline read for publishing; never used by browsing. */
   private async loadSnapshot(control?: PlaybookSourceControl): Promise<PlaybookSourceSnapshot> {
     if (!this.options.sourceTransport)
       throw new ActionResultFailure(
