@@ -1837,7 +1837,7 @@ export function EditorFileBrowser({
                 data-cut-pending={isCutPending || undefined}
                 data-tree-row="true"
                 className={cn(
-                  "relative flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-transparent px-[var(--admin-tree-row-px)] py-1 text-left text-sm transition",
+                  "relative flex w-full min-w-0 items-center justify-between gap-1 overflow-hidden rounded-2xl border border-transparent px-[var(--admin-tree-row-px)] py-1 text-left text-sm transition",
                   !isEditing && !isPending && "hover:bg-muted/40 hover:text-foreground",
                   isSelected && "border-primary/35 bg-primary/10 text-primary shadow-sm",
                   isCutPending && "saturate-75",
@@ -1926,7 +1926,7 @@ export function EditorFileBrowser({
                       type="button"
                       variant="row"
                       size="content"
-                      className="pointer-events-auto min-w-0 flex-1 truncate pl-0! text-left"
+                      className="pointer-events-auto min-w-0 flex-1 truncate px-0! text-left"
                       aria-busy={isPending ? "true" : undefined}
                       onFocus={() => updateFocusedAnchor(entry.path)}
                       onClick={(event) => handlePrimaryAction(item, event)}
