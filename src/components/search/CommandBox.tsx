@@ -1141,7 +1141,7 @@ export function CommandBoxTrigger({
     return (
       <button
         type="button"
-        className={`nature-icon-button inline-flex ${className ?? ""}`}
+        className={`nature-header-search-link nature-icon-button inline-flex ${className ?? ""}`}
         aria-label={label}
         aria-haspopup="dialog"
         onClick={() => openCommandBox("")}
@@ -1186,7 +1186,7 @@ export function CommandBoxTrigger({
   return (
     <button
       type="button"
-      className={`nature-input-shell nature-header-search min-w-[18rem] text-left 2xl:min-w-[20rem] ${className ?? ""}`}
+      className={`nature-header-search-form nature-input-shell nature-header-search min-w-[18rem] text-left 2xl:min-w-[20rem] ${className ?? ""}`}
       aria-label="打开命令框"
       aria-haspopup="dialog"
       onClick={() => openCommandBox("")}
