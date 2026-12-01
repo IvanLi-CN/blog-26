@@ -50,9 +50,19 @@ type BuildOptionsInput = {
   usage?: CommandUsage;
 };
 
-function plainOptions(text: string, principal: CommandPrincipal): CommandOption[] {
+function plainOptions(
+  text: string,
+  principal: CommandPrincipal,
+  currentContent: CommandContentRef | null,
+  commandSurface: Set<string> | null | undefined
+): CommandOption[] {
   const query = text.trim();
-  if (!query) return [];
+  if (!query) {
+    if (principal !== "admin") return [];
+    return curatedOptions("", principal, currentContent, commandSurface).filter(
+      (option) => option.id !== "curated-search"
+    );
+  }
   const options: CommandOption[] = [
     {
       id: "ai-search",
@@ -151,6 +161,15 @@ function curatedOptions(
   }
 
   options.push(
+    {
+      id: "open-admin",
+      label: "进入管理后台",
+      description: "打开后台仪表盘",
+      icon: "tabler:layout-dashboard",
+      keywords: "admin dashboard console 后台 管理 控制台 进入",
+      adminOnly: true,
+      action: { kind: "navigate", href: "/admin/dashboard" },
+    },
     {
       id: "open-posts",
       label: "打开后台文章",
@@ -289,7 +308,10 @@ export function buildCommandOptions({
     );
   }
 
-  return plainOptions(text, principal);
+  if (!text.trim()) {
+    return sortByUsage(plainOptions(text, principal, currentContent, commandSurface), usage);
+  }
+  return plainOptions(text, principal, currentContent, commandSurface);
 }
 
 export function commandOptionId(option: CommandOption) {

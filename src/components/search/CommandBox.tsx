@@ -1,5 +1,6 @@
 "use client";
 
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   type KeyboardEvent,
   type RefObject,
@@ -794,32 +795,6 @@ export default function CommandBox({
     }
   };
 
-  const handleDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      if (approval) setApproval(null);
-      else setOpenState(false);
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const focusable = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(
-        'input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-      ) ?? []
-    ).filter((element) => element.getAttribute("aria-hidden") !== "true");
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
   const placeholder = composeMode
     ? composeMode === "memo"
       ? "输入闪念正文后回车…"
@@ -834,282 +809,293 @@ export default function CommandBox({
   const dialog =
     isOpen && typeof document !== "undefined"
       ? createPortal(
-          <div className="nature-command-overlay" data-testid="command-box-overlay">
-            <button
-              type="button"
-              className="nature-command-backdrop"
-              aria-label="关闭命令框"
-              tabIndex={-1}
-              onClick={() => setOpenState(false)}
-            />
-            <div
-              ref={dialogRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label="命令框"
-              aria-busy={busy || undefined}
-              className={`nature-command-dialog nature-surface ${className ?? ""}`}
-              data-testid="command-box-dialog"
-              onKeyDown={handleDialogKeyDown}
-            >
-              <div className="nature-command-input-row">
-                <Icon
-                  name={
-                    toolCompose
-                      ? "tabler:tool"
-                      : approval
-                        ? "tabler:shield-check"
-                        : "tabler:command"
-                  }
-                  className="h-5 w-5 shrink-0 text-[color:var(--nature-text-faint)]"
-                />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  role="combobox"
-                  aria-label="命令输入"
-                  aria-autocomplete="list"
-                  aria-expanded={
-                    !approval && !toolCompose && toolResult === undefined && optionCount > 0
-                  }
-                  aria-controls={
-                    !approval && !toolCompose && toolResult === undefined && optionCount > 0
-                      ? listId
-                      : undefined
-                  }
-                  aria-activedescendant={
-                    !approval && !toolCompose && toolResult === undefined && activeOption
-                      ? commandOptionId(activeOption)
-                      : undefined
-                  }
-                  aria-describedby={helpId}
-                  className="nature-command-input"
-                  value={text}
-                  placeholder={placeholder}
-                  autoComplete="off"
-                  spellCheck={false}
-                  readOnly={
-                    Boolean(approval) || Boolean(toolCompose) || toolResult !== undefined || busy
-                  }
-                  onChange={(event) => {
-                    setText(event.target.value);
-                    setActiveIndex(0);
-                    setComposeMode(null);
-                    setError(null);
-                  }}
-                  onKeyDown={handleInputKeyDown}
-                  data-testid="command-box-input"
-                />
-                <kbd className="nature-command-kbd">Esc</kbd>
-              </div>
-
-              {toolResult !== undefined ? (
-                <div className="nature-command-tool" data-testid="command-box-result">
-                  <div className="nature-command-hint">命令结果</div>
-                  <pre className="nature-command-preview">{formatPreview(toolResult)}</pre>
-                  <div className="nature-command-approval-actions">
-                    <button
-                      type="button"
-                      className="nature-button nature-button-outline text-sm"
-                      onClick={() => {
-                        setToolResult(undefined);
-                        setOpenState(false);
-                      }}
-                    >
-                      关闭
-                    </button>
-                  </div>
-                </div>
-              ) : toolCompose && !approval ? (
-                <div className="nature-command-tool" data-testid="command-box-tool">
-                  <div className="nature-command-hint">输入 JSON 参数，⌘↵ 执行</div>
-                  {toolCompose.description ? (
-                    <p className="nature-command-tool-description">{toolCompose.description}</p>
-                  ) : null}
-                  <textarea
-                    ref={toolInputRef}
-                    className="nature-command-json-input"
-                    value={toolInput}
-                    spellCheck={false}
-                    aria-label={`${toolCompose.label} 参数`}
-                    onChange={(event) => setToolInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                        event.preventDefault();
-                        executeToolCompose();
-                      }
-                    }}
-                    data-testid="command-box-tool-input"
+          <DialogPrimitive.Root open={isOpen} onOpenChange={setOpenState} modal>
+            <div className="nature-command-overlay" data-testid="command-box-overlay">
+              <DialogPrimitive.Overlay className="nature-command-backdrop" />
+              <DialogPrimitive.Content
+                ref={dialogRef}
+                aria-label="命令框"
+                aria-busy={busy || undefined}
+                className={`nature-command-dialog ${className ?? ""}`}
+                data-testid="command-box-dialog"
+                onEscapeKeyDown={(event) => {
+                  if (!approval) return;
+                  event.preventDefault();
+                  setApproval(null);
+                }}
+                onOpenAutoFocus={(event) => {
+                  event.preventDefault();
+                  const input = inputRef.current;
+                  if (!input) return;
+                  input.focus({ preventScroll: true });
+                  input.setSelectionRange(input.value.length, input.value.length);
+                }}
+              >
+                <DialogPrimitive.Title className="sr-only">命令框</DialogPrimitive.Title>
+                <div className="nature-command-input-row">
+                  <Icon
+                    name={
+                      toolCompose
+                        ? "tabler:tool"
+                        : approval
+                          ? "tabler:shield-check"
+                          : "tabler:command"
+                    }
+                    className="h-5 w-5 shrink-0 text-[color:var(--nature-text-faint)]"
                   />
-                  <div className="nature-command-approval-actions">
-                    <button
-                      type="button"
-                      className="nature-button nature-button-primary text-sm"
-                      disabled={busy}
-                      onClick={executeToolCompose}
-                      data-testid="command-box-tool-execute"
-                    >
-                      {busy ? "执行中…" : "执行"}
-                    </button>
-                    <button
-                      type="button"
-                      className="nature-button nature-button-outline text-sm"
-                      disabled={busy}
-                      onClick={() => {
-                        setToolCompose(null);
-                        setToolInput("");
-                        setError(null);
-                      }}
-                    >
-                      返回
-                    </button>
-                  </div>
-                  {error ? (
-                    <div
-                      role="alert"
-                      className="nature-command-error"
-                      data-testid="command-box-error"
-                    >
-                      <span>{error}</span>
-                    </div>
-                  ) : null}
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    role="combobox"
+                    aria-label="命令输入"
+                    aria-autocomplete="list"
+                    aria-expanded={
+                      !approval && !toolCompose && toolResult === undefined && optionCount > 0
+                    }
+                    aria-controls={
+                      !approval && !toolCompose && toolResult === undefined && optionCount > 0
+                        ? listId
+                        : undefined
+                    }
+                    aria-activedescendant={
+                      !approval && !toolCompose && toolResult === undefined && activeOption
+                        ? commandOptionId(activeOption)
+                        : undefined
+                    }
+                    aria-describedby={helpId}
+                    className="nature-command-input"
+                    value={text}
+                    placeholder={placeholder}
+                    autoComplete="off"
+                    spellCheck={false}
+                    readOnly={
+                      Boolean(approval) || Boolean(toolCompose) || toolResult !== undefined || busy
+                    }
+                    onChange={(event) => {
+                      setText(event.target.value);
+                      setActiveIndex(0);
+                      setComposeMode(null);
+                      setError(null);
+                    }}
+                    onKeyDown={handleInputKeyDown}
+                    data-testid="command-box-input"
+                  />
+                  <kbd className="nature-command-kbd">Esc</kbd>
                 </div>
-              ) : approval ? (
-                <div className="nature-command-approval" data-testid="command-box-approval">
-                  <div className="nature-command-approval-heading">
-                    <span className="nature-kicker px-2 py-0.5 text-[0.7rem]">需要确认</span>
-                    <p>{approval.approval.summary}</p>
-                  </div>
-                  {preview ? <pre className="nature-command-preview">{preview}</pre> : null}
-                  {error ? (
-                    <div
-                      role="alert"
-                      className="nature-command-error"
-                      data-testid="command-box-approval-error"
-                    >
-                      <span>{error}</span>
-                    </div>
-                  ) : null}
-                  <div className="nature-command-approval-actions">
-                    <button
-                      ref={confirmRef}
-                      type="button"
-                      className="nature-button nature-button-primary text-sm"
-                      disabled={busy}
-                      onClick={() => void confirmApproval()}
-                      data-testid="command-box-confirm"
-                    >
-                      {busy ? "执行中…" : "确认执行"}
-                    </button>
-                    <button
-                      type="button"
-                      className="nature-button nature-button-outline text-sm"
-                      disabled={busy}
-                      onClick={() => setApproval(null)}
-                    >
-                      取消
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="nature-command-body">
-                  <div id={helpId} className="nature-command-hint" data-testid="command-box-hint">
-                    {text.trimStart().startsWith(">")
-                      ? "> 命令：输入关键词筛选全部命令"
-                      : text.startsWith("?") || text.startsWith("？")
-                        ? "? 把当前文字交给知识助手"
-                        : composeMode
-                          ? "回车创建，Esc 返回"
-                          : "回车 AI 搜索；> 命令；? 助手"}
-                  </div>
-                  {optionCount > 0 ? (
-                    <div
-                      id={listId}
-                      role="listbox"
-                      aria-label="命令选项"
-                      className="nature-command-list"
-                    >
-                      {options.map((option, index) => (
+
+                <div className="nature-command-results" data-testid="command-box-results">
+                  {toolResult !== undefined ? (
+                    <div className="nature-command-tool" data-testid="command-box-result">
+                      <div className="nature-command-hint">命令结果</div>
+                      <pre className="nature-command-preview">{formatPreview(toolResult)}</pre>
+                      <div className="nature-command-approval-actions">
                         <button
-                          key={option.id}
                           type="button"
-                          id={commandOptionId(option)}
-                          role="option"
-                          tabIndex={-1}
-                          aria-selected={index === activeIndex}
-                          aria-disabled={option.disabled || undefined}
-                          className={`nature-command-option${index === activeIndex ? " is-active" : ""}${option.disabled ? " is-disabled" : ""}`}
-                          onMouseMove={() => {
-                            if (!option.disabled && index !== activeIndex) setActiveIndex(index);
+                          className="nature-button nature-button-outline text-sm"
+                          onClick={() => {
+                            setToolResult(undefined);
+                            setOpenState(false);
                           }}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => executeOption(option)}
-                          data-testid={`command-option-${option.id}`}
                         >
-                          <span className="nature-command-option-icon" aria-hidden="true">
-                            <Icon name={option.icon} className="h-4 w-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">
-                              {option.label}
-                            </span>
-                            {option.description ? (
-                              <span className="block truncate text-xs text-[color:var(--nature-text-soft)]">
-                                {option.description}
-                              </span>
-                            ) : null}
-                          </span>
-                          {index === activeIndex && !option.disabled ? (
-                            <kbd className="nature-command-kbd">↵</kbd>
-                          ) : null}
+                          关闭
                         </button>
-                      ))}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="nature-command-empty" data-testid="command-box-empty">
-                      <p className="text-sm text-[color:var(--nature-text-soft)]">
-                        {text.trim()
-                          ? "没有匹配的命令。"
-                          : "输入关键词开始搜索，或输入 > 浏览命令、? 交给助手。"}
-                      </p>
-                    </div>
-                  )}
-                  {error ? (
-                    <div
-                      role="alert"
-                      className="nature-command-error"
-                      data-testid="command-box-error"
-                    >
-                      <span>{error}</span>
-                      {retryRef.current ? (
+                  ) : toolCompose && !approval ? (
+                    <div className="nature-command-tool" data-testid="command-box-tool">
+                      <div className="nature-command-hint">输入 JSON 参数，⌘↵ 执行</div>
+                      {toolCompose.description ? (
+                        <p className="nature-command-tool-description">{toolCompose.description}</p>
+                      ) : null}
+                      <textarea
+                        ref={toolInputRef}
+                        className="nature-command-json-input"
+                        value={toolInput}
+                        spellCheck={false}
+                        aria-label={`${toolCompose.label} 参数`}
+                        onChange={(event) => setToolInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                            event.preventDefault();
+                            executeToolCompose();
+                          }
+                        }}
+                        data-testid="command-box-tool-input"
+                      />
+                      <div className="nature-command-approval-actions">
                         <button
                           type="button"
-                          className="nature-button nature-button-outline text-xs"
-                          onClick={() => retryRef.current?.()}
-                          data-testid="command-box-retry"
+                          className="nature-button nature-button-primary text-sm"
+                          disabled={busy}
+                          onClick={executeToolCompose}
+                          data-testid="command-box-tool-execute"
                         >
-                          重试
+                          {busy ? "执行中…" : "执行"}
                         </button>
+                        <button
+                          type="button"
+                          className="nature-button nature-button-outline text-sm"
+                          disabled={busy}
+                          onClick={() => {
+                            setToolCompose(null);
+                            setToolInput("");
+                            setError(null);
+                          }}
+                        >
+                          返回
+                        </button>
+                      </div>
+                      {error ? (
+                        <div
+                          role="alert"
+                          className="nature-command-error"
+                          data-testid="command-box-error"
+                        >
+                          <span>{error}</span>
+                        </div>
                       ) : null}
                     </div>
-                  ) : null}
-                </div>
-              )}
+                  ) : approval ? (
+                    <div className="nature-command-approval" data-testid="command-box-approval">
+                      <div className="nature-command-approval-heading">
+                        <span className="nature-kicker px-2 py-0.5 text-[0.7rem]">需要确认</span>
+                        <p>{approval.approval.summary}</p>
+                      </div>
+                      {preview ? <pre className="nature-command-preview">{preview}</pre> : null}
+                      {error ? (
+                        <div
+                          role="alert"
+                          className="nature-command-error"
+                          data-testid="command-box-approval-error"
+                        >
+                          <span>{error}</span>
+                        </div>
+                      ) : null}
+                      <div className="nature-command-approval-actions">
+                        <button
+                          ref={confirmRef}
+                          type="button"
+                          className="nature-button nature-button-primary text-sm"
+                          disabled={busy}
+                          onClick={() => void confirmApproval()}
+                          data-testid="command-box-confirm"
+                        >
+                          {busy ? "执行中…" : "确认执行"}
+                        </button>
+                        <button
+                          type="button"
+                          className="nature-button nature-button-outline text-sm"
+                          disabled={busy}
+                          onClick={() => setApproval(null)}
+                        >
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="nature-command-body">
+                      <div id={helpId} className="sr-only" data-testid="command-box-hint">
+                        {text.trimStart().startsWith(">")
+                          ? "> 命令：输入关键词筛选全部命令"
+                          : text.startsWith("?") || text.startsWith("？")
+                            ? "? 把当前文字交给知识助手"
+                            : composeMode
+                              ? "回车创建，Esc 返回"
+                              : !text.trim() && optionCount > 0
+                                ? "选择指令，或输入关键词搜索"
+                                : "回车 AI 搜索；> 命令；? 助手"}
+                      </div>
+                      {optionCount > 0 ? (
+                        <div
+                          id={listId}
+                          role="listbox"
+                          aria-label="命令选项"
+                          className="nature-command-list"
+                        >
+                          {options.map((option, index) => (
+                            <button
+                              key={option.id}
+                              type="button"
+                              id={commandOptionId(option)}
+                              role="option"
+                              tabIndex={-1}
+                              aria-selected={index === activeIndex}
+                              aria-disabled={option.disabled || undefined}
+                              className={`nature-command-option${index === activeIndex ? " is-active" : ""}${option.disabled ? " is-disabled" : ""}`}
+                              onMouseMove={() => {
+                                if (!option.disabled && index !== activeIndex)
+                                  setActiveIndex(index);
+                              }}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => executeOption(option)}
+                              data-testid={`command-option-${option.id}`}
+                            >
+                              <span className="nature-command-option-icon" aria-hidden="true">
+                                <Icon name={option.icon} className="h-4 w-4" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {option.label}
+                                </span>
+                                {option.description ? (
+                                  <span className="block truncate text-xs text-[color:var(--nature-text-soft)]">
+                                    {option.description}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {index === activeIndex && !option.disabled ? (
+                                <kbd className="nature-command-kbd">↵</kbd>
+                              ) : null}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="nature-command-empty" data-testid="command-box-empty">
+                          <p className="text-sm text-[color:var(--nature-text-soft)]">
+                            {text.trim()
+                              ? "没有匹配的命令。"
+                              : "输入关键词开始搜索，或输入 > 浏览命令、? 交给助手。"}
+                          </p>
+                        </div>
+                      )}
+                      {error ? (
+                        <div
+                          role="alert"
+                          className="nature-command-error"
+                          data-testid="command-box-error"
+                        >
+                          <span>{error}</span>
+                          {retryRef.current ? (
+                            <button
+                              type="button"
+                              className="nature-button nature-button-outline text-xs"
+                              onClick={() => retryRef.current?.()}
+                              data-testid="command-box-retry"
+                            >
+                              重试
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
 
-              <footer className="nature-command-footer" aria-hidden="true">
-                <span>
-                  <kbd className="nature-command-kbd">↑↓</kbd> 选择
-                </span>
-                <span>
-                  <kbd className="nature-command-kbd">↵</kbd> 执行
-                </span>
-                <span>
-                  <kbd className="nature-command-kbd">Esc</kbd> 关闭
-                </span>
-                {!approval ? <span className="ml-auto">{headerShortcut}</span> : null}
-              </footer>
+                  <footer className="nature-command-footer" aria-hidden="true">
+                    <span>
+                      <kbd className="nature-command-kbd">↑↓</kbd> 选择
+                    </span>
+                    <span>
+                      <kbd className="nature-command-kbd">↵</kbd> 执行
+                    </span>
+                    <span>
+                      <kbd className="nature-command-kbd">Esc</kbd> 关闭
+                    </span>
+                    {!approval ? <span className="ml-auto">{headerShortcut}</span> : null}
+                  </footer>
+                </div>
+              </DialogPrimitive.Content>
             </div>
-          </div>,
+          </DialogPrimitive.Root>,
           document.body
         )
       : null;

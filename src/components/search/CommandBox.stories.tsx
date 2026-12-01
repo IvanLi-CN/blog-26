@@ -76,10 +76,25 @@ function StatefulCommandBox(props: Partial<CommandBoxProps>) {
 }
 
 export const Empty: Story = {
-  name: "空状态",
+  name: "空输入建议",
   render: () => (
     <StoryShell>
       <StatefulCommandBox initialText="" />
+    </StoryShell>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(document.activeElement).toBe(canvas.getByRole("combobox", { name: "命令输入" }));
+    await expect(canvas.getByTestId("command-option-new-post")).toBeVisible();
+    await expect(canvas.getByTestId("command-option-open-admin")).toBeVisible();
+  },
+};
+
+export const ReaderEmpty: Story = {
+  name: "读者空状态",
+  render: () => (
+    <StoryShell>
+      <StatefulCommandBox principal="reader" initialText="" />
     </StoryShell>
   ),
   play: async ({ canvasElement }) => {
@@ -132,6 +147,7 @@ export const CuratedCommands: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId("command-option-new-post")).toBeVisible();
+    await expect(canvas.getByTestId("command-option-open-admin")).toBeVisible();
     await expect(canvas.getByTestId("command-option-publish-current")).toBeVisible();
     await expect(canvas.getByTestId("command-option-site-features")).toBeVisible();
   },

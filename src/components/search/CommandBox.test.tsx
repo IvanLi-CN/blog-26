@@ -165,6 +165,7 @@ describe("CommandBox curated commands", () => {
     const adminLabels = admin.getAllByRole("option").map((option) => option.textContent ?? "");
     expect(adminLabels.join(" ")).toContain("新建文章");
     expect(adminLabels.join(" ")).toContain("新建闪念");
+    expect(adminLabels.join(" ")).toContain("进入管理后台");
     expect(adminLabels.join(" ")).toContain("打开后台文章");
     expect(adminLabels.join(" ")).toContain("站点功能");
     cleanup();
@@ -173,6 +174,40 @@ describe("CommandBox curated commands", () => {
     const readerLabels = reader.getAllByRole("option").map((option) => option.textContent ?? "");
     expect(readerLabels).toHaveLength(1);
     expect(readerLabels[0]).toContain("搜索");
+  });
+
+  test("empty admin input suggests curated commands and arrow keys move the active option", async () => {
+    const view = renderBox({ initialText: "" });
+    const input = view.getByTestId("command-box-input");
+
+    expect(view.getByTestId("command-option-new-post")).toBeTruthy();
+    expect(view.getByTestId("command-option-open-admin")).toBeTruthy();
+    expect(view.queryByTestId("command-option-curated-search")).toBeNull();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(input.getAttribute("aria-activedescendant")).toContain("command-option-new-memo")
+    );
+  });
+
+  test("empty reader input keeps the exploration empty state", () => {
+    const view = renderBox({ principal: "reader", initialText: "" });
+
+    expect(view.queryAllByRole("option")).toHaveLength(0);
+    expect(view.getByTestId("command-box-empty")).toBeTruthy();
+  });
+
+  test("curated admin console command opens the dashboard", () => {
+    const navigated: string[] = [];
+    const view = renderBox({
+      initialText: ">admin",
+      navigate: (href) => navigated.push(href),
+    });
+
+    fireEvent.click(view.getByTestId("command-option-open-admin"));
+
+    expect(navigated).toEqual(["/admin/dashboard"]);
+    expect(view.queryByTestId("command-box-input")).toBeNull();
   });
 
   test("curated new-post opens the blank admin editor without asking for a title", () => {
@@ -430,6 +465,15 @@ describe("CommandBox curated commands", () => {
 });
 
 describe("CommandBox keyboard and focus", () => {
+  test("keeps the caret at the end when opening with existing text", async () => {
+    const view = renderBox({ initialText: ">admin" });
+    const input = view.getByTestId("command-box-input") as HTMLInputElement;
+
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+  });
+
   test("ArrowDown moves the active option and Escape returns focus to the trigger", async () => {
     const view = render(
       <>
