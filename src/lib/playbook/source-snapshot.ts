@@ -212,6 +212,14 @@ function invalid(message: string, options?: ErrorOptions): never {
   throw new PlaybookSourceSnapshotInvalidError(message, options);
 }
 
+/** Keep the underlying transport cause in the persisted read error. */
+function readErrorDetail(error: unknown): string {
+  if (!(error instanceof Error)) return `: ${String(error)}`;
+  const cause =
+    error.cause instanceof Error && error.cause.message ? ` (${error.cause.message})` : "";
+  return `: ${error.message}${cause}`;
+}
+
 function compareText(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -570,7 +578,12 @@ async function readSourceSnapshot(input: {
   } catch (error) {
     if (signal?.aborted || isPlaybookSourceAbort(error)) throw error;
     if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
-    throw new PlaybookSourceSnapshotReadError("GitHub ref resolution failed", { cause: error });
+    throw new PlaybookSourceSnapshotReadError(
+      `GitHub ref resolution failed${readErrorDetail(error)}`,
+      {
+        cause: error,
+      }
+    );
   }
   if (!COMMIT_PATTERN.test(revision.commit)) invalid("GitHub ref did not resolve to a commit SHA");
   if (!COMMIT_PATTERN.test(revision.tree)) invalid("GitHub commit has no valid tree SHA");
@@ -728,7 +741,9 @@ async function readCommitSnapshot(input: {
   } catch (error) {
     if (signal.aborted || isPlaybookSourceAbort(error)) throw error;
     if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
-    throw new PlaybookSourceSnapshotReadError("GitHub tree read failed", { cause: error });
+    throw new PlaybookSourceSnapshotReadError(`GitHub tree read failed${readErrorDetail(error)}`, {
+      cause: error,
+    });
   }
   if (tree.truncated) invalid("GitHub Playbook source tree is truncated");
 
@@ -773,9 +788,10 @@ async function readCommitSnapshot(input: {
     } catch (error) {
       if (signal.aborted || isPlaybookSourceAbort(error)) throw error;
       if (error instanceof PlaybookSourceSnapshotInvalidError) throw error;
-      throw new PlaybookSourceSnapshotReadError(`GitHub blob read failed: ${entry.path}`, {
-        cause: error,
-      });
+      throw new PlaybookSourceSnapshotReadError(
+        `GitHub blob read failed: ${entry.path}${readErrorDetail(error)}`,
+        { cause: error }
+      );
     }
     const contentHash = sha256(bytes);
     const text = decodeOptionalText(bytes);

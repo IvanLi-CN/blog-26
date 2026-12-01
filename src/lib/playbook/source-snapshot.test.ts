@@ -15,6 +15,7 @@ import {
 } from "./source-snapshot";
 import {
   createPlaybookSourceSnapshotTransport,
+  PlaybookSourceSnapshotReadError,
   type PlaybookSourceSnapshotTransport,
   type PlaybookSourceTreeEntry,
 } from "./source-snapshot-transport";
@@ -539,6 +540,20 @@ describe("playbook source snapshot", () => {
     expect(failed.status).toBe("failed");
     expect(failed.status === "failed" && failed.message).toContain("ref resolution failed");
   });
+
+  test("keeps the transport cause in file read errors", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles());
+    harness.transport.readBlob = async () => {
+      throw new PlaybookSourceSnapshotReadError("GitHub Playbook source request failed: 502");
+    };
+
+    const failed = await load(harness.transport);
+    expect(failed.status).toBe("failed");
+    if (failed.status !== "failed") return;
+    expect(failed.message).toContain("GitHub blob read failed:");
+    expect(failed.message).toContain("502");
+  });
 });
 
 describe("playbook source snapshot transport", () => {
@@ -583,6 +598,92 @@ describe("playbook source snapshot transport", () => {
     expect(calls[1]?.url).toContain(`/git/trees/${treeA}?recursive=1`);
     expect(calls[2]?.url).toContain(`/git/blobs/${commitB}`);
     expect(calls[2]?.accept).toBe("application/vnd.github.raw+json");
+  });
+
+  test("retries transient blob reads and stops after success", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) return new Response("unavailable", { status: 502 });
+      if (calls === 2) throw new Error("socket hang up");
+      return new Response("blob-body");
+    }) as unknown as typeof fetch;
+    const transport = createPlaybookSourceSnapshotTransport("token", fetchImpl, {
+      retry: { baseDelayMs: 0 },
+    });
+
+    expect(await transport.readBlob({ repository, blobSha: commitB })).toEqual(
+      Buffer.from("blob-body")
+    );
+    expect(calls).toBe(3);
+  });
+
+  test("bounds retries and keeps the failing status", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response("unavailable", { status: 502 });
+    }) as unknown as typeof fetch;
+    const transport = createPlaybookSourceSnapshotTransport("token", fetchImpl, {
+      retry: { attempts: 2, baseDelayMs: 0 },
+    });
+
+    await expect(transport.readBlob({ repository, blobSha: commitB })).rejects.toThrow(/502/u);
+    expect(calls).toBe(2);
+  });
+
+  test("does not retry invalid responses", async () => {
+    let calls = 0;
+    const transport = createPlaybookSourceSnapshotTransport(
+      "token",
+      (async () => {
+        calls += 1;
+        return jsonResponse({ message: "Not Found" }, 404);
+      }) as unknown as typeof fetch,
+      { retry: { baseDelayMs: 0 } }
+    );
+
+    await expect(transport.readBlob({ repository, blobSha: commitB })).rejects.toMatchObject({
+      name: "PlaybookSourceSnapshotInvalidError",
+    });
+    expect(calls).toBe(1);
+  });
+
+  test("reports rate limiting with the reset time", async () => {
+    const reset = Math.floor(Date.now() / 1000) + 120;
+    const transport = createPlaybookSourceSnapshotTransport(
+      "token",
+      (async () =>
+        new Response("rate limited", {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(reset),
+          },
+        })) as unknown as typeof fetch,
+      { retry: { baseDelayMs: 0 } }
+    );
+
+    await expect(transport.resolveRevision({ repository, ref })).rejects.toThrow(/rate limited/u);
+  });
+
+  test("stops retrying when the caller aborts", async () => {
+    let calls = 0;
+    const transport = createPlaybookSourceSnapshotTransport(
+      "token",
+      (async () => {
+        calls += 1;
+        return new Response("unavailable", { status: 502 });
+      }) as unknown as typeof fetch,
+      { retry: { baseDelayMs: 1_000 } }
+    );
+    const controller = new AbortController();
+    controller.abort(new DOMException("cancelled", "AbortError"));
+
+    await expect(
+      transport.readBlob({ repository, blobSha: commitB, signal: controller.signal })
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toBe(1);
   });
 
   test("classifies unavailable and truncated source responses", async () => {
