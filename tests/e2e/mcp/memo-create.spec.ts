@@ -16,7 +16,7 @@ function wait(ms: number) {
 
 async function waitFor(url: string, timeoutMs = 30000) {
   const start = Date.now();
-  let lastErr: any;
+  let lastErr: unknown;
   while (Date.now() - start < timeoutMs) {
     try {
       const res = await fetch(url);
@@ -29,6 +29,8 @@ async function waitFor(url: string, timeoutMs = 30000) {
   throw new Error(`Timeout waiting for ${url}: ${String(lastErr || "unknown error")}`);
 }
 
+type MemoView = { slug: string; title: string; public: boolean; draft: boolean };
+
 async function findMemoByTitle(title: string) {
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
@@ -36,31 +38,47 @@ async function findMemoByTitle(title: string) {
       jsonrpc: "2.0",
       id: `list-${Date.now()}`,
       method: "tools/call",
-      params: { name: "memos_list", arguments: { limit: 10, publicOnly: false, search: title } },
+      params: { name: "memo.list", arguments: { page: 1, limit: 10, search: title } },
     });
-    const items = JSON.parse(listed.result?.content?.[0]?.text || "{}").items || [];
-    const memo = items.find((x: any) => x.title?.includes(title));
+    const payload = JSON.parse(listed.result?.content?.[0]?.text || "{}");
+    const items: MemoView[] = payload.status === "ok" ? (payload.data?.items ?? []) : [];
+    const memo = items.find((item) => item.title?.includes(title));
     if (memo?.slug) return memo;
     await wait(300);
   }
   return undefined;
 }
 
-test.beforeAll(
-  async () => {
-    await waitFor(`${BASE_URL}/api/version`, 60000);
-    await seedE2EAdminPat();
-    const initialized = await initializeMcpSession();
-    expect(initialized.error).toBeFalsy();
-  },
-  { timeout: 90_000 }
-);
+function toolEnvelope(result: unknown): Record<string, unknown> {
+  if (!result || typeof result !== "object" || !("content" in result)) return {};
+  const content = result.content;
+  if (!Array.isArray(content)) return {};
+  const block = content.find(
+    (item) => item && typeof item === "object" && "type" in item && item.type === "text"
+  );
+  if (!block || typeof block !== "object" || !("text" in block) || typeof block.text !== "string") {
+    return {};
+  }
+  try {
+    return JSON.parse(block.text) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(90_000);
+  await waitFor(`${BASE_URL}/api/version`, 60000);
+  await seedE2EAdminPat();
+  const initialized = await initializeMcpSession(TEST_PAT);
+  expect(initialized.error).toBeFalsy();
+});
 
 test.afterAll(async () => {
   await closeMcpSessionIfNeeded();
 });
 
-test("create memo via MCP (PAT) then list it", async () => {
+test("create and publish a memo via MCP (PAT) then list it", async () => {
   const title = `sdk-e2e-${Date.now()}`;
   const created = await callMcpRpc(
     {
@@ -68,15 +86,34 @@ test("create memo via MCP (PAT) then list it", async () => {
       id: "c1",
       method: "tools/call",
       params: {
-        name: "memos_create",
-        arguments: { content: title, title, isPublic: true, tags: [] },
+        name: "memo.create",
+        arguments: { body: title, title, tags: [] },
       },
     },
     TEST_PAT
   );
   expect(created.error).toBeFalsy();
   expect(created.result?.isError).toBeFalsy();
+  const createdEnvelope = toolEnvelope(created.result);
+  expect(createdEnvelope.status).toBe("ok");
+  const createdMemo = createdEnvelope.data as MemoView | undefined;
+  expect(createdMemo?.slug).toBeTruthy();
+  if (!createdMemo?.slug) throw new Error("memo.create returned no slug");
+  expect(createdMemo).toMatchObject({ draft: true, public: false });
+
+  const published = await callMcpRpc(
+    {
+      jsonrpc: "2.0",
+      id: "c2",
+      method: "tools/call",
+      params: { name: "memo.publish", arguments: { slug: createdMemo.slug } },
+    },
+    TEST_PAT
+  );
+  expect(published.error).toBeFalsy();
+  expect(published.result?.isError).toBeFalsy();
+  expect(toolEnvelope(published.result).status).toBe("ok");
 
   const memo = await findMemoByTitle(title);
-  expect(memo?.slug).toBeTruthy();
+  expect(memo?.slug).toBe(createdMemo.slug);
 });

@@ -7,6 +7,8 @@ import {
   hashPersonalAccessToken,
 } from "@/lib/personal-access-token";
 import { type PersonalAccessToken, personalAccessTokens, users } from "@/lib/schema";
+import { parsePatScopes } from "@/server/tools/capabilities";
+import type { ToolCapability } from "@/server/tools/types";
 
 type UserRow = typeof users.$inferSelect;
 
@@ -21,6 +23,8 @@ async function ensureDBReady(): Promise<void> {
 export interface CreatePersonalAccessTokenParams {
   userId: string;
   label?: string | null;
+  /** Explicit capabilities; omitted means the read-only default (ADR 0049). */
+  scopes?: ToolCapability[] | null;
 }
 
 export interface CreatePersonalAccessTokenResult {
@@ -73,6 +77,7 @@ export async function createPersonalAccessToken(
       userId: params.userId,
       label: ensureLabel(params.label),
       tokenHash,
+      scopes: JSON.stringify(parsePatScopes(params.scopes)),
       createdAt: now,
       updatedAt: now,
       revokedAt: null,

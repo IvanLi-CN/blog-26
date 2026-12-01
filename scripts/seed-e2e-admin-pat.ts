@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { hashPersonalAccessToken } from "@/lib/personal-access-token";
 import { personalAccessTokens, users } from "@/lib/schema";
+import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 
 async function main() {
   const adminEmail = process.env.ADMIN_EMAIL || "admin@example.com";
@@ -27,6 +28,7 @@ async function main() {
     userId,
     label: "MCP E2E PAT",
     tokenHash: hashPersonalAccessToken(rawToken),
+    scopes: JSON.stringify([...ALL_TOOL_CAPABILITIES]),
     createdAt: now,
     updatedAt: now,
     revokedAt: null,

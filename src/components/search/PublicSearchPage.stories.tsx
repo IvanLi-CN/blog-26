@@ -798,13 +798,10 @@ const verifyGrouped: Story["play"] = async ({ canvasElement }) => {
   await expect(canvas.queryByRole("button", { name: "收起更多匹配" })).not.toBeInTheDocument();
   await userEvent.click(canvas.getByRole("button", { name: /^全部/ }));
   await expect(canvas.getByRole("button", { name: "收起更多匹配" })).toBeInTheDocument();
-  await userEvent.clear(canvas.getByRole("textbox"));
-  await userEvent.type(canvas.getByRole("textbox"), "发布");
-  await userEvent.click(canvas.getByRole("button", { name: "搜索" }));
-  await expect(canvas.getByRole("button", { name: "展开更多匹配（2）" })).toHaveAttribute(
-    "aria-expanded",
-    "false"
-  );
+  const searchTrigger = canvas.getByRole("textbox", { name: "搜索关键词" });
+  await expect(searchTrigger).toHaveAttribute("readonly");
+  await userEvent.click(canvas.getByRole("button", { name: "清除搜索关键词" }));
+  await expect(searchTrigger).toHaveValue("");
   await expect(canvasElement.querySelector("a a, a button")).toBeNull();
 };
 export const GroupedContent: Story = {

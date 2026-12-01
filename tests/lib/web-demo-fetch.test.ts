@@ -519,6 +519,36 @@ describe("webDemoFetch", () => {
     ).toBe("/site-assets/avatar.jpg");
   });
 
+  it("serves command-box tool descriptors and approval envelopes to the demo admin", async () => {
+    installBrowser("?d_persona=admin&d_connection=online&d_delay=normal");
+    const listResponse = await webDemoFetch(
+      "/api/trpc/tools.list?batch=1&input=%7B%220%22%3A%7B%7D%7D"
+    );
+    expect(listResponse.headers.get("cache-control")).toBe("private, no-store");
+    const listPayload = (await listResponse.json()) as Array<{
+      result: { data: Array<{ name: string }> };
+    }>;
+    expect(listPayload[0].result.data.map((tool) => tool.name)).toContain("post.publish");
+
+    const executeResponse = await webDemoFetch("/api/trpc/tools.execute?batch=1", {
+      method: "POST",
+      body: JSON.stringify({ "0": { name: "post.publish", input: { slug: "hello-world" } } }),
+    });
+    const executePayload = (await executeResponse.json()) as Array<{
+      result: { data: { status: string; approval: { preview: unknown } } };
+    }>;
+    expect(executePayload[0].result.data.status).toBe("approval_required");
+    expect(executePayload[0].result.data.approval.preview).toEqual({
+      tool: "post.publish",
+      target: "hello-world",
+      before: "draft",
+      after: "public",
+    });
+
+    installBrowser("?d_persona=guest&d_connection=online");
+    expect((await webDemoFetch("/api/trpc/tools.list?batch=1")).status).toBe(403);
+  });
+
   it("keeps valid empty comments distinct from an unavailable target", async () => {
     installBrowser("?d_data=empty&d_connection=online");
     const emptyResponse = await webDemoFetch(

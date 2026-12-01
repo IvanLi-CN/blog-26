@@ -207,7 +207,7 @@ async function assertPublicTarget(target: Target) {
     return;
   }
   const row = await assertTargetExists(target);
-  if (!row || row.draft || !row.public) {
+  if (!row || row.draft || !row.public || row.archivedAt !== null) {
     throw new TRPCError({ code: "NOT_FOUND", message: "评论目标不存在" });
   }
   if (target.type === "memo" && !(await isClippingRowPublic(row))) {
@@ -228,7 +228,7 @@ function assertPublicTargetSync(target: Target, database: CommentDatabase = db) 
     .from(posts)
     .where(and(eq(posts.slug, target.key), eq(posts.type, expectedType)))
     .get();
-  if (!row || row.draft || !row.public) {
+  if (!row || row.draft || !row.public || row.archivedAt !== null) {
     throw new TRPCError({ code: "NOT_FOUND", message: "评论目标不存在" });
   }
   if (target.type === "memo" && !isClippingRowPublicSync(row)) {

@@ -12,6 +12,7 @@ import type { SearchSuggestionItem, SearchSuggestionStrategy } from "@/lib/ai/se
 import type { SearchMode, SearchReason } from "@/lib/search/settings";
 import { cn } from "@/lib/utils";
 import { isWebDemoBuildEnabled } from "@/lib/web-demo-runtime";
+import { CommandBoxTrigger } from "./CommandBox";
 import SearchHydrationSafeIcon from "./SearchHydrationSafeIcon";
 import SearchModeControl from "./SearchModeControl";
 import SearchResultsList, { DEFAULT_AI_MARKER_ICON } from "./SearchResultsList";
@@ -436,19 +437,30 @@ export default function PublicSearchPage({
                     name="tabler:search"
                     className="h-5 w-5 shrink-0 text-[color:var(--nature-text-faint)]"
                   />
-                  <input
-                    ref={inputRef}
-                    id={inputId}
-                    type="text"
-                    value={query}
-                    onChange={(event) => onQueryChange(event.target.value)}
-                    readOnly={isBootstrap}
-                    placeholder="例如 Arch、React、SQLite"
-                    className="nature-input self-stretch"
-                    autoComplete="off"
-                    aria-label="搜索关键词"
-                    data-search-query-input
-                  />
+                  {isBootstrap ? (
+                    <input
+                      ref={inputRef}
+                      id={inputId}
+                      type="text"
+                      value={query}
+                      onChange={(event) => onQueryChange(event.target.value)}
+                      readOnly
+                      placeholder="例如 Arch、React、SQLite"
+                      className="nature-input self-stretch"
+                      autoComplete="off"
+                      aria-label="搜索关键词"
+                      data-search-query-input
+                    />
+                  ) : (
+                    <CommandBoxTrigger
+                      variant="page"
+                      value={query}
+                      inputId={inputId}
+                      inputRef={inputRef}
+                      label="搜索关键词"
+                      placeholder="例如 Arch、React、SQLite"
+                    />
+                  )}
                 </label>
                 {trimmedQuery && !isLoading && onClear && (
                   <button

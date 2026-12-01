@@ -7,7 +7,9 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { createAssistantStorage } from "@/lib/assistant-storage";
 import { db, initializeDB } from "@/lib/db";
-import { aiUsageRecords, frontendUsers } from "@/lib/schema";
+import { aiUsageRecords, frontendUsers, toolAudit } from "@/lib/schema";
+import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
+import type { ToolPrincipal } from "@/server/tools/types";
 import { generatePiAnswer } from "./pi-answer";
 
 let root: string;
@@ -50,7 +52,7 @@ function sse(delta: unknown, finish = "stop") {
     { headers: { "content-type": "text/event-stream" } }
   );
 }
-function call(name: string, query: string, id = "tool-1") {
+function callWithArgs(name: string, args: unknown, id = "tool-1") {
   return sse(
     {
       role: "assistant",
@@ -59,12 +61,20 @@ function call(name: string, query: string, id = "tool-1") {
           index: 0,
           id,
           type: "function",
-          function: { name, arguments: JSON.stringify({ query }) },
+          function: { name, arguments: JSON.stringify(args) },
         },
       ],
     },
     "tool_calls"
   );
+}
+
+function call(name: string, query: string, id = "tool-1") {
+  return callWithArgs(name, { query }, id);
+}
+
+function searchCall(query: string, id = "tool-1") {
+  return callWithArgs("search.query", { q: query, mode: "rag", topK: 8 }, id);
 }
 async function execution(question: string) {
   const storage = createAssistantStorage();
@@ -118,7 +128,7 @@ test("Pi continues through site search and more than two web searches, preservin
       const body = await request.json();
       seen.push(body);
       const step = seen.length;
-      if (step === 1) return call("site_search", "站内项目");
+      if (step === 1) return searchCall("站内项目");
       if (step <= 5) return call("web_search", `public query ${step}`, `tool-${step}`);
       return sse({ role: "assistant", content: "综合回答 [1] [2]。" });
     },
@@ -142,20 +152,6 @@ test("Pi continues through site search and more than two web searches, preservin
       {
         resolveModel: modelConfig(server.port),
         webConfig,
-        retrieve: async (_query, context) => {
-          expect(context?.publishedOnly).toBe(true);
-          return {
-            results: [
-              {
-                source: "blog",
-                slug: "project",
-                title: "站内项目",
-                snippet: "本站资料",
-                href: "/posts/project",
-              },
-            ],
-          } as any;
-        },
         search: async (query) => {
           queries.push(query);
           return [
@@ -175,13 +171,8 @@ test("Pi continues through site search and more than two web searches, preservin
     ).toBe(true);
     expect(seen.at(-1)?.messages.filter((item: any) => item.role === "tool")).toHaveLength(5);
     expect(result.content).toBe("综合回答 [1] [2]。");
-    expect(result.citations.map((item) => item.source)).toEqual([
-      "blog",
-      "web",
-      "web",
-      "web",
-      "web",
-    ]);
+    expect(result.citations).toHaveLength(4);
+    expect(result.citations.every((item) => item.source === "web")).toBe(true);
     expect(deltas.at(-1)).toBe(result.content);
     const usage = await db.select().from(aiUsageRecords);
     expect(
@@ -219,9 +210,6 @@ test("general knowledge answers without forced retrieval or network access", asy
       {
         resolveModel: modelConfig(server.port),
         webConfig,
-        retrieve: async () => {
-          throw new Error("must not retrieve");
-        },
         search: async () => {
           throw new Error("must not search");
         },
@@ -242,7 +230,7 @@ test("a site search miss and web failure do not prevent Pi from answering reliab
     async fetch(request) {
       const body = await request.json();
       requests++;
-      if (requests === 1) return call("site_search", "无命中");
+      if (requests === 1) return searchCall("无命中");
       if (requests === 2) return call("web_search", "公开问题");
       expect(
         body.messages.some(
@@ -264,7 +252,6 @@ test("a site search miss and web failure do not prevent Pi from answering reliab
       {
         resolveModel: modelConfig(server.port),
         webConfig,
-        retrieve: async () => ({ results: [] }) as any,
         search: async () => {
           throw new Error("secret upstream response");
         },
@@ -313,7 +300,7 @@ test("private retrieval cannot be exported through model-generated web queries",
     port: 0,
     fetch() {
       requests++;
-      if (requests === 1) return call("site_search", "私有记录");
+      if (requests === 1) return searchCall("私有记录");
       if (requests === 2) return call("web_search", "PRIVATE-CONTENT-DO-NOT-EXPORT");
       return sse({ role: "assistant", content: "回答。" });
     },
@@ -331,14 +318,6 @@ test("private retrieval cannot be exported through model-generated web queries",
       {
         resolveModel: modelConfig(server.port),
         webConfig,
-        retrieve: async (_query, context) => {
-          expect(context?.publishedOnly).toBe(false);
-          return {
-            results: [
-              { slug: "private", title: "Private", snippet: "PRIVATE-CONTENT-DO-NOT-EXPORT" },
-            ],
-          } as any;
-        },
         search: async (query) => {
           expect(query).toBe(question);
           return [];
@@ -710,6 +689,54 @@ test("follow-up turns restore prior source evidence with stable per-turn citatio
     expect(result.citations[0]).toMatchObject({ source: "web", href: source.href });
     expect(result.citations[0]).not.toHaveProperty("id");
     expect(result.citations[0]).not.toHaveProperty("messageId");
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("a write tool is not executed before the user confirms it", async () => {
+  const approvals: Array<{ id: string; tool: string; preview: unknown }> = [];
+  let calls = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = await request.json();
+      calls++;
+      if (calls === 1) return callWithArgs("post.publish", { slug: "never-published" }, "write-1");
+      expect(JSON.stringify(body.messages)).toContain("approval_required");
+      return sse({ role: "assistant", content: "请先在卡片中确认发布。" });
+    },
+  });
+  const job = await execution("发布这篇文章");
+  const principal: ToolPrincipal = {
+    kind: "admin",
+    userId: job.conversation.frontendUserId,
+    scopes: [...ALL_TOOL_CAPABILITIES],
+  };
+  try {
+    const result = await generatePiAnswer(
+      {
+        execution: job,
+        isAdmin: true,
+        principal,
+        signal: new AbortController().signal,
+        onDelta: async () => true,
+        onApprovalRequired: (challenge, tool) => {
+          approvals.push({ id: challenge.id, tool, preview: challenge.preview });
+        },
+      },
+      null,
+      { resolveModel: modelConfig(server.port), webConfig }
+    );
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0].tool).toBe("post.publish");
+    expect(approvals[0].preview).toMatchObject({ slug: "never-published" });
+    expect(result.content).toContain("确认发布");
+    const audits = (await db.select().from(toolAudit)).filter(
+      (audit) => audit.tool === "post.publish"
+    );
+    expect(audits.map((audit) => audit.status)).toEqual(["approval_required"]);
   } finally {
     server.stop(true);
   }

@@ -7,6 +7,7 @@ import { postsRouter } from "./routers/posts";
 import { reactionsRouter } from "./routers/reactions";
 import { searchRouter } from "./routers/search";
 import { tagsRouter } from "./routers/tags";
+import { toolsRouter } from "./routers/tools";
 import { createTRPCRouter, publicProcedure } from "./trpc";
 
 export const appRouter = createTRPCRouter({
@@ -31,6 +32,7 @@ export const appRouter = createTRPCRouter({
   // 反应路由
   reactions: reactionsRouter,
   search: searchRouter,
+  tools: toolsRouter,
 
   // 健康检查端点
   health: publicProcedure.query(() => {

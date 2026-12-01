@@ -12,6 +12,7 @@ const baseMemo: MemoRow = {
   updateDate: null,
   draft: false,
   public: true,
+  archivedAt: null,
   category: null,
   tags: JSON.stringify(["t1"]),
   author: "admin@example.com",

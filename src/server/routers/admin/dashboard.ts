@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../../lib/db";
 import { comments, emailVerificationCodes, posts, users } from "../../../lib/schema";
@@ -10,15 +10,23 @@ export const adminDashboardRouter = createTRPCRouter({
   stats: adminProcedure.query(async () => {
     try {
       // 文章统计
-      const totalPostsResult = await db.select({ count: sql<number>`count(*)` }).from(posts);
+      const activePosts = isNull(posts.archivedAt);
+      const totalPostsResult = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(posts)
+        .where(activePosts);
       const publishedPostsResult = await db
         .select({ count: sql<number>`count(*)` })
         .from(posts)
-        .where(and(eq(posts.draft, false), eq(posts.public, true)));
+        .where(and(activePosts, eq(posts.draft, false), eq(posts.public, true)));
       const draftPostsResult = await db
         .select({ count: sql<number>`count(*)` })
         .from(posts)
-        .where(eq(posts.draft, true));
+        .where(and(activePosts, eq(posts.draft, true)));
+      const archivedPostsResult = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(posts)
+        .where(isNotNull(posts.archivedAt));
 
       // 评论统计
       const activeComments = isNull(comments.deletedAt);
@@ -48,6 +56,7 @@ export const adminDashboardRouter = createTRPCRouter({
           total: totalPostsResult[0]?.count || 0,
           published: publishedPostsResult[0]?.count || 0,
           draft: draftPostsResult[0]?.count || 0,
+          archived: archivedPostsResult[0]?.count || 0,
         },
         comments: {
           total: totalCommentsResult[0]?.count || 0,
@@ -271,7 +280,7 @@ export const adminDashboardRouter = createTRPCRouter({
       const draftPosts = await db
         .select({ count: sql<number>`count(*)` })
         .from(posts)
-        .where(eq(posts.draft, true));
+        .where(and(eq(posts.draft, true), isNull(posts.archivedAt)));
 
       return {
         status: "healthy",

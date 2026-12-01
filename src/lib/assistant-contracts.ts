@@ -98,6 +98,32 @@ export type AssistantMessage = {
   completedAt: number | null;
   citations: AssistantCitation[];
   processSteps?: AssistantProcessStep[];
+  approvals?: AssistantToolApproval[];
+};
+
+export const ASSISTANT_TOOL_APPROVAL_STATUSES = [
+  "pending",
+  "confirmed",
+  "failed",
+  "expired",
+] as const;
+export type AssistantToolApprovalStatus = (typeof ASSISTANT_TOOL_APPROVAL_STATUSES)[number];
+
+/** Safe projection of one tool result stored with an approval. */
+export type AssistantToolApprovalResult =
+  | { status: "ok"; data: unknown }
+  | { status: "error"; error: { code: string; message: string } };
+
+/** One confirmed-write challenge the assistant stopped at during a turn. */
+export type AssistantToolApproval = {
+  id: string;
+  tool: string;
+  title: string;
+  summary: string;
+  preview: unknown;
+  status: AssistantToolApprovalStatus;
+  expiresAt: number;
+  result?: AssistantToolApprovalResult;
 };
 
 export type AssistantCitation = {
@@ -337,6 +363,13 @@ export type AssistantMessageStorage = {
   ): Promise<AssistantConversation | null>;
   appendMessage(input: AppendAssistantMessageInput): Promise<AssistantMessage>;
   listMessages(conversationId: string, frontendUserId: string): Promise<AssistantMessage[]>;
+  updateMessageApprovals(
+    messageId: string,
+    conversationId: string,
+    frontendUserId: string,
+    approvals: AssistantToolApproval[],
+    now?: number
+  ): Promise<boolean>;
   createGenerationJob(input: CreateAssistantGenerationJobInput): Promise<AssistantGenerationJob>;
   getGenerationJob(
     generationJobId: string,
@@ -369,6 +402,12 @@ export type AssistantMessageStorage = {
     frontendUserId: string
   ): Promise<AssistantGenerationJob[] | null>;
   getJobExecution(generationJobId: string): Promise<AssistantJobExecution | null>;
+  getFrontendToolIdentity(
+    frontendUserId: string
+  ): Promise<Pick<
+    FrontendPrincipal,
+    "id" | "isAdmin" | "email" | "adminUserId" | "readerId"
+  > | null>;
   getFrontendUserIsAdmin(frontendUserId: string): Promise<boolean>;
   recoverRunningGenerations(now?: number): Promise<number>;
   recoverExpiredGenerations(now?: number): Promise<number>;
@@ -393,6 +432,7 @@ export type AssistantMessageStorage = {
       content?: string;
       errorCode?: string | null;
       citations?: Array<Omit<AssistantCitation, "id" | "messageId" | "createdAt">>;
+      approvals?: AssistantToolApproval[];
       now?: number;
     }
   ): Promise<AssistantGenerationJob | null>;

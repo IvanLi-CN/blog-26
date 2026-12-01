@@ -1,0 +1,1 @@
+ALTER TABLE `posts` ADD `archived_at` integer;

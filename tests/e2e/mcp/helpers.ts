@@ -8,6 +8,14 @@ import {
 
 let mcpSessionId: string | undefined;
 
+export type McpCallResult = {
+  error?: { code?: number; message?: string };
+  result?: {
+    isError?: boolean;
+    content?: Array<{ type: string; text?: string }>;
+  };
+};
+
 function readMcpUrl() {
   return new URL("/mcp", readE2EBaseUrl()).toString();
 }
@@ -20,22 +28,51 @@ export function readMcpSessionId() {
   return mcpSessionId;
 }
 
-export async function initializeMcpSession() {
+export async function initializeMcpSession(authToken?: string): Promise<McpCallResult> {
   clearMcpSession();
-  const initialized = await callMcpRpc({
-    jsonrpc: "2.0",
-    id: "init",
-    method: "initialize",
-    params: {
-      protocolVersion: E2E_MCP_PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: "playwright-mcp-e2e", version: "1.0.0" },
+  const initialized = await callMcpRpc(
+    {
+      jsonrpc: "2.0",
+      id: "init",
+      method: "initialize",
+      params: {
+        protocolVersion: E2E_MCP_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: "playwright-mcp-e2e", version: "1.0.0" },
+      },
     },
-  });
+    authToken
+  );
+  if (!initialized.error) {
+    await sendMcpNotification({ jsonrpc: "2.0", method: "notifications/initialized" }, authToken);
+  }
   return initialized;
 }
 
-export async function callMcpRpc<T = any>(body: unknown, authToken?: string): Promise<T> {
+async function sendMcpNotification(body: unknown, authToken?: string): Promise<void> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    "Mcp-Protocol-Version": E2E_MCP_PROTOCOL_VERSION,
+  };
+  if (mcpSessionId) {
+    headers["Mcp-Session-Id"] = mcpSessionId;
+  }
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  const response = await fetch(readMcpUrl(), {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`MCP notification failed (status ${response.status})`);
+  }
+}
+
+export async function callMcpRpc<T = McpCallResult>(body: unknown, authToken?: string): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",

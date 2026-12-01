@@ -63,7 +63,9 @@ VER-SKA-001–008 均有对应确定性测试和正式路由 Web Demo 场景；�
 
 ## Pi 执行与联网搜索
 
-一般助手与剪藏对话通过 `src/server/assistant/pi-answer.ts` 复用 `src/server/clipping/agent-runtime.ts` 的 Pi Harness adapter，原生 fetch/SSE 模型循环已移除。应用 generation worker 保留任务生命周期，Pi 内存会话按轮恢复应用历史；重启沿用中断任务失败语义，不自动重放搜索或模型请求。一般助手注册 `site_search` 和 `web_search`，剪藏对话不注册通用搜索工具。
+一般助手与剪藏对话通过 `src/server/assistant/pi-answer.ts` 复用 `src/server/clipping/agent-runtime.ts` 的 Pi Harness adapter，原生 fetch/SSE 模型循环已移除。应用 generation worker 保留任务生命周期，Pi 内存会话按轮恢复应用历史；重启沿用中断任务失败语义，不自动重放搜索或模型请求。一般助手通过 `createPiTools` 注册目录工具：读者获得读取、搜索与 AI 能力，管理员额外获得写入与配置能力；站内证据使用 `search.query`，`web_search` 保留为内部 Pi 步骤。剪藏对话不注册通用搜索工具。
+
+审批型工具在一般助手中先返回 `approval_required`，runtime 将挑战持久化到助手消息的 `approvals` 列并随快照暴露。`POST /api/public/chat/conversations/:conversationId/approvals/:approvalId/confirm` 校验会话所有权、principal、`assistant` surface 与有效期，然后用服务端保存的原始输入执行一次；同一审批 ID 的重复请求返回同一结果。`site/components/AssistantApprovalCard.tsx` 在对话内呈现预览、确认、取消与执行结果。
 
 `src/server/assistant/web-search.ts` 使用 Tavily Hikari HTTP Search，默认基础地址 `https://tavily.ivanli.cc/api/tavily`。`TAVILY_API_KEY` 是服务端 Hikari Token；未配置时工具明确报告不可用。`ASSISTANT_MAX_WEB_SEARCHES` 默认 12，`TAVILY_TIMEOUT_MS` 默认 20000；整体生成期限十分钟。管理员或带已恢复历史的轮次，外部查询只使用当前用户问题，避免导出非公开检索与历史。引用类型新增 `web`；SQLite 字段本身是无枚举 CHECK 的 text，无需数据迁移。
 

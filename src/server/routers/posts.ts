@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { buildEmbeddingInput, hashEmbeddingInput } from "@/lib/ai/embeddings";
 import { EmbeddingsRepository } from "@/lib/ai/embeddings-repo";
@@ -70,7 +70,7 @@ export const postsRouter = router({
       conditions.push(eq(posts.type, "post"));
 
       // This is a public procedure; caller input cannot expand its visibility.
-      conditions.push(eq(posts.draft, false), eq(posts.public, true));
+      conditions.push(eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt));
 
       // 搜索条件
       if (search) {
@@ -207,7 +207,7 @@ export const postsRouter = router({
       const conditions = [eq(posts.slug, slug), eq(posts.type, "post")] as any[];
 
       if (!isAdminPreview) {
-        conditions.push(eq(posts.draft, false), eq(posts.public, true));
+        conditions.push(eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt));
       }
 
       conditions.push(
@@ -379,6 +379,7 @@ export const postsRouter = router({
         const conditions = [
           eq(posts.draft, false),
           eq(posts.public, true),
+          isNull(posts.archivedAt),
           // 排除当前文章
           sql`${posts.slug} != ${slug}`,
         ];
@@ -449,7 +450,7 @@ export const postsRouter = router({
       const totalResult = await db
         .select({ count: sql<number>`count(*)` })
         .from(posts)
-        .where(and(eq(posts.draft, false), eq(posts.public, true)));
+        .where(and(eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt)));
 
       const categoriesResult = await db
         .select({
@@ -457,7 +458,7 @@ export const postsRouter = router({
           count: sql<number>`count(*)`,
         })
         .from(posts)
-        .where(and(eq(posts.draft, false), eq(posts.public, true)))
+        .where(and(eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt)))
         .groupBy(posts.category);
 
       return {
