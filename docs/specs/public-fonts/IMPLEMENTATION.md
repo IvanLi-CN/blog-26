@@ -31,6 +31,7 @@
 - 202 WOFF2 slices, 10,285 KiB payload; `fonts.css` is 196,229 bytes raw and about 62 KB gzip.
 - `site-dist` grows from about 45.5 MB to about 56 MB; the standalone site ZIP grows from about 17 MB to about 28 MB.
 - Homepage transfers 19 slices, about 59 KiB; the sampled article page transfers 20 slices, about 218 KiB.
+- The full header consumes 1211px of content on macOS and 1213px on linux/amd64 at the Noto metrics, so the compact header engages at a 1266px container; the previous 1253px threshold assumed the system fallback's narrower text.
 - Font generation takes about 0.25 seconds on the current workstation.
 
 ## Remaining Gaps
