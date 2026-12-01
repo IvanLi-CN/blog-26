@@ -128,14 +128,44 @@ const legacy: ContentTaskProgress = {
   result: null,
 };
 
+const longList: ContentTaskProgress = {
+  task: {
+    ...baseTask,
+    total: 14,
+    processed: 3,
+    percent: 21,
+    mediaTotal: 14,
+    mediaProcessed: 3,
+    currentPath: "blog/long-list-03.md",
+  },
+  items: Array.from({ length: 14 }, (_, index) => ({
+    path: `blog/long-list-${String(index).padStart(2, "0")}.md`,
+    contentId: `post-long-${index}`,
+    kind: "post" as const,
+    status:
+      index < 3 ? ("success" as const) : index === 3 ? ("running" as const) : ("pending" as const),
+    reason: null,
+    error: null,
+    mediaTotal: 1,
+    mediaProcessed: index < 3 ? 1 : 0,
+    mediaFailed: 0,
+    retryable: false,
+    updatedAt: baseTask.startedAt,
+  })),
+  result: null,
+};
+
 const meta = {
   title: "Admin/Content Task Progress",
   component: ContentTaskProgressCard,
   tags: ["autodocs"],
   decorators: [
     (Story) => (
-      <div className="p-6">
-        <div className="max-w-3xl">
+      <div
+        data-visual-evidence-surface
+        className="box-border inline-block bg-background p-6 text-foreground"
+      >
+        <div data-visual-evidence-target className="max-w-3xl">
           <Story />
         </div>
       </div>
@@ -153,6 +183,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Running: Story = {};
+/** The same panel inside the content-repository card, without Card chrome. */
+export const Embedded: Story = { args: { embedded: true } };
+/** A long attempt set inside the repository card: ten rows visible, the rest scrolls. */
+export const LongList: Story = { args: { progress: longList, embedded: true } };
 export const PartialFailure: Story = { args: { progress: partial } };
 export const Complete: Story = { args: { progress: complete } };
 export const Legacy: Story = { args: { progress: legacy } };

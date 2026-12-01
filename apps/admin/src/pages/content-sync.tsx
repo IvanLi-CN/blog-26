@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   BookOpen,
+  ChevronDown,
   Download,
   GitMerge,
   PauseCircle,
@@ -10,9 +11,10 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   adminApi,
+  type ContentTaskSummary,
   type PlaybookContentSyncStatus,
   type PlaybookSyncState,
   type UnifiedContentSyncStatus,
@@ -25,6 +27,10 @@ import {
   contentTaskPhaseLabel,
   contentTaskStatusLabel,
   contentTaskStatusTone,
+  githubCommitUrl,
+  isContentTaskActive,
+  readTaskResult,
+  shortSha,
   useContentRepoTaskMonitor,
 } from "~/components/content-task-progress";
 import {
@@ -112,6 +118,109 @@ function displayValue(value?: string | null) {
 
 function displayMetric(value?: number | null) {
   return value === undefined || value === null ? "—" : formatCount(value);
+}
+
+/** A terminal failure the browser has not shown yet reopens the task panel. */
+const CONTENT_TASK_FAILURE_SEEN_KEY = "admin-content-task-failure-seen";
+const CONTENT_TASK_TERMINAL_STATUSES: Record<string, true> = {
+  success: true,
+  unchanged: true,
+  failed: true,
+  cancelled: true,
+  interrupted: true,
+};
+const CONTENT_TASK_ACTION_COOLDOWN_MS = 1500;
+
+/**
+ * A short lock after a task transition or action keeps the one-second task poll
+ * from exposing a stale idle state that allows a second start or cancel click.
+ */
+export function useActionCooldown(durationMs: number) {
+  const [coolingDown, setCoolingDown] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const restart = useCallback(() => {
+    setCoolingDown(true);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCoolingDown(false), durationMs);
+  }, [durationMs]);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+    },
+    []
+  );
+  return { coolingDown, restart };
+}
+
+function readSeenFailureTaskId() {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CONTENT_TASK_FAILURE_SEEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberFailureTaskId(taskId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CONTENT_TASK_FAILURE_SEEN_KEY, taskId);
+  } catch {
+    // A blocked storage write must not break the task panel.
+  }
+}
+
+/**
+ * The action that started the running task becomes its cancel button; every
+ * other action keeps its label and stays disabled by the caller.
+ */
+function RepoActionSlot({
+  operation,
+  task,
+  cancelling,
+  coolingDown,
+  onCancel,
+  children,
+}: {
+  operation: "push" | "pull" | "merge";
+  task: ContentTaskSummary | null;
+  cancelling: boolean;
+  coolingDown: boolean;
+  onCancel: (taskId: string) => void;
+  children: ReactNode;
+}) {
+  if (task?.operation !== operation) return <>{children}</>;
+  return (
+    <Button
+      size="sm"
+      variant="destructive"
+      disabled={cancelling || coolingDown || task.cancelRequested}
+      onClick={() => onCancel(task.id)}
+      data-testid="content-task-cancel"
+    >
+      <PauseCircle className="size-4" />
+      {task.cancelRequested ? "取消中" : "取消任务"}
+    </Button>
+  );
+}
+
+/**
+ * The task panel opens while a task runs and folds once it finishes, except for
+ * a failure the browser has not shown yet: that one reopens on the next visit.
+ * Callers invoke this only when the focused task id or status changed, so a
+ * manual collapse survives polling within the same task.
+ */
+export function shouldOpenContentTaskPanel(input: {
+  taskId: string;
+  status: string;
+  previous: { id: string; status: string } | null;
+  seenFailureTaskId: string | null;
+}) {
+  const terminal = CONTENT_TASK_TERMINAL_STATUSES[input.status] === true;
+  const failure = input.status === "failed" || input.status === "interrupted";
+  if (input.previous?.id !== input.taskId)
+    return !terminal || (failure && input.seenFailureTaskId !== input.taskId);
+  return !terminal || failure;
 }
 
 export function PlaybookSyncStatusDetails({
@@ -457,6 +566,13 @@ export function ContentSyncPage() {
   });
   const cancel = useMutation({ mutationFn: adminApi.cancelContentTask, onSuccess: refresh });
   const repo = useContentRepoTaskMonitor();
+  const focusTask = repo.progress?.task ?? null;
+  const runningTask = focusTask && isContentTaskActive(focusTask) ? focusTask : null;
+  const { coolingDown, restart: restartCooldown } = useActionCooldown(
+    CONTENT_TASK_ACTION_COOLDOWN_MS
+  );
+  const [taskPanelOpen, setTaskPanelOpen] = useState(true);
+  const taskLifecycle = useRef<{ id: string; status: string } | null>(null);
   const [pushConfirmOpen, setPushConfirmOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<"all" | "content-repo" | "sync">("all");
   const refreshRepo = async () => {
@@ -470,17 +586,49 @@ export function ContentSyncPage() {
           ? adminApi.pullContentRepo()
           : adminApi.mergeContentRepo(),
     onSuccess: async (result) => {
+      restartCooldown();
       if (result.status === "started") await refreshRepo();
     },
   });
   const cancelRepo = useMutation({
     mutationFn: adminApi.cancelContentTask,
-    onSuccess: refreshRepo,
+    onSuccess: async () => {
+      restartCooldown();
+      await refreshRepo();
+    },
   });
   const retryRepo = useMutation({
     mutationFn: adminApi.retryContentRepoTask,
-    onSuccess: refreshRepo,
+    onSuccess: async () => {
+      restartCooldown();
+      await refreshRepo();
+    },
   });
+  // A running task opens the panel; a finished one folds unless it is a failure
+  // the browser has not shown yet. Manual collapse survives polling within the
+  // same task id, so only a task id or status change moves the panel here.
+  useEffect(() => {
+    if (!focusTask) return;
+    const previous = taskLifecycle.current;
+    taskLifecycle.current = { id: focusTask.id, status: focusTask.status };
+    if (previous?.id === focusTask.id && previous.status === focusTask.status) return;
+    if (previous) restartCooldown();
+    setTaskPanelOpen(
+      shouldOpenContentTaskPanel({
+        taskId: focusTask.id,
+        status: focusTask.status,
+        previous,
+        seenFailureTaskId: readSeenFailureTaskId(),
+      })
+    );
+  }, [focusTask, restartCooldown]);
+
+  useEffect(() => {
+    if (!focusTask || !taskPanelOpen) return;
+    if (focusTask.status !== "failed" && focusTask.status !== "interrupted") return;
+    if (readSeenFailureTaskId() === focusTask.id) return;
+    rememberFailureTaskId(focusTask.id);
+  }, [focusTask, taskPanelOpen]);
   const data = statusQuery.data;
   const repoStatus = useQuery({
     queryKey: ["content-repo", "status"],
@@ -491,6 +639,11 @@ export function ContentSyncPage() {
     queryFn: adminApi.checkContentRepo,
   });
   const repoCounts = repoCheck.data?.counts ?? {};
+  const focusResult = repo.progress ? readTaskResult(repo.progress.result) : null;
+  const focusCommit = focusResult?.commit ?? focusResult?.commits?.at(-1) ?? null;
+  const focusCommitUrl = focusCommit
+    ? githubCommitUrl(repoStatus.data?.repository, focusCommit)
+    : null;
   const repoPending =
     (repoCounts["merge-conflict"] ?? 0) +
     (repoCounts["to-pull"] ?? 0) +
@@ -597,42 +750,122 @@ export function ContentSyncPage() {
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                disabled={repo.busy || repoAction.isPending || (repoCounts["to-push"] ?? 0) === 0}
-                onClick={() => setPushConfirmOpen(true)}
-                data-testid="content-repo-push-all"
+              <RepoActionSlot
+                operation="push"
+                task={runningTask}
+                cancelling={cancelRepo.isPending}
+                coolingDown={coolingDown}
+                onCancel={cancelRepo.mutate}
               >
-                <Upload className="size-4" />
-                推送全部（{repoCounts["to-push"] ?? 0}）
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={repo.busy || repoAction.isPending || (repoCounts["to-pull"] ?? 0) === 0}
-                onClick={() => repoAction.mutate("pull")}
-                data-testid="content-repo-pull-all"
+                <Button
+                  size="sm"
+                  disabled={
+                    repo.busy ||
+                    repoAction.isPending ||
+                    coolingDown ||
+                    (repoCounts["to-push"] ?? 0) === 0
+                  }
+                  onClick={() => setPushConfirmOpen(true)}
+                  data-testid="content-repo-push-all"
+                >
+                  <Upload className="size-4" />
+                  推送全部（{repoCounts["to-push"] ?? 0}）
+                </Button>
+              </RepoActionSlot>
+              <RepoActionSlot
+                operation="pull"
+                task={runningTask}
+                cancelling={cancelRepo.isPending}
+                coolingDown={coolingDown}
+                onCancel={cancelRepo.mutate}
               >
-                <Download className="size-4" />
-                拉取全部（{repoCounts["to-pull"] ?? 0}）
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  repo.busy || repoAction.isPending || (repoCounts["merge-conflict"] ?? 0) === 0
-                }
-                onClick={() => repoAction.mutate("merge")}
-                data-testid="content-repo-merge-all"
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    repo.busy ||
+                    repoAction.isPending ||
+                    coolingDown ||
+                    (repoCounts["to-pull"] ?? 0) === 0
+                  }
+                  onClick={() => repoAction.mutate("pull")}
+                  data-testid="content-repo-pull-all"
+                >
+                  <Download className="size-4" />
+                  拉取全部（{repoCounts["to-pull"] ?? 0}）
+                </Button>
+              </RepoActionSlot>
+              <RepoActionSlot
+                operation="merge"
+                task={runningTask}
+                cancelling={cancelRepo.isPending}
+                coolingDown={coolingDown}
+                onCancel={cancelRepo.mutate}
               >
-                <GitMerge className="size-4" />
-                合并全部（{repoCounts["merge-conflict"] ?? 0}）
-              </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    repo.busy ||
+                    repoAction.isPending ||
+                    coolingDown ||
+                    (repoCounts["merge-conflict"] ?? 0) === 0
+                  }
+                  onClick={() => repoAction.mutate("merge")}
+                  data-testid="content-repo-merge-all"
+                >
+                  <GitMerge className="size-4" />
+                  合并全部（{repoCounts["merge-conflict"] ?? 0}）
+                </Button>
+              </RepoActionSlot>
+              {focusTask ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={taskPanelOpen}
+                  onClick={() => setTaskPanelOpen((current) => !current)}
+                  data-testid="content-task-panel-toggle"
+                >
+                  <ChevronDown
+                    className={`size-4 transition-transform ${taskPanelOpen ? "" : "-rotate-90"}`}
+                  />
+                  {taskPanelOpen ? "收起任务" : "查看任务"}
+                </Button>
+              ) : null}
               {repo.busy ? (
                 <span className="text-xs text-muted-foreground">
                   内容仓库任务在途：同类操作需要等待其结束或取消。
                 </span>
               ) : null}
+              {!focusTask ? null : (
+                <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Badge tone={contentTaskStatusTone(focusTask.status)}>
+                    {contentTaskStatusLabel(focusTask.status)}
+                  </Badge>
+                  {!taskPanelOpen && focusTask.status === "success" && focusCommit ? (
+                    <>
+                      <span>提交</span>
+                      {focusCommitUrl ? (
+                        <a
+                          className="font-mono underline decoration-primary/40 underline-offset-2 hover:text-primary"
+                          href={focusCommitUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          data-testid="content-task-panel-commit"
+                        >
+                          {shortSha(focusCommit)}
+                        </a>
+                      ) : (
+                        <code className="font-mono">{shortSha(focusCommit)}</code>
+                      )}
+                    </>
+                  ) : null}
+                  {!taskPanelOpen &&
+                  (focusTask.status === "failed" || focusTask.status === "interrupted") ? (
+                    <span>展开查看失败原因</span>
+                  ) : null}
+                </span>
+              )}
             </div>
             {repoAction.data && repoAction.data.status !== "started" ? (
               <Alert tone="warning">
@@ -647,6 +880,27 @@ export function ContentSyncPage() {
             {(cancelRepo.error || retryRepo.error) && (
               <Alert tone="danger">{getErrorMessage(cancelRepo.error ?? retryRepo.error)}</Alert>
             )}
+            {repo.progress && taskPanelOpen ? (
+              <ContentTaskProgressCard
+                embedded
+                progress={repo.progress}
+                repository={repoStatus.data?.repository ?? null}
+                retrying={retryRepo.isPending}
+                onRetry={(taskId) => retryRepo.mutate(taskId)}
+              />
+            ) : null}
+            {!repo.progress && repo.tasksLoading ? (
+              <Alert>
+                <Spinner /> 读取内容仓库任务…
+              </Alert>
+            ) : null}
+            {!repo.progress && !repo.tasksLoading && repo.total === 0 ? (
+              <div data-testid="content-task-empty">
+                <Alert>
+                  尚无内容仓库任务。推送、拉取与自动合并会创建持久任务；检查是只读的，不创建任务。
+                </Alert>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
@@ -656,28 +910,10 @@ export function ContentSyncPage() {
         title="推送全部内容"
         description={`将按仓库路径稳定顺序分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；每个包含实际待推送内容的批次形成一个提交，提交数取决于待推送项落在哪些批次。当前有 ${repoCounts["to-push"] ?? 0} 项待推送。远端 ref 更新后不可回滚。`}
         confirmLabel="开始推送"
+        confirmPending={repoAction.isPending}
+        confirmPendingLabel="开始中…"
         onConfirm={() => repoAction.mutate("push")}
       />
-      {repo.progress ? (
-        <ContentTaskProgressCard
-          progress={repo.progress}
-          repository={repoStatus.data?.repository ?? null}
-          cancelling={cancelRepo.isPending}
-          retrying={retryRepo.isPending}
-          onCancel={(taskId) => cancelRepo.mutate(taskId)}
-          onRetry={(taskId) => retryRepo.mutate(taskId)}
-        />
-      ) : repo.tasksLoading ? (
-        <Alert>
-          <Spinner /> 读取内容仓库任务…
-        </Alert>
-      ) : repo.total === 0 ? (
-        <div data-testid="content-task-empty">
-          <Alert>
-            尚无内容仓库任务。推送、拉取与自动合并会创建持久任务；检查是只读的，不创建任务。
-          </Alert>
-        </div>
-      ) : null}
       {repo.progressError ? (
         <Alert tone="danger">{getErrorMessage(repo.progressError)}</Alert>
       ) : null}

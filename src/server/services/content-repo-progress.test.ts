@@ -209,6 +209,40 @@ describe("content repo push progress", () => {
     expect(items.every((item) => item.status === "success")).toBe(true);
   }, 60_000);
 
+  test("a whole-library push only records the paths it will attempt", async () => {
+    const repo = fakeRepository();
+    globalThis.fetch = repo.fetch;
+    const synced = record("post-synced", "synced", "notes/synced.md");
+    const pending = record("post-pending", "pending", "notes/pending.md", "changed body");
+    for (const content of [synced, pending]) insertPost(content);
+    const syncedDocument = buildCanonicalDocument(synced);
+    db.insert(contentRepoBaselines)
+      .values({
+        path: syncedDocument.path,
+        contentId: synced.id,
+        kind: "post",
+        contentHash: syncedDocument.contentHash,
+        document: new TextDecoder().decode(syncedDocument.bytes),
+        media: "{}",
+        remoteBlobs: JSON.stringify({ [syncedDocument.path]: sha40(syncedDocument.bytes) }),
+        commitSha: "a".repeat(40),
+        updatedAt: Date.now(),
+      })
+      .run();
+    repo.files.set(syncedDocument.path, syncedDocument.bytes);
+
+    const outcome = await pushContentRepo({ all: true });
+
+    const expected = [buildCanonicalDocument(pending).path];
+    expect(outcome.status).toBe("pushed");
+    expect(outcome.items?.map((item) => item.path)).toEqual(expected);
+    const items = await listContentTaskItems(outcome.taskId ?? "");
+    expect(items.map((item) => item.path)).toEqual(expected);
+    expect(items[0]?.status).toBe("success");
+    const task = await getContentTask(outcome.taskId ?? "");
+    expect(task?.total).toBe(1);
+  });
+
   test("a second exclusive start reports busy with the live task and does not execute", async () => {
     insertPost(record("post-a", "a", "notes/a.md"));
     const first = await startContentRepoPush({ all: true });
