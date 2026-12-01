@@ -15,6 +15,7 @@ import type {
   FrontendPrincipal,
 } from "./assistant-contracts";
 import { presentAssistantGenerationJob } from "./assistant-generation-failure";
+import { WEB_DEMO_COMMAND_TOOLS } from "./command/web-demo-command-tools";
 import {
   createConsoleWebDemoStore,
   getConsoleWebDemoClippingArticle,
@@ -254,19 +255,21 @@ function demoFrontendAuth(environment: WebDemoEnvironment): FrontendAuthState {
   };
 }
 
+const READER_COMMAND_CAPABILITIES: Record<string, true> = {
+  "content.read": true,
+  "comment.create": true,
+  "ai.invoke": true,
+};
+
 function demoCommandToolDescriptors(isAdmin: boolean) {
-  if (!isAdmin) return [];
-  return [
-    { name: "memo.create", title: "Create memo", approval: "none", readOnly: false },
-    { name: "memo.publish", title: "Publish memo", approval: "required", readOnly: false },
-    { name: "memo.archive", title: "Archive memo", approval: "required", readOnly: false },
-    { name: "post.publish", title: "Publish post", approval: "required", readOnly: false },
-    { name: "post.archive", title: "Archive post", approval: "required", readOnly: false },
-  ].map((tool) => ({
+  const tools = isAdmin
+    ? WEB_DEMO_COMMAND_TOOLS
+    : WEB_DEMO_COMMAND_TOOLS.filter((tool) =>
+        tool.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])
+      );
+  return tools.map((tool) => ({
     ...tool,
-    description: tool.title,
-    inputJsonSchema: { type: "object" },
-    capabilities: [],
+    capabilities: [...tool.capabilities],
   }));
 }
 
@@ -1997,20 +2000,26 @@ async function getDemoPublicResponse(
       const input =
         call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
       if (!principal.isAdmin) {
-        return jsonResponse(
-          [
-            {
-              result: {
-                data: {
-                  status: "error",
-                  error: { code: "FORBIDDEN", message: "Administrator confirmation required" },
+        const tool = WEB_DEMO_COMMAND_TOOLS.find((item) => item.name === name);
+        if (
+          !tool ||
+          !tool.capabilities.every((capability) => READER_COMMAND_CAPABILITIES[capability])
+        ) {
+          return jsonResponse(
+            [
+              {
+                result: {
+                  data: {
+                    status: "error",
+                    error: { code: "FORBIDDEN", message: "Administrator confirmation required" },
+                  },
                 },
               },
-            },
-          ],
-          200,
-          headers
-        );
+            ],
+            200,
+            headers
+          );
+        }
       }
       if (name === "memo.create") {
         const body = String(input.body ?? "");
@@ -2062,6 +2071,19 @@ async function getDemoPublicResponse(
         }
         return jsonResponse(
           [{ result: { data: { status: "ok", data: { slug: input.slug ?? null } } } }],
+          200,
+          headers
+        );
+      }
+      if (WEB_DEMO_COMMAND_TOOLS.some((tool) => tool.name === name)) {
+        return jsonResponse(
+          [
+            {
+              result: {
+                data: { status: "ok", data: { demo: true, tool: name, input } },
+              },
+            },
+          ],
           200,
           headers
         );

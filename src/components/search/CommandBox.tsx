@@ -31,6 +31,7 @@ import {
   type CommandContentRef,
   type CommandOption,
   type CommandPrincipal,
+  type CommandUsage,
   type ComposeMode,
   commandOptionId,
 } from "./command-options";
@@ -61,7 +62,14 @@ type ApprovalState = {
   tool: string;
   input: Record<string, unknown>;
   approval: ToolApproval;
+  keepOpen?: boolean;
   onSuccess?: (data: unknown) => void;
+};
+
+type ToolComposeState = {
+  tool: string;
+  label: string;
+  description?: string;
 };
 
 type CommandToast = {
@@ -70,9 +78,75 @@ type CommandToast = {
   action?: { label: string; run: () => void };
 };
 
+const COMMAND_USAGE_KEY = "public-command-box:usage:v1";
 const MEMO_TOAST_KEY = "public-command-box:memo-created";
 const HEADER_SHORTCUT =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+
+function readCommandUsage(): CommandUsage {
+  if (typeof window === "undefined") return {};
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(COMMAND_USAGE_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const usage: CommandUsage = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      if (!("count" in value) || typeof value.count !== "number") continue;
+      if (!("lastAt" in value) || typeof value.lastAt !== "number") continue;
+      usage[id] = { count: value.count, lastAt: value.lastAt };
+    }
+    return usage;
+  } catch {
+    return {};
+  }
+}
+
+function writeCommandUsage(usage: CommandUsage) {
+  try {
+    window.localStorage.setItem(COMMAND_USAGE_KEY, JSON.stringify(usage));
+  } catch {
+    // Storage can be unavailable in private or restricted contexts.
+  }
+}
+
+function toolInputSkeleton(schema: unknown): Record<string, unknown> {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return {};
+  if (!("properties" in schema)) return {};
+  const properties = schema.properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return {};
+  const skeleton: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(properties)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    if ("default" in raw && raw.default !== undefined) {
+      skeleton[key] = raw.default;
+      continue;
+    }
+    if ("enum" in raw && Array.isArray(raw.enum) && raw.enum.length > 0) {
+      skeleton[key] = raw.enum[0];
+      continue;
+    }
+    if (!("type" in raw)) continue;
+    switch (raw.type) {
+      case "string":
+        skeleton[key] = "";
+        break;
+      case "integer":
+      case "number":
+        skeleton[key] = 0;
+        break;
+      case "boolean":
+        skeleton[key] = false;
+        break;
+      case "array":
+        skeleton[key] = [];
+        break;
+      case "object":
+        skeleton[key] = {};
+        break;
+    }
+  }
+  return skeleton;
+}
 
 function parseCurrentContent(): CommandContentRef | null {
   if (typeof document === "undefined") return null;
@@ -194,6 +268,11 @@ export default function CommandBox({
   const [principal, setPrincipal] = useState<CommandPrincipal>(principalOverride ?? "visitor");
   const [domContent, setDomContent] = useState<CommandContentRef | null>(null);
   const [commandSurface, setCommandSurface] = useState<Set<string> | null>(null);
+  const [toolDescriptors, setToolDescriptors] = useState<CommandToolDescriptor[]>([]);
+  const [usage, setUsage] = useState<CommandUsage>(() => readCommandUsage());
+  const [toolCompose, setToolCompose] = useState<ToolComposeState | null>(null);
+  const [toolInput, setToolInput] = useState("");
+  const [toolResult, setToolResult] = useState<unknown>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [approval, setApproval] = useState<ApprovalState | null>(null);
@@ -202,10 +281,11 @@ export default function CommandBox({
   const helpId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const toolInputRef = useRef<HTMLTextAreaElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const retryRef = useRef<(() => void) | null>(null);
-  const surfaceLoadedRef = useRef(false);
+  const loadedPrincipalRef = useRef<CommandPrincipal | null>(null);
   const pendingToastLoadedRef = useRef(false);
 
   const setOpenState = useCallback(
@@ -222,6 +302,9 @@ export default function CommandBox({
       setActiveIndex(0);
       setComposeMode(null);
       setApproval(null);
+      setToolCompose(null);
+      setToolResult(undefined);
+      setToolInput("");
       setError(null);
       setOpenState(true);
     },
@@ -297,6 +380,9 @@ export default function CommandBox({
     setApproval(null);
     setError(null);
     setComposeMode(null);
+    setToolCompose(null);
+    setToolResult(undefined);
+    setToolInput("");
     returnFocusRef.current?.focus?.();
     returnFocusRef.current = null;
   }, [isOpen]);
@@ -332,28 +418,30 @@ export default function CommandBox({
         currentContent: effectiveContent,
         composeMode,
         commandSurface,
+        tools: toolDescriptors,
+        usage,
       }),
-    [commandSurface, composeMode, effectiveContent, principal, text]
+    [commandSurface, composeMode, effectiveContent, principal, text, toolDescriptors, usage]
   );
   useEffect(() => {
-    if (!isOpen || principal !== "admin" || surfaceLoadedRef.current) return;
-    surfaceLoadedRef.current = true;
+    if (!isOpen) return;
+    if (loadedPrincipalRef.current === principal) return;
+    loadedPrincipalRef.current = principal;
     const controller = new AbortController();
     void list({ signal: controller.signal })
       .then((descriptors) => {
         if (controller.signal.aborted) return;
+        setToolDescriptors(descriptors);
         const names = descriptors.map((descriptor) => descriptor.name);
         setCommandSurface(names.length > 0 ? new Set(names) : null);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        surfaceLoadedRef.current = false;
+        loadedPrincipalRef.current = null;
+        setToolDescriptors([]);
         setCommandSurface(null);
       });
-    return () => {
-      controller.abort();
-      surfaceLoadedRef.current = false;
-    };
+    return () => controller.abort();
   }, [isOpen, list, principal]);
 
   const go = useCallback(
@@ -363,6 +451,18 @@ export default function CommandBox({
     },
     [navigate, setOpenState]
   );
+
+  const rememberCommand = useCallback((id: string) => {
+    setUsage((previous) => {
+      const current = previous[id];
+      const next = {
+        ...previous,
+        [id]: { count: (current?.count ?? 0) + 1, lastAt: Date.now() },
+      };
+      writeCommandUsage(next);
+      return next;
+    });
+  }, []);
 
   async function runTool(
     tool: string,
@@ -411,8 +511,56 @@ export default function CommandBox({
     }
     const onSuccess = approval.onSuccess;
     setApproval(null);
-    setOpenState(false);
+    if (!approval.keepOpen) setOpenState(false);
     onSuccess?.(result.data);
+  }
+
+  async function runGenericTool(tool: string, input: Record<string, unknown>) {
+    const clientRequestId = createClientRequestId();
+    setBusy(true);
+    setError(null);
+    retryRef.current = () => {
+      void runGenericTool(tool, input);
+    };
+    const result = await execute(tool, input, { clientRequestId });
+    setBusy(false);
+    if (result.status === "approval_required") {
+      setApproval({
+        tool,
+        input,
+        approval: result.approval,
+        keepOpen: true,
+        onSuccess: (data) => {
+          setToolCompose(null);
+          setToolResult(data);
+        },
+      });
+      return;
+    }
+    if (result.status === "error") {
+      setError(result.error.message);
+      return;
+    }
+    retryRef.current = null;
+    setToolCompose(null);
+    setToolResult(result.data);
+    setOpenState(true);
+  }
+
+  function executeToolCompose() {
+    if (!toolCompose) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(toolInput);
+    } catch {
+      setError("参数必须是 JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setError("参数必须是 JSON 对象");
+      return;
+    }
+    void runGenericTool(toolCompose.tool, parsed as Record<string, unknown>);
   }
 
   async function createMemo(value: string, clientRequestId = createClientRequestId()) {
@@ -462,6 +610,7 @@ export default function CommandBox({
 
   function executeOption(option: CommandOption) {
     if (option.disabled) return;
+    rememberCommand(option.id);
     const action = option.action;
     switch (action.kind) {
       case "search": {
@@ -499,6 +648,32 @@ export default function CommandBox({
         inputRef.current?.focus();
         return;
       case "tool":
+        if (action.generic) {
+          const schema = action.inputJsonSchema;
+          const required =
+            schema &&
+            typeof schema === "object" &&
+            !Array.isArray(schema) &&
+            "required" in schema &&
+            Array.isArray(schema.required)
+              ? schema.required
+              : [];
+          const skeleton = toolInputSkeleton(schema);
+          if (required.length === 0) {
+            void runGenericTool(action.tool, skeleton);
+            return;
+          }
+          setToolCompose({
+            tool: action.tool,
+            label: option.label,
+            description: option.description,
+          });
+          setToolInput(JSON.stringify(skeleton, null, 2));
+          setToolResult(undefined);
+          setError(null);
+          requestAnimationFrame(() => toolInputRef.current?.focus());
+          return;
+        }
         void runTool(action.tool, action.input, {
           onSuccess: () => {
             if (action.success === "reload") {
@@ -532,6 +707,7 @@ export default function CommandBox({
       }
       return;
     }
+    if (toolCompose || toolResult !== undefined) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (options.length === 0) return;
@@ -639,7 +815,13 @@ export default function CommandBox({
             >
               <div className="nature-command-input-row">
                 <Icon
-                  name={approval ? "tabler:shield-check" : "tabler:command"}
+                  name={
+                    toolCompose
+                      ? "tabler:tool"
+                      : approval
+                        ? "tabler:shield-check"
+                        : "tabler:command"
+                  }
                   className="h-5 w-5 shrink-0 text-[color:var(--nature-text-faint)]"
                 />
                 <input
@@ -648,10 +830,18 @@ export default function CommandBox({
                   role="combobox"
                   aria-label="命令输入"
                   aria-autocomplete="list"
-                  aria-expanded={!approval && optionCount > 0}
-                  aria-controls={!approval && optionCount > 0 ? listId : undefined}
+                  aria-expanded={
+                    !approval && !toolCompose && toolResult === undefined && optionCount > 0
+                  }
+                  aria-controls={
+                    !approval && !toolCompose && toolResult === undefined && optionCount > 0
+                      ? listId
+                      : undefined
+                  }
                   aria-activedescendant={
-                    !approval && activeOption ? commandOptionId(activeOption) : undefined
+                    !approval && !toolCompose && toolResult === undefined && activeOption
+                      ? commandOptionId(activeOption)
+                      : undefined
                   }
                   aria-describedby={helpId}
                   className="nature-command-input"
@@ -659,7 +849,9 @@ export default function CommandBox({
                   placeholder={placeholder}
                   autoComplete="off"
                   spellCheck={false}
-                  readOnly={Boolean(approval) || busy}
+                  readOnly={
+                    Boolean(approval) || Boolean(toolCompose) || toolResult !== undefined || busy
+                  }
                   onChange={(event) => {
                     setText(event.target.value);
                     setActiveIndex(0);
@@ -672,7 +864,78 @@ export default function CommandBox({
                 <kbd className="nature-command-kbd">Esc</kbd>
               </div>
 
-              {approval ? (
+              {toolResult !== undefined ? (
+                <div className="nature-command-tool" data-testid="command-box-result">
+                  <div className="nature-command-hint">命令结果</div>
+                  <pre className="nature-command-preview">{formatPreview(toolResult)}</pre>
+                  <div className="nature-command-approval-actions">
+                    <button
+                      type="button"
+                      className="nature-button nature-button-outline text-sm"
+                      onClick={() => {
+                        setToolResult(undefined);
+                        setOpenState(false);
+                      }}
+                    >
+                      关闭
+                    </button>
+                  </div>
+                </div>
+              ) : toolCompose ? (
+                <div className="nature-command-tool" data-testid="command-box-tool">
+                  <div className="nature-command-hint">输入 JSON 参数，⌘↵ 执行</div>
+                  {toolCompose.description ? (
+                    <p className="nature-command-tool-description">{toolCompose.description}</p>
+                  ) : null}
+                  <textarea
+                    ref={toolInputRef}
+                    className="nature-command-json-input"
+                    value={toolInput}
+                    spellCheck={false}
+                    aria-label={`${toolCompose.label} 参数`}
+                    onChange={(event) => setToolInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                        event.preventDefault();
+                        executeToolCompose();
+                      }
+                    }}
+                    data-testid="command-box-tool-input"
+                  />
+                  <div className="nature-command-approval-actions">
+                    <button
+                      type="button"
+                      className="nature-button nature-button-primary text-sm"
+                      disabled={busy}
+                      onClick={executeToolCompose}
+                      data-testid="command-box-tool-execute"
+                    >
+                      {busy ? "执行中…" : "执行"}
+                    </button>
+                    <button
+                      type="button"
+                      className="nature-button nature-button-outline text-sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setToolCompose(null);
+                        setToolInput("");
+                        setError(null);
+                      }}
+                    >
+                      返回
+                    </button>
+                  </div>
+                  {error ? (
+                    <div
+                      role="alert"
+                      className="nature-command-error"
+                      data-testid="command-box-error"
+                    >
+                      <span>{error}</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : approval ? (
                 <div className="nature-command-approval" data-testid="command-box-approval">
                   <div className="nature-command-approval-heading">
                     <span className="nature-kicker px-2 py-0.5 text-[0.7rem]">需要确认</span>
@@ -704,7 +967,7 @@ export default function CommandBox({
                 <div className="nature-command-body">
                   <div id={helpId} className="nature-command-hint" data-testid="command-box-hint">
                     {text.trimStart().startsWith(">")
-                      ? "> 命令：新建、发布/归档、打开后台与站点功能"
+                      ? "> 命令：输入关键词筛选全部命令"
                       : text.startsWith("?") || text.startsWith("？")
                         ? "? 把当前文字交给知识助手"
                         : composeMode

@@ -17,11 +17,13 @@ const emptySurface = async (): Promise<CommandToolDescriptor[]> => [];
 
 beforeEach(() => {
   window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 type ExecuteMock = (
@@ -47,6 +49,22 @@ function renderBox(
       {...props}
     />
   );
+}
+
+function catalogTool(
+  name: string,
+  title: string,
+  inputJsonSchema: unknown = { type: "object" }
+): CommandToolDescriptor {
+  return {
+    name,
+    title,
+    description: title,
+    inputJsonSchema,
+    capabilities: [],
+    approval: "none",
+    readOnly: true,
+  };
 }
 
 describe("CommandBox natural language", () => {
@@ -155,6 +173,116 @@ describe("CommandBox curated commands", () => {
     const readerLabels = reader.getAllByRole("option").map((option) => option.textContent ?? "");
     expect(readerLabels).toHaveLength(1);
     expect(readerLabels[0]).toContain("搜索");
+  });
+
+  test("curated new-post opens the blank admin editor without asking for a title", () => {
+    const navigated: string[] = [];
+    const view = renderBox({
+      initialText: ">",
+      navigate: (href) => navigated.push(href),
+    });
+
+    fireEvent.click(view.getByTestId("command-option-new-post"));
+
+    expect(navigated).toEqual(["/admin/posts/editor"]);
+    expect(view.queryByTestId("command-box-input")).toBeNull();
+  });
+
+  test("natural-language create post opens the editor with the text as title", () => {
+    const navigated: string[] = [];
+    const view = renderBox({
+      initialText: "Arch Linux",
+      navigate: (href) => navigated.push(href),
+    });
+
+    fireEvent.click(view.getByTestId("command-option-create-post"));
+
+    expect(navigated).toEqual(["/admin/posts/editor?title=Arch%20Linux"]);
+  });
+
+  test("lists every authorized catalog tool and executes a no-input command", async () => {
+    const calls: Array<{ name: string; input: unknown }> = [];
+    const view = renderBox(
+      {
+        initialText: ">",
+        list: async () => [
+          catalogTool("memo.list", "List memos"),
+          catalogTool("memo.get", "Get memo", {
+            type: "object",
+            properties: { slug: { type: "string" } },
+            required: ["slug"],
+          }),
+        ],
+      },
+      async (name, input) => {
+        calls.push({ name, input });
+        return { status: "ok", data: { name, input } };
+      }
+    );
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.list")).toBeTruthy());
+    expect(view.getAllByRole("option").map((option) => option.textContent ?? "")).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("闪念列表"),
+        expect.stringContaining("读取闪念"),
+      ])
+    );
+
+    fireEvent.click(view.getByTestId("command-option-tool-memo.list"));
+
+    await waitFor(() => expect(view.getByTestId("command-box-result")).toBeTruthy());
+    expect(calls).toEqual([{ name: "memo.list", input: {} }]);
+  });
+
+  test("asks for JSON arguments when a catalog command requires input", async () => {
+    const calls: Array<{ name: string; input: unknown }> = [];
+    const view = renderBox(
+      {
+        initialText: ">",
+        list: async () => [
+          catalogTool("memo.get", "Get memo", {
+            type: "object",
+            properties: { slug: { type: "string" } },
+            required: ["slug"],
+          }),
+        ],
+      },
+      async (name, input) => {
+        calls.push({ name, input });
+        return { status: "ok", data: { name, input } };
+      }
+    );
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.get")).toBeTruthy());
+    fireEvent.click(view.getByTestId("command-option-tool-memo.get"));
+
+    expect(view.getByTestId("command-box-tool")).toBeTruthy();
+    const user = userEvent.setup({ document: window.document });
+    const toolInput = view.getByTestId("command-box-tool-input");
+    await user.clear(toolInput);
+    await user.type(toolInput, '{{"slug":"arch-notes"}');
+    expect((toolInput as HTMLTextAreaElement).value).toBe('{"slug":"arch-notes"}');
+    fireEvent.click(view.getByTestId("command-box-tool-execute"));
+
+    await waitFor(() => expect(view.getByTestId("command-box-result")).toBeTruthy());
+    expect(calls).toEqual([{ name: "memo.get", input: { slug: "arch-notes" } }]);
+  });
+
+  test("places recently used commands before unused ones", async () => {
+    window.localStorage.setItem(
+      "public-command-box:usage:v1",
+      JSON.stringify({ "tool-memo.list": { count: 1, lastAt: Date.now() } })
+    );
+    const view = renderBox({
+      initialText: ">",
+      list: async () => [
+        catalogTool("memo.get", "Get memo"),
+        catalogTool("memo.list", "List memos"),
+      ],
+    });
+
+    await waitFor(() => expect(view.getByTestId("command-option-tool-memo.list")).toBeTruthy());
+    expect(view.getAllByRole("option")[0]?.id).toBe("command-option-tool-memo.list");
   });
 
   test("publish shows the approval preview and executes once with the approval id", async () => {

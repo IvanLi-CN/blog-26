@@ -188,6 +188,41 @@
   word-break: break-word;
 }
 
+.nature-command-tool {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.65rem;
+  overflow-y: auto;
+  padding: 0.9rem 1rem 1rem;
+}
+
+.nature-command-tool-description {
+  color: var(--nature-text-soft);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.nature-command-json-input {
+  min-height: 11rem;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--nature-line);
+  border-radius: 0.8rem;
+  padding: 0.7rem 0.8rem;
+  background: rgba(var(--nature-highlight-rgb, 255, 255, 255), 0.42);
+  color: var(--nature-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.nature-command-json-input:focus-visible {
+  outline: 2px solid rgba(var(--nature-accent-rgb), 0.55);
+  outline-offset: 2px;
+}
+
 .nature-command-approval-actions {
   display: flex;
   flex-wrap: wrap;

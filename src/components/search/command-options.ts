@@ -1,3 +1,6 @@
+import type { CommandToolDescriptor } from "@/lib/command/contracts";
+import { TOOL_COMMAND_LABELS } from "@/lib/command/tool-command-labels";
+
 export type CommandPrincipal = "admin" | "reader" | "visitor";
 
 export type CommandContentRef = {
@@ -16,7 +19,9 @@ export type CommandAction =
       kind: "tool";
       tool: string;
       input: Record<string, unknown>;
-      success: "reload" | "posts" | "memos";
+      success?: "reload" | "posts" | "memos";
+      inputJsonSchema?: unknown;
+      generic?: boolean;
     };
 
 export type CommandOption = {
@@ -33,12 +38,16 @@ export type CommandOption = {
 
 export type ComposeMode = "memo" | "post" | null;
 
+export type CommandUsage = Record<string, { count: number; lastAt: number }>;
+
 type BuildOptionsInput = {
   text: string;
   principal: CommandPrincipal;
   currentContent: CommandContentRef | null;
   composeMode?: ComposeMode;
   commandSurface?: Set<string> | null;
+  tools?: readonly CommandToolDescriptor[];
+  usage?: CommandUsage;
 };
 
 function plainOptions(text: string, principal: CommandPrincipal): CommandOption[] {
@@ -88,11 +97,11 @@ function curatedOptions(
     {
       id: "new-post",
       label: "新建文章",
-      description: "打开后台编辑器并预填标题",
+      description: "打开后台编辑器新建空文章",
       icon: "tabler:file-plus",
       keywords: "post 文章 new",
       adminOnly: true,
-      action: { kind: "compose", target: "post" },
+      action: { kind: "create-post", title: "" },
     },
     {
       id: "new-memo",
@@ -189,12 +198,56 @@ function curatedOptions(
   });
 }
 
+function toolOptions(
+  text: string,
+  tools: readonly CommandToolDescriptor[] | undefined
+): CommandOption[] {
+  const query = text.replace(/^>/, "").trim().toLowerCase();
+  return (tools ?? []).flatMap((tool): CommandOption[] => {
+    const localized = TOOL_COMMAND_LABELS[tool.name];
+    const label = localized?.label ?? tool.title;
+    const description = localized?.description ?? tool.description;
+    if (query && !`${label} ${description} ${tool.name}`.toLowerCase().includes(query)) {
+      return [];
+    }
+    return [
+      {
+        id: `tool-${tool.name}`,
+        label,
+        description,
+        icon: tool.readOnly ? "tabler:eye" : "tabler:bolt",
+        keywords: `${tool.name} ${description}`,
+        action: {
+          kind: "tool" as const,
+          tool: tool.name,
+          input: {},
+          inputJsonSchema: tool.inputJsonSchema,
+          generic: true,
+        },
+      },
+    ];
+  });
+}
+
+function sortByUsage(options: CommandOption[], usage: CommandUsage | undefined): CommandOption[] {
+  if (!usage) return options;
+  return [...options].sort((left, right) => {
+    const leftUsage = usage[left.id];
+    const rightUsage = usage[right.id];
+    const lastAt = (rightUsage?.lastAt ?? 0) - (leftUsage?.lastAt ?? 0);
+    if (lastAt !== 0) return lastAt;
+    return (rightUsage?.count ?? 0) - (leftUsage?.count ?? 0);
+  });
+}
+
 export function buildCommandOptions({
   text,
   principal,
   currentContent,
   composeMode = null,
   commandSurface,
+  tools,
+  usage,
 }: BuildOptionsInput): CommandOption[] {
   if (composeMode) {
     const label = composeMode === "memo" ? "创建闪念" : "创建文章";
@@ -227,7 +280,13 @@ export function buildCommandOptions({
   }
 
   if (text.trimStart().startsWith(">")) {
-    return curatedOptions(text.trimStart(), principal, currentContent, commandSurface);
+    return sortByUsage(
+      [
+        ...curatedOptions(text.trimStart(), principal, currentContent, commandSurface),
+        ...toolOptions(text.trimStart(), tools),
+      ],
+      usage
+    );
   }
 
   return plainOptions(text, principal);
