@@ -240,7 +240,7 @@
 - The reading state MUST expose its busy status to assistive technology and MUST NOT announce the skeleton as content.
 - When there is no pending share, the route MUST render the empty state with an illustration and an explanation of what to do next, not a bare error line. When the pending share cannot be read, it MUST render the read-failure state with a recovery action that retries the read.
 - The Publish State Toast MUST obey the global feedback contract in [UX.md](../../../UX.md): it stays layout-neutral, out of the scrollable editor, and clear of the publish and attachment controls, and it keeps its semantics across the navigation to the Publish Detail Page.
-- This feature defines no placement rule of its own; placement and docking come from [UX.md](../../../UX.md).
+- This feature defines no placement rule of its own; placement comes from [UX.md](../../../UX.md).
 - Inputs: route load and any publish-state Toast.
 - Outputs: an informatively staged loading surface and a Toast that never displaces page content.
 
@@ -310,7 +310,7 @@
 
 - Method: browser interaction tests on the official `/share` route for the pending-share reading state and for Toast-induced layout movement.
 - covers: `REQ-SSM-030`
-- Pass condition: the reading state renders the `发布 Memo` heading, the `编辑 Memo` heading, a busy status, one spinner, and skeleton placeholders for the editor, the attachment column, and the publish controls, with the skeleton hidden from assistive technology; while a publish Toast is visible the page header and the editor keep their viewport position within 3 px, and both `scrollHeight` and the page's `padding-top` are unchanged; at `1440x1000`, `768x1024`, `393x852`, and `360x740` the Toast starts at or below the page header's bottom edge within 20 px, ends in the upper half of the viewport, is centred within 2 px of the viewport centre, and ends above the publish button; the destination page's success Toast is anchored within 24 px below the public site header and dismisses itself; with the page scrolled while a notice is visible, the notice keeps the same screen position.
+- Pass condition: the reading state renders the `发布 Memo` heading, the `编辑 Memo` heading, a busy status, one spinner, and skeleton placeholders for the editor, the attachment column, and the publish controls, with the skeleton hidden from assistive technology; while a publish Toast is visible the page header and the editor keep their viewport position within 3 px, and both `scrollHeight` and the page's `padding-top` are unchanged; on every page with the site header, and on desktop, the Toast starts 22 px from the viewport top, which centres a 43 px notice on the header first row's 43 px centre, and on the tablet and mobile confirmation page it sits 12 px inside the top safe area; the place is a fixed constant in every viewport and never follows the live header; in every viewport it ends in the upper half of the viewport, is centred within 2 px of the viewport centre, and ends above the publish button; the destination page's success Toast follows the same rule and dismisses itself; with the page scrolled while a notice is visible, the notice keeps the same screen position.
 
 ## Related ADRs
 

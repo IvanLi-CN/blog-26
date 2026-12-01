@@ -6,6 +6,7 @@ import {
   loadPlaybookSourceSnapshot,
   PLAYBOOK_SOURCE_ARTIFACT_PREFIXES,
   PLAYBOOK_SOURCE_PREFIXES,
+  type PlaybookSourceProgress,
   type PlaybookSourceSnapshot,
   type PlaybookSourceSnapshotCache,
   type PlaybookSourceSnapshotClock,
@@ -184,6 +185,8 @@ function load(
   options: {
     config?: Partial<PlaybookSourceSnapshotConfig>;
     cache?: PlaybookSourceSnapshotCache;
+    signal?: AbortSignal;
+    onProgress?: (progress: PlaybookSourceProgress) => void;
   } = {}
 ) {
   return loadPlaybookSourceSnapshot(
@@ -192,6 +195,8 @@ function load(
       transport,
       cache: options.cache ?? createPlaybookSourceSnapshotCache(),
       clock,
+      signal: options.signal,
+      onProgress: options.onProgress,
     }
   );
 }
@@ -598,5 +603,130 @@ describe("playbook source snapshot transport", () => {
     await expect(truncated.readTree({ repository, tree: treeA })).rejects.toMatchObject({
       name: "PlaybookSourceSnapshotInvalidError",
     });
+  });
+});
+
+describe("playbook source progress", () => {
+  test("reports revision, tree, file and parse stages", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, {
+      ...fixtureFiles(),
+      [`${PLAYBOOK_SOURCE_ARTIFACT_PREFIXES.topicReports}orphan.json`]: JSON.stringify({
+        tags: [],
+      }),
+    });
+    const progress: PlaybookSourceProgress[] = [];
+    expectReady(await load(harness.transport, { onProgress: (entry) => progress.push(entry) }));
+
+    expect(progress[0]).toEqual({ phase: "revision" });
+    expect(progress[1]).toEqual({ phase: "tree" });
+
+    const files = progress.flatMap((entry) => (entry.phase === "files" ? [entry] : []));
+    expect(files[0]?.done).toBe(0);
+    expect(files.at(-1)?.done).toBe(files.at(-1)?.total);
+    expect(files.at(-1)?.total).toBeGreaterThan(0);
+
+    const parse = progress.flatMap((entry) => (entry.phase === "parse" ? [entry] : []));
+    expect(parse.at(-1)?.total).toBe(5);
+    expect(parse.at(-1)?.done).toBe(5);
+
+    const lastFileIndex = progress.reduce(
+      (index, entry, at) => (entry.phase === "files" ? at : index),
+      -1
+    );
+    const firstParseIndex = progress.findIndex((entry) => entry.phase === "parse");
+    expect(firstParseIndex).toBeGreaterThan(lastFileIndex);
+  });
+
+  test("shares one canonical read between concurrent loads", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles());
+    const cache = createPlaybookSourceSnapshotCache();
+    const secondProgress: PlaybookSourceProgress[] = [];
+    const [first, second] = await Promise.all([
+      load(harness.transport, { cache }),
+      load(harness.transport, { cache, onProgress: (entry) => secondProgress.push(entry) }),
+    ]);
+
+    expect(first.status).toBe("ready");
+    expect(second.status).toBe("ready");
+    expect(harness.calls.tree).toBe(1);
+    expect(secondProgress.some((entry) => entry.phase === "files")).toBe(true);
+    expect(secondProgress.at(-1)?.phase).toBe("parse");
+  });
+
+  test("aborts a pending read and allows a fresh read afterwards", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles());
+    const cache = createPlaybookSourceSnapshotCache();
+    const controller = new AbortController();
+    const pending = load(harness.transport, { cache, signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+
+    const recovered = await load(harness.transport, { cache });
+    expect(recovered.status).toBe("ready");
+  });
+
+  test("keeps a healthy reader alive when a sibling cancels", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles());
+    const cache = createPlaybookSourceSnapshotCache();
+    const aborter = new AbortController();
+    const cancelled = load(harness.transport, { cache, signal: aborter.signal });
+    const survivor = load(harness.transport, { cache });
+    aborter.abort();
+
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(expectReady(await survivor).sourceRevision.commit).toBe(commitA);
+    expect(harness.calls.tree).toBe(1);
+  });
+
+  test("relabels a shared read to the caller's ref", async () => {
+    const harness = createHarness();
+    harness.addTree(treeA, fixtureFiles());
+    const cache = createPlaybookSourceSnapshotCache();
+    const [main, tag] = await Promise.all([
+      load(harness.transport, { cache }),
+      load(harness.transport, { cache, config: { ref: "v3.0.1" } }),
+    ]);
+
+    expect(expectReady(main).sourceRevision.ref).toBe("main");
+    expect(expectReady(tag).sourceRevision.ref).toBe("v3.0.1");
+    expect(harness.calls.tree).toBe(1);
+  });
+
+  test("cancels the upstream read when the last reader detaches", async () => {
+    const cache = createPlaybookSourceSnapshotCache();
+    let treeSignal: AbortSignal | undefined;
+    let treeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      treeStarted = resolve;
+    });
+    const transport: PlaybookSourceSnapshotTransport = {
+      async resolveRevision() {
+        return { commit: commitA, tree: treeA };
+      },
+      readTree(input) {
+        treeSignal = input.signal;
+        treeStarted();
+        return new Promise<never>((_, reject) => {
+          input.signal?.addEventListener("abort", () =>
+            reject(new DOMException("cancelled", "AbortError"))
+          );
+        });
+      },
+      async readBlob() {
+        throw new Error("unreachable");
+      },
+    };
+    const controller = new AbortController();
+    const pending = load(transport, { cache, signal: controller.signal });
+    await started;
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(treeSignal?.aborted).toBe(true);
   });
 });

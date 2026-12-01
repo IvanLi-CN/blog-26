@@ -15,7 +15,7 @@ import {
 } from "@/lib/schema";
 import { handlePlaybookAuthoringRequest } from "@/server/admin-api/playbook-authoring";
 import { handleAdminApiRequest } from "@/server/admin-api/router";
-import type { PlaybookActionService, PlaybookActor } from "@/server/services/playbook-actions";
+import { PlaybookActionService, type PlaybookActor } from "@/server/services/playbook-actions";
 import {
   bytesAt,
   createPlaybookActionsHarness,
@@ -543,5 +543,110 @@ describe("admin Playbook authoring API", () => {
     );
     expect(published.status).toBe("published");
     expect(bytesAt(writer.files, topicPath)).toContain("本地定义。");
+  });
+
+  test("streams progress before the Playbook list result", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/objects", {
+        headers: { accept: "text/event-stream" },
+      }),
+      "/playbook/objects",
+      actor,
+      { service }
+    );
+
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-type")).toContain("text/event-stream");
+    expect(response?.headers.get("cache-control")).toContain("no-transform");
+    expect(response?.headers.get("x-accel-buffering")).toBe("no");
+
+    const body = await response?.text();
+    const progressOffset = body?.indexOf("event: progress") ?? -1;
+    const resultOffset = body?.indexOf("event: result") ?? -1;
+    expect(progressOffset).toBe(0);
+    expect(resultOffset).toBeGreaterThan(progressOffset);
+    expect(body).toContain('"phase":"files"');
+    expect(body).toContain('"objects"');
+  });
+
+  test("streams structured errors instead of gateway failures", async () => {
+    const service = new PlaybookActionService({
+      config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "read-token" },
+      sourceTransport: null,
+      writeTransport: null,
+    });
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/objects", {
+        headers: { accept: "text/event-stream" },
+      }),
+      "/playbook/objects",
+      { id: "admin-1", source: "admin" },
+      { service }
+    );
+
+    expect(response?.status).toBe(200);
+    const body = await response?.text();
+    expect(body).toContain("event: error");
+    expect(body).toContain('"code":"unconfigured"');
+  });
+
+  test("streams a publish result after parsing the request body", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/publish", {
+        method: "POST",
+        headers: { accept: "text/event-stream", "content-type": "application/json" },
+        body: JSON.stringify({ objects: [{ kind: "topic", slug: "delivery" }] }),
+      }),
+      "/playbook/publish",
+      actor,
+      { service }
+    );
+
+    expect(response?.status).toBe(200);
+    const body = await response?.text();
+    expect(body).toContain("event: result");
+    expect(body).toContain('"status":"invalid"');
+  });
+
+  test("aborts the source read when the stream consumer disconnects", async () => {
+    let markAborted!: () => void;
+    const aborted = new Promise<void>((resolve) => {
+      markAborted = resolve;
+    });
+    const service = new PlaybookActionService({
+      config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "read-token" },
+      sourceTransport: {
+        async resolveRevision(input) {
+          input.signal?.addEventListener("abort", () => markAborted(), { once: true });
+          return new Promise<never>((_, reject) => {
+            input.signal?.addEventListener("abort", () =>
+              reject(new DOMException("cancelled", "AbortError"))
+            );
+          });
+        },
+        async readTree() {
+          throw new Error("unreachable");
+        },
+        async readBlob() {
+          throw new Error("unreachable");
+        },
+      },
+      writeTransport: null,
+    });
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/objects", {
+        headers: { accept: "text/event-stream" },
+      }),
+      "/playbook/objects",
+      { id: "admin-1", source: "admin" },
+      { service }
+    );
+    const reader = response?.body?.getReader();
+    await reader?.read();
+    await reader?.cancel();
+
+    await aborted;
   });
 });

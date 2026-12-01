@@ -234,6 +234,17 @@
 - 编辑器 MUST 以源文件文本为主视图；结构化表单 MUST 只修改对应字段，不得隐式重写未修改区域。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、冲突、失败和 `upstream-failed` 状态 MUST 可操作，并链接到对应批次、commit、base 和对象身份。
 
+### REQ-PBA-020 — 慢速源库读取的流式进度
+
+- 管理端 `/api/admin/playbook/*` 的所有 action MUST 在请求声明 `Accept: text/event-stream` 时以 SSE 响应；第一个 `progress` 事件 MUST 在源库读取开始前发送，读取期间 MUST 持续发送心跳，使中间代理不把连接判定为空闲。
+- 流 MUST 报告读取阶段（`revision`、`tree`、`files`、`parse`）；`files` 与 `parse` MUST 携带已完成/总数，总数未知的阶段 MUST 只报告阶段。
+- 成功 MUST 以 `result` 事件结束；action 返回非 2xx 的失败 MUST 以携带既有 action error code 的 `error` 事件结束。`publish`/`status` 的批次级失败沿用既有 200 响应体契约，以 `result` 事件携带批次状态与错误码。SSE 响应的 HTTP 状态固定为 200，消费方 MUST 读取事件体而不是依赖状态码。
+- 流式响应头 MUST 禁止中间层缓存与转换（`cache-control: no-store, no-transform`、`x-accel-buffering: no`）。
+- 未声明 SSE 的调用者 MUST 继续收到已有的 JSON 响应与状态码；MUST NOT 引入查询参数开关或第二套响应契约。
+- 客户端取消 MUST 中止上游读取，MUST NOT 留下悬挂任务或继续进行的源库读取；`publish` 在读取阶段被取消时，批次以失败状态保留用于审计。同一 commit 的并发读取 MUST 合并为一次 canonical 读取并共享进度，最后一个订阅者取消后 MUST 停止读取。
+- 热态缓存命中 MUST 不因流式改造增加等待；命中时 MAY 直接发送 `result`。
+- 管理端工作区 MUST 在等待结构内报告当前阶段与（已知时的）已完成/总数，遵循 [UX.md](../../../UX.md#等待与加载)；MUST NOT 新增浮层通知。
+
 ## Verification
 
 ### VER-PBA-001
@@ -350,10 +361,17 @@
 - covers: `REQ-PBA-019`
 - Pass condition: 所有对象可定位和编辑；私有/公开范围清晰；草稿不进入公开预览；批次可组织且状态可操作；无横向溢出。
 
+### VER-PBA-020
+
+- Method: 冷缓存下分别以 SSE 与 JSON 调用 list、get、preview、status 与 `publish`，检查响应头；注入读取失败、客户端中止与并发冷请求。
+- covers: `REQ-PBA-020`
+- Pass condition: SSE 首字节立即到达且心跳持续，进度含阶段与总量；失败得到结构化 `error`，不是网关错误；`cache-control` 包含 `no-store` 与 `no-transform`，`x-accel-buffering` 为 `no`；中止后不继续读取；并发请求只触发一次 canonical 读取；JSON 调用者的状态码与响应体不变；管理端工作区显示阶段与已完成/总数；热态不额外变慢。
+
 ## Related ADRs
 
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
 - [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
+- [管理端 Playbook 读取进度流](../../adr/0048-admin-playbook-streaming-read-progress.md)
 
 ## References
 
