@@ -1865,7 +1865,7 @@ export function EditorFileBrowser({
               >
                 <span
                   className={cn(
-                    "relative z-10 flex min-w-0 flex-1 items-center gap-2",
+                    "relative z-10 flex min-w-0 flex-1 items-center gap-1",
                     !isEditing && "pointer-events-none"
                   )}
                 >
@@ -1926,7 +1926,7 @@ export function EditorFileBrowser({
                       type="button"
                       variant="row"
                       size="content"
-                      className="pointer-events-auto min-w-0 flex-1 truncate text-left"
+                      className="pointer-events-auto min-w-0 flex-1 truncate pl-0! text-left"
                       aria-busy={isPending ? "true" : undefined}
                       onFocus={() => updateFocusedAnchor(entry.path)}
                       onClick={(event) => handlePrimaryAction(item, event)}
