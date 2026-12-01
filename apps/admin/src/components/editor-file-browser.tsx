@@ -1837,7 +1837,7 @@ export function EditorFileBrowser({
                 data-cut-pending={isCutPending || undefined}
                 data-tree-row="true"
                 className={cn(
-                  "relative flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-transparent px-3 py-1 text-left text-sm transition",
+                  "relative flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-transparent px-[var(--admin-tree-row-px)] py-1 text-left text-sm transition",
                   !isEditing && !isPending && "hover:bg-muted/40 hover:text-foreground",
                   isSelected && "border-primary/35 bg-primary/10 text-primary shadow-sm",
                   isCutPending && "saturate-75",
@@ -1860,7 +1860,7 @@ export function EditorFileBrowser({
                 )}
                 style={{
                   opacity: isPending ? 0.74 : isCutPending ? 0.6 : undefined,
-                  paddingLeft: `${0.65 + depth * 0.45}rem`,
+                  paddingLeft: `calc(var(--admin-tree-indent-base) + ${depth} * var(--admin-tree-indent-step))`,
                 }}
               >
                 <span

@@ -191,6 +191,30 @@ html[data-ui-theme="light"] {
   display: none;
 }
 
+:root {
+  --admin-sidebar-frame-pad: 1rem;
+  --admin-sidebar-pad: 1rem;
+  --admin-sidebar-pad-right: 1.25rem;
+  --admin-sidebar-gap: 1.25rem;
+  --admin-sidebar-gap-lg: 1rem;
+  --admin-sidebar-inner-pr: 0.25rem;
+  --admin-tree-row-px: 0.75rem;
+  --admin-tree-indent-base: 0.65rem;
+  --admin-tree-indent-step: 0.45rem;
+}
+
+[data-sidebar-density="compact"] {
+  --admin-sidebar-frame-pad: 0.5rem;
+  --admin-sidebar-pad: 0.75rem;
+  --admin-sidebar-pad-right: 0.75rem;
+  --admin-sidebar-gap: 0.75rem;
+  --admin-sidebar-gap-lg: 0.75rem;
+  --admin-sidebar-inner-pr: 0;
+  --admin-tree-row-px: 0.375rem;
+  --admin-tree-indent-base: 0.35rem;
+  --admin-tree-indent-step: 0.3rem;
+}
+
 .markdown-body {
   color: var(--foreground);
   line-height: 1.75;

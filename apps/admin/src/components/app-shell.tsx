@@ -352,7 +352,7 @@ function SidebarContent({
 }) {
   return (
     <div
-      className={`relative flex h-full min-h-0 flex-col gap-5 lg:gap-4${
+      className={`relative flex h-full min-h-0 flex-col gap-[var(--admin-sidebar-gap)] lg:gap-[var(--admin-sidebar-gap-lg)]${
         floatingFooterActive ? " pb-[var(--admin-sidebar-floating-footer-offset,0px)]" : ""
       }`}
     >
@@ -364,11 +364,11 @@ function SidebarContent({
         />
       </BrandBlock>
       {sidebarMode === "route" && routeSidebar ? (
-        <div className="min-h-0 flex-1 overflow-hidden pr-1">
+        <div className="min-h-0 flex-1 overflow-hidden pr-[var(--admin-sidebar-inner-pr)]">
           <div className="h-full min-h-0">{routeSidebar.content}</div>
         </div>
       ) : (
-        <div className="admin-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1">
+        <div className="admin-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-[var(--admin-sidebar-inner-pr)]">
           <NavigationLinks onNavigate={onNavigate} />
         </div>
       )}
@@ -531,6 +531,9 @@ export function AppShell() {
     }),
     [sidebarMode]
   );
+  // The card is inset by the frame padding, so the 272px default is already a
+  // narrow card. Compact density applies until the user widens the column.
+  const compactSidebar = sidebarWidth < 320;
   const sidebarFloatingFooterOffsetStyle = useMemo(
     () =>
       sidebarFloatingFooterHeight > 0
@@ -549,9 +552,12 @@ export function AppShell() {
           className="admin-app-shell-grid relative mx-auto grid min-h-screen w-full grid-cols-1"
           style={{ "--admin-sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
         >
-          <aside className="relative sticky top-0 hidden h-screen min-h-0 p-4 lg:block">
+          <aside
+            className="relative sticky top-0 hidden h-screen min-h-0 p-[var(--admin-sidebar-frame-pad)] lg:block"
+            data-sidebar-density={compactSidebar ? "compact" : "comfortable"}
+          >
             <div
-              className="admin-sidebar-card relative h-full overflow-hidden rounded-[2rem] bg-card/74 p-4 pr-5 shadow-xl shadow-shadow-soft ring-1 ring-border/54 backdrop-blur-md"
+              className="admin-sidebar-card relative h-full overflow-hidden rounded-[2rem] bg-card/74 p-[var(--admin-sidebar-pad)] pr-[var(--admin-sidebar-pad-right)] shadow-xl shadow-shadow-soft ring-1 ring-border/54 backdrop-blur-md"
               data-testid="admin-sidebar-card"
               style={sidebarFloatingFooterOffsetStyle}
             >
