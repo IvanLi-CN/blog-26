@@ -18,7 +18,7 @@
 - **源库快照**: 在单一来源修订上读取的完整 canonical 源库文件集合，包含公开与私有对象，不含上游生成物。
 - **公开投影**: 博客从源库快照派生的公开目录、正文、公开资源与搜索文档；它是动态 console 的公开读模型，不是静态站产物。
 - **来源修订**: 配置 ref 解析出的 commit SHA。
-- **Playbook 编辑基线**: 某个对象最近一次两侧一致时的源文件字节与身份。
+- **Playbook 编辑基线**: 某个对象在起草时作为起点的已采用版本源文件字节与身份；它是发布三方合并的共同祖先。
 - **Playbook 发布批次**: 一次 publish 提交的一个或多个内容对象及其资源；同一 commit、同一批次 ID，任一对象校验或基线失败则整批不提交。
 - **源库推送**: 将草稿批次直接提交到源库；一次推送对应一个 Playbook 发布批次。
 - **Playbook 版本**: 为公开阅读、公共搜索、RAG 和管理员查询原子切换的完整源库快照及其公开投影，保留 current 与 previous 两份，并附带来源修订、源库身份与公开投影身份；公开面只使用公开投影，管理员查询可使用完整快照。它不是对象级同步基线，也不是静态构建快照。
@@ -65,7 +65,7 @@
 | 读取凭据 | 现有 `STYLE_PLAYBOOK_GITHUB_TOKEN`，`Contents: read` |
 | 写回凭据 | `STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN`，`Contents: write`；缺失时只读 |
 | 写回目标 | 必须是分支 ref；commit/tag ref 不可写 |
-| 运行时读取 | 只读请求只读数据库已采用的 Playbook 版本，不访问 GitHub；草稿写入基线与发布前基线校验是仅有的源库读取路径 |
+| 运行时读取 | 管理端只读请求只读数据库已采用的 Playbook 版本，不访问 GitHub；写操作以已采用版本为草稿基线，仅 `publish` 的发布前基线校验读取源库；内容同步检查与对象级生成物读取按各自路径读取上游 |
 | 静态站 | 已废弃但仍随产品发布构建；公开导出只作为历史输入，不参与读取、预览或一致性门禁 |
 
 ## Requirements
@@ -173,7 +173,7 @@
 - 提交、ref 更新、重试与冲突 MUST 遵循 `REQ-CGS-006`/`016`；一次发布可以包含一个或多个对象的完整变更，同一批次的所有文件 MUST 在一个 commit 中全有或全无；move 原子提交该对象的所有受影响文件。
 - commit message MUST 包含批次 ID、对象身份、每个对象的 base hash、任务 ID 和来源；不得包含凭据或不相关正文。
 - 分支保护、权限不足或 ref 不可写时 MUST 返回可读错误，不得假装成功。
-- 三方合并 MUST 复用 `REQ-CGS-008`；基线为每个对象各自的 Playbook 编辑基线；任一对象无法自动合并时 MUST 整批进入冲突界面，由管理员裁决。
+- 三方合并 MUST 复用 `REQ-CGS-008`；基线为每个对象起草时的 Playbook 编辑基线，远端为发布前基线校验读取的源库内容；任一对象无法自动合并时 MUST 整批进入冲突界面，由管理员裁决。
 - 远端删除、本地新增、slug 重命名等边界场景 MUST 有明确状态与处理入口，不得静默丢弃。
 
 ### REQ-PBA-013 — 校验与失败语义
@@ -232,20 +232,20 @@
 - 旧只读 `browse` API 与页面 MUST 已并入该工作区并移除，MUST NOT 维护第二套独立只读入口；`/api/admin/playbook` 仅保留 `objects`、`publish`、`status` 与历史 `supplement` 接收端。
 - 对象树 MUST 同时展示公开与私有对象，并明确标记可见范围；公开预览 MUST 使用当前已采用版本的公开投影，管理员私有预览可使用同版完整快照，草稿预览只对管理员可见。
 - 对象树、详情、预览与只读资源 MUST 来自当前已采用版本（完整源库快照与同版公开/管理员投影），MUST NOT 在请求内实时读取配置源库。
-- 不存在已采用版本时 MUST 返回明确的不可用错误（`unavailable`，HTTP 503）；MUST NOT 回退源库、返回空目录或用旧版本冒充成功。
+- 对象树、详情与只读资源在该版本不存在或没有完整源库快照时 MUST 返回明确的不可用错误（`unavailable`）；JSON 响应使用 HTTP 503，SSE 响应按 `REQ-PBA-020` 以 HTTP 200 的 `error` 事件携带该 code。MUST NOT 回退源库、返回空目录或用旧版本冒充成功。`status` MUST 保持 HTTP 200，以 `adopted: null` 与 `drift.state: "unknown"` 表示尚未采用版本。
 - 上游漂移 MUST 可见：状态响应 MUST 携带已采用身份与最近一次显式检查观测到的候选修订；漂移 MUST NOT 改变已采用内容。
 - 编辑器 MUST 以源文件文本为主视图；结构化表单 MUST 只修改对应字段，不得隐式重写未修改区域。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、冲突、失败和 `upstream-failed` 状态 MUST 可操作，并链接到对应批次、commit、base 和对象身份。
 
 ### REQ-PBA-020 — 慢速源库读取的流式进度
 
-- 管理端 `/api/admin/playbook/*` 的所有 action MUST 在请求声明 `Accept: text/event-stream` 时以 SSE 响应；需要读取源库的 action MUST 在读取开始前发送第一个 `progress` 事件，读取期间 MUST 持续发送心跳，使中间代理不把连接判定为空闲。
-- 流 MUST 报告读取阶段（`revision`、`tree`、`files`、`parse`）；`files` 与 `parse` MUST 携带已完成/总数，总数未知的阶段 MUST 只报告阶段。
+- 管理端 `/api/admin/playbook/*` 的所有 action MUST 在请求声明 `Accept: text/event-stream` 时以 SSE 响应；流 MUST 以 `progress`（`phase: revision`）开始，需要读取源库的 action 在读取开始前继续报告阶段，读取期间 MUST 持续发送心跳，使中间代理不把连接判定为空闲。
+- 需要读取源库的流 MUST 报告读取阶段（`revision`、`tree`、`files`、`parse`）；`files` 与 `parse` MUST 携带已完成/总数，总数未知的阶段 MUST 只报告阶段。
 - 成功 MUST 以 `result` 事件结束；action 返回非 2xx 的失败 MUST 以携带既有 action error code 的 `error` 事件结束。`publish`/`status` 的批次级失败沿用既有 200 响应体契约，以 `result` 事件携带批次状态与错误码。SSE 响应的 HTTP 状态固定为 200，消费方 MUST 读取事件体而不是依赖状态码。
 - 流式响应头 MUST 禁止中间层缓存与转换（`cache-control: no-store, no-transform`、`x-accel-buffering: no`）。
 - 未声明 SSE 的调用者 MUST 继续收到已有的 JSON 响应与状态码；MUST NOT 引入查询参数开关或第二套响应契约。
 - 客户端取消 MUST 中止进行中的上游读取，MUST NOT 留下悬挂任务或继续进行的源库读取；不读取源库的只读 action MAY 直接以 `result` 结束。`publish` 在读取阶段被取消时，批次以失败状态保留用于审计。同一 commit 的并发读取 MUST 合并为一次 canonical 读取并共享进度，最后一个订阅者取消后 MUST 停止读取。
-- 只读浏览不读取源库，MAY 直接发送 `result`；需要源库读取的 action 命中进程内缓存时 MAY 直接发送 `result`，MUST NOT 因流式改造增加等待。
+- 只读浏览不读取源库：首个 `progress` 后 MAY 直接发送 `result`，不产生阶段进度；需要源库读取的 action 命中进程内缓存时 MAY 直接发送 `result`，MUST NOT 因流式改造增加等待。
 - 管理端工作区 MUST 在等待结构内报告当前阶段与（已知时的）已完成/总数，遵循 [UX.md](../../../UX.md#等待与加载)；MUST NOT 新增浮层通知。
 
 ## Verification
@@ -366,7 +366,7 @@
 
 ### VER-PBA-020
 
-- Method: 用 SSE 与 JSON 调用只读浏览 action（`list`、`get`、`preview`、`status`）与需要源库读取的 action（`update`、`publish`），检查响应头；对后者注入读取失败、客户端中止与并发冷请求。
+- Method: 用 SSE 与 JSON 调用只读浏览 action（`list`、`get`、`preview`、`status`）与需要源库读取的 `publish`，检查响应头；对后者注入读取失败、客户端中止与并发冷请求。
 - covers: `REQ-PBA-020`
 - Pass condition: SSE 首字节立即到达且心跳持续，进度含阶段与总量；失败得到结构化 `error`，不是网关错误；`cache-control` 包含 `no-store` 与 `no-transform`，`x-accel-buffering` 为 `no`；中止后不继续读取；并发请求只触发一次 canonical 读取；JSON 调用者的状态码与响应体不变；管理端工作区显示阶段与已完成/总数；热态不额外变慢。
 

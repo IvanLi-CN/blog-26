@@ -14,7 +14,7 @@
 - `REQ-PBA-005` 至 `REQ-PBA-015`：已实现。统一 action service、草稿、批次发布、三方合并、MCP 写工具和对象级审计均已接入；管理端工作区位于 `/admin/playbook`。
 - `REQ-PBA-016`：已实现。统一搜索支持 `visibility=all|public`，管理员默认使用同版管理员投影，公共范围只使用公开投影。
 - `REQ-PBA-017` 至 `REQ-PBA-019`：已实现。source 模式是默认值，legacy 只作迁移回退；静态站仍构建但不参与动态读取。管理端对象树、详情、预览与只读资源只读已采用版本（`current` 行），不存在已采用版本时返回 `unavailable` 而不是回退上游；公共预览取同版公开投影，管理员预览取同版管理员投影。`status` 返回 `adopted` 身份与最近一次显式检查派生的 `drift`，草稿按已采用快照的 hash 对账；已采用版本的解码结果按 provenance 在进程内复用。
-- `REQ-PBA-020`：已实现。action service 接受 `signal`/`onProgress`，源库读取按 `revision`/`tree`/`files`/`parse` 阶段报告进度，并发读取共享一次 canonical 读取；`/api/admin/playbook/*` 以 `Accept: text/event-stream` 协商 SSE。只读浏览不再读取源库，因此阶段进度只随需要上游基线的 action（更新、删除、发布）出现。
+- `REQ-PBA-020`：已实现。action service 接受 `signal`/`onProgress`，源库读取按 `revision`/`tree`/`files`/`parse` 阶段报告进度，并发读取共享一次 canonical 读取；`/api/admin/playbook/*` 以 `Accept: text/event-stream` 协商 SSE。只读浏览与草稿写入不再读取源库，因此阶段进度只随需要上游基线的 `publish` 出现。
 
 ## Verification
 

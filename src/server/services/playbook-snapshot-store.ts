@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { validatePlaybookEdition } from "@/lib/playbook/cache";
 import { comparePlaybookSnapshots } from "@/lib/playbook/github-source";
@@ -398,9 +398,20 @@ export class PlaybookSnapshotStore {
       if (!row?.sourceSnapshot || isCompactSourceSnapshot(row.sourceSnapshot)) continue;
       const version = readRow(row);
       if (!version?.sourceSnapshot) continue;
+      const encoded = encodePlaybookSourceSnapshot(version.sourceSnapshot);
+      try {
+        decodePlaybookSourceSnapshot(encoded);
+      } catch {
+        continue;
+      }
       db.update(playbookSnapshots)
-        .set({ sourceSnapshot: encodePlaybookSourceSnapshot(version.sourceSnapshot) })
-        .where(eq(playbookSnapshots.slot, slot))
+        .set({ sourceSnapshot: encoded })
+        .where(
+          and(
+            eq(playbookSnapshots.slot, slot),
+            eq(playbookSnapshots.sourceSnapshot, row.sourceSnapshot)
+          )
+        )
         .run();
       compacted += 1;
     }

@@ -877,7 +877,7 @@ export class PlaybookActionService {
 
   async create(
     input: PlaybookCreateInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -890,7 +890,7 @@ export class PlaybookActionService {
         if (!isPlaybookObjectKind(input.kind))
           invalid(`Unknown Playbook object kind: ${input.kind}`);
         if (!isPlaybookSlug(input.slug)) invalid(`Playbook slug is invalid: ${input.slug}`);
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const key = playbookObjectKey(input.kind, input.slug);
         if (this.store.getDraft(key)) invalid(`Playbook draft already exists: ${key}`);
         if (sourceObject(snapshot, input.kind, input.slug))
@@ -955,7 +955,7 @@ export class PlaybookActionService {
 
   async update(
     input: PlaybookUpdateInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -966,7 +966,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1066,7 +1066,7 @@ export class PlaybookActionService {
 
   async delete(
     input: PlaybookObjectRef,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1077,7 +1077,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!object && !draft) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1161,7 +1161,7 @@ export class PlaybookActionService {
 
   async move(
     input: PlaybookMoveInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1174,7 +1174,7 @@ export class PlaybookActionService {
       async () => {
         if (!isPlaybookSlug(input.toSlug)) invalid(`Playbook slug is invalid: ${input.toSlug}`);
         if (input.toSlug === input.slug) invalid("Playbook move target equals the current slug");
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1314,7 +1314,7 @@ export class PlaybookActionService {
 
   async writeResource(
     input: PlaybookWriteResourceInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<PlaybookResourceView>> {
     return this.runAction(
       {
@@ -1325,7 +1325,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
@@ -1373,7 +1373,7 @@ export class PlaybookActionService {
 
   async deleteResource(
     input: PlaybookResourceInput,
-    control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl
   ): Promise<PlaybookActionResult<{ key: string; path: string }>> {
     return this.runAction(
       {
@@ -1384,7 +1384,7 @@ export class PlaybookActionService {
         baseHash: input.baseHash ?? null,
       },
       async () => {
-        const snapshot = await this.loadSnapshot(control);
+        const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);

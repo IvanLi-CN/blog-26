@@ -555,16 +555,17 @@ describe("admin Playbook authoring API", () => {
         "/playbook/objects/topic/delivery"
       )) as Response
     );
+    await authoringRequest(service, actor, "PATCH", "/playbook/objects/topic/delivery", {
+      baseHash: current.baseHash,
+      body: "# Topic: 可靠交付\n\n流式发布。\n",
+    });
     const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/objects/topic/delivery", {
-        method: "PATCH",
+      new Request("http://localhost/api/admin/playbook/publish", {
+        method: "POST",
         headers: { accept: "text/event-stream", "content-type": "application/json" },
-        body: JSON.stringify({
-          baseHash: current.baseHash,
-          body: "# Topic: 可靠交付\n\n流式保存。\n",
-        }),
+        body: JSON.stringify({ objects: [{ kind: "topic", slug: "delivery" }] }),
       }),
-      "/playbook/objects/topic/delivery",
+      "/playbook/publish",
       actor,
       { service }
     );
@@ -580,7 +581,7 @@ describe("admin Playbook authoring API", () => {
     expect(progressOffset).toBe(0);
     expect(resultOffset).toBeGreaterThan(progressOffset);
     expect(body).toContain('"phase":"files"');
-    expect(body).toContain('"key":"topic:delivery"');
+    expect(body).toContain('"status":"published"');
   });
 
   test("streams structured errors instead of gateway failures", async () => {
@@ -624,38 +625,41 @@ describe("admin Playbook authoring API", () => {
   });
 
   test("aborts the source read when the stream consumer disconnects", async () => {
+    const harness = createPlaybookActionsHarness();
+    const { service, actor } = harness;
+    const current = await readBody(
+      (await authoringRequest(
+        service,
+        actor,
+        "GET",
+        "/playbook/objects/topic/delivery"
+      )) as Response
+    );
+    await authoringRequest(service, actor, "PATCH", "/playbook/objects/topic/delivery", {
+      baseHash: current.baseHash,
+      body: "# Topic: 可靠交付\n\n挂起发布。\n",
+    });
+
     let markAborted!: () => void;
     const aborted = new Promise<void>((resolve) => {
       markAborted = resolve;
     });
-    const service = new PlaybookActionService({
-      config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "read-token" },
-      sourceTransport: {
-        async resolveRevision(input) {
-          input.signal?.addEventListener("abort", () => markAborted(), { once: true });
-          return new Promise<never>((_, reject) => {
-            input.signal?.addEventListener("abort", () =>
-              reject(new DOMException("cancelled", "AbortError"))
-            );
-          });
-        },
-        async readTree() {
-          throw new Error("unreachable");
-        },
-        async readBlob() {
-          throw new Error("unreachable");
-        },
-      },
-      writeTransport: null,
-    });
+    harness.source.transport.resolveRevision = async (input) => {
+      input.signal?.addEventListener("abort", () => markAborted(), { once: true });
+      return new Promise<never>((_, reject) => {
+        input.signal?.addEventListener("abort", () =>
+          reject(new DOMException("cancelled", "AbortError"))
+        );
+      });
+    };
     const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/objects/topic/delivery", {
-        method: "PATCH",
+      new Request("http://localhost/api/admin/playbook/publish", {
+        method: "POST",
         headers: { accept: "text/event-stream", "content-type": "application/json" },
-        body: JSON.stringify({ body: "# Topic: 可靠交付\n\n挂起读取。\n" }),
+        body: JSON.stringify({ objects: [{ kind: "topic", slug: "delivery" }] }),
       }),
-      "/playbook/objects/topic/delivery",
-      { id: "admin-1", source: "admin" },
+      "/playbook/publish",
+      actor,
       { service }
     );
     const reader = response?.body?.getReader();

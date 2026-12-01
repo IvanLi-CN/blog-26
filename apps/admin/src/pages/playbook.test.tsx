@@ -577,6 +577,13 @@ describe("PlaybookBatchPanel and status", () => {
     };
     const { getByText } = render(<PlaybookStatusPanel status={drifted} />);
     expect(getByText("已采用版本")).toBeTruthy();
+    expect(getByText(/dddddddd/)).toBeTruthy();
+    expect(getByText(/最近检查/)).toBeTruthy();
     expect(getByText(/已采用内容未改变/)).toBeTruthy();
+  });
+
+  test("does not claim a missing adopted version before status loads", () => {
+    const { queryByText } = render(<PlaybookStatusPanel status={null} />);
+    expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
   });
 });

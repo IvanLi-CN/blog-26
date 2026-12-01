@@ -93,7 +93,7 @@ const encodedSnapshotSchema = z.strictObject({
   policies: z.array(encodedPolicySchema),
 });
 
-/** One file body per path: text files store text, binary files store base64 bytes. */
+/** One file body per path: text only when it reproduces the exact bytes, else base64. */
 const encodedFileBodySchema = z.union([
   z.strictObject({
     path: safePathSchema,
@@ -183,9 +183,12 @@ function encodeFileBody(file: PlaybookSourceFile): EncodedFileBody {
     blobSha: file.blobSha,
     sha256: file.sha256,
   };
-  return file.text === null
-    ? { ...identity, bytes: Buffer.from(file.bytes).toString("base64") }
-    : { ...identity, text: file.text };
+  const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
+  // A decoded text (for example one whose leading BOM was stripped) may not
+  // reproduce the original bytes; only then fall back to the byte payload.
+  if (file.text !== null && Buffer.from(file.text, "utf8").equals(bytes))
+    return { ...identity, text: file.text };
+  return { ...identity, bytes: bytes.toString("base64") };
 }
 
 function encodeObjectReference(
@@ -387,8 +390,6 @@ function decodeFileBody(entry: EncodedFileBody): PlaybookSourceFile {
   const text = decodeText(bytes);
   if ("text" in entry && text !== entry.text)
     throw new Error(`Playbook source file text does not match its bytes: ${entry.path}`);
-  if ("bytes" in entry && text !== null)
-    throw new Error(`Playbook source binary file is valid UTF-8: ${entry.path}`);
   return { path: entry.path, blobSha: entry.blobSha, sha256: entry.sha256, bytes, text };
 }
 

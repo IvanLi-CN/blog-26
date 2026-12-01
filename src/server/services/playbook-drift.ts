@@ -54,6 +54,7 @@ export function readPlaybookDrift(adoptedCommit: string | null): PlaybookDrift {
   const candidateCommit = nonEmpty(revision?.commit) ?? nonEmpty(result?.commit);
   const message =
     nonEmpty(result?.error) ??
+    nonEmpty(task.error) ??
     (result?.sourceStatus === "unconfigured"
       ? "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
       : null);

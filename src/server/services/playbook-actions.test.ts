@@ -1318,6 +1318,118 @@ describe("adopted Playbook version reads", () => {
     });
   });
 
+  test("edits on the adopted base after upstream moved, then merges at publish", async () => {
+    const files = fixtureFiles();
+    const source = new SourceHarness(files);
+    const writer = new FakeWriter(files);
+    await adoptSource(source);
+
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "远端新定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+    });
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.baseCommit).toBe(commitA);
+
+    const update = await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      baseCommit: topic.value.baseCommit,
+      frontmatter: { token: "新交付" },
+    });
+    expect(update.ok).toBe(true);
+    if (!update.ok) throw new Error(update.error.message);
+    expect(update.value.baseCommit).toBe(commitA);
+
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(publish.status).toBe("published");
+    const merged = bytesAt(writer.files, topicPath);
+    expect(merged).toContain("token: 新交付");
+    expect(merged).toContain("远端新定义。");
+  });
+
+  test("reports unavailable for browsing a version without a source snapshot", async () => {
+    await adoptSource(new SourceHarness(fixtureFiles()));
+    db.update(playbookSnapshots).set({ sourceSnapshot: null, sourceIdentity: null }).run();
+
+    const service = unavailableService();
+    await expect(service.list()).rejects.toMatchObject({ code: "unavailable" });
+    const detail = await service.get({ kind: "topic", slug: "delivery" });
+    expect(detail.ok).toBe(false);
+    if (!detail.ok) expect(detail.error.message).toContain("source snapshot");
+    const resources = await service.listResources({ kind: "topic", slug: "delivery" });
+    expect(resources.ok).toBe(false);
+    if (!resources.ok) expect(resources.error.code).toBe("unavailable");
+  });
+
+  test("reports drift from the latest persisted check and its error", async () => {
+    await adoptSource(new SourceHarness(fixtureFiles()));
+    db.insert(contentTasks)
+      .values([
+        {
+          id: "task-old",
+          kind: "sync",
+          source: "playbook",
+          requestKey: "playbook",
+          origin: "manual",
+          target: JSON.stringify({
+            base: null,
+            candidate: {
+              sourceRevision: { provider: "github", repository, ref, commit: commitA },
+              contentHash: "a".repeat(64),
+            },
+          }),
+          result: JSON.stringify({ sourceStatus: "ready", comparison: "current", commit: commitA }),
+          status: "success",
+          phase: "checked",
+          startedAt: 1,
+          finishedAt: 2,
+        },
+        {
+          id: "task-new",
+          kind: "sync",
+          source: "playbook",
+          requestKey: "playbook",
+          origin: "manual",
+          target: JSON.stringify({
+            base: { sourceRevision: { provider: "github", repository, ref, commit: commitA } },
+            candidate: {
+              sourceRevision: { provider: "github", repository, ref, commit: commitB },
+              contentHash: "b".repeat(64),
+            },
+          }),
+          result: null,
+          error: "GitHub ref resolution failed",
+          status: "failed",
+          phase: "reading",
+          startedAt: 3,
+          finishedAt: 4,
+        },
+      ])
+      .run();
+
+    const status = await unavailableService().status();
+    expect(status.drift.state).toBe("stale");
+    expect(status.drift.candidateCommit).toBe(commitB);
+    expect(status.sourceError).toBe("GitHub ref resolution failed");
+  });
+
   test("exposes upstream drift from the persisted check without reading upstream", async () => {
     await adoptSource(new SourceHarness(fixtureFiles()));
     db.insert(contentTasks)

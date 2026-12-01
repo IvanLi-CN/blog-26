@@ -14,6 +14,7 @@ import { computePlaybookContentHash, encodeJson } from "@/lib/playbook/manifest"
 import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import {
   computePlaybookSourceContentHash,
+  PLAYBOOK_SOURCE_ARTIFACT_PREFIXES,
   PLAYBOOK_SOURCE_PREFIXES,
   type PlaybookSourceFile,
   type PlaybookSourceProject,
@@ -21,6 +22,10 @@ import {
   type PlaybookSourceSnapshot,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
+import {
+  decodePlaybookSourceSnapshot,
+  encodePlaybookSourceSnapshot,
+} from "@/lib/playbook/source-snapshot-codec";
 import type { PlaybookGitHubSnapshot } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
 import { makePublicBundle } from "../../../tests/lib/playbook-fixture";
@@ -541,4 +546,98 @@ test("compacts a legacy duplicated snapshot row in place", () => {
   expect((raw?.sourceSnapshot ?? "").length).toBeLessThan(legacy.length);
   expect(store.compact()).toBe(0);
   expect(store.getCurrent()?.sourceSnapshot).toEqual(snapshot);
+});
+
+function bomFile(path: string, content: string): PlaybookSourceFile {
+  const body = new TextEncoder().encode(content);
+  const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...body]);
+  return {
+    path,
+    blobSha: createHash("sha1")
+      .update(`blob ${bytes.byteLength}\u0000`)
+      .update(bytes)
+      .digest("hex"),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes,
+    text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+  };
+}
+
+test("round-trips a text file whose decoded text drops the BOM", () => {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}bom/TOPIC.md`;
+  const file = bomFile(path, "# Topic: BOM\n");
+  const snapshot: PlaybookSourceSnapshot = {
+    sourceRevision: { provider: "github", repository, ref, commit: commitA },
+    tree: treeA,
+    contentHash: computePlaybookSourceContentHash([file]),
+    files: [file],
+    artifacts: [],
+    topics: [
+      {
+        kind: "topic",
+        slug: "bom",
+        path,
+        frontmatter: { slug: "bom" },
+        body: "\n# Topic: BOM\n",
+        sourceHash: computePlaybookSourceContentHash([file]),
+        files: [file],
+        resources: [],
+        generatedArtifacts: [],
+        visibility: "public",
+      },
+    ],
+    projects: [],
+    policies: [],
+  };
+
+  const encoded = encodePlaybookSourceSnapshot(snapshot);
+  const stored = JSON.parse(encoded) as { files: Array<{ text?: string; bytes?: string }> };
+  expect(stored.files[0]?.bytes).toBeString();
+  expect(stored.files[0]?.text).toBeUndefined();
+
+  const decoded = decodePlaybookSourceSnapshot(encoded);
+  expect(Buffer.from(decoded.files[0]?.bytes ?? [])).toEqual(Buffer.from(file.bytes));
+  expect(decoded.files[0]?.text).toBe(file.text);
+});
+
+test("keeps generated artifacts once and through compaction", () => {
+  const base = sourceSnapshot({ commit: commitA, tree: treeA });
+  const artifactPath = `${PLAYBOOK_SOURCE_ARTIFACT_PREFIXES.topicReports}topic-one.json`;
+  const artifact = file(artifactPath, JSON.stringify({ tags: ["delivery"] }));
+  const topic = base.topics[0];
+  if (!topic) throw new Error("Topic fixture is missing");
+  topic.generatedArtifacts = [
+    { kind: "topic-report", path: artifactPath, file: artifact, metadata: { tags: ["delivery"] } },
+  ];
+  const snapshot: PlaybookSourceSnapshot = { ...base, artifacts: [artifact] };
+
+  new PlaybookSnapshotStore().adopt(candidateFromSnapshot(snapshot), { expectedCurrent: null });
+  const raw = db
+    .select()
+    .from(playbookSnapshots)
+    .where(eq(playbookSnapshots.slot, "current"))
+    .get();
+  const stored = JSON.parse(raw?.sourceSnapshot ?? "") as {
+    artifacts: Array<{ path: string; text?: string; bytes?: string }>;
+    topics: Array<{ generatedArtifacts: Array<{ path: string }> }>;
+  };
+  expect(stored.artifacts.map((entry) => entry.path)).toEqual([artifactPath]);
+  expect(stored.topics[0]?.generatedArtifacts.map((entry) => entry.path)).toEqual([artifactPath]);
+  expect(stored.artifacts[0]?.text).toBeString();
+
+  const store = new PlaybookSnapshotStore();
+  expect(store.getCurrent()?.sourceSnapshot?.artifacts[0]?.text).toBe(artifact.text);
+
+  db.update(playbookSnapshots)
+    .set({ sourceSnapshot: legacyEncodeSnapshot(snapshot) })
+    .where(eq(playbookSnapshots.slot, "current"))
+    .run();
+  const compacted = new PlaybookSnapshotStore();
+  expect(compacted.compact()).toBe(1);
+  expect(compacted.getCurrent()?.sourceSnapshot?.artifacts.map((entry) => entry.path)).toEqual([
+    artifactPath,
+  ]);
+  expect(compacted.getCurrent()?.sourceSnapshot?.topics[0]?.generatedArtifacts[0]?.file.text).toBe(
+    artifact.text
+  );
 });
