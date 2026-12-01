@@ -2290,7 +2290,7 @@ export function EditorFileBrowser({
               </div>
             </div>
 
-            <div className="admin-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden pr-1">
+            <div className="admin-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden pr-0">
               {sourcesLoading || (treeLoading && rootItems.length === 0) ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner /> 读取文件树…
