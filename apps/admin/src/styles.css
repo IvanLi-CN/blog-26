@@ -790,7 +790,7 @@ html[data-ui-theme="light"] {
     cursor: col-resize;
     touch-action: none;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     border: 0;
     background: transparent;
     margin: 0;
