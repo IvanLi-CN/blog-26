@@ -92,6 +92,33 @@ export default function SiteHeader(props: Props) {
           <div className="nature-header-tools order-2 ml-0 flex items-center gap-1 sm:ml-auto sm:gap-3 md:order-3">
             {showSearch && !isSearchPage && (
               <>
+                <noscript>
+                  <form
+                    action={toPublicSitePath("/search")}
+                    method="get"
+                    className="nature-header-search-form hidden w-auto items-center xl:flex"
+                  >
+                    <label className="nature-input-shell nature-header-search min-w-[18rem] 2xl:min-w-[20rem]">
+                      <Icon
+                        name="tabler:search"
+                        className="w-5 h-5 text-[color:var(--nature-text-faint)]"
+                      />
+                      <input
+                        type="text"
+                        name="q"
+                        placeholder="搜索文章..."
+                        className="nature-input"
+                      />
+                    </label>
+                  </form>
+                  <a
+                    href={toPublicSitePath("/search")}
+                    className="nature-header-search-link nature-icon-button inline-flex xl:hidden"
+                    aria-label="搜索"
+                  >
+                    <Icon name="tabler:search" className="nature-header-tool-icon h-5 w-5" />
+                  </a>
+                </noscript>
                 <CommandBoxTrigger variant="header" className="hidden xl:flex" />
                 <CommandBoxTrigger variant="icon" className="xl:hidden" />
               </>
