@@ -23,7 +23,11 @@ import type {
   ToolApproval,
   ToolResult,
 } from "@/lib/command/contracts";
-import { PUBLIC_ASSISTANT_OPEN_EVENT, PUBLIC_COMMAND_BOX_OPEN_EVENT } from "@/lib/command/events";
+import {
+  PUBLIC_ASSISTANT_OPEN_EVENT,
+  PUBLIC_COMMAND_BOX_NAVIGATE_EVENT,
+  PUBLIC_COMMAND_BOX_OPEN_EVENT,
+} from "@/lib/command/events";
 import { toPublicApiUrl, toPublicSitePath } from "@/lib/public-runtime-url";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
 import {
@@ -196,6 +200,15 @@ export function openCommandBox(text = "") {
   window.dispatchEvent(new CustomEvent(PUBLIC_COMMAND_BOX_OPEN_EVENT, { detail: { text } }));
 }
 
+function navigateCommandBox(href: string) {
+  if (typeof window === "undefined") return;
+  const event = new CustomEvent(PUBLIC_COMMAND_BOX_NAVIGATE_EVENT, {
+    detail: { href },
+    cancelable: true,
+  });
+  if (window.dispatchEvent(event)) window.location.assign(href);
+}
+
 async function readCommandPrincipal(): Promise<CommandPrincipal> {
   try {
     const response = await webDemoFetch(toPublicApiUrl("/api/public/frontend-auth/me"), {
@@ -255,7 +268,7 @@ export default function CommandBox({
   principal: principalOverride,
   currentContent,
   initialText = "",
-  navigate = (href) => window.location.assign(href),
+  navigate = navigateCommandBox,
   execute = defaultExecuteTool,
   list = listTools,
   className,
