@@ -203,6 +203,13 @@ export function createEdgeoneCacheConfig(basePath: string, staticFiles: readonly
       continue;
     }
 
+    // One wildcard keeps both root feeds on the same revalidate policy without
+    // spending two of EdgeOne's limited header-rule slots.
+    if (parent === "." && (basename === "feed.json" || basename === "feed.xml")) {
+      rootAssetSources.add(scopedPath(basePath, "/feed.*"));
+      continue;
+    }
+
     const [root, slug] = path.split("/");
     const overlapsHtmlRoute = htmlRules.some(({ source }) =>
       edgeoneSourceMatches(source, exactSource)

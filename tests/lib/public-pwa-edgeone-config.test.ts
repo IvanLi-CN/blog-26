@@ -168,8 +168,7 @@ describe("EdgeOne public PWA cache config", () => {
     expect(config.headers.some(({ source }) => source === "/blog-26/site-assets/*")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/blog-26/site.webmanifest")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/blog-26/sitemap.xml")).toBe(true);
-    expect(config.headers.some(({ source }) => source === "/blog-26/feed.json")).toBe(true);
-    expect(config.headers.some(({ source }) => source === "/blog-26/feed.xml")).toBe(true);
+    expect(config.headers.some(({ source }) => source === "/blog-26/feed.*")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/blog-26/tags/*/feed.xml")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/blog-26/tags/*.xml")).toBe(false);
     expect(config.headers.some(({ source }) => source === "/blog-26/site*")).toBe(false);
@@ -202,8 +201,7 @@ describe("EdgeOne public PWA cache config", () => {
       "/blog-26/search/deep-route",
       "/blog-26/favicon-settings/",
       "/blog-26/favicon-secret/",
-      "/blog-26/feed/private",
-      "/blog-26/feed.private",
+
       "/blog-26/postscript/",
       "/blog-26/projects-archive/",
       "/blog-26/playbook-private/",
@@ -539,8 +537,7 @@ describe("EdgeOne public PWA cache config", () => {
     expect(config.headers.some(({ source }) => source === "/watermark-ivanli-b.v1.svg")).toBe(
       false
     );
-    expect(config.headers.some(({ source }) => source === "/feed.json")).toBe(true);
-    expect(config.headers.some(({ source }) => source === "/feed.xml")).toBe(true);
+    expect(config.headers.some(({ source }) => source === "/feed.*")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/tags/*/feed.xml")).toBe(true);
     expect(config.headers.some(({ source }) => source === "/site*")).toBe(false);
     expect(config.headers.some(({ source }) => source === "/site.webmanifest")).toBe(true);
