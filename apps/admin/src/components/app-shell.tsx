@@ -594,7 +594,11 @@ export function AppShell() {
             </TooltipProvider>
             {sidebarFloatingFooter ? (
               <div
-                className="pointer-events-none absolute inset-x-4 bottom-4 z-20"
+                className="pointer-events-none absolute bottom-[var(--admin-sidebar-frame-pad)] z-20"
+                style={{
+                  left: "var(--admin-sidebar-frame-pad)",
+                  right: "var(--admin-sidebar-frame-pad)",
+                }}
                 data-testid="admin-sidebar-floating-footer-host"
               >
                 <div
