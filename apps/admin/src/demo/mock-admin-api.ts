@@ -455,6 +455,56 @@ let demoContentTaskStarted = false;
 let demoContentTaskCancelled = false;
 let demoContentTaskOperation: "push" | "pull" | "merge" = "push";
 
+/** The demo push targets the five paths its own diff reports as `to-push`. */
+const DEMO_PUSH_CONTENTS = [
+  { path: "blog/content-repo-sync.md", contentId: "demo-post-content-repo-sync" },
+  { path: "blog/repo-demo-2.md", contentId: "demo-post-repo-demo-2" },
+  { path: "blog/repo-demo-3.md", contentId: "demo-post-repo-demo-3" },
+  { path: "blog/repo-demo-4.md", contentId: "demo-post-repo-demo-4" },
+  { path: "blog/repo-demo-5.md", contentId: "demo-post-repo-demo-5" },
+];
+
+function demoPushItemRows() {
+  const scene = getWebDemoState(window.location, "admin").scene;
+  const active =
+    !demoContentTaskCancelled &&
+    (demoContentTaskStarted ||
+      scene === "admin-repo-running-push" ||
+      scene === "admin-repo-running-pull");
+  const partial = !demoContentTaskStarted && scene === "admin-repo-partial";
+  const statusAt = (index: number) => {
+    if (demoContentTaskCancelled) return index < 2 ? ("success" as const) : ("pending" as const);
+    if (partial)
+      return index === 0
+        ? ("success" as const)
+        : index === 1
+          ? ("failed" as const)
+          : index === 2
+            ? ("skipped" as const)
+            : ("pending" as const);
+    if (active)
+      return index === 0
+        ? ("success" as const)
+        : index === 1
+          ? ("running" as const)
+          : ("pending" as const);
+    return "success" as const;
+  };
+  return DEMO_PUSH_CONTENTS.map((content, index) => ({
+    path: content.path,
+    contentId: content.contentId,
+    kind: "post" as const,
+    status: statusAt(index),
+    reason: statusAt(index) === "skipped" ? "attachment-changed" : null,
+    error: statusAt(index) === "failed" ? "认证失败：令牌没有该仓库写权限（模拟）" : null,
+    mediaTotal: 2,
+    mediaProcessed: statusAt(index) === "success" ? 2 : 0,
+    mediaFailed: 0,
+    retryable: statusAt(index) !== "success",
+    updatedAt: now,
+  }));
+}
+
 /** One demo push task with per-item progress; scene-independent on purpose. */
 function demoContentTaskSummary() {
   const startedAt = now - 120_000;
@@ -470,37 +520,44 @@ function demoContentTaskSummary() {
       ? "pull"
       : demoContentTaskOperation;
   const failed = partial ? 1 : 0;
+  const pushRows = operation === "push" ? demoPushItemRows() : [];
+  const pushProcessed = pushRows.filter(
+    (item) => item.status !== "pending" && item.status !== "running"
+  ).length;
+  const pushRunning = pushRows.find((item) => item.status === "running") ?? null;
+  const status = demoContentTaskCancelled
+    ? ("cancelled" as const)
+    : active
+      ? ("running" as const)
+      : partial
+        ? ("failed" as const)
+        : ("success" as const);
+  const total = pushRows.length || 3;
+  const processed = pushRows.length ? pushProcessed : demoContentTaskCancelled ? 2 : active ? 1 : 3;
   return {
     id: DEMO_CONTENT_TASK_ID,
     kind: "content-repo",
     source: "content-repo",
     operation,
     origin: "manual",
-    status: demoContentTaskCancelled
-      ? "cancelled"
-      : active
-        ? "running"
-        : partial
-          ? "failed"
-          : "success",
-    phase: demoContentTaskCancelled
-      ? "cancelled"
-      : active
-        ? "uploading"
-        : partial
-          ? "failed"
-          : "success",
-    total: 3,
-    processed: demoContentTaskCancelled ? 2 : active ? 1 : 3,
+    status,
+    phase: active ? "uploading" : status,
+    total,
+    processed,
     failed,
-    skipped: 1,
+    skipped: pushRows.length ? pushRows.filter((item) => item.status === "skipped").length : 1,
     blocked: 0,
     conflicts: demoContentTaskOperation === "merge" ? 1 : 0,
-    mediaTotal: 2,
-    mediaProcessed: active ? 1 : 2,
+    mediaTotal: pushRows.length ? pushRows.reduce((sum, item) => sum + item.mediaTotal, 0) : 2,
+    mediaProcessed: pushRows.length
+      ? pushRows.reduce((sum, item) => sum + item.mediaProcessed, 0)
+      : active
+        ? 1
+        : 2,
     mediaFailed: 0,
-    currentPath: active ? "blog/content-repo-sync.md" : null,
-    percent: demoContentTaskCancelled ? 67 : active ? 33 : 100,
+    currentPath: active ? (pushRunning?.path ?? "blog/content-repo-sync.md") : null,
+    percent:
+      status === "success" || status === "unchanged" ? 100 : Math.round((processed / total) * 100),
     startedAt,
     finishedAt: active ? null : now - 1000,
     cancelRequested: demoContentTaskCancelled,
@@ -510,53 +567,56 @@ function demoContentTaskSummary() {
 
 function demoContentTaskProgress() {
   const task = demoContentTaskSummary();
+  const scene = getWebDemoState(window.location, "admin").scene;
   const active = task.status === "running";
   return {
     task,
     items:
-      getWebDemoState(window.location, "admin").scene === "admin-repo-legacy"
+      scene === "admin-repo-legacy"
         ? []
-        : [
-            {
-              path: "blog/content-repo-sync.md",
-              contentId: "demo-post-content-repo-sync",
-              kind: "post",
-              status: active ? "running" : "success",
-              reason: null,
-              error: null,
-              mediaTotal: 2,
-              mediaProcessed: active ? 1 : 2,
-              mediaFailed: 0,
-              retryable: false,
-              updatedAt: now,
-            },
-            {
-              path: "blog/merge-demo.md",
-              contentId: "demo-post-merge-demo",
-              kind: "post",
-              status: "skipped",
-              reason: "attachment-changed",
-              error: null,
-              mediaTotal: 1,
-              mediaProcessed: 0,
-              mediaFailed: 0,
-              retryable: true,
-              updatedAt: now,
-            },
-            {
-              path: "blog/remote-only.md",
-              contentId: "demo-post-remote-only",
-              kind: "post",
-              status: "failed",
-              reason: null,
-              error: "认证失败：令牌没有该仓库写权限（模拟）",
-              mediaTotal: 0,
-              mediaProcessed: 0,
-              mediaFailed: 0,
-              retryable: true,
-              updatedAt: now,
-            },
-          ],
+        : task.operation === "push"
+          ? demoPushItemRows()
+          : [
+              {
+                path: "blog/content-repo-sync.md",
+                contentId: "demo-post-content-repo-sync",
+                kind: "post",
+                status: active ? "running" : "success",
+                reason: null,
+                error: null,
+                mediaTotal: 2,
+                mediaProcessed: active ? 1 : 2,
+                mediaFailed: 0,
+                retryable: false,
+                updatedAt: now,
+              },
+              {
+                path: "blog/merge-demo.md",
+                contentId: "demo-post-merge-demo",
+                kind: "post",
+                status: "skipped",
+                reason: "attachment-changed",
+                error: null,
+                mediaTotal: 1,
+                mediaProcessed: 0,
+                mediaFailed: 0,
+                retryable: true,
+                updatedAt: now,
+              },
+              {
+                path: "blog/remote-only.md",
+                contentId: "demo-post-remote-only",
+                kind: "post",
+                status: "failed",
+                reason: null,
+                error: "认证失败：令牌没有该仓库写权限（模拟）",
+                mediaTotal: 0,
+                mediaProcessed: 0,
+                mediaFailed: 0,
+                retryable: true,
+                updatedAt: now,
+              },
+            ],
     result: JSON.stringify({
       operation: task.operation,
       outcome: "pushed",
@@ -564,7 +624,10 @@ function demoContentTaskProgress() {
       ref: "main",
       commit: "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334",
       commits: ["0f1e2d3c4b5a69788796a5b4c3d2e1f001122334"],
-      counts: { post: 1, media: 2 },
+      counts: {
+        post: task.operation === "push" ? DEMO_PUSH_CONTENTS.length : 1,
+        media: task.operation === "push" ? DEMO_PUSH_CONTENTS.length * 2 : 2,
+      },
       batches: 1,
       message: "Pushed 1 commit(s) in 1 batch(es)",
     }),
@@ -2238,6 +2301,18 @@ async function handleAdminRequest(
         changedMedia: [],
         missingMedia: [],
       },
+      ...DEMO_PUSH_CONTENTS.slice(1).map((content, index) => ({
+        path: content.path,
+        contentId: content.contentId,
+        kind: "post" as const,
+        state: "to-push" as const,
+        localHash: `hash-local-demo-${index + 2}`,
+        baselineHash: `hash-base-demo-${index + 2}`,
+        remoteSha: `remote-sha-demo-${index + 2}`,
+        baselineSha: `remote-sha-demo-${index + 2}`,
+        changedMedia: [],
+        missingMedia: [],
+      })),
     ] as const;
     if (path === "/api/admin/content-repo/status")
       return json({
@@ -2256,7 +2331,7 @@ async function handleAdminRequest(
         ),
         counts: {
           synced: 1,
-          "to-push": 1,
+          "to-push": DEMO_PUSH_CONTENTS.length,
           "to-pull": 0,
           "remote-new": 1,
           "remote-deleted": 0,
