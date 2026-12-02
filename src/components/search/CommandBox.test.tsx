@@ -210,6 +210,22 @@ describe("CommandBox curated commands", () => {
     expect(view.queryByTestId("command-box-input")).toBeNull();
   });
 
+  test("plain admin query ranks the dashboard command and Enter opens it", async () => {
+    const navigated: string[] = [];
+    const view = renderBox({
+      initialText: "后台",
+      navigate: (href) => navigated.push(href),
+    });
+
+    expect(view.getAllByRole("option")[0]?.id).toBe("command-option-open-admin");
+
+    const user = userEvent.setup({ document: window.document });
+    await user.click(view.getByTestId("command-box-input"));
+    await user.keyboard("{Enter}");
+
+    expect(navigated).toEqual(["/admin/dashboard"]);
+  });
+
   test("curated new-post opens the blank admin editor without asking for a title", () => {
     const navigated: string[] = [];
     const view = renderBox({

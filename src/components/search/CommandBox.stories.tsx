@@ -27,7 +27,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The shared public command box used by the header, mobile entry, and the search page input. Stories cover empty, typing, curated commands, reader scope, approval, and keyboard focus.",
+          "The shared public command box used by the header, mobile entry, and the search page input. Stories cover empty, typing, plain-input command matching, curated commands, reader scope, approval, and keyboard focus.",
       },
     },
   },
@@ -150,6 +150,22 @@ export const CuratedCommands: Story = {
     await expect(canvas.getByTestId("command-option-open-admin")).toBeVisible();
     await expect(canvas.getByTestId("command-option-publish-current")).toBeVisible();
     await expect(canvas.getByTestId("command-option-site-features")).toBeVisible();
+  },
+};
+
+export const MatchedCommands: Story = {
+  name: "普通输入匹配命令",
+  render: () => (
+    <StoryShell>
+      <StatefulCommandBox initialText="后台" />
+    </StoryShell>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const options = canvas.getAllByRole("option");
+    await expect(options[0]).toHaveAttribute("id", "command-option-open-admin");
+    await expect(options[0]).toHaveTextContent("进入管理后台");
+    await expect(options[0]).toHaveAttribute("aria-selected", "true");
   },
 };
 
