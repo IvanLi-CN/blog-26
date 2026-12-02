@@ -102,7 +102,9 @@ export function verifyPublicFonts(options: VerifyPublicFontsOptions = {}) {
 
   if (existsSync(siteDist)) {
     for (const file of listFiles(siteDist)) {
-      if (!/\.(?:html|css|js|json|xml)$/.test(file)) continue;
+      // The console build is SSR: its head markup lives in server chunk `.mjs`
+      // files, so skipping that extension would leave the console gate blind.
+      if (!/\.(?:html|css|mjs|js|json|xml)$/.test(file)) continue;
       assertNoExternalFonts(file, readFileSync(file, "utf8"));
     }
   } else if (process.env.PUBLIC_FONT_REQUIRE_DIST) {

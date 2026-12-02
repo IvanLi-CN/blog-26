@@ -23,8 +23,17 @@ export async function settlePublicFonts(page: Page) {
     // Resolves once the slices queued by the layout above finish loading.
     await document.fonts.ready;
   });
+  // An empty set, or a set where every face is still `unloaded`/`error`, would
+  // satisfy a "nothing is loading" predicate while the page still paints the
+  // fallback stack. Require one Noto face to have actually loaded.
   await page.waitForFunction(
-    () => [...document.fonts].every((face) => face.status !== "loading"),
+    () => {
+      const faces = [...document.fonts];
+      return (
+        faces.some((face) => face.family.includes("Noto") && face.status === "loaded") &&
+        faces.every((face) => face.status !== "loading")
+      );
+    },
     undefined,
     { timeout: 15_000 }
   );
