@@ -8,6 +8,7 @@ import type {
   ContentTaskSummary,
 } from "@/lib/admin-api-client";
 import { adminApi } from "@/lib/admin-api-client";
+import { ContentTaskItemList } from "~/components/content-task-item-list";
 import {
   Alert,
   Badge,
@@ -18,7 +19,6 @@ import {
   CardHeader,
   CardTitle,
   Disclosure,
-  EmptyState,
   Progress,
   Spinner,
 } from "~/components/ui";
@@ -202,7 +202,7 @@ export function useContentRepoTaskMonitor({ limit = 6 }: { limit?: number } = {}
   };
 }
 
-type TaskResultView = {
+export type TaskResultView = {
   outcome?: string;
   commit?: string | null;
   commits?: string[];
@@ -212,7 +212,7 @@ type TaskResultView = {
   batches?: number;
 };
 
-function readTaskResult(result: unknown): TaskResultView | null {
+export function readTaskResult(result: unknown): TaskResultView | null {
   if (!result || typeof result !== "object") return null;
   const value = result as Record<string, unknown>;
   const readString = (key: string) =>
@@ -240,13 +240,13 @@ function readTaskResult(result: unknown): TaskResultView | null {
   };
 }
 
-function githubCommitUrl(repository: string | null | undefined, commit: string) {
+export function githubCommitUrl(repository: string | null | undefined, commit: string) {
   if (!repository || !/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(repository))
     return null;
   return `https://github.com/${repository}/commit/${commit}`;
 }
 
-function shortSha(commit: string) {
+export function shortSha(commit: string) {
   return commit.length > 8 ? commit.slice(0, 7) : commit;
 }
 
@@ -387,15 +387,6 @@ function itemMatchesFilter(item: ContentTaskItem, filter: ItemFilter) {
   return item.status === "blocked" || item.status === "conflict";
 }
 
-function needsAttention(item: ContentTaskItem) {
-  return (
-    item.status === "failed" ||
-    item.status === "skipped" ||
-    item.status === "blocked" ||
-    item.status === "conflict"
-  );
-}
-
 function TaskItemRow({
   item,
   currentPath,
@@ -416,19 +407,23 @@ function TaskItemRow({
   const rowClass = running ? "border-primary/32 bg-primary/6" : "border-border/48 bg-muted/30";
   return (
     <li
-      className={`flex min-w-0 flex-col gap-2 rounded-2xl border px-3 py-2 ${rowClass}`}
+      className={`flex h-11 min-w-0 items-center gap-2 overflow-hidden rounded-2xl border px-3 ${rowClass}`}
       data-testid="content-task-item"
       data-path={item.path}
       data-status={item.status}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Badge tone={contentTaskItemTone(item.status)} data-testid="content-task-item-status">
-          {CONTENT_TASK_ITEM_LABELS[item.status]}
-        </Badge>
+      <Badge
+        tone={contentTaskItemTone(item.status)}
+        className="shrink-0"
+        data-testid="content-task-item-status"
+      >
+        {CONTENT_TASK_ITEM_LABELS[item.status]}
+      </Badge>
+      <div className="min-w-0 max-w-[45%] shrink">
         <Button
           variant="bare"
           size="content"
-          className="min-h-0 min-w-0 max-w-full truncate rounded-md p-0 font-mono text-xs text-foreground underline decoration-border underline-offset-2 hover:bg-transparent hover:decoration-primary"
+          className="min-h-0 w-full min-w-0 truncate rounded-md p-0 font-mono text-xs text-foreground underline decoration-border underline-offset-2 hover:bg-transparent hover:decoration-primary"
           title={onSelectPath ? `定位到 ${item.path}` : item.path}
           onClick={onSelectPath ? () => onSelectPath(item.path) : undefined}
           disabled={!onSelectPath}
@@ -436,32 +431,41 @@ function TaskItemRow({
         >
           <span className="truncate">{item.path}</span>
         </Button>
-        {showMedia && item.mediaTotal > 0 ? (
-          <span className="text-xs tabular-nums text-muted-foreground">
-            附件 {item.mediaProcessed}/{item.mediaTotal}
-            {item.mediaFailed > 0 ? ` · 失败 ${item.mediaFailed}` : ""}
-          </span>
-        ) : null}
-        {item.retryable && onRetry ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="ml-auto"
-            disabled={retrying}
-            onClick={onRetry}
-            title="重试该任务中所有可重试的项"
-            data-testid="content-task-item-retry"
-          >
-            <RotateCcw className="size-3" />
-            重试
-          </Button>
-        ) : null}
       </div>
-      {reason ? <p className="break-words text-xs text-muted-foreground">{reason}</p> : null}
+      {showMedia && item.mediaTotal > 0 ? (
+        <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
+          附件 {item.mediaProcessed}/{item.mediaTotal}
+          {item.mediaFailed > 0 ? ` · 失败 ${item.mediaFailed}` : ""}
+        </span>
+      ) : null}
+      {reason ? (
+        <span className="min-w-16 flex-1 truncate text-xs text-muted-foreground" title={reason}>
+          {reason}
+        </span>
+      ) : null}
       {item.error ? (
-        <p className="break-words text-xs text-destructive" data-testid="content-task-item-error">
+        <span
+          className="min-w-16 flex-1 truncate text-xs text-destructive"
+          title={item.error}
+          data-testid="content-task-item-error"
+        >
           {item.error}
-        </p>
+        </span>
+      ) : null}
+      {item.retryable && onRetry ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto shrink-0 focus-visible:ring-inset"
+          disabled={retrying}
+          onClick={onRetry}
+          title="重试该任务中所有可重试的项"
+          aria-label="重试该任务中所有可重试的项"
+          data-testid="content-task-item-retry"
+        >
+          <RotateCcw className="size-3" />
+          <span className="hidden sm:inline">重试</span>
+        </Button>
       ) : null}
     </li>
   );
@@ -472,6 +476,7 @@ export function ContentTaskProgressCard({
   repository,
   title,
   description,
+  embedded = false,
   cancelling = false,
   retrying = false,
   onCancel,
@@ -483,6 +488,8 @@ export function ContentTaskProgressCard({
   repository?: string | null;
   title?: string;
   description?: string;
+  /** Render inside a parent card instead of owning Card chrome. */
+  embedded?: boolean;
   cancelling?: boolean;
   retrying?: boolean;
   onCancel?: (taskId: string) => void;
@@ -492,28 +499,13 @@ export function ContentTaskProgressCard({
 }) {
   const { task, items } = progress;
   const [filter, setFilter] = useState<ItemFilter>("all");
-  const [expanded, setExpanded] = useState(false);
   const active = isContentTaskActive(task);
   const result = useMemo(() => readTaskResult(progress.result), [progress.result]);
 
-  const attention = useMemo(() => items.filter(needsAttention), [items]);
-  const defaultRows = useMemo(
-    () =>
-      items.filter(
-        (item) =>
-          item.path === task.currentPath || item.status === "running" || needsAttention(item)
-      ),
-    [items, task.currentPath]
+  const visible = useMemo(
+    () => (filter === "all" ? items : items.filter((item) => itemMatchesFilter(item, filter))),
+    [filter, items]
   );
-  /** Terminal successful tasks have no current/attention rows; show their results. */
-  const fallbackAll = !active && !expanded && filter === "all" && defaultRows.length === 0;
-  const visible = useMemo(() => {
-    if (expanded || fallbackAll)
-      return filter === "all" ? items : items.filter((item) => itemMatchesFilter(item, filter));
-    return filter === "all"
-      ? defaultRows
-      : defaultRows.filter((item) => itemMatchesFilter(item, filter));
-  }, [defaultRows, expanded, fallbackAll, filter, items]);
 
   const filterCount = (value: ItemFilter) =>
     value === "all" ? items.length : items.filter((item) => itemMatchesFilter(item, value)).length;
@@ -526,69 +518,69 @@ export function ContentTaskProgressCard({
     );
   const heading = title ?? `${contentTaskOperationLabel(task.operation)}任务`;
 
-  return (
-    <Card
-      data-testid="content-task-progress"
-      data-operation={task.operation ?? task.kind}
-      data-status={task.status}
-    >
-      <CardHeader className="gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle className="text-base">{heading}</CardTitle>
-          <Badge tone={contentTaskStatusTone(task.status)} data-testid="content-task-status">
-            {contentTaskStatusLabel(task.status)}
-          </Badge>
-          <Badge tone="outline">{contentTaskPhaseLabel(task.phase)}</Badge>
-          {task.cancelRequested && active ? <Badge tone="warning">取消中</Badge> : null}
-        </div>
-        <CardDescription data-testid="content-task-description">
-          {description ??
-            `${contentTaskOperationLabel(task.operation)} · 开始于 ${formatDateTime(task.startedAt)}${
-              task.finishedAt ? ` · 结束于 ${formatDateTime(task.finishedAt)}` : ""
-            }`}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <div className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
-            <span className="tabular-nums" data-testid="content-task-percent">
-              {task.percent === null ? "进度未知" : `${task.percent}%`}
-            </span>
-            <span className="min-w-0 truncate font-mono" title={task.currentPath ?? undefined}>
-              {task.currentPath ?? (active ? "准备中" : "—")}
-            </span>
-          </div>
-          {task.percent !== null || active ? (
-            <Progress
-              label={`${heading}进度`}
-              value={task.percent === null ? undefined : task.percent}
-              max={100}
-              tone={progressTone(task)}
-              indeterminate={active && task.percent === null}
-              testId="content-task-progress-bar"
-            />
-          ) : null}
-        </div>
-
-        <ContentTaskMetrics task={task} />
-
-        {task.finishedAt !== null || !active ? (
-          <TaskResultSummary task={task} result={result} repository={repository} />
+  const header = (
+    <div className="space-y-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <CardTitle className="text-base">{heading}</CardTitle>
+        <Badge tone={contentTaskStatusTone(task.status)} data-testid="content-task-status">
+          {contentTaskStatusLabel(task.status)}
+        </Badge>
+        <Badge tone="outline">{contentTaskPhaseLabel(task.phase)}</Badge>
+        {task.cancelRequested && active ? <Badge tone="warning">取消中</Badge> : null}
+        <span className="flex-1" />
+        {!embedded && active && onCancel ? (
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={cancelling || task.cancelRequested}
+            onClick={() => onCancel(task.id)}
+            data-testid="content-task-cancel"
+          >
+            <PauseCircle className="size-4" />
+            {task.cancelRequested ? "取消中" : "取消任务"}
+          </Button>
         ) : null}
+      </div>
+      <CardDescription data-testid="content-task-description">
+        {description ??
+          `${contentTaskOperationLabel(task.operation)} · 开始于 ${formatDateTime(task.startedAt)}${
+            task.finishedAt ? ` · 结束于 ${formatDateTime(task.finishedAt)}` : ""
+          }`}
+      </CardDescription>
+    </div>
+  );
 
+  const body = (
+    <>
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
+          <span className="tabular-nums" data-testid="content-task-percent">
+            {task.percent === null ? "进度未知" : `${task.percent}%`}
+          </span>
+          <span className="min-w-0 truncate font-mono" title={task.currentPath ?? undefined}>
+            {task.currentPath ?? (active ? "准备中" : "—")}
+          </span>
+        </div>
+        {task.percent !== null || active ? (
+          <Progress
+            label={`${heading}进度`}
+            value={task.percent === null ? undefined : task.percent}
+            max={100}
+            tone={progressTone(task)}
+            indeterminate={active && task.percent === null}
+            testId="content-task-progress-bar"
+          />
+        ) : null}
+      </div>
+
+      <ContentTaskMetrics task={task} />
+
+      {task.finishedAt !== null || !active ? (
+        <TaskResultSummary task={task} result={result} repository={repository} />
+      ) : null}
+
+      {(canRetry && onRetry) || (active && task.error) ? (
         <div className="flex flex-wrap items-center gap-2">
-          {active && onCancel ? (
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={cancelling || task.cancelRequested}
-              onClick={() => onCancel(task.id)}
-              data-testid="content-task-cancel"
-            >
-              <PauseCircle className="size-4" />
-              {task.cancelRequested ? "取消中" : "取消任务"}
-            </Button>
-          ) : null}
           {canRetry && onRetry ? (
             <Button
               variant="outline"
@@ -605,83 +597,94 @@ export function ContentTaskProgressCard({
             <span className="text-xs text-destructive">{task.error}</span>
           ) : null}
         </div>
+      ) : null}
 
-        <div className="space-y-3 border-t border-border/48 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <fieldset
-              className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
-              aria-label="任务项筛选"
-            >
-              {ITEM_FILTERS.map((entry) => {
-                const count = filterCount(entry.value);
-                return (
-                  <Button
-                    key={entry.value}
-                    type="button"
-                    size="sm"
-                    variant={filter === entry.value ? "default" : "outline"}
-                    className="rounded-full! tabular-nums"
-                    aria-pressed={filter === entry.value}
-                    disabled={entry.value !== "all" && count === 0}
-                    onClick={() => setFilter(entry.value)}
-                    data-testid={`content-task-filter-${entry.value}`}
-                  >
-                    {entry.label} {count}
-                  </Button>
-                );
-              })}
-            </fieldset>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={fallbackAll}
-              onClick={() => setExpanded((current) => !current)}
-              aria-expanded={expanded}
-              data-testid="content-task-toggle-all"
-            >
-              {fallbackAll ? "全部项" : expanded ? "收起" : "展开全部"}
-            </Button>
-          </div>
-
-          {items.length === 0 ? (
-            <div data-testid="content-task-items-empty">
-              <Alert>
-                {emptyNote ??
-                  "该任务没有逐项记录：它创建于逐项进度上线之前，只能显示整体计数与结果摘要。"}
-              </Alert>
-            </div>
-          ) : visible.length === 0 ? (
-            <EmptyState
-              title="没有符合条件的任务项"
-              description="切换到“全部”查看当前任务已记录的所有路径。"
-            />
-          ) : (
-            <ul className="space-y-2" data-testid="content-task-items">
-              {visible.map((item) => (
-                <TaskItemRow
-                  key={item.path}
-                  item={item}
-                  currentPath={task.currentPath}
-                  retrying={retrying}
-                  onRetry={canRetry && item.retryable ? () => onRetry?.(task.id) : undefined}
-                  onSelectPath={onSelectPath}
-                />
-              ))}
-            </ul>
-          )}
-          {!expanded && attention.length > visible.length ? (
-            <p className="text-xs text-muted-foreground">
-              默认只显示当前项与需要处理的结果；共 {attention.length} 项需关注。
-            </p>
-          ) : null}
-
-          {task.operation ? (
-            <Disclosure summary="任务身份" className="text-xs text-muted-foreground">
-              <p className="mt-2 break-all font-mono">{task.id}</p>
-            </Disclosure>
-          ) : null}
+      <div className="space-y-3 border-t border-border/48 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <fieldset
+            className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
+            aria-label="任务项筛选"
+          >
+            {ITEM_FILTERS.map((entry) => {
+              const count = filterCount(entry.value);
+              return (
+                <Button
+                  key={entry.value}
+                  type="button"
+                  size="sm"
+                  variant={filter === entry.value ? "default" : "outline"}
+                  className="rounded-full! tabular-nums"
+                  aria-pressed={filter === entry.value}
+                  disabled={entry.value !== "all" && count === 0}
+                  onClick={() => setFilter(entry.value)}
+                  data-testid={`content-task-filter-${entry.value}`}
+                >
+                  {entry.label} {count}
+                </Button>
+              );
+            })}
+          </fieldset>
         </div>
-      </CardContent>
+
+        {items.length === 0 ? (
+          <div data-testid="content-task-items-empty">
+            <Alert>
+              {emptyNote ??
+                (active
+                  ? "任务正在解析本次处理范围；逐项记录尚未产生。"
+                  : task.total === 0 && (task.status === "success" || task.status === "unchanged")
+                    ? "本次没有需要处理的内容：启动时按内容差异得到的候选为空。"
+                    : task.total === 0
+                      ? "任务在生成逐项记录前结束：没有可列的路径。"
+                      : "该任务没有逐项记录：它创建于逐项进度上线之前，只能显示整体计数与结果摘要。")}
+            </Alert>
+          </div>
+        ) : visible.length === 0 ? (
+          <div data-testid="content-task-items-filter-empty">
+            <Alert>当前筛选没有匹配的任务项；切换到“全部”查看已记录的所有路径。</Alert>
+          </div>
+        ) : (
+          <ContentTaskItemList>
+            {visible.map((item) => (
+              <TaskItemRow
+                key={item.path}
+                item={item}
+                currentPath={task.currentPath}
+                retrying={retrying}
+                onRetry={canRetry && item.retryable ? () => onRetry?.(task.id) : undefined}
+                onSelectPath={onSelectPath}
+              />
+            ))}
+          </ContentTaskItemList>
+        )}
+
+        {task.operation ? (
+          <Disclosure summary="任务身份" className="text-xs text-muted-foreground">
+            <p className="mt-2 break-all font-mono">{task.id}</p>
+          </Disclosure>
+        ) : null}
+      </div>
+    </>
+  );
+
+  const attributes = {
+    "data-testid": "content-task-progress",
+    "data-operation": task.operation ?? task.kind,
+    "data-status": task.status,
+  } as const;
+
+  if (embedded)
+    return (
+      <section {...attributes} className="space-y-4 border-t border-border/48 pt-4">
+        {header}
+        {body}
+      </section>
+    );
+
+  return (
+    <Card {...attributes}>
+      <CardHeader className="gap-2">{header}</CardHeader>
+      <CardContent className="space-y-4">{body}</CardContent>
     </Card>
   );
 }
