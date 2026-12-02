@@ -24,7 +24,7 @@
 - `bun run check` covers Biome plus the admin UI and token boundaries.
 - `bun run site:build` covers the public static build and all existing asset verifiers.
 - `bun run console:build` covers the Console server build.
-- `tests/e2e/clipping-web-demo.ts` fails the Demo run on any external font host. The live site's zero-request, computed-family, and blocked-`.woff2` first-paint checks are manual browser passes; they have no automated test yet.
+- `tests/e2e/clipping-web-demo.ts` fails the Demo run on any external font host. The live site's zero-request, computed-family, and blocked-`.woff2` first-paint checks are manual browser passes; no automated test exists.
 
 ## Measured Facts
 
@@ -36,7 +36,7 @@
 
 ## Remaining Gaps
 
-- Production EdgeOne deployment of the same frozen static artifact has not been exercised in this session.
+- Production EdgeOne deployment of the same frozen static artifact remains unverified.
 - Web Demo ZIP deploy to the `preview` environment remains a release gate because the combined artifact may exceed the documented 25 MB direct-upload file limit.
 
 ## References

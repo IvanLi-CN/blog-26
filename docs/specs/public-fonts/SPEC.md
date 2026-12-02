@@ -94,25 +94,25 @@
 
 ### VER-FONT-001
 
-- Method: 构建产物静态扫描与浏览器网络记录。
-- covers: `REQ-FONT-001`, `REQ-FONT-007`.
+- Method: 构建产物静态扫描（`verify:public-fonts`）与手动浏览器网络记录。
+- covers: `REQ-FONT-001`, `REQ-FONT-007`, `REQ-FONT-011`.
 - Pass condition: `site-dist`、`console-dist` 和 Web Demo 产物中不存在 Google 字体域名；浏览器访问首页、文章、Memo、`/chat` 时外部请求为零。
 
 ### VER-FONT-002
 
 - Method: `bun run public:fonts` 后执行 `bun run verify:public-fonts`。
-- covers: `REQ-FONT-002`, `REQ-FONT-003`, `REQ-FONT-005`.
+- covers: `REQ-FONT-002`, `REQ-FONT-003`, `REQ-FONT-004`, `REQ-FONT-005`, `REQ-FONT-011`.
 - Pass condition: 两个字体族、各 101 片、共 202 条 `@font-face`；每片 `unicode-range` 与源包逐字一致；字体文件全部存在。
 
 ### VER-FONT-003
 
-- Method: 浏览器检查 `document.fonts`、computed `font-family` 和网络请求。
+- Method: 构建产物检查同源字体请求；`document.fonts` 与 computed `font-family` 目前由手动浏览器验收覆盖，尚无自动化用例。
 - covers: `REQ-FONT-002`, `REQ-FONT-006`, `REQ-FONT-008`.
 - Pass condition: 正文 computed family 为 `Noto Sans SC`，标题为 `Noto Serif SC`；字体请求均为同源 `.woff2`；无 render-blocking 字体样式表。
 
 ### VER-FONT-004
 
-- Method: Playwright 阻断全部 `.woff2` 后立即读取首屏。
+- Method: 手动浏览器验收：阻断全部 `.woff2` 后立即读取首屏（暂无自动化用例）。
 - covers: `REQ-FONT-007`.
 - Pass condition: 标题和正文可见，页面未被字体请求阻塞；字体状态保持回退，不回退到空白或隐藏文本。
 
