@@ -15,7 +15,7 @@ Status: implemented for the catalog, MCP, command box, content lifecycle, config
 | Search and AI | `search.query`, `ai.*`, metering attribution, PAT AI limits | `src/server/tools/register/{search,ai}.ts`, `src/server/services/ai-tool-service.ts` | `REQ-ITL-009`, `REQ-ITL-010`, `REQ-ITL-020` | `register/{search,ai}.test.ts` |
 | Assistant tools and approvals | Catalog toolset wired into Pi, principal/surface scoping, persisted challenges, confirm/cancel endpoint, in-conversation approval card | `src/server/tools/adapters/pi.ts`, `src/server/assistant/{pi-answer,approvals,runtime,api,service}.ts`, `src/lib/{assistant-contracts,assistant-storage}.ts`, `site/components/{AssistantApprovalCard,KnowledgeAssistant}.tsx` | `REQ-ITL-010`, `REQ-ITL-011` | `adapters/{adapters,pi}.test.ts`, `assistant/{pi-answer,approvals}.test.ts`, `tests/components/KnowledgeAssistant.test.tsx` |
 | Approval and audit | One-time challenges, five-minute TTL, idempotency, lazy 90-day audit retention, expired-approval cleanup, and a replay window for consumed approvals | `src/server/tools/{approval-store,audit-store,idempotency-store}.ts` | `REQ-ITL-011`, `REQ-ITL-012`, `REQ-ITL-018` | `registry.test.ts`, `approval-store.test.ts` |
-| Command box | Shared component for header, mobile entry, and `/search`; options, curated commands, approval preview, assistant handoff | `src/components/search/CommandBox.tsx`, `command-options.ts`, `src/lib/command/*`, `site/layouts/BaseLayout.astro` | `REQ-ITL-013`, `REQ-ITL-014`, `REQ-ITL-015`, `REQ-ITL-017` | `CommandBox.test.tsx`, `tests/e2e/web-demo/command-box.spec.ts` |
+| Command box | Shared component for header, mobile entry, and `/search`; tiered key/Chinese/English matching, curated commands, approval preview, assistant handoff | `src/components/search/CommandBox.tsx`, `command-options.ts`, `src/lib/command/{match,contracts}.ts`, `site/layouts/BaseLayout.astro` | `REQ-ITL-013`, `REQ-ITL-014`, `REQ-ITL-015`, `REQ-ITL-017` | `command-options.test.ts`, `src/lib/command/match.test.ts`, `CommandBox.test.tsx`, `tests/e2e/web-demo/command-box.spec.ts` |
 | MCP adapter | Catalog-only registration, scope filtering, canonical names, envelope and `isError` | `src/server/tools/adapters/mcp.ts`, `src/server/mcp.ts`, `src/server/mcp-http.ts` | `REQ-ITL-016` | `adapters/mcp.test.ts`, `mcp-http.test.ts` |
 | Security hardening | No `ai.web_search`, no hard delete, no secret echo, live/Demo isolation | catalog descriptors, adapters, `src/lib/web-demo-fetch.ts` | `REQ-ITL-019` | `registry.test.ts`, `tests/lib/web-demo-fetch.test.ts` |
 
@@ -37,9 +37,10 @@ Status: implemented for the catalog, MCP, command box, content lifecycle, config
 | Reader search: only the AI-search option | [reader-search-desktop.png](./assets/reader-search-desktop.png) | [reader-search-mobile.png](./assets/reader-search-mobile.png) |
 | Admin natural-language input: AI search, create memo, create post | [admin-three-options-desktop.png](./assets/admin-three-options-desktop.png) | [admin-three-options-mobile.png](./assets/admin-three-options-mobile.png) |
 | Admin curated `>` commands: publish, archive, site features | [admin-curated-commands-desktop.png](./assets/admin-curated-commands-desktop.png) | [admin-curated-commands-mobile.png](./assets/admin-curated-commands-mobile.png) |
+| Admin plain input `后台`: the dashboard command ranks first | [admin-matched-commands-desktop.png](./assets/admin-matched-commands-desktop.png) | [admin-matched-commands-mobile.png](./assets/admin-matched-commands-mobile.png) |
 | Admin approval preview for `post.publish`, with confirm and cancel | [admin-approval-preview-desktop.png](./assets/admin-approval-preview-desktop.png) | [admin-approval-preview-mobile.png](./assets/admin-approval-preview-mobile.png) |
 
-The same spec also asserts the `Cmd/Ctrl+K` entry, option counts per principal, and that confirming the preview closes the dialog. Escape returning focus to the trigger is covered by `src/components/search/CommandBox.test.tsx` rather than a capture. The screenshots come from the static Web Demo build only; no SSR or live comparison captures exist, and the live artifact keeps the real tRPC route.
+The same spec also asserts the `Cmd/Ctrl+K` entry, option counts per principal, plain-input command ranking, and that confirming the preview closes the dialog. Escape returning focus to the trigger is covered by `src/components/search/CommandBox.test.tsx` rather than a capture. The screenshots come from the static Web Demo build only; no SSR or live comparison captures exist, and the live artifact keeps the real tRPC route.
 
 ## Verification
 
@@ -53,8 +54,8 @@ Commands run from the repository root:
 | `bun test --isolate src/server/assistant` | 33 pass, 0 fail |
 | `bun test --isolate src/server/tools/adapters src/server/mcp-http.test.ts src/server/mcp.test.ts` | 19 pass, 0 fail |
 | `bun run web-demo:build` | Success; `web-demo-site-dist`, `web-demo-console-site-dist`, and `web-demo-admin-dist` built |
-| `WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 4 pass at 1440×1000 |
-| `WEB_DEMO_VIEWPORT=mobile WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 4 pass at 393×852 |
+| `WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 5 pass at 1440×1000 |
+| `WEB_DEMO_VIEWPORT=mobile WEB_DEMO_TEST_URL=http://127.0.0.1:<port> bunx playwright test --config tests/e2e/web-demo/playwright.config.ts command-box.spec.ts` | 5 pass at 393×852 |
 | `RUN_MCP_TESTS=1 MCP_PORT=<port> bun test tests/mcp/sdk-smoke.test.ts` | 7 pass, 0 fail on linux/amd64 |
 | `PLAYWRIGHT_TEST_PROJECT=mcp bun run test:e2e:playwright tests/e2e/mcp/memo-create.spec.ts --project=mcp` | 1 pass on linux/amd64 through the standard gateway webServer |
 

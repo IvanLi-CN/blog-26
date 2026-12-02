@@ -79,6 +79,21 @@ test("publishing the current post shows the approval preview before executing", 
   await expect(page.getByTestId("command-box-dialog")).toHaveCount(0);
 });
 
+test("admin plain input matches the dashboard command before natural-language options", async ({
+  page,
+}) => {
+  await page.goto("/posts/hello-world/?d_persona=admin&d_delay=normal");
+  await hideInspector(page);
+  const input = await openCommandBox(page);
+  await input.fill("后台");
+
+  const first = page.getByRole("option").first();
+  await expect(first).toHaveAttribute("id", "command-option-open-admin");
+  await expect(first).toContainText("进入管理后台");
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  await screenshot(page, "admin-matched-commands");
+});
+
 test("readers only get AI search", async ({ page }) => {
   await page.goto("/posts/hello-world/?d_persona=user&d_delay=normal");
   await hideInspector(page);
