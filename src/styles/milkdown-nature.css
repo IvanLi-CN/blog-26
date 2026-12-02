@@ -1,24 +1,55 @@
-/* Keep the public Milkdown surfaces aligned with the Nature theme tokens. */
-.nature-app-shell .milkdown {
-  --crepe-color-background: var(--nature-surface-inset);
-  --crepe-color-on-background: var(--nature-text);
-  --crepe-color-surface: var(--nature-surface-strong);
-  --crepe-color-surface-low: var(--nature-surface-muted);
-  --crepe-color-on-surface: var(--nature-text);
-  --crepe-color-on-surface-variant: var(--nature-text-soft);
-  --crepe-color-outline: var(--nature-line-strong);
-  --crepe-color-primary: var(--nature-accent-strong);
-  --crepe-color-secondary: var(--nature-secondary);
-  --crepe-color-on-secondary: var(--nature-bg);
-  --crepe-color-inverse: var(--nature-text);
-  --crepe-color-on-inverse: var(--nature-bg);
-  --crepe-color-inline-code: var(--nature-code-string);
-  --crepe-color-error: var(--nature-danger);
-  --crepe-color-hover: var(--nature-accent-soft);
-  --crepe-color-selected: var(--nature-accent-soft);
-  --crepe-color-inline-area: var(--nature-accent-soft);
-  --crepe-shadow-1: var(--nature-shadow);
-  --crepe-shadow-2: var(--nature-shadow-strong);
+/* Keep the public Milkdown surfaces aligned with the Nature theme tokens.
+ * The slash menu is portaled to <body>, outside .nature-app-shell, so it also
+ * needs the admin-console token fallbacks used by the shared editor. */
+.nature-app-shell .milkdown,
+.milkdown.milkdown-slash-portal {
+  --crepe-color-background: var(--nature-surface-inset, var(--background, #ffffff));
+  --crepe-color-on-background: var(--nature-text, var(--foreground, #000000));
+  --crepe-color-surface: var(--nature-surface-strong, var(--card, #f7f7f7));
+  --crepe-color-surface-low: var(--nature-surface-muted, var(--muted, #ededed));
+  --crepe-color-on-surface: var(--nature-text, var(--foreground, #1c1c1c));
+  --crepe-color-on-surface-variant: var(--nature-text-soft, var(--muted-foreground, #4d4d4d));
+  --crepe-color-outline: var(--nature-line-strong, var(--border, #a8a8a8));
+  --crepe-color-primary: var(--nature-accent-strong, var(--primary, #333333));
+  --crepe-color-secondary: var(--nature-secondary, var(--accent, #cfcfcf));
+  --crepe-color-on-secondary: var(--nature-bg, var(--accent-foreground, #000000));
+  --crepe-color-inverse: var(--nature-text, var(--foreground, #f0f0f0));
+  --crepe-color-on-inverse: var(--nature-bg, var(--background, #1a1a1a));
+  --crepe-color-inline-code: var(--nature-code-string, var(--editor-inline-code, #ba1a1a));
+  --crepe-color-error: var(--nature-danger, var(--destructive, #ba1a1a));
+  --crepe-color-hover: var(--nature-accent-soft, var(--accent, #e0e0e0));
+  --crepe-color-selected: var(
+    --nature-accent-soft,
+    color-mix(in oklch, var(--accent, #d5d5d5) 80%, transparent)
+  );
+  --crepe-color-inline-area: var(--nature-accent-soft, var(--accent, #cacaca));
+  --crepe-shadow-1: var(
+    --nature-shadow,
+    0 10px 28px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.02)
+  );
+  --crepe-shadow-2: var(
+    --nature-shadow-strong,
+    0 18px 48px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.03)
+  );
+}
+
+/* Crepe positions the slash menu absolutely inside the editor DOM, where the
+ * editor scroller and modal panels clip it. The menu now lives in a body-level
+ * portal, so anchor it to the viewport and keep it above modal surfaces. */
+.milkdown.milkdown-slash-portal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
+.milkdown.milkdown-slash-portal .milkdown-slash-menu {
+  position: fixed;
+  z-index: 160;
 }
 
 /* Milkdown measures the handle before showing it. Keep its dimensions available
