@@ -211,7 +211,7 @@ html[data-ui-theme="light"] {
 }
 
 [data-sidebar-density="compact"] {
-  --admin-sidebar-frame-pad: 0.5rem;
+  --admin-sidebar-frame-pad: 0.875rem;
   --admin-sidebar-pad: 0.75rem;
   --admin-sidebar-pad-right: 0.875rem;
   --admin-sidebar-gap: 0.75rem;
