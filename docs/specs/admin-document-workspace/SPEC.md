@@ -1,13 +1,13 @@
 # 管理端共享文档工作区
 
-> 状态：需求边界已锁定，实现未开始。本主题拥有管理端两个文档编辑面共用的编辑载体、标签、脏状态与保存流水线；各内容领域的数据、路由、公开投影与领域面板仍由原主题拥有。
+> 状态：需求边界已锁定；实现已落地，覆盖与验证现状见 `./IMPLEMENTATION.md`。本主题拥有管理端两个文档编辑面共用的编辑载体、标签、脏状态与保存流水线；各内容领域的数据、路由、公开投影与领域面板仍由原主题拥有。
 > 边界：后台视觉系统与验收 #13/#18 中的编辑器行为继续由 [Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md) 拥有；Playbook 对象、源库、发布批次与 REQ-PBA-019 的对象树/面板/批次语义继续由 [Style Playbook 源库读写与双向同步](../style-playbook-authoring/SPEC.md) 拥有。
 
 ## Context and Scope
 
 - Context: 管理端有两处文档编辑面：`/admin/posts/editor` 使用页头操作、多标签、文档条与 `UniversalEditor`；`/admin/playbook` 则把对象树、编辑面、预览、批次与状态实现为一列同级卡片，编辑器退化为裸文本域。两处重复声明页头、保存入口、编辑面与状态反馈，并已开始分叉：Playbook 缺少标签、脏状态与未保存保护，也没有把选择状态写入 URL。共享的应是编辑载体与保存逻辑，而不是数据、路由或公开投影。
 - 目标: 让文章编辑与 Playbook 工作区渲染同一套文档工作区壳、标签、脏状态、保存流水线与编辑器，同时保持两个内容领域的数据、界面与入口互不串联。
-- In scope: 管理端文档工作区壳（页头操作、标签、文档条、模式切换、关闭确认）、标签与脏状态状态机、保存与 frontmatter 诊断流水线、编辑器与对照渲染、工作区 URL 同步、领域适配器边界、Playbook 页面结构对齐、对象树侧栏归属、领域面板插槽、写操作确认与文案一致性。
+- In scope: 管理端文档工作区壳（页头操作、标签、文档条、模式切换、关闭确认）、标签与脏状态状态机、保存与 frontmatter 诊断流水线、编辑器与对照渲染、工作区 URL 同步、领域适配器边界、Playbook 页面结构对齐、对象树侧栏归属、领域面板按需入口、写操作确认与文案一致性。
 - Out of scope: 合并 `/admin/posts/editor` 与 `/admin/playbook` 路由或导航入口；改变 `/api/admin/*` 响应形状；改变公开投影、公共搜索、RAG、MCP 或发布批次语义；统一其他后台列表页、配置页或运维页；引入新的第三方编辑器或富文本运行时；改变文章与 Playbook 的内容权威与存储位置。
 
 ## Terms and Interfaces
@@ -15,7 +15,7 @@
 - **文档工作区**：管理端承载一个或多个已打开文档的编辑壳，负责页头操作、标签、文档条、编辑面、关闭确认与保存反馈。它与具体内容领域无关，不持有领域数据查询。
 - **文档适配器**：文档工作区与某一内容领域之间的唯一数据边界，负责加载、保存、URL 搜索参数映射与可选的资源上传。适配器不渲染工作区布局。
 - **打开的文档**：工作区标签对应的一个文档身份与编辑状态，包含标签、身份说明、完整文本、编辑模式与未保存标记；它不携带领域 API 形状。
-- **Playbook 工作区**：`/admin/playbook` 的页面组合，由文档工作区壳、对象树侧栏与 Playbook 领域面板插槽组成；它与“文档工作区”不是同义词。
+- **Playbook 工作区**：`/admin/playbook` 的页面组合，由文档工作区壳、对象树侧栏与 Playbook 领域面板按需入口组成；它与“文档工作区”不是同义词。
 - 共享实现位于 `apps/admin/src/workspace/`（新增目录）；具体文件名不构成对外契约。
 - 复用边界：编辑器复用 `apps/admin/src/editor/universal-editor.tsx`；标签条复用 `apps/admin/src/editor/editor-tab-strip.tsx`；文档解析、frontmatter 更新与诊断复用 `src/lib/frontmatter-document.ts`；差异渲染复用 `apps/admin/src/components/content-text-diff.tsx`；侧栏面板类型复用 `apps/admin/src/components/app-shell.tsx` 的 route sidebar。以上组件 MUST 在原地扩展，MUST NOT 复制出第二套实现。
 - 既有行为约束：[Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md) 验收 #13 与 #18 定义文章编辑的多标签、模式、纯文本限制与数据库文章边界重组；[Style Playbook 源库读写与双向同步](../style-playbook-authoring/SPEC.md) `REQ-PBA-019` 定义 Playbook 的源文件主视图、对象树、预览与批次。两者在共享后保持语义不变。
@@ -35,7 +35,7 @@
 - 适配器 MUST 提供加载、保存与 URL 搜索参数映射；MAY 提供删除与资源上传。
 - 两个适配器 MUST 保持独立数据通道，MUST NOT 共享缓存、状态存储或写入路径。
 - 适配器保存 MUST 保留领域身份：文章保留 post 身份与 `slug`；Playbook 保留 `kind`、`slug`、`baseHash` 与 `baseCommit`。
-- 领域专属面板（Playbook 的发布批次与冲突、项目记录、资源、公共投影、草稿与历史）MUST 通过工作区插槽渲染，MUST NOT 进入共享层。
+- 领域专属面板（Playbook 的发布批次与冲突、项目记录、资源、公共投影、草稿与历史）MUST 由适配器按需渲染（页头操作打开的对话框），MUST NOT 进入共享层或长期占用编辑视口。
 
 ### REQ-ADW-003 — 标签与未保存保护
 
@@ -71,7 +71,7 @@
 ### REQ-ADW-007 — 页面结构与领域面板
 
 - Playbook 编辑面 MUST 先以页面结构分组，再用卡片承载可重复或可操作的信息块；同级信息 MUST NOT 以多张带 `CardHeader` 的卡片顺序堆叠。
-- 领域面板 MUST 通过工作区插槽渲染；插槽内容不得改变工作区壳的页头、标签与编辑面位置。
+- 领域面板 MUST 按需渲染（页头操作打开的对话框），MUST NOT 长期占用编辑视口；面板内容不得改变工作区壳的页头、标签与编辑面位置。
 - Playbook 对象树 MUST 注册为 app shell 的 route sidebar，并与文件浏览器共用同一侧栏模式切换；移动端 MUST 经 shell 抽屉访问。
 - app shell MUST 通过通用工作区路由机制决定全高布局，MUST NOT 以硬编码路径判断。
 - 工作区 MUST 在 `1280px`、`768px` 与 `393px` 宽度下无页面级水平溢出，并保持编辑面可用。
@@ -132,7 +132,7 @@
 
 - Method: 在 1280、768、393px 宽度下检查 `/admin/playbook` 的侧栏模式切换、对象树、工作区与领域面板；核对卡片层级。
 - covers: `REQ-ADW-007`
-- Pass condition: 无页面级水平溢出；对象树位于 route sidebar 并在移动端经抽屉访问；领域面板不改变工作区壳结构；不存在同级 `CardHeader` 卡片堆叠。
+- Pass condition: 无页面级水平溢出；对象树位于 route sidebar 并在移动端经抽屉访问；领域面板按需打开且不改变工作区壳结构；不存在同级 `CardHeader` 卡片堆叠。
 
 ### VER-ADW-008
 

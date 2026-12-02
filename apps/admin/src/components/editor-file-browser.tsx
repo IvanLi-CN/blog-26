@@ -910,6 +910,7 @@ export function EditorFileBrowser({
   onMoveEntries,
   onCopyEntries,
   onDeleteEntries,
+  renderItemBadge,
 }: {
   title?: string;
   description?: string;
@@ -948,6 +949,7 @@ export function EditorFileBrowser({
     destinationPath: string
   ) => Promise<TreeSelection[] | undefined>;
   onDeleteEntries: (entries: TreeSelection[]) => Promise<void>;
+  renderItemBadge?: (item: FileItem) => ReactNode;
 }) {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedEntries, setSelectedEntries] = useState<TreeSelection[]>([]);
@@ -1947,6 +1949,7 @@ export function EditorFileBrowser({
                   )}
                 </span>
                 <div className="relative z-10 pointer-events-none flex shrink-0 items-center gap-2">
+                  {!isEditing ? renderItemBadge?.(item) : null}
                   {!isEditing && isPending ? (
                     <span
                       className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
@@ -2089,6 +2092,7 @@ export function EditorFileBrowser({
       onFilePermanentOpen,
       openMoreActionsKey,
       pendingStateMap,
+      renderItemBadge,
       selectedPathSet,
       selectedSource,
       selectionMode,

@@ -349,9 +349,11 @@ function buildObjectDirectory(
 function PlaybookResourceDialog({
   target,
   onClose,
+  onChanged,
 }: {
   target: ResourceEditorTarget | null;
   onClose: () => void;
+  onChanged?: (object: PlaybookObjectSummary) => void;
 }) {
   const queryClient = useQueryClient();
   const [path, setPath] = useState("");
@@ -369,9 +371,8 @@ function PlaybookResourceDialog({
   if (!target) return null;
   const binary = target.resource !== null && target.resource.text === null;
   const refresh = () => {
-    void queryClient.invalidateQueries({
-      queryKey: ["playbook-object-resources", target.object.key],
-    });
+    void queryClient.invalidateQueries({ queryKey: ["playbook-authoring"] });
+    onChanged?.(target.object);
   };
 
   const save = async () => {
@@ -579,6 +580,11 @@ export function PlaybookTree({
     }
   };
 
+  const reloadObjectResources = async (object: PlaybookObjectSummary) => {
+    loadedObjectsRef.current.delete(object.key);
+    await loadObject(object);
+  };
+
   const expandDirectory = (item: FileItem) => {
     const expanded = expandedPaths.includes(item.path);
     setExpandedPaths((current) =>
@@ -617,47 +623,46 @@ export function PlaybookTree({
 
   const createFile = (parentPath?: string) => {
     const targetPath = parentPath ?? browserPath;
-    const object = objectForPath(targetPath) ?? activeObject;
+    const selectedEntry = entryMapRef.current.get(targetPath);
+    const directoryPath =
+      selectedEntry && (!selectedEntry.isMain || selectedEntry.resource)
+        ? targetPath.split("/").slice(0, -1).join("/")
+        : targetPath;
+    const object = objectForPath(directoryPath) ?? activeObject;
     if (!object) {
       showAdminToast("warning", "请先进入一个对象目录");
       return;
     }
     const base = objectBasePath(object);
-    const prefix = targetPath.startsWith(`${base}/`) ? targetPath.slice(base.length + 1) : "";
+    const prefix = directoryPath.startsWith(`${base}/`) ? directoryPath.slice(base.length + 1) : "";
     setEditor({ object, resource: null, isNew: true, prefix });
   };
 
   const deleteEntries = async (entries: TreeSelection[]) => {
-    const targets = entries
-      .map((entry) => entryMapRef.current.get(entry.path))
-      .filter((entry): entry is VirtualEntry => Boolean(entry));
-    if (targets.length === 0) return;
-    const touched = new Set<PlaybookObjectSummary>();
-    for (const entry of targets) {
-      if (!entry.resource || entry.isMain) continue;
-      await adminApi.deletePlaybookResource(entry.object.kind, entry.object.slug, {
-        path: entry.resource.relativePath,
-        baseHash: entry.object.baseHash,
-        baseCommit: entry.object.baseCommit,
-      });
-      touched.add(entry.object);
+    const targets = entries.map((entry) => entryMapRef.current.get(entry.path));
+    if (entries.length === 0) return;
+    if (targets.some((entry) => !entry || entry.isMain || !entry.resource)) {
+      showAdminToast("warning", "仅支持删除资源文件，对象主文件与目录请在对象信息中处理");
+      throw new Error("Unsupported playbook delete target");
     }
-    for (const object of touched) {
-      loadedObjectsRef.current.delete(object.key);
-      const data = await adminApi.listPlaybookResources(object.kind, object.slug);
-      const built = buildObjectDirectory(object, data.resources, entryMapRef.current);
-      setDirectoryItems((current) => {
-        const next = { ...current, ...built };
-        const base = objectBasePath(object);
-        for (const kind of KIND_ORDER) {
-          const label = groupLabel(kind);
-          next[label] = (next[label] ?? []).map((item) =>
-            item.path === base ? { ...item, count: built[base]?.length ?? item.count } : item
-          );
-        }
-        return next;
-      });
-      loadedObjectsRef.current.add(object.key);
+    const touched = new Map<string, PlaybookObjectSummary>();
+    try {
+      for (const entry of targets) {
+        if (!entry?.resource) continue;
+        await adminApi.deletePlaybookResource(entry.object.kind, entry.object.slug, {
+          path: entry.resource.relativePath,
+          baseHash: entry.object.baseHash,
+          baseCommit: entry.object.baseCommit,
+        });
+        touched.set(entry.object.key, entry.object);
+      }
+    } catch (error) {
+      showAdminToast("danger", getErrorMessage(error));
+      throw error;
+    } finally {
+      for (const object of touched.values()) {
+        await reloadObjectResources(object);
+      }
     }
   };
 
@@ -712,8 +717,23 @@ export function PlaybookTree({
           return undefined;
         }}
         onDeleteEntries={deleteEntries}
+        renderItemBadge={(item) => {
+          const object = objectByBasePath.get(item.path);
+          if (!object) return null;
+          return (
+            <Badge tone={visibilityTone(object.visibility)}>
+              {visibilityLabel(object.visibility)}
+            </Badge>
+          );
+        }}
       />
-      <PlaybookResourceDialog target={editor} onClose={() => setEditor(null)} />
+      <PlaybookResourceDialog
+        target={editor}
+        onClose={() => setEditor(null)}
+        onChanged={(object) => {
+          void reloadObjectResources(object);
+        }}
+      />
     </>
   );
 }
@@ -1573,13 +1593,19 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
     const path = `assets/${filename}`;
     setAttachmentPending(true);
     try {
+      const tabId = active.id;
       await props.onUploadAsset(active, path, file, file.type);
       const label = file.name.replace(/\.[^.]+$/, "") || "attachment";
       const markdown = file.type.startsWith("image/")
         ? `![${label}](./${path})`
         : `[${label}](./${path})`;
-      const prefix = active.content && !active.content.endsWith("\n") ? "\n\n" : "";
-      props.onContentChange(`${active.content}${prefix}${markdown}`);
+      props.setTabs((current) =>
+        current.map((tab) => {
+          if (tab.id !== tabId) return tab;
+          const prefix = tab.content && !tab.content.endsWith("\n") ? "\n\n" : "";
+          return { ...tab, content: `${tab.content}${prefix}${markdown}`, dirty: true };
+        })
+      );
       showAdminToast("success", `已插入附件：${file.name}`);
     } catch (error) {
       showAdminToast("danger", getErrorMessage(error));
@@ -1982,6 +2008,7 @@ export function PlaybookPage() {
   const [resolutions, setResolutions] = useState<Record<string, PlaybookMergeChoice>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
+  const savedContentRef = useRef<Map<string, string>>(new Map());
   const [progressByQuery, setProgressByQuery] = useState<Record<string, PlaybookSourceProgress>>(
     {}
   );
@@ -2139,7 +2166,12 @@ export function PlaybookPage() {
 
   useEffect(() => {
     const data = detailQuery.data;
-    if (!data || !activeTab || activeTab.dirty) return;
+    if (!data || !activeTab || activeTab.dirty || detailQuery.isFetching) return;
+    const savedContent = savedContentRef.current.get(activeTab.id);
+    if (savedContent !== undefined) {
+      if (data.documentText !== savedContent) return;
+      savedContentRef.current.delete(activeTab.id);
+    }
     const nextContent = data.documentText ?? "";
     setTabs((current) =>
       current.map((tab) =>
@@ -2148,7 +2180,7 @@ export function PlaybookPage() {
           : tab
       )
     );
-  }, [detailQuery.data, activeTab]);
+  }, [detailQuery.data, detailQuery.isFetching, activeTab]);
 
   useEffect(() => {
     if (detail?.visibility === "private") setPreviewMode("full");
@@ -2216,12 +2248,13 @@ export function PlaybookPage() {
         frontmatter,
         body: prepared.document.body,
       });
+      const savedContent = prepared.document.content;
+      savedContentRef.current.set(activeTab.id, savedContent);
       setTabs((current) =>
-        current.map((tab) =>
-          tab.id === activeTab.id
-            ? { ...tab, content: prepared.document.content, dirty: false }
-            : tab
-        )
+        current.map((tab) => {
+          if (tab.id !== activeTab.id) return tab;
+          return tab.content === savedContent ? { ...tab, dirty: false } : tab;
+        })
       );
       showAdminToast("success", "Playbook 草稿已保存。");
     });

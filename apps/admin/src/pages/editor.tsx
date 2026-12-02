@@ -1733,6 +1733,7 @@ export function EditorPage() {
         savePending={savePending}
         saveTestId="editor-save"
         testIds={{
+          surface: "editor",
           documentTitle: "editor-active-title",
           documentSubtitle: "editor-active-slug",
           status: "editor-status-badge",

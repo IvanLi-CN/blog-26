@@ -746,11 +746,8 @@ function toDetail(object: DemoPlaybookObject): PlaybookObjectDetail {
 function toPreview(object: DemoPlaybookObject): PlaybookPreviewView {
   return {
     ...toSummary(object),
-    public:
-      object.visibility === "public"
-        ? previewDocument(object, object.draftText ?? object.sourceText)
-        : null,
-    full: previewDocument(object, object.draftText ?? object.sourceText),
+    public: object.visibility === "public" ? previewDocument(object, object.sourceText) : null,
+    full: previewDocument(object, object.sourceText),
     publicError: null,
     draft: object.draftText
       ? {
@@ -759,7 +756,7 @@ function toPreview(object: DemoPlaybookObject): PlaybookPreviewView {
               parseDocument(object.draftText).frontmatter.name ??
               object.slug
           ),
-          markdown: object.draftText,
+          markdown: parseDocument(object.draftText).body,
           visibility: object.visibility,
           updatedAt: now,
         }
@@ -795,7 +792,8 @@ export function handleDemoPlaybookRequest(
       kind,
       slug,
       visibility:
-        record?.catalog_visibility === "private" || frontmatter.visibility === "private"
+        (record?.catalog_visibility ?? frontmatter.catalog_visibility ?? frontmatter.visibility) ===
+        "private"
           ? "private"
           : "public",
       frontmatter,
@@ -862,8 +860,9 @@ export function handleDemoPlaybookRequest(
         error: null,
       });
     }
+    const batchId = `demo-batch-${Date.now().toString(36)}`;
     const result: PlaybookPublishResult = {
-      batchId: "demo-batch-0002",
+      batchId,
       status: "published",
       commit: "demo-commit-0003",
       objects: results,
@@ -871,7 +870,7 @@ export function handleDemoPlaybookRequest(
     };
     demoBatches.unshift({
       batch: {
-        id: result.batchId,
+        id: batchId,
         actor: "demo-admin",
         source: "admin",
         status: "published",
@@ -882,7 +881,23 @@ export function handleDemoPlaybookRequest(
         completedAt: now + 5_000,
         durationMs: 5_000,
       },
-      items: [],
+      items: results.map((entry) => ({
+        batchId,
+        key: entry.key,
+        kind: entry.kind,
+        slug: entry.slug,
+        action: entry.operation,
+        status: entry.status,
+        baseHash: entry.baseHash,
+        baseCommit: entry.baseCommit,
+        commit: entry.commit,
+        hash: entry.hash,
+        errorCode: null,
+        error: null,
+        path: null,
+        startedAt: now,
+        finishedAt: now + 5_000,
+      })),
     });
     return json(result);
   }

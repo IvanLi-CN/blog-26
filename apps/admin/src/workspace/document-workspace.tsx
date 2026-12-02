@@ -29,6 +29,7 @@ export type DocumentWorkspaceProps<T extends WorkspaceTab> = {
   renderEmpty: () => ReactNode;
   aside?: ReactNode;
   testIds?: {
+    surface?: string;
     documentTitle?: string;
     documentSubtitle?: string;
     status?: string;
@@ -111,7 +112,10 @@ export function DocumentWorkspace<T extends WorkspaceTab>({
             />
           ) : null}
           <TabsContent value={active?.id ?? "__empty__"} forceMount asChild>
-            <section className="min-h-0 flex-1 p-0" data-testid="workspace-surface">
+            <section
+              className="min-h-0 flex-1 p-0"
+              data-testid={testIds?.surface ?? "workspace-surface"}
+            >
               {active && header ? (
                 <div className="flex h-full min-h-0 flex-col">
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/58 px-4 py-4">
@@ -141,7 +145,13 @@ export function DocumentWorkspace<T extends WorkspaceTab>({
                       </Badge>
                     </div>
                   </div>
-                  <div className="min-h-0 flex-1">{renderEditor(active)}</div>
+                  <div
+                    className="min-h-0 flex-1"
+                    inert={savePending ? true : undefined}
+                    aria-busy={savePending || undefined}
+                  >
+                    {renderEditor(active)}
+                  </div>
                 </div>
               ) : (
                 <div className="p-4 lg:p-6">{renderEmpty()}</div>
