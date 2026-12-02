@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { settlePublicFonts } from "../font-settle";
 
 const slots = '[data-runtime-motion="true"]';
 const panels = `${slots} > [data-project-runtime-panel]`;
@@ -306,6 +307,9 @@ for (const preference of ["system", "inspector"]) {
       "/projects/?d_delay=custom&d_delay_ms=300&d_connection=online&d_motion=system#developer-tools"
     );
     await waitForRender(page);
+    // The swap reflows the poster layers; pause the enter animation only once
+    // typography has settled, or the flush is judged on the fallback frame.
+    await settlePublicFonts(page);
     await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
     await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
     if (preference === "inspector") {

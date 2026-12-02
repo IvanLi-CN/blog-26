@@ -15,12 +15,6 @@ async function createMemo(page: Page, title: string, isPublic: boolean) {
  */
 
 test.describe("Memos 游客访问", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.route("https://fonts.googleapis.com/**", (route) =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" })
-    );
-  });
-
   test("未登录用户访问应仅看到公开内容", async ({ page }) => {
     await page.request.post("/api/dev/login", { data: { email: ADMIN_EMAIL } });
     const publicMemo = await createMemo(page, `访客可见 ${Date.now()}`, true);

@@ -1,0 +1,25 @@
+/*
+ * Public font entry point.
+ *
+ * `scripts/build-public-fonts.ts` writes the local unicode-range faces into
+ * `src/generated/public-fonts/fonts.css`; this file only wires them into the
+ * public stylesheet cascade.
+ *
+ * The faces preserve the upstream package's full character coverage, so
+ * future posts, memos, clippings, and UI copy render without a new font build.
+ *
+ * The public typography contract in DESIGN.md names these families. The old
+ * declarations referenced undefined custom properties, so they were invalid;
+ * defining the tokens here is what makes the self-hosted fonts apply to body
+ * text and headings instead of silently falling back to the system UI font.
+ */
+@import "../generated/public-fonts/fonts.css";
+
+:root {
+  --font-body: "Noto Sans SC";
+  --font-display: "Noto Serif SC";
+  /* The only bare `var(--font-heading)` consumers are the two `/chat` titles;
+   * keep the generic serif tail so those headings degrade to a serif face when
+   * the payload is blocked, as REQ-FONT-007 requires. */
+  --font-heading: var(--font-display), serif;
+}

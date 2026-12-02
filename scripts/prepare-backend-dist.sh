@@ -37,6 +37,8 @@ copy_file "scripts/content-repo-seed.ts" "${DIST_DIR}/scripts"
 copy_tree "${ROOT_DIR}/src" "${DIST_DIR}/src"
 find "${DIST_DIR}/src" -type d -name "__tests__" -prune -exec rm -rf {} +
 find "${DIST_DIR}/src" -type f \( -name "*.test.ts" -o -name "*.test.tsx" \) -delete
+# Public font subsets are build inputs already emitted into the static artifacts.
+rm -rf "${DIST_DIR}/src/generated/public-fonts"
 
 copy_tree "${ROOT_DIR}/drizzle" "${DIST_DIR}/drizzle"
 copy_tree "${ROOT_DIR}/public" "${DIST_DIR}/public"

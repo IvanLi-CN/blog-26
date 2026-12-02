@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import sharp from "sharp";
+import { settlePublicFonts } from "../font-settle";
 
 type Theme = "light" | "dark" | "system";
 const pagesWithReadingSurfaceInit = new WeakSet<Page>();
@@ -34,6 +35,9 @@ async function gotoWithTheme(page: Page, route: string, theme: Theme) {
   } else {
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", theme);
   }
+  // Contrast sampling reads pixels under the text nodes; sample the settled
+  // faces so a mid-swap frame cannot pull an unrelated background colour in.
+  await settlePublicFonts(page);
 }
 
 async function addLongReadingFixture(surface: Locator) {
@@ -201,14 +205,27 @@ async function sampleSurfaceContrast(
         info.height - 1,
         Math.max(0, Math.round(point.y * surfaceBounds.dpr))
       );
-      const offset = (centerY * info.width + centerX) * info.channels;
-      const background = [data[offset], data[offset + 1], data[offset + 2]] as number[];
+      const pixelAt = (pixelX: number) => {
+        const index = (centerY * info.width + pixelX) * info.channels;
+        return [data[index], data[index + 1], data[index + 2]] as number[];
+      };
+      const background = pixelAt(centerX);
+      // A glyph stroke is narrower than this neighbourhood, so a row that stays
+      // uniform is background. Without this, a point that slides into a long
+      // code span measures the text against its own ink and reports a false
+      // contrast failure.
+      const isBackground = [-2, -1, 1, 2].every((step) => {
+        const pixel = pixelAt(Math.min(info.width - 1, Math.max(0, centerX + step)));
+        return pixel.every((channel, index) => Math.abs(channel - (background[index] ?? 0)) <= 24);
+      });
+      if (!isBackground) continue;
       ratios.push(contrastRatio(composite(color, background), background));
     }
 
     await page.waitForTimeout(180);
   }
 
+  if (ratios.length === 0) throw new Error(`${context}: no background pixel to sample`);
   await sampledText.dispose();
   return Math.min(...ratios);
 }

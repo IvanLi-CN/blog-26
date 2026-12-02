@@ -114,6 +114,9 @@ export async function prepareWebDemoInputs() {
   await run("generate public assets", ["run", "generate:public-pwa"], env);
   await run("generate project posters", ["run", "generate:project-posters"], env);
   await run("generate project social previews", ["run", "generate:project-social-previews"], env);
+  // The Demo imports the public site's font CSS, so generated faces must exist
+  // before either Astro build starts.
+  await run("generate public fonts", ["run", "public:fonts"], env);
   await run("generate version metadata", ["scripts/generate-version.ts"], env);
   return env;
 }
@@ -165,6 +168,11 @@ async function main() {
     assertDirectory(join(consoleSiteDist, "client")),
     assertFile(join(adminDist, "index.html")),
   ]);
+  await run("verify public fonts", ["run", "verify:public-fonts"], {
+    ...env,
+    PUBLIC_FONT_VERIFY_DIST: relative(repoRoot, siteDist),
+    PUBLIC_FONT_REQUIRE_DIST: "1",
+  });
   // A server-only endpoint that accidentally prerenders ships a 200 static
   // "Not Found" body. Fail on the endpoints instead of publishing one.
   for (const endpoint of ["mcp", "api", "api/public/page"])
