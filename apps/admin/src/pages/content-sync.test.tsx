@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ContentTaskItem, ContentTaskSummary } from "@/lib/admin-api-client";
 import { ContentTaskProgressCard } from "~/components/content-task-progress";
 import {
@@ -8,10 +8,22 @@ import {
   PlaybookStatusDetails,
   PlaybookSyncStatusDetails,
   RagCoverageGrid,
+  readSeenFailureTaskId,
+  rememberFailureTaskId,
+  shouldOpenContentTaskPanel,
+  shouldRememberFailureTask,
+  useActionCooldown,
+  useFailureMemory,
   VectorizationStatsGrid,
 } from "./content-sync";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+
+function delay(ms: number) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
 
 afterEach(() => {
   cleanup();
@@ -254,7 +266,7 @@ describe("content task progress card", () => {
     expect(getByTestId("content-task-cancel")).toBeTruthy();
   });
 
-  test("shows failure, skip and blocked items with Chinese reasons by default", () => {
+  test("shows every recorded item with Chinese reasons", () => {
     const { getByTestId, getAllByTestId } = render(
       <ContentTaskProgressCard
         progress={{
@@ -277,12 +289,12 @@ describe("content task progress card", () => {
     expect(getByTestId("content-task-status").textContent).toBe("失败");
     expect(getByTestId("content-task-result").textContent).toContain("网络错误");
     const statuses = getAllByTestId("content-task-item-status").map((node) => node.textContent);
-    expect(statuses).toEqual(["跳过", "需处理", "失败"]);
+    expect(statuses).toEqual(["成功", "跳过", "需处理", "失败"]);
     expect(getByTestId("content-task-items").textContent).toContain("附件已变化");
     expect(getByTestId("content-task-items").textContent).toContain("需要显式认领");
   });
 
-  test("filters items, expands all rows and retries retryable items", () => {
+  test("filters every recorded row and retries retryable items", () => {
     const retried: string[] = [];
     const { getByTestId, getAllByTestId } = render(
       <ContentTaskProgressCard
@@ -303,8 +315,6 @@ describe("content task progress card", () => {
         onRetry={(taskId) => retried.push(taskId)}
       />
     );
-    expect(getAllByTestId("content-task-item").length).toBe(2);
-    fireEvent.click(getByTestId("content-task-toggle-all"));
     expect(getAllByTestId("content-task-item").length).toBe(3);
     fireEvent.click(getByTestId("content-task-filter-failed"));
     expect(getAllByTestId("content-task-item").length).toBe(1);
@@ -384,5 +394,186 @@ describe("content task progress card", () => {
     expect(bar.getAttribute("aria-valuenow")).toBeNull();
     expect(bar.getAttribute("data-state")).toBe("indeterminate");
     expect(getByTestId("content-task-percent").textContent).toBe("进度未知");
+  });
+
+  test("tells an empty diff apart from a task that failed before seeding", () => {
+    const { getByTestId, rerender } = render(
+      <ContentTaskProgressCard
+        progress={{
+          task: task({
+            status: "unchanged",
+            phase: "unchanged",
+            total: 0,
+            processed: 0,
+            finishedAt: Date.now(),
+          }),
+          items: [],
+          result: null,
+        }}
+      />
+    );
+    expect(getByTestId("content-task-items-empty").textContent).toContain("候选为空");
+    rerender(
+      <ContentTaskProgressCard
+        progress={{
+          task: task({
+            status: "failed",
+            phase: "failed",
+            total: 0,
+            processed: 0,
+            finishedAt: Date.now(),
+            error: "认证失败",
+          }),
+          items: [],
+          result: null,
+        }}
+      />
+    );
+    expect(getByTestId("content-task-items-empty").textContent).toContain("在生成逐项记录前结束");
+  });
+
+  test("explains a filter whose rows disappeared within the same task", () => {
+    const shared = { task: task({ status: "failed", phase: "failed", finishedAt: Date.now() }) };
+    const view = render(
+      <ContentTaskProgressCard
+        progress={{
+          ...shared,
+          items: [item({ path: "blog/a.md", status: "failed" }), item({ path: "blog/b.md" })],
+          result: null,
+        }}
+      />
+    );
+    fireEvent.click(view.getByTestId("content-task-filter-failed"));
+    expect(view.getAllByTestId("content-task-item").length).toBe(1);
+    view.rerender(
+      <ContentTaskProgressCard
+        progress={{
+          ...shared,
+          items: [item({ path: "blog/a.md" }), item({ path: "blog/b.md" })],
+          result: null,
+        }}
+      />
+    );
+    expect(view.getByTestId("content-task-items-filter-empty").textContent).toContain(
+      "当前筛选没有匹配"
+    );
+  });
+});
+
+describe("content task panel lifecycle", () => {
+  test("action cooldown locks, restarts and releases", async () => {
+    function Probe() {
+      const { coolingDown, restart } = useActionCooldown(1000);
+      return (
+        <div>
+          <span data-testid="cooldown">{coolingDown ? "cooling" : "ready"}</span>
+          <button type="button" onClick={restart}>
+            restart
+          </button>
+        </div>
+      );
+    }
+    const view = render(<Probe />);
+    expect(view.getByTestId("cooldown").textContent).toBe("ready");
+    fireEvent.click(view.getByText("restart"));
+    expect(view.getByTestId("cooldown").textContent).toBe("cooling");
+    // A second action restarts the deadline: still locked past the first one.
+    await act(async () => {
+      await delay(400);
+    });
+    fireEvent.click(view.getByText("restart"));
+    await act(async () => {
+      await delay(700);
+    });
+    expect(view.getByTestId("cooldown").textContent).toBe("cooling");
+    await waitFor(() => expect(view.getByTestId("cooldown").textContent).toBe("ready"), {
+      timeout: 3000,
+    });
+  });
+
+  test("records a shown failure once so the next visit folds it", () => {
+    window.localStorage.clear();
+    rememberFailureTaskId("task-failed");
+    expect(readSeenFailureTaskId()).toBe("task-failed");
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-failed",
+        status: "failed",
+        previous: null,
+        seenFailureTaskId: readSeenFailureTaskId(),
+      })
+    ).toBe(false);
+    window.localStorage.clear();
+  });
+
+  test("remembers a failure only when its panel was visible", () => {
+    const base = { status: "failed", panelOpen: true, configured: true, alreadySeen: false };
+    expect(shouldRememberFailureTask(base)).toBe(true);
+    expect(shouldRememberFailureTask({ ...base, panelOpen: false })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, configured: false })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, status: "success" })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, alreadySeen: true })).toBe(false);
+    expect(shouldRememberFailureTask({ ...base, status: "interrupted" })).toBe(true);
+  });
+
+  test("writes the failure marker only while the panel is on screen", () => {
+    window.localStorage.clear();
+    type Props = { panelOpen: boolean; configured: boolean; status: string };
+    const { rerender } = renderHook(
+      (props: Props) => useFailureMemory({ taskId: "task-live", ...props }),
+      { initialProps: { panelOpen: false, configured: true, status: "failed" } }
+    );
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: false, status: "failed" });
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: true, status: "success" });
+    expect(readSeenFailureTaskId()).toBeNull();
+    rerender({ panelOpen: true, configured: true, status: "failed" });
+    expect(readSeenFailureTaskId()).toBe("task-live");
+    window.localStorage.clear();
+  });
+
+  test("opens while a task runs and folds once it finishes", () => {
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-a",
+        status: "running",
+        previous: null,
+        seenFailureTaskId: null,
+      })
+    ).toBe(true);
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-a",
+        status: "success",
+        previous: null,
+        seenFailureTaskId: null,
+      })
+    ).toBe(false);
+  });
+
+  test("reopens an unseen failure but not one this browser already showed", () => {
+    const failed = { taskId: "task-failed", status: "failed", previous: null };
+    expect(shouldOpenContentTaskPanel({ ...failed, seenFailureTaskId: null })).toBe(true);
+    expect(shouldOpenContentTaskPanel({ ...failed, seenFailureTaskId: "task-failed" })).toBe(false);
+  });
+
+  test("a running task that fails reopens despite a manual collapse", () => {
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-b",
+        status: "interrupted",
+        previous: { id: "task-b", status: "running" },
+        seenFailureTaskId: "task-b",
+      })
+    ).toBe(true);
+    expect(
+      shouldOpenContentTaskPanel({
+        taskId: "task-b",
+        status: "success",
+        previous: { id: "task-b", status: "running" },
+        seenFailureTaskId: null,
+      })
+    ).toBe(false);
   });
 });

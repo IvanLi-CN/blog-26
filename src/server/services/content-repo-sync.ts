@@ -496,6 +496,32 @@ async function startPushTask(
   return { task: started.task, ids };
 }
 
+/**
+ * A push owns the paths it will actually attempt. For the whole-library push that
+ * set is the `to-push` diff resolved at task start; the remaining library is
+ * planning input, not item scope. The sync panel keeps its own live diff counts
+ * and is deliberately not the same number.
+ */
+async function selectPushTargets(
+  entries: ContentRepoEntry[],
+  baselines: Map<string, ContentRepoBaseline>,
+  transport: ContentRepoTransport,
+  ids: string[] | undefined
+): Promise<ContentRepoEntry[]> {
+  const ordered = [...entries].sort((left, right) =>
+    left.document.path.localeCompare(right.document.path)
+  );
+  if (ids?.length) return ordered;
+  const head = await transport.resolveHead();
+  const remote = await transport.listTree(head.tree);
+  const candidates = new Set(
+    computeSyncStates({ entries, baselines, remote })
+      .filter((item) => item.state === "to-push")
+      .map((item) => item.path)
+  );
+  return ordered.filter((entry) => candidates.has(entry.document.path));
+}
+
 async function runPushTask(
   task: ContentTask,
   config: ContentRepoConfig,
@@ -503,9 +529,9 @@ async function runPushTask(
 ): Promise<ContentRepoPushOutcome> {
   try {
     const { entries } = await loadContentRepoEntries(ids, { enforceBatchLimit: Boolean(ids) });
-    const ordered = [...entries].sort((left, right) =>
-      left.document.path.localeCompare(right.document.path)
-    );
+    const baselines = loadContentRepoBaselines();
+    const transport = createContentRepoTransport(config);
+    const ordered = await selectPushTargets(entries, baselines, transport, ids);
     const mediaTotal = ordered.reduce((sum, entry) => sum + entry.media.length, 0);
     await initializeContentTaskItems(
       task.id,
@@ -527,8 +553,6 @@ async function runPushTask(
     });
 
     const chunks = ids?.length ? [ordered] : chunkByPath(ordered, CONTENT_REPO_MAX_BATCH_CONTENTS);
-    const baselines = loadContentRepoBaselines();
-    const transport = createContentRepoTransport(config);
     const writtenShas = new Map<string, string>();
     const commits: string[] = [];
     const items: PushItem[] = [];

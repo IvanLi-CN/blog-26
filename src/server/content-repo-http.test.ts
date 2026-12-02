@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { buildCanonicalDocument, type ContentRecord } from "@/lib/content-repo/canonical";
 import { db, initializeDB } from "@/lib/db";
-import { contentTaskItems, contentTasks, posts } from "@/lib/schema";
+import { contentRepoBaselines, contentTaskItems, contentTasks, posts } from "@/lib/schema";
 import { waitContentTask } from "@/server/services/content-tasks";
 
 const ADMIN_EMAIL = "admin-test@test.local";
@@ -43,6 +43,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.delete(contentTaskItems);
   await db.delete(contentTasks);
+  await db.delete(contentRepoBaselines);
   await db.delete(posts);
   globalThis.fetch = fakeRepository();
 });
