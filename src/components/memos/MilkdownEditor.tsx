@@ -317,6 +317,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
       if (crepeRef.current) return; // 如果已经有编辑器实例，直接返回
 
       let cancelled = false;
+      let slashMenuPortal: HTMLDivElement | null = null;
 
       // 检查是否已经有这个 editorId 的实例
       if (editorInstances.has(editorId)) {
@@ -332,6 +333,17 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
         }
         editorInstances.delete(editorId);
       }
+
+      // Crepe mounts its block-edit slash menu inside the editor DOM, where
+      // any overflow-hidden ancestor (editor scrollers, modal panels) clips
+      // it. Host it in a body-level portal instead so the menu can escape
+      // those containers.
+      if (!readOnlyRef.current) {
+        slashMenuPortal = document.createElement("div");
+        slashMenuPortal.className = "milkdown milkdown-slash-portal";
+        document.body.appendChild(slashMenuPortal);
+      }
+      const menuPortal = slashMenuPortal;
 
       const initEditor = async () => {
         try {
@@ -371,6 +383,16 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
               [CrepeFeature.Placeholder]: {
                 text: placeholder,
               },
+              ...(menuPortal
+                ? {
+                    [CrepeFeature.BlockEdit]: {
+                      slashMenu: {
+                        root: menuPortal,
+                        floatingUIOptions: { strategy: "fixed" as const },
+                      },
+                    },
+                  }
+                : {}),
               [CrepeFeature.ImageBlock]: {
                 onUpload: async (file: File) => {
                   // removed log
@@ -534,6 +556,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
         crepeRef.current = null;
         isEditorReadyRef.current = false;
+        slashMenuPortal?.remove();
         // 从实例管理器中移除
         editorInstances.delete(editorId);
       };
