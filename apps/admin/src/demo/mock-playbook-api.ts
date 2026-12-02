@@ -840,6 +840,24 @@ export function handleDemoPlaybookRequest(
       const item = entry as { kind?: string; slug?: string };
       const object = item.kind && item.slug ? findObject(item.kind, item.slug) : undefined;
       if (!object) continue;
+      const operation = object.draft?.operation ?? "update";
+      if (operation === "delete") {
+        const index = demoObjects.indexOf(object);
+        if (index >= 0) demoObjects.splice(index, 1);
+        results.push({
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          operation: "delete",
+          status: "pushed",
+          baseHash: object.baseHash,
+          baseCommit: object.baseCommit,
+          commit: "demo-commit-0003",
+          hash: "demo-hash",
+          error: null,
+        });
+        continue;
+      }
       if (object.draftText) {
         object.sourceText = object.draftText;
         object.draftText = null;
@@ -851,7 +869,7 @@ export function handleDemoPlaybookRequest(
         key: object.key,
         kind: object.kind,
         slug: object.slug,
-        operation: "update",
+        operation,
         status: "pushed",
         baseHash: object.baseHash,
         baseCommit: object.baseCommit,
@@ -934,18 +952,36 @@ export function handleDemoPlaybookRequest(
   }
 
   if (!section && method === "DELETE") {
-    const index = demoObjects.indexOf(object);
-    if (index >= 0) demoObjects.splice(index, 1);
+    object.draft = {
+      ...(object.draft ?? draftView(object, "delete")),
+      operation: "delete",
+      status: "draft",
+      updatedAt: now,
+    };
     return json(toSummary(object));
   }
 
   if (section === "/move" && method === "POST") {
     const toSlug = String(body.toSlug ?? object.slug);
+    const rewriteSlug = (text: string) => {
+      const parsed = parseDocument(text);
+      return formatDocument({ ...parsed.frontmatter, slug: toSlug }, parsed.body);
+    };
     const index = demoObjects.indexOf(object);
     if (index >= 0) demoObjects.splice(index, 1);
     object.slug = toSlug;
     object.key = `${object.kind}:${toSlug}`;
     object.path = sourcePath(object.kind, toSlug);
+    object.sourceText = rewriteSlug(object.sourceText);
+    if (object.draftText) object.draftText = rewriteSlug(object.draftText);
+    if (object.record) object.record = { ...object.record, slug: toSlug };
+    object.resources = object.resources.map((entry) => ({
+      ...entry,
+      path:
+        object.kind === "policy"
+          ? `skills/policies/${toSlug}/${entry.relativePath}`
+          : `skills/style-playbook/references/${object.kind === "topic" ? "topics" : "projects"}/${toSlug}/${entry.relativePath}`,
+    }));
     object.draft = draftView(object, "move");
     demoObjects.splice(index >= 0 ? index : 0, 0, object);
     return json(toSummary(object));

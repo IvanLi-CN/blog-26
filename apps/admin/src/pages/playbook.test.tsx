@@ -298,7 +298,7 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
 describe("PlaybookTree", () => {
   test("renders the shared file browser and expands object groups", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { getAllByText, getByText } = render(
+    const { getAllByText, getByText, queryAllByText } = render(
       <QueryClientProvider client={client}>
         <PlaybookTree
           objects={[
@@ -321,8 +321,16 @@ describe("PlaybookTree", () => {
     expect(getByText("文件浏览器")).toBeTruthy();
     expect(getAllByText("主题").length).toBeGreaterThan(0);
     expect(getAllByText("规则").length).toBeGreaterThan(0);
-    fireEvent.click(getByText("主题"));
+
+    const groupRow = () =>
+      [...document.querySelectorAll("[data-tree-row]")].find((row) =>
+        row.textContent?.includes("主题")
+      );
+    fireEvent.click(groupRow()!.querySelector("button")!);
     expect(getAllByText("delivery").length).toBeGreaterThan(0);
+    expect(getAllByText("公开").length).toBeGreaterThan(0);
+    fireEvent.click(groupRow()!.querySelector("button")!);
+    expect(queryAllByText("delivery").length).toBe(0);
   });
 });
 

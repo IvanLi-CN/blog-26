@@ -19,7 +19,7 @@
 - `REQ-ADW-007`：`apps/admin/src/components/app-shell.tsx` 改用 `useAppShellWorkspaceLayout` 注册全高布局，不再硬编码 `/posts/editor`；Playbook 对象树注册为 route sidebar；领域面板经页头下拉打开的对话框渲染，`aside` 插槽保留未用。
 - `REQ-ADW-008`：Playbook 发布与移动使用确认对话框；批次/对象状态、审计动作与来源显示中文标签；导航与页头统一为 `Style Playbook`。
 - `REQ-ADW-009`：文章编辑的多标签、模式、纯文本限制、数据库文章边界重组与 `?slug`/`?id` 入口保持；Playbook 的源文件主视图、预览、批次与状态语义保持；未修改 `/api/admin/*`。
-- Web Demo 场景：`apps/admin/src/demo/mock-playbook-api.ts` 提供 Topic、项目实践与私有 Policy 共二十一个预设对象、草稿、资源、预览与发布批次；管理端 Demo 导航重新包含 `Style Playbook`，构建后可在 `/admin/playbook` 直接操作标签、保存、预览与批次。
+- Web Demo 场景：`apps/admin/src/demo/mock-playbook-api.ts` 提供 Topic、项目实践与 Policy 共二十一个预设对象（含公开与私有 Policy）、草稿、资源、预览与发布批次；管理端 Demo 导航重新包含 `Style Playbook`，构建后可在 `/admin/playbook` 直接操作标签、保存、预览与批次。
 
 ## Verification
 

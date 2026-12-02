@@ -504,11 +504,13 @@ export function PlaybookTree({
   selectedKey,
   onSelect,
   onRefresh,
+  resourceRevision,
 }: {
   objects: PlaybookObjectSummary[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onRefresh: () => void;
+  resourceRevision?: number;
 }) {
   const [expandedPaths, setExpandedPaths] = useState<string[]>([]);
   const [loadingPaths, setLoadingPaths] = useState<string[]>([]);
@@ -553,7 +555,7 @@ export function PlaybookTree({
     });
   }, [objects]);
 
-  const loadObject = async (object: PlaybookObjectSummary) => {
+  const loadObject = useCallback(async (object: PlaybookObjectSummary) => {
     if (loadedObjectsRef.current.has(object.key)) return;
     setLoadingPaths((current) =>
       current.includes(objectBasePath(object)) ? current : [...current, objectBasePath(object)]
@@ -578,12 +580,26 @@ export function PlaybookTree({
     } finally {
       setLoadingPaths((current) => current.filter((path) => path !== objectBasePath(object)));
     }
-  };
+  }, []);
 
-  const reloadObjectResources = async (object: PlaybookObjectSummary) => {
-    loadedObjectsRef.current.delete(object.key);
-    await loadObject(object);
-  };
+  const reloadObjectResources = useCallback(
+    async (object: PlaybookObjectSummary) => {
+      loadedObjectsRef.current.delete(object.key);
+      await loadObject(object);
+    },
+    [loadObject]
+  );
+
+  const lastResourceRevisionRef = useRef(0);
+  useEffect(() => {
+    if (resourceRevision === lastResourceRevisionRef.current) return;
+    lastResourceRevisionRef.current = resourceRevision ?? 0;
+    if (!resourceRevision) return;
+    for (const path of expandedPaths) {
+      const object = objectByBasePath.get(path);
+      if (object) void reloadObjectResources(object);
+    }
+  }, [expandedPaths, objectByBasePath, reloadObjectResources, resourceRevision]);
 
   const expandDirectory = (item: FileItem) => {
     const expanded = expandedPaths.includes(item.path);
@@ -624,10 +640,7 @@ export function PlaybookTree({
   const createFile = (parentPath?: string) => {
     const targetPath = parentPath ?? browserPath;
     const selectedEntry = entryMapRef.current.get(targetPath);
-    const directoryPath =
-      selectedEntry && (!selectedEntry.isMain || selectedEntry.resource)
-        ? targetPath.split("/").slice(0, -1).join("/")
-        : targetPath;
+    const directoryPath = selectedEntry ? targetPath.split("/").slice(0, -1).join("/") : targetPath;
     const object = objectForPath(directoryPath) ?? activeObject;
     if (!object) {
       showAdminToast("warning", "请先进入一个对象目录");
@@ -663,6 +676,7 @@ export function PlaybookTree({
       for (const object of touched.values()) {
         await reloadObjectResources(object);
       }
+      onRefresh();
     }
   };
 
@@ -1509,6 +1523,8 @@ export interface PlaybookWorkspaceProps {
   detailLoading: boolean;
   previewLoading: boolean;
   pending: boolean;
+  savePending?: boolean;
+  resourceRevision?: number;
   error: string | null;
   publishResult: PlaybookPublishResult | null;
   sourceProgress?: PlaybookSourceProgress | null;
@@ -1574,10 +1590,11 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           selectedKey={active?.key ?? null}
           onSelect={props.onOpen}
           onRefresh={props.onRefresh}
+          resourceRevision={props.resourceRevision}
         />
       ),
     }),
-    [active?.key, props.objects, props.onOpen, props.onRefresh]
+    [active?.key, props.objects, props.onOpen, props.onRefresh, props.resourceRevision]
   );
   useAppShellSidebar(sidebarPanel);
 
@@ -1699,7 +1716,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         banner={props.error ? <Alert tone="danger">{props.error}</Alert> : null}
         session={session}
         adapter={adapter}
-        savePending={props.pending}
+        savePending={props.savePending ?? props.pending}
         saveTestId="playbook-save"
         renderHeader={(tab) => {
           const detail = props.detail;
@@ -2009,6 +2026,7 @@ export function PlaybookPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const savedContentRef = useRef<Map<string, string>>(new Map());
+  const [resourceRevision, setResourceRevision] = useState(0);
   const [progressByQuery, setProgressByQuery] = useState<Record<string, PlaybookSourceProgress>>(
     {}
   );
@@ -2343,6 +2361,7 @@ export function PlaybookPage() {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
       });
+      setResourceRevision((current) => current + 1);
     });
 
   const deleteResource = (path: string) =>
@@ -2353,6 +2372,7 @@ export function PlaybookPage() {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
       });
+      setResourceRevision((current) => current + 1);
     });
 
   const uploadAsset: PlaybookTabUpload = async (tab, path, body, contentType) => {
@@ -2391,6 +2411,8 @@ export function PlaybookPage() {
       detailLoading={detailQuery.isLoading}
       previewLoading={previewQuery.isLoading}
       pending={pending}
+      savePending={actionPending}
+      resourceRevision={resourceRevision}
       error={
         actionError ??
         (objectsQuery.isError ? getPlaybookErrorMessage(objectsQuery.error) : null) ??
