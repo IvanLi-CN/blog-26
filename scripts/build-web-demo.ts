@@ -171,6 +171,7 @@ async function main() {
   await run("verify public fonts", ["run", "verify:public-fonts"], {
     ...env,
     PUBLIC_FONT_VERIFY_DIST: relative(repoRoot, siteDist),
+    PUBLIC_FONT_REQUIRE_DIST: "1",
   });
   // A server-only endpoint that accidentally prerenders ships a 200 static
   // "Not Found" body. Fail on the endpoints instead of publishing one.

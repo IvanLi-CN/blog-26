@@ -24,7 +24,7 @@
 - `bun run check` covers Biome plus the admin UI and token boundaries.
 - `bun run site:build` covers the public static build and all existing asset verifiers.
 - `bun run console:build` covers the Console server build.
-- Playwright checks record zero external font requests, computed body/heading families, and first-paint readability with `.woff2` blocked.
+- `tests/e2e/clipping-web-demo.ts` fails the Demo run on any external font host. The live site's zero-request, computed-family, and blocked-`.woff2` first-paint checks are manual browser passes; they have no automated test yet.
 
 ## Measured Facts
 

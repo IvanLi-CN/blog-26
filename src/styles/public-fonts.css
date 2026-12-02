@@ -18,5 +18,8 @@
 :root {
   --font-body: "Noto Sans SC";
   --font-display: "Noto Serif SC";
-  --font-heading: var(--font-display);
+  /* The only bare `var(--font-heading)` consumers are the two `/chat` titles;
+   * keep the generic serif tail so those headings degrade to a serif face when
+   * the payload is blocked, as REQ-FONT-007 requires. */
+  --font-heading: var(--font-display), serif;
 }

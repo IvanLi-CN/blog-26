@@ -80,9 +80,14 @@ export function verifyPublicFonts(options: VerifyPublicFontsOptions = {}) {
         fail(`${id} ${key} must preserve the variable weight axis`);
       if (!face.body.includes(`unicode-range: ${unicodeRange}`))
         fail(`${id} ${key} unicode-range differs from the source package`);
+      // Bind the src to this family and slice. A file that merely exists proves
+      // nothing: a sibling slice or the other family's file would serve the
+      // wrong glyphs and silently fall back per character.
+      const expectedSource = `./${id}-${key.replace(/^\[|\]$/g, "")}.woff2`;
       const source = /url\("?([^")]+)"?\)/.exec(face.body)?.[1];
-      if (!source?.startsWith("./")) fail(`Unexpected generated font src: ${source}`);
-      const fontPath = resolve(FONT_DIR, source);
+      if (source !== expectedSource)
+        fail(`${id} ${key} points at ${source}; expected ${expectedSource}`);
+      const fontPath = resolve(FONT_DIR, expectedSource);
       if (!existsSync(fontPath)) fail(`Missing generated font file: ${fontPath}`);
     }
   }
@@ -100,17 +105,26 @@ export function verifyPublicFonts(options: VerifyPublicFontsOptions = {}) {
       if (!/\.(?:html|css|js|json|xml)$/.test(file)) continue;
       assertNoExternalFonts(file, readFileSync(file, "utf8"));
     }
+  } else if (process.env.PUBLIC_FONT_REQUIRE_DIST) {
+    // Build entries ask for this directory explicitly; a missing dist must not
+    // turn the artifact scan into a silent no-op that reports success.
+    fail(`Missing built site directory: ${siteDist}. Run the Astro build before verifying fonts.`);
   }
 
   return `Verified ${faces.length} local @font-face rules with full unicode-range coverage and ${generatedFiles.length} WOFF2 files.`;
 }
 
 if (import.meta.main) {
-  console.log(
-    verifyPublicFonts({
-      siteDist: process.env.PUBLIC_FONT_VERIFY_DIST
-        ? resolve(process.env.PUBLIC_FONT_VERIFY_DIST)
-        : undefined,
-    })
-  );
+  try {
+    console.log(
+      verifyPublicFonts({
+        siteDist: process.env.PUBLIC_FONT_VERIFY_DIST
+          ? resolve(process.env.PUBLIC_FONT_VERIFY_DIST)
+          : undefined,
+      })
+    );
+  } catch (error) {
+    console.error("[public-fonts]", error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
 }
