@@ -21,6 +21,7 @@ const config: StorybookConfig = {
       resolve: {
         alias: {
           "@": resolve(repoRoot, "src"),
+          "@clipping-reader": resolve(repoRoot, "src/components/memos/ClippingDetail.tsx"),
           "~": resolve(repoRoot, "apps/admin/src"),
         },
       },
