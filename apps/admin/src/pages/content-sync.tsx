@@ -948,7 +948,7 @@ export function ContentSyncPage() {
         description={`将按仓库路径稳定顺序分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；每个包含实际待推送内容的批次形成一个提交，提交数取决于待推送项落在哪些批次。当前有 ${repoCounts["to-push"] ?? 0} 项待推送。远端 ref 更新后不可回滚。`}
         confirmLabel="开始推送"
         confirmPending={repoAction.isPending}
-        confirmPendingLabel="开始中…"
+        confirmPendingLabel="开始中"
         onConfirm={async () => {
           // The dialog closes only after this resolves; failures surface on the page alert.
           await repoAction.mutateAsync("push").catch(() => undefined);
