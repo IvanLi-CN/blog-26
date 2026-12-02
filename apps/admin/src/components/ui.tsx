@@ -45,6 +45,7 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
     | "secondary"
     | "outline"
     | "ghost"
+    | "selected"
     | "destructive"
     | "quiet"
     | "field"
@@ -70,6 +71,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
           "bg-primary text-primary-foreground shadow-lg shadow-primary/18 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/24",
         variant === "secondary" &&
           "bg-secondary/16 text-secondary-foreground shadow-md shadow-secondary/10 hover:-translate-y-0.5 hover:bg-secondary/22 hover:shadow-lg hover:shadow-secondary/16",
+        variant === "selected" &&
+          "bg-primary/12 text-primary ring-1 ring-primary/30 shadow-sm shadow-primary/10 hover:bg-primary/16",
         variant === "outline" &&
           "border border-border/70 bg-card/72 text-foreground shadow-sm shadow-shadow-soft hover:-translate-y-0.5 hover:bg-card hover:shadow-md",
         variant === "ghost" && "text-muted-foreground hover:bg-muted/70 hover:text-foreground",

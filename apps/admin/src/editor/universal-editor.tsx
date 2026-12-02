@@ -38,6 +38,7 @@ export type UniversalEditorProps = {
   placeholder?: string;
   attachmentBasePath?: string;
   articlePath?: string;
+  uploadAsset?: (path: string, body: Blob, contentType: string) => Promise<{ runtimeUrl?: string }>;
   contentSource?: "local";
   contentKind?: "markdown" | "text";
   title?: string;
@@ -73,6 +74,7 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
       placeholder = "开始编写...",
       attachmentBasePath = "assets",
       articlePath = "",
+      uploadAsset,
       contentSource = "local",
       contentKind = "markdown",
       title,
@@ -112,12 +114,16 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
               byteNumbers[i] = byteCharacters.charCodeAt(i);
             }
             const blob = new Blob([new Uint8Array(byteNumbers)], { type: `image/${imageType}` });
-            const response = await fetch(`/api/files/${contentSource}/${uploadPath}`, {
-              method: "POST",
-              headers: { "Content-Type": `image/${imageType}` },
-              body: blob,
-            });
-            if (!response.ok) throw new Error(`上传失败: ${response.status}`);
+            if (uploadAsset) {
+              await uploadAsset(uploadPath, blob, `image/${imageType}`);
+            } else {
+              const response = await fetch(`/api/files/${contentSource}/${uploadPath}`, {
+                method: "POST",
+                headers: { "Content-Type": `image/${imageType}` },
+                body: blob,
+              });
+              if (!response.ok) throw new Error(`上传失败: ${response.status}`);
+            }
             processed = processed.replace(fullMatch, `![${altText}](./assets/${filename})`);
           } catch (error) {
             console.error("❌ [AdminUniversalEditor] 处理内联图片失败:", error);
@@ -126,7 +132,7 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
 
         return processed;
       },
-      [articlePath, attachmentBasePath, contentSource]
+      [articlePath, attachmentBasePath, contentSource, uploadAsset]
     );
 
     const isTextContent = contentKind === "text";
@@ -175,6 +181,18 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
       const extension = file.name.split(".").pop() || "jpg";
       const filename = `${articleSlug}-${nanoid(8)}.${extension}`;
       const uploadPath = `${attachmentBasePath}/${filename}`;
+
+      if (uploadAsset) {
+        const uploaded = await uploadAsset(
+          uploadPath,
+          file,
+          file.type || "application/octet-stream"
+        );
+        return {
+          persistedPath: `./assets/${filename}`,
+          runtimeUrl: uploaded.runtimeUrl ?? `./assets/${filename}`,
+        };
+      }
 
       const response = await fetch(`/api/files/${contentSource}/${uploadPath}`, {
         method: "POST",

@@ -28,6 +28,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,6 +65,7 @@ type AppShellSidebarContextValue = {
   setSidebarMode: (mode: SidebarMode) => void;
   setRouteSidebar: (panel: AppShellSidebarPanel | null) => void;
   setFloatingFooter: (footer: ReactNode | null) => void;
+  setWorkspaceLayout: (enabled: boolean) => void;
 };
 
 const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
@@ -94,7 +96,7 @@ const navSections = [
       { to: "/posts", label: "文章", icon: Files },
       { to: "/comments", label: "评论", icon: MessageSquareMore },
       { to: "/content-sync", label: "内容同步", icon: RefreshCcw },
-      ...(isAdminWebDemoBuild ? [] : [{ to: "/playbook", label: "Playbook", icon: BookOpen }]),
+      { to: "/playbook", label: "Style Playbook", icon: BookOpen },
     ],
   },
   {
@@ -157,6 +159,16 @@ export function useAppShellSidebarFloatingFooter(footer: ReactNode | null) {
     setFloatingFooter(footer);
     return () => setFloatingFooter(null);
   }, [footer, setFloatingFooter]);
+}
+
+export function useAppShellWorkspaceLayout() {
+  const setWorkspaceLayout = useContext(AppShellSidebarContext)?.setWorkspaceLayout;
+
+  useLayoutEffect(() => {
+    if (!setWorkspaceLayout) return;
+    setWorkspaceLayout(true);
+    return () => setWorkspaceLayout(false);
+  }, [setWorkspaceLayout]);
 }
 
 function BrandBlock({ children }: { children?: ReactNode }) {
@@ -340,7 +352,7 @@ function SidebarContent({
 }) {
   return (
     <div
-      className={`relative flex h-full min-h-0 flex-col gap-5 lg:gap-4${
+      className={`relative flex h-full min-h-0 flex-col gap-[var(--admin-sidebar-gap)] lg:gap-[var(--admin-sidebar-gap-lg)]${
         floatingFooterActive ? " pb-[var(--admin-sidebar-floating-footer-offset,0px)]" : ""
       }`}
     >
@@ -352,11 +364,11 @@ function SidebarContent({
         />
       </BrandBlock>
       {sidebarMode === "route" && routeSidebar ? (
-        <div className="min-h-0 flex-1 overflow-hidden pr-1">
+        <div className="min-h-0 flex-1 overflow-hidden pr-[var(--admin-sidebar-inner-pr)]">
           <div className="h-full min-h-0">{routeSidebar.content}</div>
         </div>
       ) : (
-        <div className="admin-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1">
+        <div className="admin-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-[var(--admin-sidebar-inner-pr)]">
           <NavigationLinks onNavigate={onNavigate} />
         </div>
       )}
@@ -370,7 +382,6 @@ function SidebarContent({
 
 export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const isEditorWorkspace = pathname === "/posts/editor";
   const sessionQuery = useQuery({
     queryKey: ["admin-session"],
     queryFn: adminApi.session,
@@ -384,6 +395,7 @@ export function AppShell() {
     useState<HTMLDivElement | null>(null);
   const [sidebarFloatingFooterHeight, setSidebarFloatingFooterHeight] = useState(0);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("nav");
+  const [workspaceLayout, setWorkspaceLayout] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -515,9 +527,13 @@ export function AppShell() {
       setSidebarMode,
       setRouteSidebar,
       setFloatingFooter: setSidebarFloatingFooter,
+      setWorkspaceLayout,
     }),
     [sidebarMode]
   );
+  // The card is inset by the frame padding, so the 272px default is already a
+  // narrow card. Compact density applies until the user widens the column.
+  const compactSidebar = sidebarWidth < 320;
   const sidebarFloatingFooterOffsetStyle = useMemo(
     () =>
       sidebarFloatingFooterHeight > 0
@@ -536,9 +552,12 @@ export function AppShell() {
           className="admin-app-shell-grid relative mx-auto grid min-h-screen w-full grid-cols-1"
           style={{ "--admin-sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
         >
-          <aside className="relative sticky top-0 hidden h-screen min-h-0 p-4 lg:block">
+          <aside
+            className="relative sticky top-0 hidden h-screen min-h-0 p-[var(--admin-sidebar-frame-pad)] lg:block"
+            data-sidebar-density={compactSidebar ? "compact" : "comfortable"}
+          >
             <div
-              className="admin-sidebar-card relative h-full overflow-hidden rounded-[2rem] bg-card/74 p-4 pr-5 shadow-xl shadow-shadow-soft ring-1 ring-border/54 backdrop-blur-md"
+              className="admin-sidebar-card relative h-full overflow-hidden rounded-[2rem] bg-card/74 p-[var(--admin-sidebar-pad)] pr-[var(--admin-sidebar-pad-right)] shadow-xl shadow-shadow-soft ring-1 ring-border/54 backdrop-blur-md"
               data-testid="admin-sidebar-card"
               style={sidebarFloatingFooterOffsetStyle}
             >
@@ -549,33 +568,37 @@ export function AppShell() {
                 sessionLoading={sessionQuery.isLoading}
                 floatingFooterActive={Boolean(sidebarFloatingFooter)}
               />
-              <TooltipProvider delayDuration={240}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <hr
-                      tabIndex={0}
-                      className="admin-sidebar-resize-handle"
-                      aria-label="调整侧边栏宽度，双击恢复默认宽度"
-                      aria-orientation="vertical"
-                      aria-valuemin={MIN_SIDEBAR_WIDTH}
-                      aria-valuemax={MAX_SIDEBAR_WIDTH}
-                      aria-valuenow={sidebarWidth}
-                      aria-valuetext={`${sidebarWidth}px`}
-                      data-testid="admin-sidebar-resize-handle"
-                      onDoubleClick={handleSidebarResizeDoubleClick}
-                      onPointerDown={handleSidebarResizePointerDown}
-                      onKeyDown={handleSidebarResizeKeyDown}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent side="right" align="center">
-                    拖动调整侧栏宽度，双击恢复默认
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
             </div>
+            <TooltipProvider delayDuration={240}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <hr
+                    tabIndex={0}
+                    className="admin-sidebar-resize-handle"
+                    aria-label="调整侧边栏宽度，双击恢复默认宽度"
+                    aria-orientation="vertical"
+                    aria-valuemin={MIN_SIDEBAR_WIDTH}
+                    aria-valuemax={MAX_SIDEBAR_WIDTH}
+                    aria-valuenow={sidebarWidth}
+                    aria-valuetext={`${sidebarWidth}px`}
+                    data-testid="admin-sidebar-resize-handle"
+                    onDoubleClick={handleSidebarResizeDoubleClick}
+                    onPointerDown={handleSidebarResizePointerDown}
+                    onKeyDown={handleSidebarResizeKeyDown}
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="right" align="center">
+                  拖动调整侧栏宽度，双击恢复默认
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             {sidebarFloatingFooter ? (
               <div
-                className="pointer-events-none absolute inset-x-4 bottom-4 z-20"
+                className="pointer-events-none absolute bottom-[var(--admin-sidebar-frame-pad)] z-20"
+                style={{
+                  left: "var(--admin-sidebar-frame-pad)",
+                  right: "var(--admin-sidebar-frame-pad)",
+                }}
                 data-testid="admin-sidebar-floating-footer-host"
               >
                 <div
@@ -605,15 +628,15 @@ export function AppShell() {
 
             <main
               className={`px-4 py-5 sm:px-6 lg:px-7 lg:py-6 xl:px-8 ${
-                isEditorWorkspace ? "lg:h-screen lg:overflow-hidden" : ""
+                workspaceLayout ? "lg:h-screen lg:overflow-hidden" : ""
               }`}
             >
               <div
                 className={`mx-auto max-w-[1440px] ${
-                  isEditorWorkspace ? "flex h-full min-h-0 flex-col gap-5" : "space-y-5 pb-10"
+                  workspaceLayout ? "flex h-full min-h-0 flex-col gap-5" : "space-y-5 pb-10"
                 }`}
               >
-                <div id="admin-view" className={isEditorWorkspace ? "min-h-0 flex-1" : "space-y-6"}>
+                <div id="admin-view" className={workspaceLayout ? "min-h-0 flex-1" : "space-y-6"}>
                   <Outlet />
                 </div>
               </div>
