@@ -438,7 +438,9 @@ async function assertQuickEditModalLayout(canvasElement: HTMLElement) {
   expect(backdrop.getBoundingClientRect().height).toBe(viewport.innerHeight);
   expect(viewport.document.documentElement.scrollWidth).toBeLessThanOrEqual(viewportWidth);
   expect(getComputedStyle(container).borderRadius).toBe("0px");
-  expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+  const editor = dialog.querySelector<HTMLElement>(".quick-memo-edit-editor .ProseMirror");
+  if (!editor) throw new Error("Quick edit modal editor surface is missing");
+  expect(editor.scrollHeight).toBeGreaterThan(editor.clientHeight);
 
   for (const control of Array.from(
     panel.querySelectorAll<HTMLElement>(

@@ -395,7 +395,10 @@ test.describe("Inline memo admin view", () => {
         const container = dialog.querySelector<HTMLElement>(
           "[data-testid='quick-memo-edit-container']"
         );
-        if (!panel || !backdrop || !body || !footer || !container) {
+        const editor = dialog.querySelector<HTMLElement>(
+          "[data-testid='quick-memo-edit-editor'] .ProseMirror"
+        );
+        if (!panel || !backdrop || !body || !footer || !container || !editor) {
           throw new Error("Quick edit modal geometry nodes did not render");
         }
         const panelBox = panel.getBoundingClientRect();
@@ -417,7 +420,7 @@ test.describe("Inline memo admin view", () => {
             width: backdropBox.width,
             height: backdropBox.height,
           },
-          bodyScrolls: body.scrollHeight > body.clientHeight,
+          editorScrolls: editor.scrollHeight > editor.clientHeight,
           footerHeight: footer.getBoundingClientRect().height,
           containerBorderWidth: containerStyle.borderWidth,
           containerRadius: containerStyle.borderRadius,
@@ -436,7 +439,7 @@ test.describe("Inline memo admin view", () => {
       expect(geometry.panel.topLeftRadius).toBe(geometry.panel.topRightRadius);
       expect(geometry.panel.topRightRadius).toBe(geometry.panel.bottomRightRadius);
       expect(geometry.panel.bottomRightRadius).toBe(geometry.panel.bottomLeftRadius);
-      expect(geometry.bodyScrolls).toBe(true);
+      expect(geometry.editorScrolls).toBe(true);
       expect(geometry.footerHeight).toBeLessThan(140);
       expect(geometry.containerBorderWidth).toBe("0px");
       expect(geometry.containerRadius).toBe("0px");
@@ -453,6 +456,56 @@ test.describe("Inline memo admin view", () => {
       await expect(modal).toHaveCount(0);
       await expect(editButton).toBeFocused();
     }
+  });
+
+  test("keeps one dialog height across modes and gates split by viewport", async ({ page }) => {
+    await loginAsAdmin(page);
+    const title = `inline-edit-modes-${Date.now()}`;
+    const memo = await createMemo(page, title);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/memos", { waitUntil: "domcontentloaded" });
+    const card = await waitForAdminLiveMemoCard(page, title);
+    const modal = await openMemoEditDialog(page, card.getByTestId("admin-live-memo-edit"));
+    const panel = modal.getByTestId("quick-memo-edit-panel");
+    const split = modal.getByRole("button", { name: "双栏" });
+    await expect(split).toBeEnabled();
+
+    const wysiwygHeight = await panel.evaluate((element) => element.getBoundingClientRect().height);
+    await modal.getByRole("button", { name: "源码" }).click();
+    const source = modal.getByTestId("quick-memo-edit-source");
+    await expect(source).toBeVisible();
+    const sourceHeight = await panel.evaluate((element) => element.getBoundingClientRect().height);
+    expect(Math.abs(sourceHeight - wysiwygHeight)).toBeLessThanOrEqual(1);
+
+    await source.fill(`# ${title}\n\nSOURCE_SAVE_MARKER`);
+    await expect(source).toHaveValue(/SOURCE_SAVE_MARKER/);
+    const patchResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).pathname.endsWith(`/api/public/memos/${memo.slug}`)
+    );
+    await modal.getByRole("button", { name: "保存更改" }).click();
+    const savedResponse = await patchResponse;
+    expect(savedResponse.ok()).toBeTruthy();
+    const savedMemo = (await savedResponse.json()) as { content: string };
+    expect(savedMemo.content).toContain("SOURCE_SAVE_MARKER");
+    await expect(modal).toHaveCount(0);
+
+    await page.setViewportSize({ width: 1399, height: 900 });
+    const nextCard = await waitForAdminLiveMemoCard(page, title);
+    const nextModal = await openMemoEditDialog(page, nextCard.getByTestId("admin-live-memo-edit"));
+    const nextSplit = nextModal.getByRole("button", { name: "双栏" });
+    await expect(nextSplit).toBeDisabled();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await expect(nextSplit).toBeEnabled();
+    await nextSplit.click();
+    const nextPanel = nextModal.getByTestId("quick-memo-edit-panel");
+    await expect(nextPanel).toHaveAttribute("data-editor-mode", "split");
+    const splitWidth = await nextPanel.evaluate((element) => element.getBoundingClientRect().width);
+    expect(splitWidth).toBeGreaterThan(672);
+    await page.setViewportSize({ width: 1399, height: 900 });
+    await expect(nextPanel).toHaveAttribute("data-editor-mode", "wysiwyg");
+    await expect(nextSplit).toBeDisabled();
   });
 
   test("does not let a list response started before PATCH overwrite the saved card", async ({
