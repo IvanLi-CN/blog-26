@@ -115,6 +115,47 @@ export function getPlaybookContentRevision(): PlaybookContentRevisionRecord | nu
   return row ?? null;
 }
 
+export function buildPlaybookSourceSnapshotFromContent(
+  sourceRevision: PlaybookGitHubSourceRevision,
+  tree: string
+): PlaybookSourceSnapshot | null {
+  const rows = listPlaybookContentObjects();
+  if (rows.length === 0) return null;
+
+  const files = new Map<string, PlaybookSourceSnapshot["files"][number]>();
+  const artifacts = new Map<string, PlaybookSourceSnapshot["artifacts"][number]>();
+  const topics: PlaybookSourceSnapshot["topics"] = [];
+  const projects: PlaybookSourceSnapshot["projects"] = [];
+  const policies: PlaybookSourceSnapshot["policies"] = [];
+
+  for (const row of rows) {
+    const object = row.object;
+    for (const file of object.files) files.set(file.path, file);
+    for (const resource of object.resources) files.set(resource.file.path, resource.file);
+    for (const artifact of object.generatedArtifacts)
+      artifacts.set(artifact.file.path, artifact.file);
+    if (object.kind === "project") files.set(object.record.path, object.record);
+    if (object.kind === "topic") topics.push(object);
+    else if (object.kind === "project") projects.push(object);
+    else policies.push(object);
+  }
+
+  const sortedFiles = [...files.values()].sort((left, right) => (left.path < right.path ? -1 : 1));
+  const sortedArtifacts = [...artifacts.values()].sort((left, right) =>
+    left.path < right.path ? -1 : 1
+  );
+  return {
+    sourceRevision,
+    tree,
+    contentHash: computePlaybookSourceContentHash(sortedFiles),
+    files: sortedFiles,
+    artifacts: sortedArtifacts,
+    topics,
+    projects,
+    policies,
+  };
+}
+
 export function importPlaybookSourceSnapshot(
   snapshot: PlaybookSourceSnapshot,
   options: { actor: string; source: string; batchId?: string | null; now?: number }

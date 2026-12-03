@@ -19,6 +19,7 @@ import {
 } from "@/lib/playbook/source-snapshot";
 import { playbookContentObjects, playbookContentRevisions } from "@/lib/schema";
 import {
+  buildPlaybookSourceSnapshotFromContent,
   countPlaybookContentObjects,
   getPlaybookContentObject,
   getPlaybookContentRevision,
@@ -213,4 +214,22 @@ test("a changed snapshot replaces objects and removes missing ones", () => {
   const alpha = getPlaybookContentObject("topic", "alpha");
   expect(alpha?.object.body).toBe("\n# Topic: changed\n");
   expect(alpha?.revision).toBe(next.revision);
+});
+
+test("builds a source snapshot from stored objects", () => {
+  const input = snapshot();
+  const imported = importPlaybookSourceSnapshot(input, { actor: "tester", source: "test" });
+  const built = buildPlaybookSourceSnapshotFromContent(
+    { provider: "github", repository, ref, commit },
+    tree
+  );
+
+  expect(built?.topics.map((object) => object.slug)).toEqual(["alpha"]);
+  expect(built?.projects.map((object) => object.slug)).toEqual(["beta"]);
+  expect(built?.policies.map((object) => object.slug)).toEqual(["gamma"]);
+  expect(built?.topics[0]?.sourceHash).toBe(input.topics[0]?.sourceHash);
+  expect(built?.topics[0]?.resources[0]?.file.bytes).toEqual(Uint8Array.from([0, 255, 1, 128]));
+  expect(built?.contentHash).toBe(computePlaybookSourceContentHash(built?.files ?? []));
+  expect(built?.sourceRevision.commit).toBe(commit);
+  expect(imported.imported).toBe(3);
 });

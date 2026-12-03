@@ -61,6 +61,7 @@ import {
   type PlaybookDraftStatus,
   type PlaybookStoredFile,
 } from "./playbook-action-store";
+import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
 import {
   getPlaybookSnapshotStore,
@@ -2314,6 +2315,10 @@ export class PlaybookActionService {
   /** Browsing needs the complete source library snapshot persisted with the version. */
   private async adoptedSource(): Promise<PlaybookSourceSnapshot> {
     const edition = await this.adoptedEdition();
+    const content = edition.sourceSnapshot
+      ? buildPlaybookSourceSnapshotFromContent(edition.sourceRevision, edition.sourceSnapshot.tree)
+      : null;
+    if (content) return content;
     if (!edition.sourceSnapshot)
       throw new ActionResultFailure(
         "unavailable",
