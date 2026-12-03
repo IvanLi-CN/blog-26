@@ -80,7 +80,7 @@ test.describe("Memo typography", () => {
       lineHeight: "28px",
       family: "Noto Serif SC",
     });
-    await expectType(card.locator(".memo-prose p").first(), {
+    await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
       size: "16px",
       weight: "400",
       lineHeight: "28px",
@@ -158,7 +158,10 @@ test.describe("Memo typography", () => {
       const title = `移动排版 ${Date.now()}`;
       const card = await publishTypographyMemo(page, title);
       await expectType(card.locator(".memo-title"), { size: "20px", weight: "600" });
-      await expectType(card.locator(".memo-prose p").first(), { size: "16px", weight: "400" });
+      await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
+        size: "16px",
+        weight: "400",
+      });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
       ).toBe(true);

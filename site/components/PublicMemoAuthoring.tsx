@@ -861,7 +861,7 @@ export function PublicMemoComposerIsland({
             <PublicMemoCard
               memo={memo}
               isLast={isLast}
-              richPreview={index < 8}
+              richPreview={false}
               onEdit={(item) => void handleEdit(item)}
             />
           )}
