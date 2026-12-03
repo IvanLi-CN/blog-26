@@ -309,7 +309,7 @@
 }
 
 .memo-prose .footnotes a {
-  color: var(--memo-accent);
+  color: var(--nature-accent-strong);
 }
 
 .memo-prose .memo-gallery {
@@ -356,7 +356,6 @@
 
 .memo-card-rich {
   position: relative;
-  height: 18rem;
   max-height: 18rem;
   margin-top: 0.85rem;
   overflow: hidden;
@@ -390,14 +389,6 @@
   max-height: 8.5rem;
 }
 
-.memo-card-rich .memo-prose table {
-  font-size: 0.8rem;
-}
-
-.memo-card-rich .memo-prose :is(h1, h2, h3) {
-  margin-top: 0.75rem;
-}
-
 /* Milkdown/Crepe parity for public Memo editors. Crepe hard-codes heading
  * sizes, weights and spacing, so the shared scale must be applied explicitly. */
 :is(
@@ -406,7 +397,6 @@
   .quick-memo-edit-preview-editor,
   .system-share-memo-editor
 ) .milkdown {
-  background: var(--nature-surface-inset, var(--background, #ffffff)) !important;
   color: var(--nature-text, var(--foreground, #1c1c1c));
   --crepe-font-title: var(--memo-font-display);
   --crepe-font-default: var(--memo-font-body);

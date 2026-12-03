@@ -67,7 +67,10 @@
   top: 0 !important;
 }
 
-.quick-memo-editor-surface .milkdown,
+.quick-memo-editor-surface .milkdown {
+  background: var(--nature-surface-inset, var(--background, #ffffff));
+}
+
 .quick-memo-editor-surface .milkdown .editor,
 .quick-memo-editor-surface .milkdown .ProseMirror {
   background: transparent;
@@ -81,7 +84,7 @@
 
 @media (max-width: 639px) {
   .quick-memo-editor-surface .milkdown .ProseMirror {
-    padding: 0.5rem 4.125rem;
+    padding: 0.5rem 1rem 0.5rem 4.125rem;
   }
 }
 

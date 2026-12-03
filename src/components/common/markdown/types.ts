@@ -11,6 +11,8 @@ export interface MarkdownRendererProps {
   mapContentUrl?: (url: string) => string;
   /** Opt in to stable, sanitized heading anchors for an outline. */
   headingAnchorPrefix?: string;
+  /** Stable namespace for footnote ids and links when several renderers share a page. */
+  instanceId?: string;
   /** Qualify external links in clipping materials while preserving same-site navigation. */
   nofollowExternalLinks?: boolean;
   /** Markdown 内容字符串 */

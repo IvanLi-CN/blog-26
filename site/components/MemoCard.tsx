@@ -12,6 +12,7 @@ export type MemoCardRecord = Pick<
   | "slug"
   | "title"
   | "excerpt"
+  | "filePath"
   | "tags"
   | "isPublic"
   | "createdAt"
@@ -24,6 +25,7 @@ export default function MemoCard({
   isLast = true,
   disablePrefetch = false,
   richPreview = true,
+  publicAssetVersion,
   iconMap = {},
   iconSvgMap = {},
 }: {
@@ -31,6 +33,7 @@ export default function MemoCard({
   isLast?: boolean;
   disablePrefetch?: boolean;
   richPreview?: boolean;
+  publicAssetVersion?: string | null;
   iconMap?: Record<string, string | null>;
   iconSvgMap?: Record<string, string | null>;
 }) {
@@ -103,7 +106,13 @@ export default function MemoCard({
             </p>
           ) : null}
           {hasRichPreview ? (
-            <MemoCardRichPreview content={memo.preview} title={memo.title} />
+            <MemoCardRichPreview
+              content={memo.preview}
+              title={memo.title}
+              articlePath={memo.filePath}
+              memoSlug={memo.slug}
+              publicAssetVersion={publicAssetVersion}
+            />
           ) : null}
           {memo.clipping?.targetUrl ? (
             <a

@@ -24,7 +24,6 @@ import {
 } from "../lib/memo-pagination";
 import { toPublicApiUrl, toPublicSitePath } from "../lib/runtime-urls";
 import type { MemoCardRecord } from "./MemoCard";
-import MemoCardRichPreview, { hasMemoCardRichPreview } from "./MemoCardRichPreview";
 import { MEMO_PAGE_SIZE } from "./MemoPagination";
 import MemoTimeline from "./MemoTimeline";
 import VirtualizedMemoList from "./VirtualizedMemoList";
@@ -241,16 +240,13 @@ function normalizeMemoPage(payload: unknown, direction: "newer" | "older") {
 function PublicMemoCard({
   memo,
   isLast,
-  richPreview,
   onEdit,
 }: {
   memo: PublicMemoRecord;
   isLast: boolean;
-  richPreview: boolean;
   onEdit: (memo: PublicMemoRecord) => void;
 }) {
   const presentation = getMemoPresentation(memo);
-  const hasRichPreview = richPreview && hasMemoCardRichPreview(memo.content, memo.title);
   return (
     <article
       className="nature-timeline-item nature-mobile-reading-row"
@@ -284,13 +280,10 @@ function PublicMemoCard({
             </span>
           </div>
           {memo.title?.trim() ? <h2 className="memo-title">{memo.title}</h2> : null}
-          {!hasRichPreview && memo.excerpt ? (
+          {memo.excerpt ? (
             <p className={memo.title?.trim() ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
               {memo.excerpt}
             </p>
-          ) : null}
-          {hasRichPreview ? (
-            <MemoCardRichPreview content={memo.content} title={memo.title} />
           ) : null}
           {memo.clipping?.targetUrl ? (
             <a
@@ -857,13 +850,8 @@ export function PublicMemoComposerIsland({
           items={memos}
           getKey={(memo) => memo.id || memo.slug}
           testId="admin-live-memo-list-items"
-          renderItem={(memo, index, isLast) => (
-            <PublicMemoCard
-              memo={memo}
-              isLast={isLast}
-              richPreview={false}
-              onEdit={(item) => void handleEdit(item)}
-            />
+          renderItem={(memo, _index, isLast) => (
+            <PublicMemoCard memo={memo} isLast={isLast} onEdit={(item) => void handleEdit(item)} />
           )}
           newer={{
             hasMore: hasNewer,
@@ -1181,6 +1169,7 @@ export function PublicMemoDetailControlsIsland({
                 <div className="mt-6" data-testid="public-memo-detail-body">
                   <MarkdownRenderer
                     content={detailBody}
+                    instanceId={memo.slug}
                     variant="memo"
                     enableMath={true}
                     enableMermaid={true}

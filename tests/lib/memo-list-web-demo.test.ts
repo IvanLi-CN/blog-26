@@ -7,6 +7,7 @@ import {
   getMemoListWebDemoRecords,
   MEMO_LIST_WEB_DEMO_TOTAL,
 } from "../../site/lib/memo-list-web-demo";
+import { buildMemoCardPreview } from "../../src/lib/memo-card-preview";
 
 describe("memo list Web Demo data", () => {
   it("starts in the middle with adjacent cursors in both directions", () => {
@@ -116,5 +117,15 @@ describe("memo list Web Demo data", () => {
     expect(getMemoListWebDemoRecord("memo-web-demo-2400")?.title).toBe("时间线样例 2400");
     expect(getMemoListWebDemoRecord("memo-web-demo-0000")).toBeNull();
     expect(getMemoListWebDemoRecord("memo-web-demo-invalid")).toBeNull();
+  });
+});
+
+describe("memo card previews", () => {
+  it("bounds rendered block content and long prose", () => {
+    const longCode = `\`\`\`ts\n${"const value = 1;\n".repeat(400)}\`\`\``;
+    const longProse = "段落".repeat(2500);
+
+    expect(buildMemoCardPreview(longCode).length).toBeLessThanOrEqual(4000);
+    expect(buildMemoCardPreview(longProse).length).toBeLessThanOrEqual(4000);
   });
 });

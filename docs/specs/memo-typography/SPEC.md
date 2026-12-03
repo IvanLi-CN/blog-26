@@ -5,12 +5,12 @@
 ## Context and Scope
 
 - Context: Memo 卡片、Memo 阅读面与 Memo WYSIWYG 编辑面长期使用不同字号尺度，同一个 Markdown 片段在列表、详情和编辑器中的层级与气质不一致。
-- In scope: Memo 卡片标题/摘要、Memo 详情与 Console 作者详情、作者态预览的 Memo 正文、剪藏中的 Memo 自身文字、公开 Memo WYSIWYG 编辑入口，以及它们共用的排版 token。
-- Out of scope: 文章、Playbook、剪藏原文/译文、管理端文章编辑器、Memo 卡片改为渲染完整 Markdown、阅读宽度与虚拟列表行为。
+- In scope: Memo 卡片标题/摘要、受高度约束的卡片 Markdown 预览、Memo 详情与 Console 作者详情、作者态预览的 Memo 正文、剪藏中的 Memo 自身文字、公开 Memo WYSIWYG 编辑入口，以及它们共用的排版 token。
+- Out of scope: 文章、Playbook、剪藏原文/译文、管理端文章编辑器、Memo 卡片预览之外的完整正文阅读、阅读宽度与虚拟列表行为。
 
 ## Terms and Interfaces
 
-- **Memo 卡片**: 列表或时间线中承载一条 Memo 的标题、摘要、标签与操作入口的条目；只呈现摘要投影。
+- **Memo 卡片**: 列表或时间线中承载一条 Memo 的标题、摘要或受高度约束的 Markdown 预览、标签与操作入口的条目；预览用于扫读，不承载完整正文阅读。
 - **Memo 阅读面**: 承载 Memo 标题与正文的阅读表面，包括 Memo 详情、作者态预览，以及剪藏中的 Memo 自身文字。
 - **Memo WYSIWYG**: 公开 Memo 的快速发布、编辑弹窗、双栏预览和系统分享编辑面。
 - Interface: `MarkdownRenderer` 的 `variant="memo"`；共享样式入口 `src/styles/memo-typography.css`。
@@ -25,9 +25,9 @@
 
 ### REQ-MEMO-TYPO-002
 
-- The **Memo 卡片** MUST render its title at 20px/600 in the display serif and its excerpt at 16px/400 in the body sans with a 28px line height.
-- Inputs: an optional title and an optional excerpt.
-- Outputs: a titleless card renders the excerpt flush against the preceding metadata block; long titles wrap without clamping.
+- The **Memo 卡片** MUST render its title at 20px/600 in the display serif and its excerpt or bounded Markdown preview at 16px/400 in the body sans with a 28px line height.
+- Inputs: an optional title and optional excerpt/content.
+- Outputs: a titleless card renders its excerpt flush against the preceding metadata block; a Markdown preview uses the same Memo scale and is constrained by list height/masking rather than a second typographic scale; long titles wrap without clamping.
 
 ### REQ-MEMO-TYPO-003
 

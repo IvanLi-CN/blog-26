@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -96,6 +96,15 @@ function normalizeFootnoteAnchorId(id: string | undefined) {
   return id.startsWith("user-content-user-content-") ? id.slice("user-content-".length) : id;
 }
 
+function scopeFootnoteAnchorId(id: string | undefined, prefix: string) {
+  const normalized = normalizeFootnoteAnchorId(id);
+  return normalized?.startsWith("user-content-") ? `${prefix}${normalized}` : normalized;
+}
+
+function scopeFootnoteHref(href: string | undefined, prefix: string) {
+  return href?.startsWith("#user-content-") ? `#${prefix}${href.slice(1)}` : href;
+}
+
 /**
  * Markdown 渲染器组件
  *
@@ -129,8 +138,19 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
     rewritePublicSitePaths = false,
     mapContentUrl,
     headingAnchorPrefix,
+    instanceId,
     nofollowExternalLinks = false,
   }) => {
+    const reactId = useId();
+    const generatedPrefix = useMemo(
+      () => `md-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}-`,
+      [reactId]
+    );
+    const footnotePrefix = useMemo(
+      () => (instanceId ? `md-${instanceId.replace(/[^a-zA-Z0-9_-]/g, "")}-` : generatedPrefix),
+      [instanceId, generatedPrefix]
+    );
+
     // 获取变体配置
     const variantConfig = useMemo(() => getVariantConfig(variant), [variant]);
 
@@ -173,7 +193,7 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
 
       // 数学应优先于 GFM，避免下划线、管道等在数学环境中被 GFM 误解析
       if (config.enableMath) {
-        plugins.push(remarkMath);
+        plugins.push([remarkMath, { singleDollarTextMath: variant !== "memo" }]);
       }
 
       plugins.push(remarkGfm);
@@ -181,7 +201,7 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
         plugins.push([remarkHeadingAnchors, { prefix: headingAnchorPrefix }]);
 
       return plugins;
-    }, [config.enableMath, headingAnchorPrefix]);
+    }, [config.enableMath, headingAnchorPrefix, variant]);
 
     // 配置 rehype 插件
     const rehypePlugins = useMemo(() => {
@@ -323,7 +343,13 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
         ),
         h2: ({ children, id }) => (
           <h2
-            id={headingAnchorPrefix ? id : undefined}
+            id={
+              id === "user-content-footnote-label"
+                ? scopeFootnoteAnchorId(id, footnotePrefix)
+                : headingAnchorPrefix
+                  ? id
+                  : undefined
+            }
             className={articleOnly(
               "mt-8 mb-4 font-heading text-2xl font-semibold tracking-[-0.03em] text-[color:var(--nature-text)] first:mt-0"
             )}
@@ -399,7 +425,14 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
           </ol>
         ),
         li: ({ children, id, className }) => (
-          <li id={normalizeFootnoteAnchorId(id)} className={className}>
+          <li
+            id={
+              normalizeFootnoteAnchorId(id)?.startsWith("user-content-fn-")
+                ? scopeFootnoteAnchorId(id, footnotePrefix)
+                : normalizeFootnoteAnchorId(id)
+            }
+            className={className}
+          >
             {children}
           </li>
         ),
@@ -418,12 +451,28 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
         // 链接样式
         a: ({ href, children, id, className, ...props }) => {
           const { node: _node, ...anchorProps } = props;
+          const isFootnote =
+            anchorProps["data-footnote-ref"] !== undefined ||
+            anchorProps["data-footnote-backref"] !== undefined;
+          const scopedHref = isFootnote ? scopeFootnoteHref(href, footnotePrefix) : href;
+          const scopedId = isFootnote
+            ? scopeFootnoteAnchorId(id, footnotePrefix)
+            : normalizeFootnoteAnchorId(id);
+          const describedBy = isFootnote
+            ? scopeFootnoteAnchorId(
+                typeof anchorProps["aria-describedby"] === "string"
+                  ? anchorProps["aria-describedby"]
+                  : undefined,
+                footnotePrefix
+              )
+            : anchorProps["aria-describedby"];
           return (
             <a
-              id={normalizeFootnoteAnchorId(id)}
-              href={href}
               {...anchorProps}
-              {...getMarkdownLinkBehavior(href, nofollowExternalLinks)}
+              id={scopedId}
+              href={scopedHref}
+              aria-describedby={describedBy}
+              {...getMarkdownLinkBehavior(scopedHref, nofollowExternalLinks)}
               className={mergeClassNames(
                 "nature-link-inline break-words underline decoration-[rgba(var(--nature-accent-rgb),0.35)] underline-offset-4",
                 className
@@ -444,7 +493,7 @@ export const MarkdownRenderer = memo<MarkdownRendererProps>(
           </pre>
         ),
       };
-    }, [config, headingAnchorPrefix, nofollowExternalLinks, variant]);
+    }, [config, footnotePrefix, headingAnchorPrefix, nofollowExternalLinks, variant]);
 
     // 如果没有内容，显示占位符
     if (!processedContent.trim()) {

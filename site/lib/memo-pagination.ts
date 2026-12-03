@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { PublicMemoRecord } from "@/public-site/snapshot";
 import type { MemoCardRecord } from "../components/MemoCard";
 
-const MEMO_CARD_PREVIEW_MAX_CHARS = 1400;
+const MEMO_CARD_PREVIEW_MAX_CHARS = 4000;
 
 export function buildMemoCardPreview(
   content: string | null | undefined,
@@ -11,40 +11,83 @@ export function buildMemoCardPreview(
   if (!content?.trim()) return "";
   const lines = content.split("\n");
   const preview: string[] = [];
-  let fence: string | null = null;
-  let inMath = false;
-  let inTable = false;
-  let inHtmlTable = false;
-  let inDetails = false;
   let length = 0;
 
-  for (const line of lines) {
+  const blockLength = (block: string[]) =>
+    block.reduce((total, line) => total + line.length + 1, 0);
+  const pushBlock = (block: string[]) => {
+    preview.push(...block);
+    length += blockLength(block);
+  };
+
+  for (let index = 0; index < lines.length; ) {
+    const line = lines[index] ?? "";
     const fenceMatch = line.match(/^(~~~|```)/u);
-    if (fence) {
-      preview.push(line);
-      if (line.startsWith(fence)) fence = null;
-      continue;
-    }
     if (fenceMatch) {
-      fence = fenceMatch[1] ?? null;
-      preview.push(line);
+      const fence = fenceMatch[1] ?? "";
+      const block = [line];
+      let cursor = index + 1;
+      while (cursor < lines.length) {
+        const current = lines[cursor] ?? "";
+        block.push(current);
+        cursor += 1;
+        if (current.startsWith(fence)) break;
+      }
+      if (length + blockLength(block) > maxChars) break;
+      pushBlock(block);
+      index = cursor;
       continue;
     }
+
     if (line.trim() === "$$") {
-      inMath = !inMath;
-      preview.push(line);
+      const block = [line];
+      let cursor = index + 1;
+      while (cursor < lines.length) {
+        const current = lines[cursor] ?? "";
+        block.push(current);
+        cursor += 1;
+        if (current.trim() === "$$") break;
+      }
+      if (length + blockLength(block) > maxChars) break;
+      pushBlock(block);
+      index = cursor;
       continue;
     }
-    if (line.startsWith("<table")) inHtmlTable = true;
-    if (line.startsWith("</table>")) inHtmlTable = false;
-    if (line.startsWith("<details")) inDetails = true;
-    if (line.startsWith("</details>")) inDetails = false;
-    if (line.startsWith("|")) inTable = true;
-    else if (inTable) inTable = false;
+
+    const htmlBlock = line.match(/^<(table|details|dl)\b/iu);
+    if (htmlBlock) {
+      const tag = htmlBlock[1] ?? "";
+      const block = [line];
+      let cursor = index + 1;
+      while (cursor < lines.length) {
+        const current = lines[cursor] ?? "";
+        block.push(current);
+        cursor += 1;
+        if (current.toLowerCase().includes(`</${tag.toLowerCase()}>`)) break;
+      }
+      if (length + blockLength(block) > maxChars) break;
+      pushBlock(block);
+      index = cursor;
+      continue;
+    }
+
+    if (line.startsWith("|")) {
+      const block: string[] = [];
+      let cursor = index;
+      while (cursor < lines.length && (lines[cursor] ?? "").startsWith("|")) {
+        block.push(lines[cursor] ?? "");
+        cursor += 1;
+      }
+      if (length + blockLength(block) > maxChars) break;
+      pushBlock(block);
+      index = cursor;
+      continue;
+    }
 
     preview.push(line);
     length += line.length + 1;
-    if (length >= maxChars && !fence && !inMath && !inTable && !inHtmlTable && !inDetails) break;
+    index += 1;
+    if (length >= maxChars) break;
   }
 
   return preview.join("\n").trim();
@@ -58,6 +101,7 @@ export function toMemoCardRecord(memo: MemoCardRecord): MemoCardRecord {
     title: memo.title,
     excerpt: memo.excerpt,
     preview: memo.preview ?? buildMemoCardPreview(sourceContent),
+    filePath: memo.filePath,
     tags: memo.tags,
     isPublic: memo.isPublic,
     createdAt: memo.createdAt,
@@ -77,6 +121,7 @@ export const publicMemoCardSchema = z
     title: z.string().nullable(),
     excerpt: z.string().nullable(),
     preview: z.string().nullable().optional(),
+    filePath: z.string().default(""),
     tags: z.array(z.string()),
     isPublic: z.literal(true),
     createdAt: z.string().min(1),

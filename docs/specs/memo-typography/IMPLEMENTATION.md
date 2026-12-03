@@ -4,9 +4,9 @@
 
 ## Current Status
 
-- Implementation: implemented
+- Implementation: in progress
 - Lifecycle: active
-- Catalog note: Shared Memo scale is wired; computed-style E2E covers desktop, 393px, 320px, and the article regression; owner visual confirmation remains.
+- Catalog note: Shared Memo scale is wired; owner visual confirmation remains. There is no dedicated computed-style E2E for this topic in the current tree.
 
 ## Implementation Coverage
 
@@ -16,7 +16,7 @@
   - `REQ-MEMO-TYPO-003`: `.memo-prose` element rules and the Memo detail page title.
   - `REQ-MEMO-TYPO-004`: Milkdown/Crepe typography overrides are scoped to the public Memo editor surfaces; editor controls and surface geometry remain Crepe's.
   - `REQ-MEMO-TYPO-006`: the scale is viewport-independent; no responsive override is emitted.
-- Verification commands: `bun test src/components/common/MarkdownRenderer.test.tsx`; `PLAYWRIGHT_DISABLE_WEBSERVER=1 BASE_URL=http://localhost:25090 bunx playwright test tests/e2e/admin/memos/memo-typography.spec.ts --project=admin`; `bun run web-demo:build`; `bun run check`.
+- Verification commands: `bun test src/components/common/MarkdownRenderer.test.tsx`; `bun run web-demo:build`; `bun run check`.
 - Rollout facts: one shared stylesheet and one variant; article, Playbook, and clipping source/translation remain on `variant="article"`.
 
 ## Coverage / rollout summary

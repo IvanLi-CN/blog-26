@@ -1,5 +1,6 @@
 import { getClippingWebDemoMemo } from "../../src/lib/clipping-web-demo";
 import type { WebDemoDataMode, WebDemoScene } from "../../src/lib/web-demo-runtime";
+import { WEB_DEMO_CLIPPING_SLUG } from "../../src/lib/web-demo-runtime";
 import type { PublicMemoRecord } from "../../src/public-site/snapshot";
 import { MEMO_LIST_WEB_DEMO_FIXTURES } from "./memo-list-web-demo-fixtures";
 
@@ -153,7 +154,9 @@ export function getMemoListWebDemoCursorPage(
     ? clampStart(parsedStart)
     : MEMO_LIST_WEB_DEMO_TOTAL;
   const end = Math.min(MEMO_LIST_WEB_DEMO_TOTAL, start + MEMO_LIST_WEB_DEMO_PAGE_SIZE);
-  const memos = createPage(start, MEMO_LIST_WEB_DEMO_PAGE_SIZE);
+  const memos = createPage(start, MEMO_LIST_WEB_DEMO_PAGE_SIZE).filter(
+    (memo) => memo.slug !== WEB_DEMO_CLIPPING_SLUG
+  );
 
   if (direction === "newer") {
     return {

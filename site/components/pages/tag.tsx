@@ -151,9 +151,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                     <p
                       className={
                         item.type === "memo"
-                          ? item.title
-                            ? "memo-excerpt"
-                            : "memo-excerpt memo-excerpt--flush"
+                          ? "memo-excerpt"
                           : "nature-muted mt-3 text-base leading-7"
                       }
                     >
