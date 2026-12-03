@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { adminTest as test } from "../fixtures";
-import { openMemoEditDialog, waitForAdminLiveMemoCard, waitForQuickMemoEditor } from "./helpers";
+import { waitForAdminLiveMemoCard, waitForQuickMemoEditor } from "./helpers";
 
 type TypeSample = {
   fontFamily: string;
@@ -32,9 +32,46 @@ async function expectType(
   if (expected.family) expect(actual.fontFamily).toContain(expected.family);
 }
 
-async function openMemoDetail(page: Page) {
-  await page.goto("/memos/memo-web-demo-0024", { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible({ timeout: 60_000 });
+async function publishTypographyMemo(page: Page, title: string) {
+  const { container, editor } = await waitForQuickMemoEditor(page);
+  await editor.click();
+  await page.keyboard.insertText(`# ${title}\n\n卡片、详情和编辑器应使用同一套 Memo 尺度。`);
+
+  await expectType(editor.locator("h1").first(), {
+    size: "20px",
+    weight: "600",
+    lineHeight: "28px",
+  });
+  await expectType(editor.locator("p").first(), {
+    size: "16px",
+    weight: "400",
+    lineHeight: "28px",
+  });
+
+  await container.getByRole("button", { name: "公开发布 Memo" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "公开 Memo 已保存；公开时间线将在下次发布后更新。",
+    { timeout: 30_000 }
+  );
+  return waitForAdminLiveMemoCard(page, title);
+}
+
+async function expectMemoScale(owner: Page | Locator, title: string) {
+  await expect(owner.getByRole("heading", { name: title, exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expectType(owner.locator(".memo-title"), {
+    size: "20px",
+    weight: "600",
+    lineHeight: "28px",
+    family: "Noto Serif SC",
+  });
+  await expectType(owner.locator(".memo-prose p").first(), {
+    size: "16px",
+    weight: "400",
+    lineHeight: "28px",
+    family: "Noto Sans SC",
+  });
 }
 
 test.describe("Memo typography", () => {
@@ -42,40 +79,28 @@ test.describe("Memo typography", () => {
 
   test("card, detail and WYSIWYG consume the same Memo scale", async ({ page }) => {
     await page.goto("/memos", { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await waitForQuickMemoEditor(page);
-
-    const card = await waitForAdminLiveMemoCard(page, "两张图的选择");
+    const title = `排版尺度 ${Date.now()}`;
+    const card = await publishTypographyMemo(page, title);
     await expectType(card.locator(".memo-title"), {
       size: "20px",
       weight: "600",
       lineHeight: "28px",
       family: "Noto Serif SC",
     });
-    await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
+    await expectType(card.locator(".memo-prose p").first(), {
       size: "16px",
       weight: "400",
       lineHeight: "28px",
       family: "Noto Sans SC",
     });
 
-    await openMemoDetail(page);
-    const detailControls = page.getByTestId("public-memo-detail-controls");
-    await expectType(
-      detailControls.getByTestId("public-memo-detail-heading").locator(".memo-title"),
-      {
-        size: "20px",
-        weight: "600",
-        lineHeight: "28px",
-      }
-    );
-    await expectType(
-      detailControls.getByTestId("public-memo-detail-body").locator(".memo-prose p").first(),
-      {
-        size: "16px",
-        weight: "400",
-        lineHeight: "28px",
-      }
-    );
+    const slug = await card.getAttribute("data-slug");
+    expect(slug).toBeTruthy();
+    if (!slug) throw new Error("Expected a created Memo slug");
+
+    await page.goto(`/memos/${slug}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible({ timeout: 60_000 });
+    await expectMemoScale(page, title);
 
     const detailFixture = await page.evaluate(() => {
       const host = document.createElement("div");
@@ -102,25 +127,6 @@ test.describe("Memo typography", () => {
     expect(detailFixture.h2).toEqual({ fontSize: "18px", fontWeight: "600" });
     expect(detailFixture.h3).toEqual({ fontSize: "16px", fontWeight: "600" });
     expect(detailFixture.h4).toEqual({ fontSize: "14px", fontWeight: "600" });
-
-    const controls = page.getByTestId("public-memo-detail-controls");
-    await expect(controls).toBeVisible({ timeout: 60_000 });
-    const dialog = await openMemoEditDialog(
-      page,
-      controls.getByRole("button", { name: "编辑 Memo" })
-    );
-    const editor = dialog.locator(".milkdown .ProseMirror").first();
-    await expect(editor).toBeVisible();
-    await expectType(editor.locator("h1").first(), {
-      size: "20px",
-      weight: "600",
-      lineHeight: "28px",
-    });
-    await expectType(editor.locator("p").first(), {
-      size: "16px",
-      weight: "400",
-      lineHeight: "28px",
-    });
   });
 
   test("article surfaces keep the article scale", async ({ page }) => {
@@ -138,26 +144,23 @@ test.describe("Memo typography", () => {
     test(`Memo typography stays constant at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 852 });
       await page.goto("/memos", { waitUntil: "domcontentloaded", timeout: 60_000 });
-      await waitForQuickMemoEditor(page);
-
-      const card = await waitForAdminLiveMemoCard(page, "两张图的选择");
+      const title = `移动排版 ${Date.now()}`;
+      const card = await publishTypographyMemo(page, title);
       await expectType(card.locator(".memo-title"), { size: "20px", weight: "600" });
-      await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
-        size: "16px",
-        weight: "400",
-      });
+      await expectType(card.locator(".memo-prose p").first(), { size: "16px", weight: "400" });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
       ).toBe(true);
 
-      await openMemoDetail(page);
-      await expectType(
-        page
-          .getByTestId("public-memo-detail-controls")
-          .getByTestId("public-memo-detail-heading")
-          .locator(".memo-title"),
-        { size: "20px", weight: "600" }
-      );
+      const slug = await card.getAttribute("data-slug");
+      expect(slug).toBeTruthy();
+      if (!slug) throw new Error("Expected a created Memo slug");
+
+      await page.goto(`/memos/${slug}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible({
+        timeout: 60_000,
+      });
+      await expectMemoScale(page, title);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
       ).toBe(true);
