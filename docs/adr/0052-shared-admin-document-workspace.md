@@ -20,7 +20,7 @@ status: accepted
 - 文档工作区只通过文档适配器读写领域数据。适配器负责加载、保存、URL 搜索参数映射与可选的资源上传；共享层不引用文章或 Playbook 的 API、查询键或领域类型。领域面板由适配器按需渲染（例如页头打开的对话框），不进入共享层，也不长期占用编辑视口。
 - 文章编辑页作为第一个适配器，行为保持 1:1：文件树操作、数据库与文件两种文档、附件上传、前台预览、纯文本 Source-only、`?slug`/`?id` 入口均不变。Playbook 作为第二个适配器接入。
 - Playbook 接入后使用多标签：对象树选择打开或激活标签，标签内容、模式与未保存状态相互独立；关闭未保存标签先确认。发布批次的对象勾选在发布批次对话框中完成，与标签激活互不影响。
-- Playbook 编辑器与文章一样提供 WYSIWYG、Source 与对照。WYSIWYG 只在受支持的 Markdown 子集内可用；frontmatter 独立编辑，保存按顶层块拼接，无法保证未修改区域时展示差异并要求显式确认。内容权威模型见 [ADR 0053](./0053-playbook-database-content-authority.md)。
+- Playbook 编辑器与文章一样提供 WYSIWYG、Source 与对照。WYSIWYG 只在受支持的 Markdown 子集内可用；frontmatter 独立编辑，保存按顶层块拼接，无法保证未修改区域时拒绝保存、说明原因并引导切换到 Source。内容权威模型见 [ADR 0053](./0053-playbook-database-content-authority.md)。
 - Playbook 对象树注册为 app shell 的 route sidebar；发布批次与冲突、项目记录、资源、公共投影与草稿历史经页头操作按需打开，页面先结构后卡片。
 - app shell 的全高工作区判定改为通用工作区路由机制，不再硬编码 `/posts/editor`。
 - 文档解析、frontmatter 更新与诊断复用 `src/lib/frontmatter-document.ts`；编辑器复用 `UniversalEditor`；标签条复用 `EditorTabStrip`；差异渲染复用 `ContentTextDiff`。删除 Playbook 的本地 YAML 解析，不维护第二套实现。

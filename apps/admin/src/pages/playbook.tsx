@@ -2162,6 +2162,7 @@ export function PlaybookPage() {
         detail: detailQuery.isFetching,
         preview: previewQuery.isFetching,
         status: statusQuery.isFetching,
+        publish: actionPending,
       };
       const next = { ...current };
       let changed = false;
@@ -2177,6 +2178,7 @@ export function PlaybookPage() {
     detailQuery.isFetching,
     previewQuery.isFetching,
     statusQuery.isFetching,
+    actionPending,
   ]);
 
   const sourceProgress = mergeSourceProgress(Object.values(progressByQuery));

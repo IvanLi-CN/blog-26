@@ -1580,6 +1580,10 @@ export class PlaybookActionService {
       );
     const startedAt = this.clock.now().getTime();
     const batchId = this.generateId();
+    const adopted = getPlaybookSnapshotStore().getCurrent();
+    const expectedCurrent = adopted
+      ? { sourceRevision: adopted.sourceRevision, contentHash: adopted.contentHash }
+      : undefined;
     const loaded = await loadPlaybookSourceSnapshot(this.options.config, {
       transport: this.options.sourceTransport,
       cache: createPlaybookSourceSnapshotCache(),
@@ -1607,15 +1611,12 @@ export class PlaybookActionService {
     });
     let result: PlaybookPullResult;
     try {
-      const current = getPlaybookSnapshotStore().getCurrent();
       result = await pullPlaybookContent({
         remote: loaded.snapshot,
         actor: input.actor,
         batchId,
         now: startedAt,
-        expectedCurrent: current
-          ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
-          : undefined,
+        expectedCurrent,
         resolutions: new Map(
           (input.objects ?? [])
             .filter((entry) => entry.resolutions && entry.resolutions.length > 0)
@@ -1664,6 +1665,7 @@ export class PlaybookActionService {
       baseTree: string;
       baseCommit: string;
       message: string;
+      contentHash?: string;
       upserts: Array<{ path: string; data: string }>;
       deletes: string[];
     };
@@ -1691,7 +1693,13 @@ export class PlaybookActionService {
         parents: [head.commit],
       });
       await this.options.writeTransport.updateRef(commit);
-      getPlaybookSnapshotStore().updateCurrentProvenance(plan.baseCommit, commit, tree);
+      if (plan.contentHash)
+        getPlaybookSnapshotStore().updateCurrentProvenance(
+          plan.baseCommit,
+          plan.contentHash,
+          commit,
+          tree
+        );
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
       return { status: "mirrored", commit };
     } catch (error) {
@@ -1767,8 +1775,13 @@ export class PlaybookActionService {
   }): Promise<PlaybookPublishResult> {
     const { batchId, drafts, actor, startedAt, resolutions, control } = input;
     let snapshot: PlaybookSourceSnapshot;
+    let expectedCurrent: PlaybookSnapshotIdentity | null | undefined;
     try {
       snapshot = await this.adoptedSource();
+      const adopted = getPlaybookSnapshotStore().getCurrent();
+      expectedCurrent = adopted
+        ? { sourceRevision: adopted.sourceRevision, contentHash: adopted.contentHash }
+        : undefined;
     } catch (error) {
       const failure = this.toActionError(error);
       const items = drafts.map((draft) =>
@@ -2071,23 +2084,21 @@ export class PlaybookActionService {
     }
 
     let revision: number;
+    let publishedContentHash: string;
     try {
       control?.onProgress?.({ phase: "project" });
       control?.onProgress?.({ phase: "switch" });
-      revision = publishPlaybookContent({
+      const published = publishPlaybookContent({
         snapshot: plan.candidate,
         sourceRevision: snapshot.sourceRevision,
         tree: snapshot.tree,
         batchId,
         actor,
         now: startedAt,
-        expectedCurrent: (() => {
-          const current = getPlaybookSnapshotStore().getCurrent();
-          return current
-            ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
-            : undefined;
-        })(),
-      }).revision;
+        expectedCurrent,
+      });
+      revision = published.revision;
+      publishedContentHash = published.contentHash;
     } catch (error) {
       const failure = this.toActionError(error);
       const items = activeDrafts.map((draft) =>
@@ -2123,6 +2134,7 @@ export class PlaybookActionService {
           baseTree: snapshot.tree,
           baseCommit: snapshot.sourceRevision.commit,
           message,
+          contentHash: publishedContentHash,
           upserts: plan.upserts.map((upsert) => ({
             path: upsert.path,
             data: Buffer.from(upsert.bytes).toString("base64"),
@@ -2160,6 +2172,7 @@ export class PlaybookActionService {
           .then((next) => {
             getPlaybookSnapshotStore().updateCurrentProvenance(
               snapshot.sourceRevision.commit,
+              publishedContentHash,
               next.commit,
               next.tree
             );
@@ -2178,6 +2191,7 @@ export class PlaybookActionService {
           commit = mirrored.commit;
           getPlaybookSnapshotStore().updateCurrentProvenance(
             snapshot.sourceRevision.commit,
+            publishedContentHash,
             mirrored.commit,
             mirrored.tree
           );

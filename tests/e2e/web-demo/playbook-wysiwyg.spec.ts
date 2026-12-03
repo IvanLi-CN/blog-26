@@ -16,11 +16,12 @@ test.describe("Playbook WYSIWYG workspace", () => {
     const wysiwyg = page.getByRole("button", { name: "WYSIWYG" });
     await expect(wysiwyg).toBeEnabled();
     await expect(wysiwyg).toHaveAttribute("aria-pressed", "true");
-    const editor = page.locator('[contenteditable="true"]').first();
+    const editor = page.getByTestId("content-input").locator('[contenteditable="true"]');
     await expect(editor).toBeVisible();
     await editor.click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" E2E");
+    await expect(page.getByTestId("workspace-status-badge")).toHaveText("未保存");
     await page.getByTestId("playbook-save").click();
     await expect(page.getByTestId("workspace-status-badge")).toHaveText("已保存");
 

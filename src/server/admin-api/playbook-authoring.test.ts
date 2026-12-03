@@ -150,6 +150,20 @@ describe("admin Playbook authoring API", () => {
     expect(await readBody(admin)).toMatchObject({
       error: { code: "unavailable" },
     });
+
+    for (const pathname of ["/playbook/pull", "/playbook/rollback"]) {
+      const headers = new Headers({ "Remote-Email": ADMIN_EMAIL });
+      const response = await handleAdminApiRequest(
+        new Request(`http://localhost/api/admin${pathname}`, {
+          method: "POST",
+          headers,
+          body: "{}",
+        }),
+        pathname
+      );
+      expect(response.status).not.toBe(404);
+      expect(response.status).toBe(503);
+    }
   });
 
   test("creates, reads, updates, previews, publishes, and moves object drafts", async () => {

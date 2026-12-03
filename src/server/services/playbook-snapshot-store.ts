@@ -384,25 +384,15 @@ export class PlaybookSnapshotStore {
     const current = this.getCurrent();
     if (!current?.sourceSnapshot) return;
     db.transaction((tx) => {
-      if (!this.getPrevious()) {
-        tx.insert(playbookSnapshots)
-          .values(
-            rowFor(current, "previous", {
-              checkedAt: current.checkedAt,
-              adoptedAt: current.adoptedAt,
-              taskId: current.taskId,
-            })
-          )
-          .onConflictDoUpdate({
-            target: playbookSnapshots.slot,
-            set: rowFor(current, "previous", {
-              checkedAt: current.checkedAt,
-              adoptedAt: current.adoptedAt,
-              taskId: current.taskId,
-            }),
-          })
-          .run();
-      }
+      const previous = rowFor(current, "previous", {
+        checkedAt: current.checkedAt,
+        adoptedAt: current.adoptedAt,
+        taskId: current.taskId,
+      });
+      tx.insert(playbookSnapshots)
+        .values(previous)
+        .onConflictDoUpdate({ target: playbookSnapshots.slot, set: previous })
+        .run();
       writePlaybookContentImport(tx, current.sourceSnapshot as PlaybookSourceSnapshot, {
         actor: "migration",
         source: "system",
@@ -416,12 +406,18 @@ export class PlaybookSnapshotStore {
    * Advances the current row's repository provenance after a successful mirror.
    * Content and projections stay unchanged; only the commit/tree identity moves.
    */
-  updateCurrentProvenance(expectedCommit: string, commit: string, tree: string): boolean {
+  updateCurrentProvenance(
+    expectedCommit: string,
+    expectedContentHash: string,
+    commit: string,
+    tree: string
+  ): boolean {
     const current = this.getCurrent();
     if (
       !current?.sourceSnapshot ||
       current.sourceRevision.provider !== "github" ||
-      current.sourceRevision.commit !== expectedCommit
+      current.sourceRevision.commit !== expectedCommit ||
+      current.contentHash !== expectedContentHash
     )
       return false;
     const sourceSnapshot: PlaybookSourceSnapshot = {

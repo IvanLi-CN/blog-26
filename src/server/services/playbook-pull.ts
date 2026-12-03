@@ -1,12 +1,17 @@
 import { db } from "@/lib/db";
 import { playbookObjectKey, validatePlaybookCandidateFiles } from "@/lib/playbook/authoring";
-import { mergePlaybookFiles, type PlaybookMergeConflict } from "@/lib/playbook/merge";
+import {
+  mergePlaybookFiles,
+  type PlaybookMergeConflict,
+  type PlaybookMergeResolution,
+} from "@/lib/playbook/merge";
 import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
 import { playbookSyncBaselines } from "@/lib/schema";
 import { publishPlaybookContent } from "./playbook-content-publish";
 import {
   buildPlaybookSourceSnapshotFromContent,
   decodePlaybookObjectPayload,
+  writePlaybookSyncBaselinesTx,
 } from "./playbook-content-store";
 import type { PlaybookSnapshotIdentity } from "./playbook-snapshot-store";
 
@@ -96,6 +101,7 @@ export async function pullPlaybookContent(input: {
   const baselines = baselineObjects();
   const target = snapshotFiles(local);
   const conflicts: PlaybookPullConflict[] = [];
+  const preserveBaselineKeys = new Set<string>();
   let changes = 0;
 
   for (const key of new Set([...localByKey.keys(), ...remoteByKey.keys()])) {
@@ -121,7 +127,10 @@ export async function pullPlaybookContent(input: {
           changes += 1;
           continue;
         }
-        if (choice === "local") continue;
+        if (choice === "local") {
+          preserveBaselineKeys.add(key);
+          continue;
+        }
         conflicts.push({
           key,
           conflicts: [
@@ -158,7 +167,10 @@ export async function pullPlaybookContent(input: {
         changes += 1;
         continue;
       }
-      if (choice === "local") continue;
+      if (choice === "local") {
+        preserveBaselineKeys.add(key);
+        continue;
+      }
       conflicts.push({
         key,
         conflicts: [
@@ -203,6 +215,8 @@ export async function pullPlaybookContent(input: {
   }
 
   if (changes === 0) {
+    const preserveKeys = new Set([...conflicts.map((entry) => entry.key), ...preserveBaselineKeys]);
+    db.transaction((tx) => writePlaybookSyncBaselinesTx(tx, input.remote, now, preserveKeys));
     if (conflicts.length === 0) return { status: "unchanged", conflicts: [] };
     return {
       status: "conflict",
@@ -236,7 +250,7 @@ export async function pullPlaybookContent(input: {
     expectedCurrent: input.expectedCurrent,
     baseline: {
       snapshot: input.remote,
-      preserveKeys: new Set(conflicts.map((entry) => entry.key)),
+      preserveKeys: new Set([...conflicts.map((entry) => entry.key), ...preserveBaselineKeys]),
     },
   });
   return { status: "merged", revision: published.revision, conflicts };

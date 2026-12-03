@@ -280,7 +280,12 @@ export function createPlaybookTools(
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
-          return ok(await service.pull({ actor: actorFor(ctx), objects: input.objects }));
+          return ok(
+            await service.pull(
+              { actor: actorFor(ctx), objects: input.objects },
+              { signal: ctx.signal }
+            )
+          );
         } catch (error) {
           return playbookFailure(error);
         }
