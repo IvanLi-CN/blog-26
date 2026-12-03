@@ -2,13 +2,62 @@ import { z } from "zod";
 import type { PublicMemoRecord } from "@/public-site/snapshot";
 import type { MemoCardRecord } from "../components/MemoCard";
 
+const MEMO_CARD_PREVIEW_MAX_CHARS = 1400;
+
+export function buildMemoCardPreview(
+  content: string | null | undefined,
+  maxChars = MEMO_CARD_PREVIEW_MAX_CHARS
+) {
+  if (!content?.trim()) return "";
+  const lines = content.split("\n");
+  const preview: string[] = [];
+  let fence: string | null = null;
+  let inMath = false;
+  let inTable = false;
+  let inHtmlTable = false;
+  let inDetails = false;
+  let length = 0;
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^(~~~|```)/u);
+    if (fence) {
+      preview.push(line);
+      if (line.startsWith(fence)) fence = null;
+      continue;
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1] ?? null;
+      preview.push(line);
+      continue;
+    }
+    if (line.trim() === "$$") {
+      inMath = !inMath;
+      preview.push(line);
+      continue;
+    }
+    if (line.startsWith("<table")) inHtmlTable = true;
+    if (line.startsWith("</table>")) inHtmlTable = false;
+    if (line.startsWith("<details")) inDetails = true;
+    if (line.startsWith("</details>")) inDetails = false;
+    if (line.startsWith("|")) inTable = true;
+    else if (inTable) inTable = false;
+
+    preview.push(line);
+    length += line.length + 1;
+    if (length >= maxChars && !fence && !inMath && !inTable && !inHtmlTable && !inDetails) break;
+  }
+
+  return preview.join("\n").trim();
+}
+
 export function toMemoCardRecord(memo: MemoCardRecord): MemoCardRecord {
+  const sourceContent = (memo as MemoCardRecord & { content?: string | null }).content;
   return {
     id: memo.id,
     slug: memo.slug,
     title: memo.title,
     excerpt: memo.excerpt,
-    content: memo.content,
+    preview: memo.preview ?? buildMemoCardPreview(sourceContent),
     tags: memo.tags,
     isPublic: memo.isPublic,
     createdAt: memo.createdAt,
@@ -27,7 +76,7 @@ export const publicMemoCardSchema = z
     slug: z.string().min(1),
     title: z.string().nullable(),
     excerpt: z.string().nullable(),
-    content: z.string().default(""),
+    preview: z.string().nullable().optional(),
     tags: z.array(z.string()),
     isPublic: z.literal(true),
     createdAt: z.string().min(1),

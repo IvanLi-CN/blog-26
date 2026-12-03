@@ -12,13 +12,12 @@ export type MemoCardRecord = Pick<
   | "slug"
   | "title"
   | "excerpt"
-  | "content"
   | "tags"
   | "isPublic"
   | "createdAt"
   | "publishedAt"
   | "clipping"
->;
+> & { preview?: string | null };
 
 export default function MemoCard({
   memo,
@@ -36,7 +35,7 @@ export default function MemoCard({
   const displayDate = memo.publishedAt ?? memo.createdAt;
   const presentation = getMemoPresentation(memo);
   const showMobileDetailLink = !memo.title;
-  const hasRichPreview = hasMemoCardRichPreview(memo.content, memo.title);
+  const hasRichPreview = hasMemoCardRichPreview(memo.preview, memo.title);
   const detailLabel =
     memo.title || `无标题${presentation.label} · ${formatAbsoluteDate(displayDate)}`;
 
@@ -102,7 +101,7 @@ export default function MemoCard({
             </p>
           ) : null}
           {hasRichPreview ? (
-            <MemoCardRichPreview content={memo.content} title={memo.title} />
+            <MemoCardRichPreview content={memo.preview} title={memo.title} />
           ) : null}
           {memo.clipping?.targetUrl ? (
             <a
