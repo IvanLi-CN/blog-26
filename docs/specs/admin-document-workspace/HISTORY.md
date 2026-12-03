@@ -6,7 +6,7 @@
 
 - 新增主题，接管文章编辑页与 Playbook 工作区共用的编辑载体、标签、脏状态与保存逻辑。
 - [Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md) 继续拥有后台视觉系统，其验收 #13/#18 保持为行为约束；本主题不改变这些行为。
-- [Style Playbook 源库读写与双向同步](../style-playbook-authoring/SPEC.md) 的 `REQ-PBA-019` 继续拥有对象树、面板内容、公开预览与发布批次语义；本主题接管其编辑壳与标签/保存逻辑。
+- [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 的 `REQ-PBA-019` 继续拥有对象树、编辑视图、预览与发布批次语义；本主题接管其编辑壳与标签/保存逻辑。
 - 两条路由、导航入口与 `/api/admin/*` 契约保持独立，不因共享组件而合并。
 
 ## Replacements / Background
@@ -28,5 +28,5 @@
 - `./IMPLEMENTATION.md`
 - [ADR 0052](../../adr/0052-shared-admin-document-workspace.md)
 - [Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md)
-- [Style Playbook 源库读写与双向同步](../style-playbook-authoring/SPEC.md)
+- [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md)
 - [GLOSSARY.md](../../../GLOSSARY.md)

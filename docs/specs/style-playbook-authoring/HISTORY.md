@@ -1,11 +1,13 @@
-# Style Playbook 源库读写与双向同步 主题历史
+# Style Playbook 内容库与投影 主题历史
 
 > 这里记录主题局部生命周期、替换、兼容性与必要背景；完整 ADR 取舍保留在 `docs/adr/`。
+>
+> 本文件记录 ADR 0047 时代的源库写权威实现历史；该模型已由 [ADR 0053](../../adr/0053-playbook-database-content-authority.md) 取代，现行契约见 [SPEC.md](./SPEC.md)。
 
 ## Lifecycle / Compatibility
 
 - 新主题，接管 [Style Playbook 集成](../style-playbook-integration/SPEC.md) 中的动态来源、公开投影、Playbook 版本和写回部分；访客阅读、公开资源和内容同步视图仍由集成主题拥有。
-- [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md) 由 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md) 取代；当前/previous 版本、轮询和原子采用以本主题与 ADR 0047 为准。
+- [ADR 0030](../../adr/0030-github-source-and-database-playbook-snapshots.md) 由 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md) 取代，ADR 0047 又由 [ADR 0053](../../adr/0053-playbook-database-content-authority.md) 取代；下文描述的源库读取、current/previous 版本与发布批次属于 0047 时代历史，现行模型以 ADR 0053 与本主题 SPEC 为准。
 - [ADR 0051](../../adr/0051-adopted-version-admin-reads.md) 取代 [ADR 0048](../../adr/0048-admin-playbook-streaming-read-progress.md) 中「每个请求读取源库」的前提；SSE 传输、心跳与取消契约继续有效。
 - 静态站已废弃但仍随产品发布构建；静态站使用上游公开导出，动态 console 使用源库快照生成的公开投影。两者不是同一读模型。
 
@@ -33,5 +35,6 @@
 
 - `./SPEC.md`
 - `./IMPLEMENTATION.md`
-- [ADR 0047](../../adr/0047-source-library-playbook-authoring.md)
+- [ADR 0047（历史）](../../adr/0047-source-library-playbook-authoring.md)
+- [ADR 0053](../../adr/0053-playbook-database-content-authority.md)
 - [GLOSSARY.md](../../../GLOSSARY.md)

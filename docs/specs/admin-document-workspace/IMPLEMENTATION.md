@@ -4,21 +4,21 @@
 
 ## Current Status
 
-- Implementation: in progress（代码已落地；admin Playwright 回归与视觉证据待补）
+- Implementation: in progress（共享工作区已落地；Playbook baseRevision、WYSIWYG 子集、frontmatter/正文分离与顶层块拼接待迁移；admin Playwright 回归与视觉证据待补）
 - Lifecycle: active
-- Catalog note: 共享工作区已接入文章编辑与 Playbook；Playbook 使用标签、源文件主视图、route sidebar 对象树与按需领域对话框。
+- Catalog note: 共享工作区已接入文章编辑与 Playbook；Playbook 使用标签、编辑视图、route sidebar 对象树与按需领域对话框。
 
 ## Implementation Coverage
 
 - `REQ-ADW-001`：`apps/admin/src/workspace/document-workspace.tsx` 提供页头操作、标签条、文档条、模式槽、脏徽章、关闭确认与固定全高工作区；`/admin/posts/editor` 与 `/admin/playbook` 均由其渲染。
-- `REQ-ADW-002`：`apps/admin/src/workspace/document-types.ts` 定义 `WorkspaceAdapter`（load / save / documentSearch / 可选 remove、uploadAsset）；共享层不导入任何文章或 Playbook 的 API、查询键或领域类型。
+- `REQ-ADW-002`：`apps/admin/src/workspace/document-types.ts` 定义 `WorkspaceAdapter`（load / save / documentSearch / 可选 remove、uploadAsset）；共享层不导入任何文章或 Playbook 的 API、查询键或领域类型。Playbook 保存当前仍用 `baseHash`/`baseCommit`，`baseRevision` 按 ADR 0053 待迁移。
 - `REQ-ADW-003`：`apps/admin/src/workspace/use-document-session.ts` 提供标签激活、关闭守卫与激活回退；Playbook 对象树按标签打开，切换标签保留未保存内容。
 - `REQ-ADW-004`：`apps/admin/src/workspace/document-save.ts` 统一解析、frontmatter 规范化、诊断阻断与写入准备；保存期间编辑面通过 `inert` 只读，文章保留既有 `tags` 修正，Playbook 关闭自动修正。
-- `REQ-ADW-005`：两个编辑面使用同一 `UniversalEditor`；文章保留 WYSIWYG / Source / 对照，Playbook 仅 Source 与对照；`uploadAsset` 由适配器注入，Playbook 写入对象资源。
+- `REQ-ADW-005`：两个编辑面使用同一 `UniversalEditor`；文章保留 WYSIWYG / Source / 对照，Playbook 当前仍为 Source 与对照——WYSIWYG、子集降级、frontmatter/正文分离与顶层块拼接均按 ADR 0053 与新 Spec 待实现；`uploadAsset` 由适配器注入，Playbook 写入对象资源。
 - `REQ-ADW-006`：`apps/admin/src/workspace/use-document-url.ts` 负责 URL 同步；文章继续使用 `slug`/`id`，Playbook 使用 `key=<kind>:<slug>`，两页在初始恢复完成后才改写 URL；首帧存在 `?slug=`/`?key=` 时不会在文档恢复前清除深链。
 - `REQ-ADW-007`：`apps/admin/src/components/app-shell.tsx` 改用 `useAppShellWorkspaceLayout` 注册全高布局，不再硬编码 `/posts/editor`；Playbook 对象树注册为 route sidebar；领域面板经页头下拉打开的对话框渲染，`aside` 插槽保留未用。
 - `REQ-ADW-008`：Playbook 发布与移动使用确认对话框；批次/对象状态、审计动作与来源显示中文标签；导航与页头统一为 `Style Playbook`。
-- `REQ-ADW-009`：文章编辑的多标签、模式、纯文本限制、数据库文章边界重组与 `?slug`/`?id` 入口保持；Playbook 的源文件主视图、预览、批次与状态语义保持；未修改 `/api/admin/*`。
+- `REQ-ADW-009`：文章编辑的多标签、模式、纯文本限制、数据库文章边界重组与 `?slug`/`?id` 入口保持；Playbook 的编辑视图、预览、批次与状态语义保持；未修改 `/api/admin/*`。
 - Web Demo 场景：`apps/admin/src/demo/mock-playbook-api.ts` 提供 Topic、项目实践与 Policy 共二十一个预设对象（含公开与私有 Policy）、草稿、资源、预览与发布批次；管理端 Demo 导航重新包含 `Style Playbook`，构建后可在 `/admin/playbook` 直接操作标签、保存、预览与批次。
 
 ## Verification

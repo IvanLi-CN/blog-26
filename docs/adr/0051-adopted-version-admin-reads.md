@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: superseded by ADR-0053
 ---
+
+> 本 ADR 的「管理端读取已采用版本」边界由 [ADR 0053](./0053-playbook-database-content-authority.md) 与 [Style Playbook 内容库与投影 Spec](../specs/style-playbook-authoring/SPEC.md) 重新表述；发布读源库等写权威条款已被取代。正文中的草稿 hash 对账、`source_snapshot` 序列化、进程内缓存、SSE 阶段细节、检查成功即采用与以已采用快照为编辑基线的同步行为均属历史实现，不具现行约束。
 
 # Admin Playbook reads use the adopted version
 
@@ -39,6 +41,7 @@ Playbook 的公开读取早已绑定数据库里已采用的 `current` 版本，
 
 ## References
 
-- [源库读写 Spec](../specs/style-playbook-authoring/SPEC.md)
-- [ADR 0047](./0047-source-library-playbook-authoring.md)
+- [内容库与投影 Spec](../specs/style-playbook-authoring/SPEC.md)
+- [ADR 0047（历史）](./0047-source-library-playbook-authoring.md)
+- [ADR 0053](./0053-playbook-database-content-authority.md)
 - [ADR 0048](./0048-admin-playbook-streaming-read-progress.md)
