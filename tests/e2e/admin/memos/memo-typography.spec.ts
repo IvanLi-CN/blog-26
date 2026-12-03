@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { adminTest as test } from "../fixtures";
-import { waitForAdminLiveMemoCard, waitForQuickMemoEditor } from "./helpers";
+import { openMemoEditDialog, waitForAdminLiveMemoCard, waitForQuickMemoEditor } from "./helpers";
 
 type TypeSample = {
   fontFamily: string;
@@ -10,15 +10,19 @@ type TypeSample = {
 };
 
 async function readType(locator: Locator): Promise<TypeSample> {
-  return locator.evaluate((element) => {
-    const styles = getComputedStyle(element);
-    return {
-      fontFamily: styles.fontFamily,
-      fontSize: styles.fontSize,
-      fontWeight: styles.fontWeight,
-      lineHeight: styles.lineHeight,
-    };
-  });
+  return locator.evaluate(
+    (element) => {
+      const styles = getComputedStyle(element);
+      return {
+        fontFamily: styles.fontFamily,
+        fontSize: styles.fontSize,
+        fontWeight: styles.fontWeight,
+        lineHeight: styles.lineHeight,
+      };
+    },
+    undefined,
+    { timeout: 30_000 }
+  );
 }
 
 async function expectType(
@@ -36,17 +40,6 @@ async function publishTypographyMemo(page: Page, title: string) {
   const { container, editor } = await waitForQuickMemoEditor(page);
   await editor.click();
   await page.keyboard.insertText(`# ${title}\n\n卡片、详情和编辑器应使用同一套 Memo 尺度。`);
-
-  await expectType(editor.locator("h1").first(), {
-    size: "20px",
-    weight: "600",
-    lineHeight: "28px",
-  });
-  await expectType(editor.locator("p").first(), {
-    size: "16px",
-    weight: "400",
-    lineHeight: "28px",
-  });
 
   await container.getByRole("button", { name: "公开发布 Memo" }).click();
   await expect(page.getByRole("status")).toHaveText(
@@ -101,6 +94,24 @@ test.describe("Memo typography", () => {
     await page.goto(`/memos/${slug}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible({ timeout: 60_000 });
     await expectMemoScale(page, title);
+
+    const controls = page.getByTestId("public-memo-detail-controls");
+    const dialog = await openMemoEditDialog(
+      page,
+      controls.getByRole("button", { name: "编辑 Memo" })
+    );
+    const editor = dialog.locator(".milkdown .ProseMirror").first();
+    await expect(editor).toBeVisible();
+    await expectType(editor.locator("h1").first(), {
+      size: "20px",
+      weight: "600",
+      lineHeight: "28px",
+    });
+    await expectType(editor.locator("p").first(), {
+      size: "16px",
+      weight: "400",
+      lineHeight: "28px",
+    });
 
     const detailFixture = await page.evaluate(() => {
       const host = document.createElement("div");
