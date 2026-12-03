@@ -1390,6 +1390,43 @@ describe("adopted Playbook version reads", () => {
     expect(merged).not.toContain("远端新定义。");
   });
 
+  test("rolls back to the previous projection generation as a new revision", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const files = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    files.set(
+      topicPath,
+      bytesOf(bytesAt(files, topicPath).replace("可靠交付定义。", "第二代定义。"))
+    );
+    source.adopt(files, commitB, treeB);
+    const loaded = await loadPlaybookSourceSnapshot(
+      { repository, ref, token: "read-token" },
+      { transport: source.transport, cache: createPlaybookSourceSnapshotCache() }
+    );
+    if (loaded.status !== "ready") throw new Error("second snapshot failed");
+    const projection = projectPlaybookSourceSnapshot(loaded.snapshot);
+    new PlaybookSnapshotStore().adopt({
+      ...projection.public,
+      sourceRevision: loaded.snapshot.sourceRevision,
+      contentHash: computePlaybookContentHash(projection.public),
+      sourceSnapshot: loaded.snapshot,
+      admin: projection.admin,
+    });
+
+    const service = unavailableService();
+    const before = await service.get({ kind: "topic", slug: "delivery" });
+    if (!before.ok) throw new Error(before.error.message);
+    expect(before.value.source?.body).toContain("第二代定义");
+
+    const rollback = await service.rollback({ actor });
+    expect(rollback.status).toBe("published");
+    const after = await service.get({ kind: "topic", slug: "delivery" });
+    if (!after.ok) throw new Error(after.error.message);
+    expect(after.value.source?.body).toContain("可靠交付定义");
+  });
+
   test("reports unavailable for browsing a version without a source snapshot", async () => {
     await adoptSource(new SourceHarness(fixtureFiles()));
     db.update(playbookSnapshots).set({ sourceSnapshot: null, sourceIdentity: null }).run();

@@ -182,29 +182,22 @@ export function writePlaybookContentImport(
     .orderBy(desc(playbookContentRevisions.revision))
     .limit(1)
     .get();
-  if (existing) {
-    return {
-      revision: existing.revision,
-      snapshotFingerprint,
-      imported: 0,
-      removed: 0,
-      unchanged: true,
-    };
+  let revision = existing?.revision;
+  if (revision === undefined) {
+    const revisionRow = tx
+      .insert(playbookContentRevisions)
+      .values({
+        batchId: options.batchId ?? null,
+        actor: options.actor,
+        source: options.source,
+        snapshotFingerprint,
+        createdAt: now,
+      })
+      .returning({ revision: playbookContentRevisions.revision })
+      .get();
+    if (!revisionRow) throw new Error("Playbook content revision could not be created");
+    revision = revisionRow.revision;
   }
-
-  const revisionRow = tx
-    .insert(playbookContentRevisions)
-    .values({
-      batchId: options.batchId ?? null,
-      actor: options.actor,
-      source: options.source,
-      snapshotFingerprint,
-      createdAt: now,
-    })
-    .returning({ revision: playbookContentRevisions.revision })
-    .get();
-  if (!revisionRow) throw new Error("Playbook content revision could not be created");
-  const revision = revisionRow.revision;
 
   for (const object of objects) {
     const key = playbookObjectKey(object.kind, object.slug);
@@ -239,7 +232,13 @@ export function writePlaybookContentImport(
 
   tx.update(playbookSnapshots).set({ revision }).where(eq(playbookSnapshots.slot, "current")).run();
 
-  return { revision, snapshotFingerprint, imported: objects.length, removed, unchanged: false };
+  return {
+    revision,
+    snapshotFingerprint,
+    imported: objects.length,
+    removed,
+    unchanged: Boolean(existing),
+  };
 }
 
 function mapObjectRow(

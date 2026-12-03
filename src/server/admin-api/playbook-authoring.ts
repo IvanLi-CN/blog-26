@@ -135,6 +135,7 @@ function matchesPlaybookRoute(pathname: string) {
   return (
     pathname === "/playbook/objects" ||
     pathname === "/playbook/publish" ||
+    pathname === "/playbook/rollback" ||
     pathname === "/playbook/status" ||
     OBJECT_PATH.test(pathname)
   );
@@ -310,6 +311,16 @@ async function executePlaybookRoute(
     });
     const result = await service.publish({ actor, objects }, control);
     return { status: 200, body: result };
+  }
+
+  if (pathname === "/playbook/rollback") {
+    if (request.method !== "POST") return methodNotSupported();
+    try {
+      return { status: 200, body: await service.rollback({ actor }, control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
   }
 
   if (pathname === "/playbook/status") {

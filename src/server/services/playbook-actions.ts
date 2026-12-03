@@ -1495,6 +1495,44 @@ export class PlaybookActionService {
     }
   }
 
+  /** Restores the previous projection generation as a new revision. */
+  async rollback(
+    input: { actor: PlaybookActor },
+    _control?: PlaybookSourceControl
+  ): Promise<PlaybookPublishResult> {
+    const startedAt = this.clock.now().getTime();
+    const batchId = this.generateId();
+    const previous = getPlaybookSnapshotStore().getPrevious();
+    if (!previous?.sourceSnapshot)
+      throw new ActionResultFailure("unavailable", "No previous Playbook generation");
+    this.store.createBatch({
+      id: batchId,
+      actor: input.actor.id,
+      source: input.actor.source,
+      status: "publishing",
+      commit: null,
+      errorCode: null,
+      error: null,
+      createdAt: startedAt,
+      completedAt: null,
+      durationMs: null,
+    });
+    try {
+      const result = publishPlaybookContent({
+        snapshot: previous.sourceSnapshot,
+        batchId,
+        actor: input.actor,
+        now: startedAt,
+      });
+      this.finishBatch(batchId, "published", null, null, [], startedAt, undefined, result.revision);
+      return { batchId, status: "published", commit: null, objects: [], error: null };
+    } catch (error) {
+      const failure = this.toActionError(error);
+      this.finishBatch(batchId, "failed", null, failure, [], startedAt);
+      return { batchId, status: "failed", commit: null, objects: [], error: failure };
+    }
+  }
+
   async status(
     input: PlaybookStatusInput = {},
     _control?: PlaybookSourceControl
