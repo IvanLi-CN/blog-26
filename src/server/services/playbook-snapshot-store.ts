@@ -31,6 +31,10 @@ import type {
   PlaybookSnapshotComparison,
 } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
+import {
+  countPlaybookContentObjects,
+  importPlaybookSourceSnapshot,
+} from "./playbook-content-store";
 
 export type {
   PlaybookSourceFileIdentity,
@@ -370,6 +374,17 @@ export class PlaybookSnapshotStore {
     return this.slotVersion("current");
   }
 
+  /** Imports the adopted snapshot into the content library once, after migration. */
+  ensureContentLibrary() {
+    if (countPlaybookContentObjects() > 0) return;
+    const current = this.getCurrent();
+    if (!current?.sourceSnapshot) return;
+    importPlaybookSourceSnapshot(current.sourceSnapshot, {
+      actor: "migration",
+      source: "system",
+    });
+  }
+
   getPrevious(): PlaybookStoredVersion | null {
     return this.slotVersion("previous");
   }
@@ -589,6 +604,7 @@ export function getPlaybookSnapshotStore() {
   let store = stores.get(key);
   if (!store) {
     store = new PlaybookSnapshotStore();
+    store.ensureContentLibrary();
     stores.set(key, store);
   }
   return store;
