@@ -32,6 +32,7 @@ import type {
 } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
 import {
+  compactPlaybookContentPayloads,
   countPlaybookContentObjects,
   importPlaybookSourceSnapshot,
 } from "./playbook-content-store";
@@ -376,7 +377,10 @@ export class PlaybookSnapshotStore {
 
   /** Imports the adopted snapshot into the content library once, after migration. */
   ensureContentLibrary() {
-    if (countPlaybookContentObjects() > 0) return;
+    if (countPlaybookContentObjects() > 0) {
+      compactPlaybookContentPayloads();
+      return;
+    }
     const current = this.getCurrent();
     if (!current?.sourceSnapshot) return;
     importPlaybookSourceSnapshot(current.sourceSnapshot, {

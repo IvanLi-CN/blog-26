@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { type PlaybookObjectKind, playbookObjectKey } from "@/lib/playbook/authoring";
@@ -15,6 +17,7 @@ import {
   playbookSnapshots,
   playbookSyncBaselines,
 } from "@/lib/schema";
+import { recordMediaIdentity } from "./media-identity";
 
 export interface PlaybookContentObjectRecord {
   key: string;
@@ -48,35 +51,191 @@ export interface PlaybookContentImportResult {
 
 export type PlaybookContentTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+interface EncodedPlaybookFileV3 {
+  path: string;
+  blobSha: string;
+  sha256: string;
+  text?: string;
+  media?: string;
+}
+
+interface EncodedPlaybookObjectRefV3 {
+  slug: string;
+  path: string;
+  frontmatter: Record<string, unknown>;
+  body: string;
+  sourceHash: string;
+  files: string[];
+  resources: Array<{ path: string; relativePath: string }>;
+  generatedArtifacts: Array<{ kind: string; path: string; metadata: unknown }>;
+  visibility: string | null;
+  record?: string;
+  recordMetadata?: Record<string, unknown>;
+  sourceVisibility?: string | null;
+}
+
+interface EncodedPlaybookObjectPayloadV3 {
+  version: 3;
+  sourceRevision: PlaybookGitHubSourceRevision;
+  tree: string;
+  contentHash: string;
+  files: EncodedPlaybookFileV3[];
+  artifacts: EncodedPlaybookFileV3[];
+  objects: Array<{ kind: PlaybookObjectKind; ref: EncodedPlaybookObjectRefV3 }>;
+}
+
+function playbookMediaRoot() {
+  return join(dirname(resolve(process.env.DB_PATH || "./sqlite.db")), "playbook-media");
+}
+
+function encodeFileV3(
+  file: PlaybookSourceSnapshot["files"][number],
+  kind: PlaybookObjectKind,
+  slug: string
+): EncodedPlaybookFileV3 {
+  const identity = { path: file.path, blobSha: file.blobSha, sha256: file.sha256 };
+  const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
+  if (file.text !== null && Buffer.from(file.text, "utf8").equals(bytes))
+    return { ...identity, text: file.text };
+  const media = `${kind}/${slug}/${file.sha256}`;
+  const absolute = join(playbookMediaRoot(), media);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, file.bytes);
+  recordMediaIdentity(media, file.bytes);
+  return { ...identity, media };
+}
+
+function decodeFileV3(file: EncodedPlaybookFileV3): PlaybookSourceSnapshot["files"][number] {
+  let bytes: Uint8Array;
+  if (file.text !== undefined) bytes = new TextEncoder().encode(file.text);
+  else if (file.media) bytes = Uint8Array.from(readFileSync(join(playbookMediaRoot(), file.media)));
+  else throw new Error(`Playbook content file has no body: ${file.path}`);
+  if (sha256(bytes) !== file.sha256)
+    throw new Error(`Playbook content file digest mismatch: ${file.path}`);
+  let text: string | null = null;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    text = null;
+  }
+  return { path: file.path, blobSha: file.blobSha, sha256: file.sha256, bytes, text };
+}
+
+function encodeObjectRefV3(
+  object: PlaybookSourceObject,
+  files: Map<string, EncodedPlaybookFileV3>
+): EncodedPlaybookObjectRefV3 {
+  const ref: EncodedPlaybookObjectRefV3 = {
+    slug: object.slug,
+    path: object.path,
+    frontmatter: object.frontmatter,
+    body: object.body,
+    sourceHash: object.sourceHash,
+    files: object.files.map((file) => file.path),
+    resources: object.resources.map((resource) => ({
+      path: resource.path,
+      relativePath: resource.relativePath,
+    })),
+    generatedArtifacts: object.generatedArtifacts.map((artifact) => ({
+      kind: artifact.kind,
+      path: artifact.path,
+      metadata: artifact.metadata,
+    })),
+    visibility: object.visibility,
+  };
+  if (object.kind === "project") {
+    ref.record = object.record.path;
+    ref.recordMetadata = object.recordMetadata;
+    ref.sourceVisibility = object.sourceVisibility;
+  }
+  for (const file of files.values()) void file;
+  return ref;
+}
+
 export function encodePlaybookObjectPayload(
   object: PlaybookSourceObject,
   sourceRevision: PlaybookGitHubSourceRevision,
   tree: string
 ) {
-  const files = new Map<string, PlaybookSourceSnapshot["files"][number]>();
-  for (const file of object.files) files.set(file.path, file);
-  for (const resource of object.resources) files.set(resource.file.path, resource.file);
-  if (object.kind === "project") files.set(object.record.path, object.record);
-
-  const sorted = [...files.values()].sort((left, right) => (left.path < right.path ? -1 : 1));
-  const single: PlaybookSourceSnapshot = {
+  const fileMap = new Map<string, PlaybookSourceSnapshot["files"][number]>();
+  for (const file of object.files) fileMap.set(file.path, file);
+  for (const resource of object.resources) fileMap.set(resource.file.path, resource.file);
+  if (object.kind === "project") fileMap.set(object.record.path, object.record);
+  const sorted = [...fileMap.values()].sort((left, right) => (left.path < right.path ? -1 : 1));
+  const encodedFiles = new Map<string, EncodedPlaybookFileV3>();
+  for (const file of sorted)
+    encodedFiles.set(file.path, encodeFileV3(file, object.kind, object.slug));
+  const payload: EncodedPlaybookObjectPayloadV3 = {
+    version: 3,
     sourceRevision,
     tree,
     contentHash: computePlaybookSourceContentHash(sorted),
-    files: sorted,
-    artifacts: object.generatedArtifacts.map((artifact) => artifact.file),
-    topics: object.kind === "topic" ? [object] : [],
-    projects: object.kind === "project" ? [object] : [],
-    policies: object.kind === "policy" ? [object] : [],
+    files: [...encodedFiles.values()],
+    artifacts: object.generatedArtifacts.map((artifact) =>
+      encodeFileV3(artifact.file, object.kind, object.slug)
+    ),
+    objects: [{ kind: object.kind, ref: encodeObjectRefV3(object, encodedFiles) }],
   };
-  return encodePlaybookSourceSnapshot(single);
+  return JSON.stringify(payload);
 }
 
 export function decodePlaybookObjectPayload(payload: string): PlaybookSourceObject {
-  const snapshot = decodePlaybookSourceSnapshot(payload);
-  const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
-  if (!object) throw new Error("Playbook content object payload has no object");
-  return object;
+  const parsed = JSON.parse(payload) as { version?: unknown };
+  if (parsed.version !== 3) {
+    const snapshot = decodePlaybookSourceSnapshot(payload);
+    const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
+    if (!object) throw new Error("Playbook content object payload has no object");
+    return object;
+  }
+  const data = parsed as EncodedPlaybookObjectPayloadV3;
+  const byPath = new Map(data.files.map((file) => [file.path, decodeFileV3(file)]));
+  const artifactByPath = new Map(data.artifacts.map((file) => [file.path, decodeFileV3(file)]));
+  const entry = data.objects[0];
+  if (!entry) throw new Error("Playbook content object payload has no object");
+  const ref = entry.ref;
+  const files = ref.files.map((path) => {
+    const file = byPath.get(path);
+    if (!file) throw new Error(`Playbook content object file is missing: ${path}`);
+    return file;
+  });
+  const base = {
+    slug: ref.slug,
+    path: ref.path,
+    frontmatter: ref.frontmatter,
+    body: ref.body,
+    sourceHash: ref.sourceHash,
+    files,
+    resources: ref.resources.map((resource) => {
+      const file = byPath.get(resource.path);
+      if (!file) throw new Error(`Playbook content resource is missing: ${resource.path}`);
+      return { path: resource.path, relativePath: resource.relativePath, file };
+    }),
+    generatedArtifacts: ref.generatedArtifacts.map((artifact) => {
+      const file = artifactByPath.get(artifact.path);
+      if (!file) throw new Error(`Playbook content artifact is missing: ${artifact.path}`);
+      return {
+        kind: artifact.kind as "topic-report" | "project-fingerprint",
+        path: artifact.path,
+        file,
+        metadata: artifact.metadata,
+      };
+    }),
+    visibility: ref.visibility as PlaybookSourceObject["visibility"],
+  };
+  if (entry.kind === "project") {
+    const recordPath = ref.record;
+    if (!recordPath) throw new Error("Playbook project payload has no record");
+    const record = byPath.get(recordPath);
+    if (!record) throw new Error(`Playbook project record is missing: ${recordPath}`);
+    return {
+      kind: "project",
+      ...base,
+      record,
+      recordMetadata: ref.recordMetadata ?? {},
+      sourceVisibility: (ref.sourceVisibility ?? null) as PlaybookSourceObject["visibility"],
+    };
+  }
+  return { kind: entry.kind, ...base } as PlaybookSourceObject;
 }
 
 export function playbookSnapshotFingerprint(snapshot: PlaybookSourceSnapshot) {
@@ -89,6 +248,24 @@ export function playbookSnapshotFingerprint(snapshot: PlaybookSourceSnapshot) {
 export function countPlaybookContentObjects(): number {
   const row = db.select({ count: sql<number>`count(*)` }).from(playbookContentObjects).get();
   return row?.count ?? 0;
+}
+
+/** Rewrites legacy v2 payloads so binary resources move into media storage. */
+export function compactPlaybookContentPayloads(): number {
+  let compacted = 0;
+  for (const row of db.select().from(playbookContentObjects).all()) {
+    const parsed = JSON.parse(row.payload) as { version?: unknown };
+    if (parsed.version === 3) continue;
+    const snapshot = decodePlaybookSourceSnapshot(row.payload);
+    const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
+    if (!object) continue;
+    db.update(playbookContentObjects)
+      .set({ payload: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree) })
+      .where(eq(playbookContentObjects.key, row.key))
+      .run();
+    compacted += 1;
+  }
+  return compacted;
 }
 
 export function listPlaybookContentObjects(): PlaybookContentObjectRecord[] {

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
@@ -182,6 +183,13 @@ test("imports objects with files and resources", () => {
   if (!alpha || alpha.object.kind !== "topic") throw new Error("expected topic");
   expect(alpha.object.resources[0]?.file.bytes).toEqual(Uint8Array.from([0, 255, 1, 128]));
   expect(alpha.object.resources[0]?.relativePath).toBe("assets/template.bin");
+  const row = db
+    .select()
+    .from(playbookContentObjects)
+    .where(eq(playbookContentObjects.key, "topic:alpha"))
+    .get();
+  expect(row?.payload).not.toContain("AP8BgA==");
+  expect(row?.payload).toContain('"media":"topic/alpha/');
 
   const beta = getPlaybookContentObject("project", "beta");
   if (!beta || beta.object.kind !== "project") throw new Error("expected project");
