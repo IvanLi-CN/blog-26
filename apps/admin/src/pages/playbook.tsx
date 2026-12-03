@@ -1756,12 +1756,13 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
               <>
                 <fieldset
                   aria-label="编辑器模式"
-                  className="m-0 inline-flex items-center gap-1 border-0 p-0"
+                  className="m-0 inline-flex overflow-hidden rounded-xl border border-border/60 bg-card/40 p-0 shadow-sm shadow-shadow-soft"
                 >
                   <Button
                     size="sm"
                     variant={tab.mode === "wysiwyg" ? "default" : "ghost"}
                     aria-pressed={tab.mode === "wysiwyg"}
+                    className="rounded-none! px-3 shadow-none hover:translate-y-0"
                     disabled={!wysiwyg.supported}
                     title={wysiwyg.supported ? undefined : wysiwyg.reason}
                     onClick={() => props.onModeChange("wysiwyg")}
@@ -1773,6 +1774,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
                     size="sm"
                     variant={tab.mode === "source" ? "default" : "ghost"}
                     aria-pressed={tab.mode === "source"}
+                    className="rounded-none! border-x border-border/50 px-3 shadow-none hover:translate-y-0"
                     onClick={() => props.onModeChange("source")}
                   >
                     <Code2 className="size-4" />
@@ -1782,6 +1784,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
                     size="sm"
                     variant={tab.mode === "compare" ? "default" : "ghost"}
                     aria-pressed={tab.mode === "compare"}
+                    className="rounded-none! px-3 shadow-none hover:translate-y-0"
                     onClick={() => props.onModeChange("compare")}
                   >
                     <Columns2 className="size-4" />
