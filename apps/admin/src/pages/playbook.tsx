@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   Code2,
   Columns2,
+  Copy,
   Eye,
   History,
   ImagePlus,
@@ -1729,40 +1730,64 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
           return {
             title: tab.key,
             subtitle: detail ? (
-              <span className="font-mono">
-                {detail.path} · base {shortIdentity(detail.baseCommit)}
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-mono">{detail.path}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 [&_svg]:size-3.5"
+                  aria-label="复制路径"
+                  title="复制路径"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(detail.path).then(
+                      () => showAdminToast("default", "已复制路径"),
+                      () => showAdminToast("warning", "复制路径失败")
+                    );
+                  }}
+                >
+                  <Copy />
+                </Button>
               </span>
             ) : (
               <span className="font-mono">{tab.key}</span>
             ),
             modeBar: (
               <>
-                <Button
-                  size="sm"
-                  variant={tab.mode === "wysiwyg" ? "default" : "outline"}
-                  disabled={!wysiwyg.supported}
-                  title={wysiwyg.supported ? undefined : wysiwyg.reason}
-                  onClick={() => props.onModeChange("wysiwyg")}
+                <fieldset
+                  aria-label="编辑器模式"
+                  className="m-0 inline-flex items-center gap-1 border-0 p-0"
                 >
-                  <PenLine className="size-4" />
-                  WYSIWYG
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tab.mode === "source" ? "default" : "outline"}
-                  onClick={() => props.onModeChange("source")}
-                >
-                  <Code2 className="size-4" />
-                  Source
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tab.mode === "compare" ? "default" : "outline"}
-                  onClick={() => props.onModeChange("compare")}
-                >
-                  <Columns2 className="size-4" />
-                  对照
-                </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "wysiwyg" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "wysiwyg"}
+                    disabled={!wysiwyg.supported}
+                    title={wysiwyg.supported ? undefined : wysiwyg.reason}
+                    onClick={() => props.onModeChange("wysiwyg")}
+                  >
+                    <PenLine className="size-4" />
+                    WYSIWYG
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "source" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "source"}
+                    onClick={() => props.onModeChange("source")}
+                  >
+                    <Code2 className="size-4" />
+                    Source
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "compare" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "compare"}
+                    onClick={() => props.onModeChange("compare")}
+                  >
+                    <Columns2 className="size-4" />
+                    对照
+                  </Button>
+                </fieldset>
                 <Button
                   size="sm"
                   variant="outline"
