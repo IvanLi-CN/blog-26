@@ -290,6 +290,10 @@ export class PlaybookActionStore {
       .run();
   }
 
+  deleteBatch(id: string): void {
+    db.delete(playbookPublishBatches).where(eq(playbookPublishBatches.id, id)).run();
+  }
+
   saveItems(items: PlaybookBatchItemRecord[]): void {
     if (items.length === 0) return;
     for (const item of items) {

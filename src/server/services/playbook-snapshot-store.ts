@@ -515,6 +515,7 @@ export class PlaybookSnapshotStore {
       importPlaybookSourceSnapshot(candidate.sourceSnapshot, {
         actor: "system",
         source: "adopt",
+        recordBaseline: true,
       });
     }
     this.versions.clear();

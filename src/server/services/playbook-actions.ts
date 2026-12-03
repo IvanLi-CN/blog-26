@@ -35,6 +35,7 @@ import {
 import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
 import {
   isPlaybookSourceAbort,
+  loadPlaybookSourceSnapshot,
   type PlaybookSourceControl,
   type PlaybookSourceObject,
   type PlaybookSourceSnapshot,
@@ -61,6 +62,7 @@ import {
 import { publishPlaybookContent } from "./playbook-content-publish";
 import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
+import { type PlaybookPullConflict, pullPlaybookContent } from "./playbook-pull";
 import {
   getPlaybookSnapshotStore,
   type PlaybookSnapshotSourceRevision,
@@ -259,6 +261,14 @@ export interface PlaybookPublishResult {
   commit: string | null;
   objects: PlaybookPublishObjectResult[];
   error: PlaybookActionError | null;
+}
+
+export interface PlaybookPullActionResult {
+  batchId: string;
+  status: "unchanged" | "merged" | "conflict";
+  revision?: number;
+  conflicts: PlaybookPullConflict[];
+  error?: PlaybookActionError;
 }
 
 export interface PlaybookCommitPlan {
@@ -1531,6 +1541,70 @@ export class PlaybookActionService {
       this.finishBatch(batchId, "failed", null, failure, [], startedAt);
       return { batchId, status: "failed", commit: null, objects: [], error: failure };
     }
+  }
+
+  /** Merges the configured source library into the content library per object. */
+  async pull(
+    input: { actor: PlaybookActor; taskId?: string | null },
+    control?: PlaybookSourceControl
+  ): Promise<PlaybookPullActionResult> {
+    if (!this.options.sourceTransport)
+      throw new ActionResultFailure(
+        "unconfigured",
+        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
+      );
+    const startedAt = this.clock.now().getTime();
+    const batchId = this.generateId();
+    const loaded = await loadPlaybookSourceSnapshot(this.options.config, {
+      transport: this.options.sourceTransport,
+      clock: this.clock,
+      signal: control?.signal,
+      onProgress: control?.onProgress,
+    });
+    if (loaded.status === "unconfigured")
+      throw new ActionResultFailure(
+        "unconfigured",
+        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
+      );
+    if (loaded.status !== "ready") throw new ActionResultFailure("upstream", loaded.message);
+    this.store.createBatch({
+      id: batchId,
+      actor: input.actor.id,
+      source: input.actor.source,
+      status: "publishing",
+      commit: null,
+      errorCode: null,
+      error: null,
+      createdAt: startedAt,
+      completedAt: null,
+      durationMs: null,
+    });
+    const result = await pullPlaybookContent({
+      remote: loaded.snapshot,
+      actor: input.actor,
+      batchId,
+      now: startedAt,
+    });
+    if (result.status === "unchanged") {
+      this.store.deleteBatch(batchId);
+      return { batchId, status: "unchanged", conflicts: [] };
+    }
+    if (result.status === "conflict") {
+      const failure: PlaybookActionError = {
+        code: "base-conflict",
+        message: result.error,
+        conflicts: result.conflicts.flatMap((entry) => entry.conflicts),
+      };
+      this.finishBatch(batchId, "conflict", null, failure, [], startedAt);
+      return { batchId, status: "conflict", conflicts: result.conflicts, error: failure };
+    }
+    this.finishBatch(batchId, "published", null, null, [], startedAt, undefined, result.revision);
+    return {
+      batchId,
+      status: "merged",
+      revision: result.revision,
+      conflicts: result.conflicts,
+    };
   }
 
   async status(

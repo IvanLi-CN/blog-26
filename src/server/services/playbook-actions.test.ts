@@ -1390,6 +1390,30 @@ describe("adopted Playbook version reads", () => {
     expect(merged).not.toContain("远端新定义。");
   });
 
+  test("pulls changed objects from the source library", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "拉取定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("merged");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("拉取定义");
+  });
+
   test("rolls back to the previous projection generation as a new revision", async () => {
     const source = new SourceHarness(fixtureFiles());
     await adoptSource(source);

@@ -9,7 +9,12 @@ import {
   encodePlaybookSourceSnapshot,
 } from "@/lib/playbook/source-snapshot-codec";
 import type { PlaybookGitHubSourceRevision } from "@/lib/playbook/types";
-import { playbookContentObjects, playbookContentRevisions, playbookSnapshots } from "@/lib/schema";
+import {
+  playbookContentObjects,
+  playbookContentRevisions,
+  playbookSnapshots,
+  playbookSyncBaselines,
+} from "@/lib/schema";
 
 export interface PlaybookContentObjectRecord {
   key: string;
@@ -43,7 +48,7 @@ export interface PlaybookContentImportResult {
 
 export type PlaybookContentTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function encodeObjectPayload(
+export function encodePlaybookObjectPayload(
   object: PlaybookSourceObject,
   sourceRevision: PlaybookGitHubSourceRevision,
   tree: string
@@ -67,7 +72,7 @@ function encodeObjectPayload(
   return encodePlaybookSourceSnapshot(single);
 }
 
-function decodeObjectPayload(payload: string): PlaybookSourceObject {
+export function decodePlaybookObjectPayload(payload: string): PlaybookSourceObject {
   const snapshot = decodePlaybookSourceSnapshot(payload);
   const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
   if (!object) throw new Error("Playbook content object payload has no object");
@@ -160,7 +165,13 @@ export function buildPlaybookSourceSnapshotFromContent(
 
 export function importPlaybookSourceSnapshot(
   snapshot: PlaybookSourceSnapshot,
-  options: { actor: string; source: string; batchId?: string | null; now?: number }
+  options: {
+    actor: string;
+    source: string;
+    batchId?: string | null;
+    now?: number;
+    recordBaseline?: boolean;
+  }
 ): PlaybookContentImportResult {
   return db.transaction((tx) => writePlaybookContentImport(tx, snapshot, options));
 }
@@ -168,7 +179,13 @@ export function importPlaybookSourceSnapshot(
 export function writePlaybookContentImport(
   tx: PlaybookContentTransaction,
   snapshot: PlaybookSourceSnapshot,
-  options: { actor: string; source: string; batchId?: string | null; now?: number }
+  options: {
+    actor: string;
+    source: string;
+    batchId?: string | null;
+    now?: number;
+    recordBaseline?: boolean;
+  }
 ): PlaybookContentImportResult {
   const now = options.now ?? Date.now();
   const snapshotFingerprint = playbookSnapshotFingerprint(snapshot);
@@ -208,7 +225,7 @@ export function writePlaybookContentImport(
       path: object.path,
       contentHash: object.sourceHash,
       revision,
-      payload: encodeObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
+      payload: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
       updatedAt: now,
     };
     tx.insert(playbookContentObjects)
@@ -230,6 +247,10 @@ export function writePlaybookContentImport(
     .returning({ key: playbookContentObjects.key })
     .all().length;
 
+  if (options.recordBaseline) {
+    writePlaybookSyncBaselinesTx(tx, snapshot, now);
+  }
+
   tx.update(playbookSnapshots).set({ revision }).where(eq(playbookSnapshots.slot, "current")).run();
 
   return {
@@ -239,6 +260,42 @@ export function writePlaybookContentImport(
     removed,
     unchanged: Boolean(existing),
   };
+}
+
+function writePlaybookSyncBaselinesTx(
+  tx: PlaybookContentTransaction,
+  snapshot: PlaybookSourceSnapshot,
+  now: number
+) {
+  const objects = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies];
+  const keys = new Set(objects.map((object) => playbookObjectKey(object.kind, object.slug)));
+  for (const object of objects) {
+    const key = playbookObjectKey(object.kind, object.slug);
+    const baseline = {
+      objectKey: key,
+      files: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
+      remoteCommit: snapshot.sourceRevision.commit,
+      updatedAt: now,
+    };
+    tx.insert(playbookSyncBaselines)
+      .values(baseline)
+      .onConflictDoUpdate({ target: playbookSyncBaselines.objectKey, set: baseline })
+      .run();
+  }
+  tx.delete(playbookSyncBaselines)
+    .where(
+      keys.size === 0
+        ? sql`1 = 1`
+        : sql`${playbookSyncBaselines.objectKey} not in (${sql.join(
+            [...keys].map((key) => sql`${key}`),
+            sql`, `
+          )})`
+    )
+    .run();
+}
+
+export function writePlaybookSyncBaselines(snapshot: PlaybookSourceSnapshot, now = Date.now()) {
+  db.transaction((tx) => writePlaybookSyncBaselinesTx(tx, snapshot, now));
 }
 
 function mapObjectRow(
@@ -251,7 +308,7 @@ function mapObjectRow(
     path: row.path,
     contentHash: row.contentHash,
     revision: row.revision,
-    object: decodeObjectPayload(row.payload),
+    object: decodePlaybookObjectPayload(row.payload),
     updatedAt: row.updatedAt,
   };
 }
