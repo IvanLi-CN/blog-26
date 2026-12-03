@@ -92,19 +92,14 @@ describe("frontmatter-document", () => {
     expect(stringifyFrontmatterDocument("# Hello", "")).toBe("# Hello");
   });
 
-  it("flags unknown fields as warnings without blocking the document", () => {
+  it("keeps unknown fields without reporting diagnostics", () => {
     const validation = validateFrontmatterText(
       "title: Example\nslug: example-post\nmysteryField: keep-me"
     );
 
     expect(validation.hasErrors).toBe(false);
-    expect(validation.hasWarnings).toBe(true);
-    expect(validation.diagnostics).toContainEqual(
-      expect.objectContaining({
-        severity: "warning",
-        field: "mysteryField",
-      })
-    );
+    expect(validation.hasWarnings).toBe(false);
+    expect(validation.diagnostics).toEqual([]);
   });
 
   it("requires tags to use YAML list syntax", () => {
@@ -201,7 +196,7 @@ Body`
     expect(analysis.frontmatter.title).toBe("Example");
     expect(analysis.body).toBe("\nBody");
     expect(analysis.hasErrors).toBe(true);
-    expect(analysis.hasWarnings).toBe(true);
+    expect(analysis.hasWarnings).toBe(false);
   });
 
   it("normalizes suggestion sources and formats recommended publish dates", () => {

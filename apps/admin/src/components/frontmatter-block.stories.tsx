@@ -60,24 +60,6 @@ export const Editable: Story = {
   },
 };
 
-export const WarningState: Story = {
-  args: {
-    value: `${realisticFrontmatter}\nmysteryField: keep-me`,
-    diagnostics: validateFrontmatterText(`${realisticFrontmatter}\nmysteryField: keep-me`)
-      .diagnostics,
-    suggestions,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByTestId("frontmatter-diagnostics-warning")).toBeVisible();
-    await userEvent.hover(canvas.getByTestId("frontmatter-diagnostics-warning"));
-    await expect(canvas.getByTestId("frontmatter-diagnostic-list")).toBeVisible();
-    await expect(
-      canvas.getByText("未知字段 “mysteryField” 会被保留，但不在首版 frontmatter schema 内。")
-    ).toBeVisible();
-  },
-};
-
 export const ErrorAndSaveBlock: Story = {
   render: () => {
     const [value, setValue] = useState(
