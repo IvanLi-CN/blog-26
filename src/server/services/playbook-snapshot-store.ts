@@ -593,6 +593,12 @@ export class PlaybookSnapshotStore {
       if (!adopted) throw new Error("Adopted Playbook snapshot could not be read back");
       return { status: "adopted" as const, current: adopted };
     });
+    if (candidate.sourceSnapshot) {
+      importPlaybookSourceSnapshot(candidate.sourceSnapshot, {
+        actor: "system",
+        source: "adopt",
+      });
+    }
     this.versions.clear();
     return adoption;
   }
