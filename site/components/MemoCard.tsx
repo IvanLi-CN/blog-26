@@ -23,19 +23,21 @@ export default function MemoCard({
   memo,
   isLast = true,
   disablePrefetch = false,
+  richPreview = true,
   iconMap = {},
   iconSvgMap = {},
 }: {
   memo: MemoCardRecord;
   isLast?: boolean;
   disablePrefetch?: boolean;
+  richPreview?: boolean;
   iconMap?: Record<string, string | null>;
   iconSvgMap?: Record<string, string | null>;
 }) {
   const displayDate = memo.publishedAt ?? memo.createdAt;
   const presentation = getMemoPresentation(memo);
   const showMobileDetailLink = !memo.title;
-  const hasRichPreview = hasMemoCardRichPreview(memo.preview, memo.title);
+  const hasRichPreview = richPreview && hasMemoCardRichPreview(memo.preview, memo.title);
   const detailLabel =
     memo.title || `无标题${presentation.label} · ${formatAbsoluteDate(displayDate)}`;
 

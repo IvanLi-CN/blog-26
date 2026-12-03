@@ -343,8 +343,14 @@ export default function MemoTimeline({
           <VirtualizedMemoList
             items={memos}
             getKey={(memo) => memo.id || memo.slug}
-            renderItem={(memo, _index, isLast) => (
-              <MemoCard memo={memo} isLast={isLast} iconMap={iconMap} iconSvgMap={iconSvgMap} />
+            renderItem={(memo, index, isLast) => (
+              <MemoCard
+                memo={memo}
+                isLast={isLast}
+                richPreview={index < 8}
+                iconMap={iconMap}
+                iconSvgMap={iconSvgMap}
+              />
             )}
             newer={{
               hasMore: hasNewer,
@@ -366,10 +372,11 @@ export default function MemoTimeline({
         <VirtualizedMemoList
           items={memos}
           getKey={(memo) => memo.id || memo.slug}
-          renderItem={(memo, _index, isLast) => (
+          renderItem={(memo, index, isLast) => (
             <MemoCard
               memo={memo}
               isLast={isLast}
+              richPreview={index < 8}
               disablePrefetch={source === "demo"}
               iconMap={iconMap}
               iconSvgMap={iconSvgMap}

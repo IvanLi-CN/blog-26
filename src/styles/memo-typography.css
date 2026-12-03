@@ -356,6 +356,7 @@
 
 .memo-card-rich {
   position: relative;
+  height: 18rem;
   max-height: 18rem;
   margin-top: 0.85rem;
   overflow: hidden;

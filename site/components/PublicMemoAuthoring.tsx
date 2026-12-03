@@ -241,14 +241,16 @@ function normalizeMemoPage(payload: unknown, direction: "newer" | "older") {
 function PublicMemoCard({
   memo,
   isLast,
+  richPreview,
   onEdit,
 }: {
   memo: PublicMemoRecord;
   isLast: boolean;
+  richPreview: boolean;
   onEdit: (memo: PublicMemoRecord) => void;
 }) {
   const presentation = getMemoPresentation(memo);
-  const hasRichPreview = hasMemoCardRichPreview(memo.content, memo.title);
+  const hasRichPreview = richPreview && hasMemoCardRichPreview(memo.content, memo.title);
   return (
     <article
       className="nature-timeline-item nature-mobile-reading-row"
@@ -855,8 +857,13 @@ export function PublicMemoComposerIsland({
           items={memos}
           getKey={(memo) => memo.id || memo.slug}
           testId="admin-live-memo-list-items"
-          renderItem={(memo, _index, isLast) => (
-            <PublicMemoCard memo={memo} isLast={isLast} onEdit={(item) => void handleEdit(item)} />
+          renderItem={(memo, index, isLast) => (
+            <PublicMemoCard
+              memo={memo}
+              isLast={isLast}
+              richPreview={index < 8}
+              onEdit={(item) => void handleEdit(item)}
+            />
           )}
           newer={{
             hasMore: hasNewer,
