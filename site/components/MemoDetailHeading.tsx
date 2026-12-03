@@ -33,14 +33,7 @@ export default function MemoDetailHeading({
         </span>
         <MemoTypeBadge record={memo} />
       </div>
-      <h1
-        className={classList([
-          "nature-title mt-5 text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-4xl",
-          !memo.title && "sr-only",
-        ])}
-      >
-        {metadataTitle}
-      </h1>
+      <h1 className={classList(["memo-title mt-5", !memo.title && "sr-only"])}>{metadataTitle}</h1>
       {presentation.tags.length > 0 && (
         <div className="mt-5 flex flex-wrap gap-2">
           {presentation.tags.map((tag) => (

@@ -68,7 +68,7 @@ describe("Console Web Demo persona projections", () => {
     });
 
     expect(store.get(CONSOLE_WEB_DEMO_SLUGS.public, "guest")).toMatchObject({
-      content: expect.stringContaining("公开 Memo 的当前正文"),
+      content: expect.stringContaining("这是内部复盘公开后的版本"),
       publishedAt: "2026-10-14T12:00:00.000Z",
     });
   });

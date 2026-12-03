@@ -2579,6 +2579,7 @@ async function getDemoPublicResponse(
               title,
               excerpt,
               type,
+              ...("isClipping" in item && item.isClipping ? { isClipping: true } : {}),
               ...("href" in item
                 ? { source: "playbook", href: item.href, sections: item.sections }
                 : {}),
@@ -2605,6 +2606,7 @@ async function getDemoPublicResponse(
                 title,
                 excerpt,
                 type,
+                ...("isClipping" in item && item.isClipping ? { isClipping: true } : {}),
                 ...("href" in item
                   ? { source: "playbook", href: item.href, sections: item.sections }
                   : {}),

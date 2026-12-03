@@ -121,6 +121,7 @@ interface MilkdownEditorProps {
   readOnly?: boolean;
   frontmatterHandling?: FrontmatterHandlingMode;
   ariaLabel?: string;
+  blockHandleOffset?: number;
 }
 
 // 转换图片路径用于编辑器显示
@@ -188,6 +189,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
       readOnly = false,
       frontmatterHandling = "body-only",
       ariaLabel,
+      blockHandleOffset,
     },
     ref
   ) => {
@@ -383,13 +385,20 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
               [CrepeFeature.Placeholder]: {
                 text: placeholder,
               },
-              ...(menuPortal
+              ...(menuPortal || blockHandleOffset !== undefined
                 ? {
                     [CrepeFeature.BlockEdit]: {
-                      slashMenu: {
-                        root: menuPortal,
-                        floatingUIOptions: { strategy: "fixed" as const },
-                      },
+                      ...(menuPortal
+                        ? {
+                            slashMenu: {
+                              root: menuPortal,
+                              floatingUIOptions: { strategy: "fixed" as const },
+                            },
+                          }
+                        : {}),
+                      ...(blockHandleOffset !== undefined
+                        ? { blockHandle: { getOffset: () => blockHandleOffset } }
+                        : {}),
                     },
                   }
                 : {}),
@@ -560,7 +569,15 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
         // 从实例管理器中移除
         editorInstances.delete(editorId);
       };
-    }, [articlePath, editorId, contentSource, placeholder, frontmatterHandling, ariaLabel]);
+    }, [
+      articlePath,
+      editorId,
+      contentSource,
+      placeholder,
+      frontmatterHandling,
+      ariaLabel,
+      blockHandleOffset,
+    ]);
 
     useEffect(() => {
       crepeRef.current?.setReadonly(readOnly);

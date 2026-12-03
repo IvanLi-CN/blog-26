@@ -34,7 +34,7 @@ describe("clipping Web Demo on the official route", () => {
       })
     ).toMatchObject({ scene: "clipping-long-article", persona: "admin", data: "dense" });
     expect(getWebDemoState({ pathname: "/memos/", search: "?d_scene=clipping-ready" }).scene).toBe(
-      "memo-middle"
+      "memo-newest"
     );
   });
 

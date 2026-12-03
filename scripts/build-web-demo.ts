@@ -98,7 +98,7 @@ export async function prepareWebDemoInputs() {
   await run("complete deterministic comment backfill", ["run", "comments:backfill"], env);
   await run("seed deterministic local content", ["run", "seed"], env);
   await run("write deterministic local fixtures", ["scripts/generate-test-data.ts", "--dev"], env);
-  for (const document of SEARCH_DEMO_DOCUMENTS)
+  for (const document of SEARCH_DEMO_DOCUMENTS.filter((entry) => entry.type === "post"))
     await writeFile(
       join(generatedRoot, "local", "blog", `${document.slug}.md`),
       `---\ntitle: ${JSON.stringify(document.title)}\nexcerpt: ${JSON.stringify(document.excerpt)}\npublic: true\npublishDate: 2026-01-01\n---\n\n${document.body}\n`

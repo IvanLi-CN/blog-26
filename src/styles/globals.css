@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./memo-typography.css";
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 plugin block */
 @plugin "daisyui" {
   /* biome-ignore lint/correctness/noUnknownProperty: DaisyUI v5 valid configuration */

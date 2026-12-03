@@ -379,7 +379,7 @@ export function getDefaultWebDemoSceneState(pathname = ""): WebDemoSceneState {
     return { ...defaultSceneState, scene: "playbook-topic" };
   if (pathname.startsWith("/playbook")) return { ...defaultSceneState, scene: "playbook-index" };
   if (isClippingWebDemoPath(pathname)) return { ...defaultSceneState, scene: "clipping-ready" };
-  if (pathname.startsWith("/memos")) return { ...defaultSceneState, scene: "memo-middle" };
+  if (pathname.startsWith("/memos")) return { ...defaultSceneState, scene: "memo-newest" };
   if (pathname.startsWith("/search")) return { ...defaultSceneState, scene: "search-ready" };
   if (pathname.startsWith("/chat")) return { ...defaultSceneState, scene: "assistant-ready" };
   return { ...defaultSceneState };
@@ -1017,6 +1017,11 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
     // advertise a state that can never appear.
     const entries: WebDemoSceneOption[] = [
       {
+        value: "memo-newest",
+        label: "Memos · 最新边界",
+        description: "从最新记录开始，验证向旧记录加载。",
+      },
+      {
         value: "memo-middle",
         label: "Memos · 中段窗口",
         description: "从中间游标开始，向两端连续加载。",
@@ -1025,11 +1030,6 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         value: "memo-quick-edit",
         label: "Memos · 快速编辑",
         description: "以管理员身份直接打开一条 Memo 的快速编辑弹窗。",
-      },
-      {
-        value: "memo-newest",
-        label: "Memos · 最新边界",
-        description: "从最新记录开始，验证向旧记录加载。",
       },
       {
         value: "memo-oldest",

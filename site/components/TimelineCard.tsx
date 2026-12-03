@@ -106,7 +106,11 @@ export default function TimelineCard(props: Props) {
               )}
               <div className="min-w-0 flex-1">
                 {item.title && (
-                  <h2 className="nature-title text-xl font-semibold">
+                  <h2
+                    className={
+                      item.type === "memo" ? "memo-title" : "nature-title text-xl font-semibold"
+                    }
+                  >
                     <a
                       href={href}
                       className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
@@ -123,7 +127,19 @@ export default function TimelineCard(props: Props) {
                     查看{presentation.label}详情
                   </a>
                 )}
-                {preview && <p className="nature-muted mt-3 text-base leading-7">{preview}</p>}
+                {preview && (
+                  <p
+                    className={
+                      item.type === "memo"
+                        ? item.title
+                          ? "memo-excerpt"
+                          : "memo-excerpt memo-excerpt--flush"
+                        : "nature-muted mt-3 text-base leading-7"
+                    }
+                  >
+                    {preview}
+                  </p>
+                )}
                 {presentation.tags.length > 0 && (
                   <div className="mt-4 flex flex-wrap gap-2">
                     {presentation.tags.slice(0, 4).map((tag) => (
