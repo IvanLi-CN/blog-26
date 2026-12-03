@@ -41,6 +41,7 @@ type PreviewArticleShellProps = {
   bodyClassName?: string;
   leadingControls?: ReactNode;
   bodyContent?: ReactNode | ((header: ReactNode) => ReactNode);
+  markdownVariant?: "article" | "memo";
 };
 
 function PreviewTags({ tags }: PreviewTagProps) {
@@ -193,6 +194,7 @@ export function PreviewArticleShell({
   bodyClassName,
   leadingControls,
   bodyContent,
+  markdownVariant = "article",
   contentType,
 }: PreviewArticleShellProps) {
   const header = (
@@ -253,7 +255,7 @@ export function PreviewArticleShell({
         {bodyContent ?? (
           <MarkdownRenderer
             content={body || ""}
-            variant="article"
+            variant={markdownVariant}
             surface="admin"
             articlePath={articlePath}
             contentSource="local"

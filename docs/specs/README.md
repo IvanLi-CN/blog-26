@@ -62,3 +62,4 @@
 | 内容向量随内容删除 | active | in progress | [embedding-orphan-cleanup/SPEC.md](embedding-orphan-cleanup/SPEC.md) | - | 外键级联维护向量归属；迁移先按归一化键清孤儿、去重，再归一化并重建单表。 |
 | Internal tool layer and command box | active | partial | [internal-tool-layer/SPEC.md](internal-tool-layer/SPEC.md) | - | Shared tool catalog for MCP, assistant, and the public command box shipped with capability scopes, content lifecycle, approval, lazy audit retention, and RAG command search. SSR/live command-box evidence and structured approval diffs remain open. |
 | 内容 slug 的数据库权威与唯一性 | active | in progress | [content-slug-authority/SPEC.md](content-slug-authority/SPEC.md) | - | slug 只来自内容库并按类型唯一；认领替代推导，修复迁移定点处理历史重复。 |
+| Memo 排版规范 | active | implemented | [memo-typography/SPEC.md](memo-typography/SPEC.md) | - | 以 Memo 卡片为锚点的共享字号、字重、行高与间距；卡片、阅读面、WYSIWYG 共用单一 token 源，文章与剪藏原文保持 article 尺度。 |

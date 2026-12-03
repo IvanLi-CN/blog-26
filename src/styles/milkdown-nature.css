@@ -67,9 +67,21 @@
   top: 0 !important;
 }
 
+.quick-memo-editor-surface .milkdown,
+.quick-memo-editor-surface .milkdown .editor,
+.quick-memo-editor-surface .milkdown .ProseMirror {
+  background: transparent;
+}
+
+.quick-memo-editor-surface .milkdown .ProseMirror {
+  /* Equal side margins fit Crepe's 66px handle exactly; text follows it with
+   * no empty gap, and the right margin mirrors the handle width. */
+  padding: 0.5rem 4.125rem;
+}
+
 @media (max-width: 639px) {
   .quick-memo-editor-surface .milkdown .ProseMirror {
-    padding-inline: 1rem;
+    padding: 0.5rem 4.125rem;
   }
 }
 

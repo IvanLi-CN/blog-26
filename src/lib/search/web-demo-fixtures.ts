@@ -35,6 +35,28 @@ export const SEARCH_DEMO_DOCUMENTS = [
     body: "这篇文章介绍写作与段落组织。",
     type: "post" as const,
   },
+  {
+    slug: "memo-web-demo-1181",
+    title: "Pi Durable：可恢复的 Agent 工作流",
+    excerpt: "持久执行如何保存进度，并在中断后继续文章处理与对话。",
+    body: "持久执行 保存进度 中断 恢复 剪藏 Agent 摘要 译文 检查点",
+    type: "memo" as const,
+    isClipping: true,
+  },
+  {
+    slug: "memo-web-demo-0012",
+    title: "Agent 汇总：发布复盘",
+    excerpt: "从发布记录、检查步骤和复盘三条记录里合并出行动项。",
+    body: "Agent 汇总 发布 复盘 来源 引用 回滚演练 告警阈值",
+    type: "memo" as const,
+  },
+  {
+    slug: "memo-web-demo-0001",
+    title: "发布窗口后的复盘",
+    excerpt: "上线顺利，但回滚演练和告警阈值各有一个缺口。",
+    body: "发布 复盘 回滚 演练 告警 阈值 发布窗口",
+    type: "memo" as const,
+  },
 ];
 
 /** Larger authored set for inspecting ranking, provenance, and progressive loading. */

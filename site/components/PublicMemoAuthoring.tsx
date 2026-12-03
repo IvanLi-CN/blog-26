@@ -24,6 +24,7 @@ import {
 } from "../lib/memo-pagination";
 import { toPublicApiUrl, toPublicSitePath } from "../lib/runtime-urls";
 import type { MemoCardRecord } from "./MemoCard";
+import MemoCardRichPreview, { hasMemoCardRichPreview } from "./MemoCardRichPreview";
 import { MEMO_PAGE_SIZE } from "./MemoPagination";
 import MemoTimeline from "./MemoTimeline";
 import VirtualizedMemoList from "./VirtualizedMemoList";
@@ -247,6 +248,7 @@ function PublicMemoCard({
   onEdit: (memo: PublicMemoRecord) => void;
 }) {
   const presentation = getMemoPresentation(memo);
+  const hasRichPreview = hasMemoCardRichPreview(memo.content, memo.title);
   return (
     <article
       className="nature-timeline-item nature-mobile-reading-row"
@@ -279,11 +281,14 @@ function PublicMemoCard({
               {memo.isPublic ? "Public" : "Draft / Private"}
             </span>
           </div>
-          {memo.title?.trim() ? (
-            <h2 className="nature-title text-xl font-semibold">{memo.title}</h2>
+          {memo.title?.trim() ? <h2 className="memo-title">{memo.title}</h2> : null}
+          {!hasRichPreview && memo.excerpt ? (
+            <p className={memo.title?.trim() ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
+              {memo.excerpt}
+            </p>
           ) : null}
-          {memo.excerpt ? (
-            <p className="nature-muted mt-3 text-base leading-7">{memo.excerpt}</p>
+          {hasRichPreview ? (
+            <MemoCardRichPreview content={memo.content} title={memo.title} />
           ) : null}
           {memo.clipping?.targetUrl ? (
             <a
@@ -1048,11 +1053,7 @@ export function PublicMemoDetailControlsIsland({
         </span>
         <MemoTypeBadge record={memo} />
       </div>
-      {memo.title?.trim() ? (
-        <h1 className="nature-title mt-5 text-4xl font-semibold leading-tight tracking-[-0.04em]">
-          {memo.title}
-        </h1>
-      ) : null}
+      {memo.title?.trim() ? <h1 className="memo-title mt-5">{memo.title}</h1> : null}
       {detailPresentation.tags.length > 0 ? (
         <div className="mt-5 flex flex-wrap gap-2">
           {detailPresentation.tags.map((tag) => (
@@ -1173,7 +1174,7 @@ export function PublicMemoDetailControlsIsland({
                 <div className="mt-6" data-testid="public-memo-detail-body">
                   <MarkdownRenderer
                     content={detailBody}
-                    variant="article"
+                    variant="memo"
                     enableMath={true}
                     enableMermaid={true}
                     enableCodeFolding={true}

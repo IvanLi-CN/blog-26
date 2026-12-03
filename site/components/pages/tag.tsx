@@ -124,7 +124,13 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                     <time dateTime={item.publishDate}>{formatAbsoluteDate(item.publishDate)}</time>
                   </div>
                   {item.title && (
-                    <h2 className="nature-title mt-3 text-xl font-semibold">
+                    <h2
+                      className={
+                        item.type === "memo"
+                          ? "memo-title mt-3"
+                          : "nature-title mt-3 text-xl font-semibold"
+                      }
+                    >
                       <a
                         href={href}
                         className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
@@ -142,7 +148,17 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                     </a>
                   )}
                   {item.excerpt && (
-                    <p className="nature-muted mt-3 text-base leading-7">{item.excerpt}</p>
+                    <p
+                      className={
+                        item.type === "memo"
+                          ? item.title
+                            ? "memo-excerpt"
+                            : "memo-excerpt memo-excerpt--flush"
+                          : "nature-muted mt-3 text-base leading-7"
+                      }
+                    >
+                      {item.excerpt}
+                    </p>
                   )}
                 </article>
               );
