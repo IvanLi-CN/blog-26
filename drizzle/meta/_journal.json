@@ -337,6 +337,13 @@
       "when": 1796285052164,
       "tag": "0047_playbook_content_library",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1796287638962,
+      "tag": "0048_playbook_mirror_status",
+      "breakpoints": true
     }
   ]
 }

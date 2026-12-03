@@ -135,6 +135,8 @@ export interface PlaybookActionServiceOptions {
   config: PlaybookSourceSnapshotConfig;
   sourceTransport: PlaybookSourceSnapshotTransport | null;
   writeTransport: PlaybookWriteTransport | null;
+  /** Mirror after publish without blocking the response. */
+  asyncMirror?: boolean;
   store?: PlaybookActionStore;
   clock?: { now(): Date };
   generateId?: () => string;
@@ -1994,10 +1996,11 @@ export class PlaybookActionService {
 
     let commit: string | null = null;
     if (this.options.writeTransport) {
-      try {
+      const writeTransport = this.options.writeTransport;
+      const mirror = async () => {
         const blobShas = new Map<string, string>();
         for (const upsert of plan.upserts)
-          blobShas.set(upsert.path, await this.options.writeTransport.createBlob(upsert.bytes));
+          blobShas.set(upsert.path, await writeTransport.createBlob(upsert.bytes));
         const entries: ContentRepoTreeEntry[] = [
           ...plan.upserts.map((upsert) => ({
             path: upsert.path,
@@ -2005,8 +2008,8 @@ export class PlaybookActionService {
           })),
           ...plan.deletes.map((path) => ({ path, sha: null })),
         ];
-        const tree = await this.options.writeTransport.createTree(snapshot.tree, entries);
-        const next = await this.options.writeTransport.createCommit({
+        const tree = await writeTransport.createTree(snapshot.tree, entries);
+        const next = await writeTransport.createCommit({
           message: commitMessage({
             batchId,
             drafts: plannedDrafts,
@@ -2017,10 +2020,31 @@ export class PlaybookActionService {
           tree,
           parents: [snapshot.sourceRevision.commit],
         });
-        await this.options.writeTransport.updateRef(next);
-        commit = next;
-      } catch {
-        commit = null;
+        await writeTransport.updateRef(next);
+        return next;
+      };
+      this.store.updateBatchMirror(batchId, { status: "pending" });
+      if (this.options.asyncMirror) {
+        void mirror()
+          .then((next) =>
+            this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next })
+          )
+          .catch((error) =>
+            this.store.updateBatchMirror(batchId, {
+              status: "failed",
+              error: error instanceof Error ? error.message : String(error),
+            })
+          );
+      } else {
+        try {
+          commit = await mirror();
+          this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
+        } catch (error) {
+          this.store.updateBatchMirror(batchId, {
+            status: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
     }
 
@@ -2812,5 +2836,10 @@ export function createPlaybookActionServiceFromEnv(
         token: writeToken,
       })
     : null;
-  return new PlaybookActionService({ config, sourceTransport, writeTransport });
+  return new PlaybookActionService({
+    config,
+    sourceTransport,
+    writeTransport,
+    asyncMirror: true,
+  });
 }

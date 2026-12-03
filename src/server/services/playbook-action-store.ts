@@ -294,6 +294,24 @@ export class PlaybookActionStore {
     db.delete(playbookPublishBatches).where(eq(playbookPublishBatches.id, id)).run();
   }
 
+  updateBatchMirror(
+    id: string,
+    patch: {
+      status: "pending" | "mirrored" | "failed";
+      commit?: string | null;
+      error?: string | null;
+    }
+  ): void {
+    db.update(playbookPublishBatches)
+      .set({
+        mirrorStatus: patch.status,
+        mirrorCommit: patch.commit ?? null,
+        mirrorError: patch.error ?? null,
+      })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
   saveItems(items: PlaybookBatchItemRecord[]): void {
     if (items.length === 0) return;
     for (const item of items) {
