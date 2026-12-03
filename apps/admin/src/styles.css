@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../src/styles/memo-typography.css";
 /* biome-ignore lint/suspicious/noUnknownAtRules: Shared clipping UI lives outside the admin Tailwind source root. */
 @source "../../../src/components/memos/ClippingDetail.tsx";
 /* biome-ignore lint/suspicious/noUnknownAtRules: Include the shared drawer's responsive utility classes. */

@@ -204,7 +204,7 @@ test.describe("Console Memo Web Demo", () => {
 
   test("keeps private and draft rows out of the guest list", async ({ page }) => {
     await page.goto("/memos/?d_persona=guest&d_delay=normal", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("本周公开笔记", { exact: true })).toBeVisible();
+    await expect(page.getByText("发布窗口后的复盘", { exact: true })).toBeVisible();
     await expect(
       page.getByText("Pi Durable：可恢复的 Agent 工作流", { exact: true })
     ).toBeVisible();

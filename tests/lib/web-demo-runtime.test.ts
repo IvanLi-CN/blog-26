@@ -59,6 +59,11 @@ describe("Web Demo runtime state", () => {
     });
   });
 
+  it("starts Memo Web Demo at the newest boundary so the composer stays reachable", () => {
+    expect(getDefaultWebDemoState("/memos/").scene).toBe("memo-newest");
+    expect(getWebDemoSceneOptions("/memos/")[0]?.value).toBe("memo-newest");
+  });
+
   it("normalizes invalid or cross-app states to the current formal route", () => {
     expect(getDefaultWebDemoState("/admin/dashboard")).toMatchObject({
       scene: "admin-dashboard",

@@ -40,7 +40,7 @@ export default function MemosPage(data: Awaited<ReturnType<typeof loadmemos>>) {
         <h1 className="nature-title mt-4 text-4xl sm:text-5xl lg:text-6xl">Memos</h1>
         <p className="nature-muted mx-auto mt-4 max-w-2xl text-base sm:text-lg">
           {isMemoListWebDemo
-            ? "本地模拟数据从中间位置开始，向上或向下滚动以测试连续加载与卡片定位。"
+            ? "本地模拟数据默认从最新记录开始；切换预设可测试中段双向加载与卡片定位。"
             : "记录想法、灵感和日常思考的快速笔记"}
         </p>
       </div>

@@ -641,7 +641,8 @@ export function ClippingDetail({
               <MarkdownRenderer
                 surface={surface}
                 content={displayedMemoContent}
-                variant="article"
+                instanceId={slug}
+                variant="memo"
                 removeTags
                 nofollowExternalLinks
                 enableMermaid={false}

@@ -88,6 +88,16 @@
   margin-inline: auto;
 }
 
+@media (min-width: 1280px) {
+  .memo-detail-layout--comments:has(.memo-authoring-detail-layout) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memo-detail-layout--comments:has(.memo-authoring-detail-layout) > .memo-detail-main {
+    max-width: none;
+  }
+}
+
 .memo-detail-comments {
   min-width: 0;
   position: sticky;
