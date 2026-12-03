@@ -126,7 +126,7 @@ export default function SiteHeader(props: Props) {
                 {isMounted ? (
                   <>
                     <CommandBoxTrigger variant="header" className="hidden xl:flex" />
-                    <CommandBoxTrigger variant="icon" className="xl:hidden" />
+                    <CommandBoxTrigger variant="icon" className="shrink-0 xl:hidden" />
                   </>
                 ) : null}
               </>
@@ -134,7 +134,7 @@ export default function SiteHeader(props: Props) {
             <ThemeToggle compactOnMobile iconClass="h-4 w-4" />
             {showRss ? (
               <a
-                className="nature-header-rss-button nature-icon-button inline-flex"
+                className="nature-header-rss-button nature-icon-button inline-flex shrink-0"
                 aria-label="RSS Feed"
                 title="RSS Feed"
                 href={toPublicSitePath("/feed.xml")}
