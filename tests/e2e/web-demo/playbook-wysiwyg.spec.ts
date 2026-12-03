@@ -2,16 +2,16 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Playbook WYSIWYG workspace", () => {
   test("opens a supported topic in WYSIWYG and keeps Source available", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto("/admin/playbook?d_persona=admin&d_data=fixture&d_delay=normal", {
       waitUntil: "domcontentloaded",
     });
 
-    const navigation = page.getByRole("button", { name: "打开导航" });
-    if (await navigation.isVisible()) await navigation.click();
-    await expect(page.getByTestId("editor-file-browser")).toBeVisible();
-    await page.getByText("主题", { exact: true }).click();
-    await page.getByText("delivery", { exact: true }).click();
-    await page.getByRole("button", { name: "TOPIC.md" }).first().click();
+    const tree = page.getByTestId("editor-file-browser");
+    await expect(tree).toBeVisible();
+    await tree.getByText("主题", { exact: true }).click();
+    await tree.getByText("delivery", { exact: true }).click();
+    await tree.getByRole("button", { name: "TOPIC.md" }).first().click();
 
     const wysiwyg = page.getByRole("button", { name: "WYSIWYG" });
     await expect(wysiwyg).toBeEnabled();
