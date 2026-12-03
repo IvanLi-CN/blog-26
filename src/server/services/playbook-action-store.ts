@@ -269,6 +269,7 @@ export class PlaybookActionStore {
     patch: {
       status: PlaybookBatchStatus;
       commit: string | null;
+      revision?: number | null;
       errorCode?: string | null;
       error?: string | null;
       completedAt: number;
@@ -279,6 +280,7 @@ export class PlaybookActionStore {
       .set({
         status: patch.status,
         commit: patch.commit,
+        revision: patch.revision ?? null,
         errorCode: patch.errorCode ?? null,
         error: patch.error ?? null,
         completedAt: patch.completedAt,

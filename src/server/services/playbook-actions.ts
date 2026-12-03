@@ -34,13 +34,10 @@ import {
 } from "@/lib/playbook/merge";
 import type { PlaybookAdministratorProjection } from "@/lib/playbook/projection";
 import {
-  createPlaybookSourceSnapshotCache,
   isPlaybookSourceAbort,
-  loadPlaybookSourceSnapshot,
   type PlaybookSourceControl,
   type PlaybookSourceObject,
   type PlaybookSourceSnapshot,
-  type PlaybookSourceSnapshotCache,
   type PlaybookSourceSnapshotConfig,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
@@ -61,6 +58,7 @@ import {
   type PlaybookDraftStatus,
   type PlaybookStoredFile,
 } from "./playbook-action-store";
+import { publishPlaybookContent } from "./playbook-content-publish";
 import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
 import {
@@ -135,7 +133,6 @@ export interface PlaybookActionServiceOptions {
   config: PlaybookSourceSnapshotConfig;
   sourceTransport: PlaybookSourceSnapshotTransport | null;
   writeTransport: PlaybookWriteTransport | null;
-  sourceCache?: PlaybookSourceSnapshotCache;
   store?: PlaybookActionStore;
   clock?: { now(): Date };
   generateId?: () => string;
@@ -268,6 +265,7 @@ export interface PlaybookCommitPlan {
   upserts: Array<{ path: string; bytes: Uint8Array }>;
   deletes: string[];
   hashes: Map<string, string>;
+  candidate: PlaybookSourceSnapshot;
 }
 
 export interface PlaybookStatusResult {
@@ -669,7 +667,6 @@ export class PlaybookActionService {
   private readonly store: PlaybookActionStore;
   private readonly clock: { now(): Date };
   private readonly generateId: () => string;
-  private readonly sourceCache: PlaybookSourceSnapshotCache;
   private readonly readEdition: PlaybookEditionReader;
   private readonly maxBatchObjects = 50;
 
@@ -677,7 +674,6 @@ export class PlaybookActionService {
     this.store = options.store ?? new PlaybookActionStore();
     this.clock = options.clock ?? { now: () => new Date() };
     this.generateId = options.generateId ?? (() => randomUUID());
-    this.sourceCache = options.sourceCache ?? createPlaybookSourceSnapshotCache();
     this.readEdition = options.edition ?? readAdoptedEdition;
   }
 
@@ -1553,10 +1549,10 @@ export class PlaybookActionService {
     startedAt: number;
     control?: PlaybookSourceControl;
   }): Promise<PlaybookPublishResult> {
-    const { batchId, drafts, actor, startedAt, resolutions, control } = input;
+    const { batchId, drafts, actor, startedAt, resolutions } = input;
     let snapshot: PlaybookSourceSnapshot;
     try {
-      snapshot = await this.loadSnapshot(control);
+      snapshot = await this.adoptedSource();
     } catch (error) {
       const failure = this.toActionError(error);
       const items = drafts.map((draft) =>
@@ -1857,11 +1853,16 @@ export class PlaybookActionService {
       };
     }
 
-    if (!this.options.writeTransport) {
-      const failure: PlaybookActionError = {
-        code: "unconfigured",
-        message: "STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN is not configured",
-      };
+    let revision: number;
+    try {
+      revision = publishPlaybookContent({
+        snapshot: plan.candidate,
+        batchId,
+        actor,
+        now: startedAt,
+      }).revision;
+    } catch (error) {
+      const failure = this.toActionError(error);
       const items = activeDrafts.map((draft) =>
         this.item(draft, batchId, "failed", {
           errorCode: failure.code,
@@ -1879,72 +1880,49 @@ export class PlaybookActionService {
       };
     }
 
-    let commit: string;
-    try {
-      const blobShas = new Map<string, string>();
-      for (const upsert of plan.upserts)
-        blobShas.set(upsert.path, await this.options.writeTransport.createBlob(upsert.bytes));
-      const entries: ContentRepoTreeEntry[] = [
-        ...plan.upserts.map((upsert) => ({
-          path: upsert.path,
-          sha: blobShas.get(upsert.path) ?? "",
-        })),
-        ...plan.deletes.map((path) => ({ path, sha: null })),
-      ];
-      const tree = await this.options.writeTransport.createTree(snapshot.tree, entries);
-      const next = await this.options.writeTransport.createCommit({
-        message: commitMessage({
-          batchId,
-          drafts: plannedDrafts,
-          source: actor.source,
-          actor: actor.id,
-          taskId: input.taskId,
-        }),
-        tree,
-        parents: [snapshot.sourceRevision.commit],
-      });
-      await this.options.writeTransport.updateRef(next);
-      commit = next;
-    } catch (error) {
-      const conflictFailure =
-        error instanceof ContentRepoError && error.kind === "conflict"
-          ? new ActionResultFailure("base-conflict", error.message)
-          : new ActionResultFailure(
-              "upstream",
-              error instanceof Error ? error.message : "GitHub commit failed"
-            );
-      const failure = this.toActionError(conflictFailure);
-      const status: PlaybookBatchStatus =
-        conflictFailure.code === "base-conflict" ? "conflict" : "failed";
-      const itemStatus: PlaybookBatchItemStatus = status === "conflict" ? "conflict" : "failed";
-      const items = activeDrafts.map((draft) =>
-        this.item(draft, batchId, itemStatus, {
-          errorCode: failure.code,
-          error: failure.message,
-          startedAt,
-        })
-      );
-      this.finishBatch(batchId, status, null, failure, items, startedAt, activeDrafts);
-      return {
-        batchId,
-        status,
-        commit: null,
-        objects: items.map((item) => this.itemResult(item)),
-        error: failure,
-      };
+    let commit: string | null = null;
+    if (this.options.writeTransport) {
+      try {
+        const blobShas = new Map<string, string>();
+        for (const upsert of plan.upserts)
+          blobShas.set(upsert.path, await this.options.writeTransport.createBlob(upsert.bytes));
+        const entries: ContentRepoTreeEntry[] = [
+          ...plan.upserts.map((upsert) => ({
+            path: upsert.path,
+            sha: blobShas.get(upsert.path) ?? "",
+          })),
+          ...plan.deletes.map((path) => ({ path, sha: null })),
+        ];
+        const tree = await this.options.writeTransport.createTree(snapshot.tree, entries);
+        const next = await this.options.writeTransport.createCommit({
+          message: commitMessage({
+            batchId,
+            drafts: plannedDrafts,
+            source: actor.source,
+            actor: actor.id,
+            taskId: input.taskId,
+          }),
+          tree,
+          parents: [snapshot.sourceRevision.commit],
+        });
+        await this.options.writeTransport.updateRef(next);
+        commit = next;
+      } catch {
+        commit = null;
+      }
     }
 
     const finishedAt = this.clock.now().getTime();
     const items = activeDrafts.map((draft) =>
       this.item(draft, batchId, adoptedKeys.has(draft.key) ? "unchanged" : "pushed", {
         hash: plan.hashes.get(draft.key) ?? null,
-        commit: adoptedKeys.has(draft.key) ? null : commit,
+        commit,
         startedAt,
         finishedAt,
       })
     );
-    this.finishBatch(batchId, "published", commit, null, items, startedAt, activeDrafts);
-    for (const key of adoptedKeys) this.store.deleteDraft(key);
+    this.finishBatch(batchId, "published", commit, null, items, startedAt, activeDrafts, revision);
+    for (const draft of activeDrafts) this.store.deleteDraft(draft.key);
     return {
       batchId,
       status: "published",
@@ -2093,7 +2071,7 @@ export class PlaybookActionService {
     for (const path of current.keys()) if (!target.has(path)) deletes.push(path);
     upserts.sort((left, right) => (left.path < right.path ? -1 : 1));
     deletes.sort();
-    return { upserts, deletes, hashes };
+    return { upserts, deletes, hashes, candidate };
   }
 
   private applyMoveReferences(
@@ -2327,29 +2305,6 @@ export class PlaybookActionService {
     return edition.sourceSnapshot;
   }
 
-  /** Explicit baseline read for publishing; never used by browsing. */
-  private async loadSnapshot(control?: PlaybookSourceControl): Promise<PlaybookSourceSnapshot> {
-    if (!this.options.sourceTransport)
-      throw new ActionResultFailure(
-        "unconfigured",
-        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
-      );
-    const result = await loadPlaybookSourceSnapshot(this.options.config, {
-      transport: this.options.sourceTransport,
-      cache: this.sourceCache,
-      clock: this.clock,
-      signal: control?.signal,
-      onProgress: control?.onProgress,
-    });
-    if (result.status === "ready") return result.snapshot;
-    if (result.status === "unconfigured")
-      throw new ActionResultFailure(
-        "unconfigured",
-        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
-      );
-    throw new ActionResultFailure("upstream", result.message);
-  }
-
   private async runAction<T>(
     meta: {
       action: string;
@@ -2421,13 +2376,15 @@ export class PlaybookActionService {
     failure: PlaybookActionError | null,
     items: PlaybookBatchItemRecord[],
     startedAt: number,
-    drafts?: PlaybookDraftRecord[]
+    drafts?: PlaybookDraftRecord[],
+    revision: number | null = null
   ) {
     const finishedAt = this.clock.now().getTime();
     this.store.saveItems(items);
     this.store.finishBatch(batchId, {
       status,
       commit,
+      revision,
       errorCode: failure?.code ?? null,
       error: failure?.message ?? null,
       completedAt: finishedAt,

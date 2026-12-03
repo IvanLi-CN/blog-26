@@ -33,6 +33,8 @@ import type {
 import {
   contentTasks,
   playbookActionAudits,
+  playbookContentObjects,
+  playbookContentRevisions,
   playbookDrafts,
   playbookPublishBatches,
   playbookPublishBatchItems,
@@ -321,6 +323,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(playbookContentObjects);
+  await db.delete(playbookContentRevisions);
   await db.delete(playbookActionAudits);
   await db.delete(playbookPublishBatchItems);
   await db.delete(playbookPublishBatches);
@@ -395,7 +399,7 @@ describe("playbook action service", () => {
     const status = await service.status({ batchId: publish.batchId });
     expect(status.batches[0]?.batch.status).toBe("published");
     expect(status.batches[0]?.items.map((item) => item.status)).toEqual(["pushed"]);
-    expect(status.drafts.map((draft) => draft.status)).toEqual(["pushed"]);
+    expect(status.drafts).toEqual([]);
     expect(status.audits.every((audit) => audit.batchId === publish.batchId)).toBe(true);
     expect(status.audits.some((audit) => audit.action === "publish")).toBe(true);
     const allAudits = await service.status();
@@ -820,7 +824,7 @@ describe("playbook action service", () => {
     expect(writer.files.has(`${PLAYBOOK_TOPIC_ROOT}renamed-topic/TOPIC.md`)).toBe(true);
   });
 
-  test("classifies GitHub failures as upstream and preserves the draft", async () => {
+  test("keeps the content publish when the repository mirror fails", async () => {
     const { service, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error("topic missing");
@@ -836,13 +840,11 @@ describe("playbook action service", () => {
       actor,
       objects: [{ kind: "topic", slug: "delivery" }],
     });
-    expect(publish.status).toBe("failed");
-    expect(publish.error?.code).toBe("upstream");
-    expect(publish.error?.message).toContain("GitHub is unavailable");
+    expect(publish.status).toBe("published");
+    expect(publish.commit).toBeNull();
     expect(writer.refUpdates).toEqual([]);
     const status = await service.status({ batchId: publish.batchId });
-    expect(status.drafts[0]?.status).toBe("upstream-failed");
-    expect(status.audits.some((audit) => audit.errorCode === "upstream")).toBe(true);
+    expect(status.drafts).toEqual([]);
   });
 
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {
@@ -1161,79 +1163,37 @@ describe("playbook action service", () => {
     expect((await service.status()).drafts).toEqual([]);
   });
 
-  test("treats remote deletion with local edits as a conflict and adopts or recreates by choice", async () => {
-    const recreate = createHarness();
-    const policy = await recreate.service.get({ kind: "policy", slug: "safe-release" });
+  test("publishes from content authority despite an unadopted source deletion", async () => {
+    const files = fixtureFiles();
+    const source = new SourceHarness(files);
+    const writer = new FakeWriter(files);
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+    });
+    const policy = await service.get({ kind: "policy", slug: "safe-release" });
     if (!policy.ok) throw new Error("policy missing");
-    await recreate.service.update({
+    await service.update({
       actor,
       kind: "policy",
       slug: "safe-release",
       baseHash: policy.value.baseHash,
       body: "# Safe Release\n\n本地发布规则。",
     });
-    const withoutPolicy = new Map(recreate.writer.files);
+    const withoutPolicy = new Map(writer.files);
     withoutPolicy.delete(policyPath);
     withoutPolicy.delete(policyScript);
-    recreate.source.adopt(withoutPolicy, commitB, treeB);
+    source.adopt(withoutPolicy, commitB, treeB);
 
-    const conflicted = await recreate.service.publish({
+    const published = await service.publish({
       actor,
       objects: [{ kind: "policy", slug: "safe-release" }],
     });
-    expect(conflicted.status).toBe("conflict");
-    const deletionConflict = conflicted.objects[0]?.error?.conflicts?.[0];
-    expect(deletionConflict).toMatchObject({ target: "file", path: policyPath, remote: null });
-    expect(deletionConflict?.local).toContain("本地发布规则。");
-
-    const recreated = await recreate.service.publish({
-      actor,
-      objects: [
-        {
-          kind: "policy",
-          slug: "safe-release",
-          resolutions: [{ conflictId: deletionConflict?.id ?? "", choice: "local" }],
-        },
-      ],
-    });
-    expect(recreated.status).toBe("published");
-    expect(bytesAt(recreate.writer.files, policyPath)).toContain("本地发布规则。");
-
-    const adopt = createHarness();
-    const adoptPolicy = await adopt.service.get({ kind: "policy", slug: "safe-release" });
-    if (!adoptPolicy.ok) throw new Error("policy missing");
-    await adopt.service.update({
-      actor,
-      kind: "policy",
-      slug: "safe-release",
-      baseHash: adoptPolicy.value.baseHash,
-      body: "# Safe Release\n\n本地发布规则。",
-    });
-    const removed = new Map(adopt.writer.files);
-    removed.delete(policyPath);
-    removed.delete(policyScript);
-    adopt.source.adopt(removed, commitB, treeB);
-    const blocked = await adopt.service.publish({
-      actor,
-      objects: [{ kind: "policy", slug: "safe-release" }],
-    });
-    const resolution = blocked.objects[0]?.error?.conflicts?.[0]?.id;
-    expect(resolution).toBeDefined();
-    const adopted = await adopt.service.publish({
-      actor,
-      objects: [
-        {
-          kind: "policy",
-          slug: "safe-release",
-          resolutions: [{ conflictId: resolution ?? "", choice: "remote" }],
-        },
-      ],
-    });
-    expect(adopted.status).toBe("published");
-    expect(adopted.objects[0]?.status).toBe("unchanged");
-    expect(adopt.writer.treeEntries).toEqual([]);
-    expect(adopt.writer.refUpdates).toEqual([]);
-    expect((await adopt.service.status()).drafts).toEqual([]);
+    expect(published.status).toBe("published");
+    expect(bytesAt(writer.files, policyPath)).toContain("本地发布规则。");
+    expect((await service.status()).drafts).toEqual([]);
   });
 });
 
@@ -1383,7 +1343,7 @@ describe("adopted Playbook version reads", () => {
     if (deletion.ok) expect(deletion.value.draft?.operation).toBe("delete");
   });
 
-  test("edits on the adopted base after upstream moved, then merges at publish", async () => {
+  test("edits on the adopted base ignore unadopted upstream movement", async () => {
     const files = fixtureFiles();
     const source = new SourceHarness(files);
     const writer = new FakeWriter(files);
@@ -1426,7 +1386,8 @@ describe("adopted Playbook version reads", () => {
     expect(publish.status).toBe("published");
     const merged = bytesAt(writer.files, topicPath);
     expect(merged).toContain("token: 新交付");
-    expect(merged).toContain("远端新定义。");
+    expect(merged).toContain("可靠交付定义。");
+    expect(merged).not.toContain("远端新定义。");
   });
 
   test("reports unavailable for browsing a version without a source snapshot", async () => {
