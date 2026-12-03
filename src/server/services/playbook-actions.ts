@@ -1737,7 +1737,7 @@ export class PlaybookActionService {
     startedAt: number;
     control?: PlaybookSourceControl;
   }): Promise<PlaybookPublishResult> {
-    const { batchId, drafts, actor, startedAt, resolutions } = input;
+    const { batchId, drafts, actor, startedAt, resolutions, control } = input;
     let snapshot: PlaybookSourceSnapshot;
     try {
       snapshot = await this.adoptedSource();
@@ -2002,6 +2002,7 @@ export class PlaybookActionService {
 
     let plan: PlaybookCommitPlan;
     try {
+      control?.onProgress?.({ phase: "validate" });
       plan = await this.buildCommitPlan(snapshot, plannedDrafts);
     } catch (error) {
       const failure = this.toActionError(error);
@@ -2043,6 +2044,8 @@ export class PlaybookActionService {
 
     let revision: number;
     try {
+      control?.onProgress?.({ phase: "project" });
+      control?.onProgress?.({ phase: "switch" });
       revision = publishPlaybookContent({
         snapshot: plan.candidate,
         batchId,
@@ -2517,6 +2520,8 @@ export class PlaybookActionService {
   /** Browsing needs the complete source library snapshot persisted with the version. */
   private async adoptedSource(): Promise<PlaybookSourceSnapshot> {
     const edition = await this.adoptedEdition();
+    if (process.env.STYLE_PLAYBOOK_LEGACY_READS === "1" && edition.sourceSnapshot)
+      return edition.sourceSnapshot;
     const content = edition.sourceSnapshot
       ? buildPlaybookSourceSnapshotFromContent(edition.sourceRevision, edition.sourceSnapshot.tree)
       : null;

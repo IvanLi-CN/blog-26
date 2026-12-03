@@ -585,6 +585,9 @@ describe("admin Playbook authoring API", () => {
     const resultOffset = body?.indexOf("event: result") ?? -1;
     expect(progressOffset).toBe(0);
     expect(resultOffset).toBeGreaterThan(progressOffset);
+    expect(body).toContain('"phase":"validate"');
+    expect(body).toContain('"phase":"project"');
+    expect(body).toContain('"phase":"switch"');
     expect(body).toContain('"status":"published"');
   });
 

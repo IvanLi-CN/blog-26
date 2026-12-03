@@ -2000,10 +2000,24 @@ function describeSourceProgress(progress: PlaybookSourceProgress): string {
       return `正在读取源库文件 ${progress.done}/${progress.total}…`;
     case "parse":
       return `正在解析对象 ${progress.done}/${progress.total}…`;
+    case "validate":
+      return "正在校验 Playbook 对象…";
+    case "project":
+      return "正在生成投影代…";
+    case "switch":
+      return "正在切换投影代…";
   }
 }
 
-const SOURCE_PHASE_ORDER = ["revision", "tree", "files", "parse"] as const;
+const SOURCE_PHASE_ORDER = [
+  "revision",
+  "tree",
+  "files",
+  "parse",
+  "validate",
+  "project",
+  "switch",
+] as const;
 
 /** Keep the visible stage monotonic and avoid per-file announcement churn. */
 function isNoteworthyProgress(

@@ -1458,6 +1458,33 @@ describe("adopted Playbook version reads", () => {
     expect(topic.value.source?.body).toContain("远端定义");
   });
 
+  test("publishes without repository credentials", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "" },
+      sourceTransport: null,
+      writeTransport: null,
+    });
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      body: "# Topic: 可靠交付\n\n离线发布正文。\n",
+    });
+    const published = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(published.status).toBe("published");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("离线发布正文");
+  });
+
   test("rolls back to the previous projection generation as a new revision", async () => {
     const source = new SourceHarness(fixtureFiles());
     await adoptSource(source);
