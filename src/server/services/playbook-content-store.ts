@@ -1,0 +1,212 @@
+import { desc, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { type PlaybookObjectKind, playbookObjectKey } from "@/lib/playbook/authoring";
+import { sha256 } from "@/lib/playbook/manifest";
+import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
+import { computePlaybookSourceContentHash } from "@/lib/playbook/source-snapshot";
+import {
+  decodePlaybookSourceSnapshot,
+  encodePlaybookSourceSnapshot,
+} from "@/lib/playbook/source-snapshot-codec";
+import type { PlaybookGitHubSourceRevision } from "@/lib/playbook/types";
+import { playbookContentObjects, playbookContentRevisions, playbookSnapshots } from "@/lib/schema";
+
+export interface PlaybookContentObjectRecord {
+  key: string;
+  kind: PlaybookObjectKind;
+  slug: string;
+  path: string;
+  contentHash: string;
+  revision: number;
+  object: PlaybookSourceObject;
+  updatedAt: number;
+}
+
+export interface PlaybookContentRevisionRecord {
+  revision: number;
+  batchId: string | null;
+  actor: string;
+  source: string;
+  snapshotFingerprint: string;
+  publicProjectionHash: string | null;
+  createdAt: number;
+}
+
+export interface PlaybookContentImportResult {
+  revision: number;
+  snapshotFingerprint: string;
+  imported: number;
+  removed: number;
+  /** True when the same snapshot fingerprint already exists. */
+  unchanged: boolean;
+}
+
+function encodeObjectPayload(
+  object: PlaybookSourceObject,
+  sourceRevision: PlaybookGitHubSourceRevision,
+  tree: string
+) {
+  const files = new Map<string, PlaybookSourceSnapshot["files"][number]>();
+  for (const file of object.files) files.set(file.path, file);
+  for (const resource of object.resources) files.set(resource.file.path, resource.file);
+  if (object.kind === "project") files.set(object.record.path, object.record);
+
+  const sorted = [...files.values()].sort((left, right) => (left.path < right.path ? -1 : 1));
+  const single: PlaybookSourceSnapshot = {
+    sourceRevision,
+    tree,
+    contentHash: computePlaybookSourceContentHash(sorted),
+    files: sorted,
+    artifacts: object.generatedArtifacts.map((artifact) => artifact.file),
+    topics: object.kind === "topic" ? [object] : [],
+    projects: object.kind === "project" ? [object] : [],
+    policies: object.kind === "policy" ? [object] : [],
+  };
+  return encodePlaybookSourceSnapshot(single);
+}
+
+function decodeObjectPayload(payload: string): PlaybookSourceObject {
+  const snapshot = decodePlaybookSourceSnapshot(payload);
+  const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
+  if (!object) throw new Error("Playbook content object payload has no object");
+  return object;
+}
+
+export function playbookSnapshotFingerprint(snapshot: PlaybookSourceSnapshot) {
+  const objects = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies]
+    .map((object) => `${playbookObjectKey(object.kind, object.slug)}\u0000${object.sourceHash}`)
+    .sort();
+  return sha256(objects.join("\n"));
+}
+
+export function countPlaybookContentObjects(): number {
+  const row = db.select({ count: sql<number>`count(*)` }).from(playbookContentObjects).get();
+  return row?.count ?? 0;
+}
+
+export function listPlaybookContentObjects(): PlaybookContentObjectRecord[] {
+  return db
+    .select()
+    .from(playbookContentObjects)
+    .orderBy(playbookContentObjects.kind, playbookContentObjects.slug)
+    .all()
+    .map(mapObjectRow);
+}
+
+export function getPlaybookContentObject(
+  kind: PlaybookObjectKind,
+  slug: string
+): PlaybookContentObjectRecord | null {
+  const row = db
+    .select()
+    .from(playbookContentObjects)
+    .where(eq(playbookContentObjects.key, playbookObjectKey(kind, slug)))
+    .get();
+  return row ? mapObjectRow(row) : null;
+}
+
+export function getPlaybookContentRevision(): PlaybookContentRevisionRecord | null {
+  const row = db
+    .select()
+    .from(playbookContentRevisions)
+    .orderBy(desc(playbookContentRevisions.revision))
+    .limit(1)
+    .get();
+  return row ?? null;
+}
+
+export function importPlaybookSourceSnapshot(
+  snapshot: PlaybookSourceSnapshot,
+  options: { actor: string; source: string; batchId?: string | null; now?: number }
+): PlaybookContentImportResult {
+  const now = options.now ?? Date.now();
+  const snapshotFingerprint = playbookSnapshotFingerprint(snapshot);
+  const objects = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies];
+  const keys = new Set(objects.map((object) => playbookObjectKey(object.kind, object.slug)));
+
+  return db.transaction((tx) => {
+    const existing = tx
+      .select()
+      .from(playbookContentRevisions)
+      .where(eq(playbookContentRevisions.snapshotFingerprint, snapshotFingerprint))
+      .orderBy(desc(playbookContentRevisions.revision))
+      .limit(1)
+      .get();
+    if (existing) {
+      return {
+        revision: existing.revision,
+        snapshotFingerprint,
+        imported: 0,
+        removed: 0,
+        unchanged: true,
+      };
+    }
+
+    const revisionRow = tx
+      .insert(playbookContentRevisions)
+      .values({
+        batchId: options.batchId ?? null,
+        actor: options.actor,
+        source: options.source,
+        snapshotFingerprint,
+        createdAt: now,
+      })
+      .returning({ revision: playbookContentRevisions.revision })
+      .get();
+    if (!revisionRow) throw new Error("Playbook content revision could not be created");
+    const revision = revisionRow.revision;
+
+    for (const object of objects) {
+      const key = playbookObjectKey(object.kind, object.slug);
+      const values = {
+        key,
+        kind: object.kind,
+        slug: object.slug,
+        path: object.path,
+        contentHash: object.sourceHash,
+        revision,
+        payload: encodeObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
+        updatedAt: now,
+      };
+      tx.insert(playbookContentObjects)
+        .values(values)
+        .onConflictDoUpdate({ target: playbookContentObjects.key, set: values })
+        .run();
+    }
+
+    const removed = tx
+      .delete(playbookContentObjects)
+      .where(
+        keys.size === 0
+          ? sql`1 = 1`
+          : sql`${playbookContentObjects.key} not in (${sql.join(
+              [...keys].map((key) => sql`${key}`),
+              sql`, `
+            )})`
+      )
+      .returning({ key: playbookContentObjects.key })
+      .all().length;
+
+    tx.update(playbookSnapshots)
+      .set({ revision })
+      .where(eq(playbookSnapshots.slot, "current"))
+      .run();
+
+    return { revision, snapshotFingerprint, imported: objects.length, removed, unchanged: false };
+  });
+}
+
+function mapObjectRow(
+  row: typeof playbookContentObjects.$inferSelect
+): PlaybookContentObjectRecord {
+  return {
+    key: row.key,
+    kind: row.kind,
+    slug: row.slug,
+    path: row.path,
+    contentHash: row.contentHash,
+    revision: row.revision,
+    object: decodeObjectPayload(row.payload),
+    updatedAt: row.updatedAt,
+  };
+}

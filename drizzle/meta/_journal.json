@@ -330,6 +330,13 @@
       "when": 1796047787106,
       "tag": "0046_assistant_tool_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796285052164,
+      "tag": "0047_playbook_content_library",
+      "breakpoints": true
     }
   ]
 }
