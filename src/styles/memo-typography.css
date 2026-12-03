@@ -364,8 +364,8 @@
 }
 
 .memo-card-rich .memo-prose {
-  font-size: 0.9375rem;
-  line-height: 1.7;
+  font-size: var(--memo-body-size);
+  line-height: var(--memo-body-line-height);
 }
 
 .memo-card-rich .memo-prose > :first-child {
@@ -405,6 +405,8 @@
   .quick-memo-edit-preview-editor,
   .system-share-memo-editor
 ) .milkdown {
+  background: var(--nature-surface-inset, var(--background, #ffffff)) !important;
+  color: var(--nature-text, var(--foreground, #1c1c1c));
   --crepe-font-title: var(--memo-font-display);
   --crepe-font-default: var(--memo-font-body);
   --crepe-font-code: var(--memo-font-mono);

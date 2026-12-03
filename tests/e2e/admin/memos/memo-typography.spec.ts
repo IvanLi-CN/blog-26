@@ -33,7 +33,7 @@ async function expectType(
 }
 
 async function openMemoDetail(page: Page) {
-  await page.goto("/memos/local-memo", { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await page.goto("/memos/memo-web-demo-0024", { waitUntil: "domcontentloaded", timeout: 60_000 });
   await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible({ timeout: 60_000 });
 }
 
@@ -44,14 +44,14 @@ test.describe("Memo typography", () => {
     await page.goto("/memos", { waitUntil: "domcontentloaded", timeout: 60_000 });
     await waitForQuickMemoEditor(page);
 
-    const card = await waitForAdminLiveMemoCard(page, "Local Memo");
+    const card = await waitForAdminLiveMemoCard(page, "两张图的选择");
     await expectType(card.locator(".memo-title"), {
       size: "20px",
       weight: "600",
       lineHeight: "28px",
       family: "Noto Serif SC",
     });
-    await expectType(card.locator(".memo-excerpt"), {
+    await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
       size: "16px",
       weight: "400",
       lineHeight: "28px",
@@ -140,9 +140,12 @@ test.describe("Memo typography", () => {
       await page.goto("/memos", { waitUntil: "domcontentloaded", timeout: 60_000 });
       await waitForQuickMemoEditor(page);
 
-      const card = await waitForAdminLiveMemoCard(page, "Local Memo");
+      const card = await waitForAdminLiveMemoCard(page, "两张图的选择");
       await expectType(card.locator(".memo-title"), { size: "20px", weight: "600" });
-      await expectType(card.locator(".memo-excerpt"), { size: "16px", weight: "400" });
+      await expectType(card.locator(".memo-excerpt, .memo-prose p").first(), {
+        size: "16px",
+        weight: "400",
+      });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
       ).toBe(true);
