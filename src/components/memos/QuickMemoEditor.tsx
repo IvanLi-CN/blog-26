@@ -278,14 +278,14 @@ export function QuickMemoEditor({
                 d="M13 10V3L4 14h7v7l9-11h-7z"
               />
             </svg>
-            快速发布 Memo
+            <span className="ml-[22px] sm:ml-[10px]">快速发布 Memo</span>
           </h2>
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="space-y-2">
               <div
                 ref={containerRef}
-                className="quick-memo-editor-surface overflow-hidden rounded-[var(--nature-radius-md)] border border-[rgba(var(--nature-border-rgb),0.72)] bg-[rgba(var(--nature-surface-rgb),0.8)]"
+                className="quick-memo-editor-surface -mx-4 sm:-mx-6"
                 data-testid="quick-memo-editor-surface"
                 style={{
                   minHeight: `${minHeight}px`,
@@ -305,6 +305,7 @@ export function QuickMemoEditor({
                   contentSource={memoContentSource}
                   editorId="quick-memo-editor"
                   className="min-h-full"
+                  blockHandleOffset={0}
                 />
               </div>
 

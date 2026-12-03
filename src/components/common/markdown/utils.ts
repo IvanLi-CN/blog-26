@@ -414,12 +414,12 @@ export function getVariantConfig(
       enableImageLightbox: true,
     },
     memo: {
-      baseClassName: "prose prose-sm max-w-none",
-      enableMath: false,
-      enableMermaid: false,
+      baseClassName: "memo-prose max-w-none",
+      enableMath: true,
+      enableMermaid: true,
       enableCodeFolding: true,
-      maxCodeLines: 20,
-      previewCodeLines: 15,
+      maxCodeLines: 30,
+      previewCodeLines: 20,
       enableImageLightbox: true,
     },
     preview: {

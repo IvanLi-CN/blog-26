@@ -4,6 +4,7 @@ import { buildTagHref } from "@/lib/tag-href";
 import type { PublicMemoRecord } from "@/public-site/snapshot";
 import { formatAbsoluteDate } from "../lib/format";
 import { toPublicSitePath } from "../lib/runtime-urls";
+import MemoCardRichPreview, { hasMemoCardRichPreview } from "./MemoCardRichPreview";
 
 export type MemoCardRecord = Pick<
   PublicMemoRecord,
@@ -11,29 +12,35 @@ export type MemoCardRecord = Pick<
   | "slug"
   | "title"
   | "excerpt"
+  | "filePath"
   | "tags"
   | "isPublic"
   | "createdAt"
   | "publishedAt"
   | "clipping"
->;
+> & { preview?: string | null };
 
 export default function MemoCard({
   memo,
   isLast = true,
   disablePrefetch = false,
+  richPreview = true,
+  publicAssetVersion,
   iconMap = {},
   iconSvgMap = {},
 }: {
   memo: MemoCardRecord;
   isLast?: boolean;
   disablePrefetch?: boolean;
+  richPreview?: boolean;
+  publicAssetVersion?: string | null;
   iconMap?: Record<string, string | null>;
   iconSvgMap?: Record<string, string | null>;
 }) {
   const displayDate = memo.publishedAt ?? memo.createdAt;
   const presentation = getMemoPresentation(memo);
   const showMobileDetailLink = !memo.title;
+  const hasRichPreview = richPreview && hasMemoCardRichPreview(memo.preview, memo.title);
   const detailLabel =
     memo.title || `无标题${presentation.label} · ${formatAbsoluteDate(displayDate)}`;
 
@@ -82,7 +89,7 @@ export default function MemoCard({
           </div>
 
           {memo.title ? (
-            <h2 className="nature-title text-xl font-semibold">
+            <h2 className="memo-title">
               <a
                 href={toPublicSitePath(`/memos/${memo.slug}`)}
                 data-astro-prefetch={disablePrefetch ? "false" : undefined}
@@ -93,8 +100,19 @@ export default function MemoCard({
             </h2>
           ) : null}
 
-          {memo.excerpt ? (
-            <p className="nature-muted mt-3 text-base leading-7">{memo.excerpt}</p>
+          {!hasRichPreview && memo.excerpt ? (
+            <p className={memo.title ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
+              {memo.excerpt}
+            </p>
+          ) : null}
+          {hasRichPreview ? (
+            <MemoCardRichPreview
+              content={memo.preview}
+              title={memo.title}
+              articlePath={memo.filePath}
+              memoSlug={memo.slug}
+              publicAssetVersion={publicAssetVersion}
+            />
           ) : null}
           {memo.clipping?.targetUrl ? (
             <a

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getWebDemoEnvironment,
   getWebDemoSceneState,
@@ -95,6 +95,10 @@ export default function MemoTimeline({
   iconSvgMap: Record<string, string | null>;
 }) {
   const [memos, setMemos] = useState(initialMemos);
+  const initialRichPreviewKeys = useMemo(
+    () => new Set(initialMemos.slice(0, 8).map((memo) => memo.id || memo.slug)),
+    [initialMemos]
+  );
   const [hasOlder, setHasOlder] = useState(initialHasMore);
   const [olderCursor, setOlderCursor] = useState(initialNextCursor);
   const [hasNewer, setHasNewer] = useState(initialHasNewer);
@@ -344,7 +348,14 @@ export default function MemoTimeline({
             items={memos}
             getKey={(memo) => memo.id || memo.slug}
             renderItem={(memo, _index, isLast) => (
-              <MemoCard memo={memo} isLast={isLast} iconMap={iconMap} iconSvgMap={iconSvgMap} />
+              <MemoCard
+                memo={memo}
+                isLast={isLast}
+                richPreview={initialRichPreviewKeys.has(memo.id || memo.slug)}
+                publicAssetVersion={snapshotVersion}
+                iconMap={iconMap}
+                iconSvgMap={iconSvgMap}
+              />
             )}
             newer={{
               hasMore: hasNewer,
@@ -370,6 +381,8 @@ export default function MemoTimeline({
             <MemoCard
               memo={memo}
               isLast={isLast}
+              richPreview={initialRichPreviewKeys.has(memo.id || memo.slug)}
+              publicAssetVersion={snapshotVersion}
               disablePrefetch={source === "demo"}
               iconMap={iconMap}
               iconSvgMap={iconSvgMap}

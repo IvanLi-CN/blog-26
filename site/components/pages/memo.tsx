@@ -83,7 +83,8 @@ export default function MemoPage(data: Awaited<ReturnType<typeof loadmemo>>) {
                 <div className="mt-6">
                   <MarkdownRenderer
                     content={memoDetailContent}
-                    variant="article"
+                    instanceId={memo.slug}
+                    variant="memo"
                     enableMath={true}
                     enableMermaid={true}
                     enableCodeFolding={true}

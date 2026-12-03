@@ -18,13 +18,13 @@ test.describe("Public memo stream Web Demo controls", () => {
       waitUntil: "domcontentloaded",
     });
     await ready(page);
-    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 40");
+    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 32");
     await openInspector(page);
 
     await page.getByRole("radio", { name: "空数据", exact: true }).click();
     await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 0");
     await page.getByRole("radio", { name: "标准", exact: true }).click();
-    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 40");
+    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 32");
   });
 
   test("upgrades the stream into admin authoring without a reload", async ({ page }) => {

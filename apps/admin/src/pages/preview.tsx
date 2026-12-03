@@ -306,6 +306,7 @@ export function MemoPreviewArticle({ memo }: { memo: AdminPreviewMemo }) {
       }
       bodyTestId="admin-preview-memo-body"
       body={body}
+      markdownVariant="memo"
       bodyContent={
         clipping
           ? (header: React.ReactNode) => (

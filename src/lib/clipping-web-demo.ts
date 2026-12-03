@@ -132,7 +132,7 @@ export function getClippingWebDemoMemo(): PublicMemoRecord {
     excerpt: "持久执行如何保存进度，并在中断后继续文章处理与对话。",
     content: article.content ?? "",
     clipping: article.reading,
-    tags: ["剪藏", "Agent", "Web Demo"],
+    tags: ["剪藏", "Agent", "持久执行"],
     inlineTags: [],
     isPublic: true,
     createdAt: new Date(fixtureTime).toISOString(),
