@@ -826,6 +826,43 @@ describe("playbook action service", () => {
     expect(writer.files.has(`${PLAYBOOK_TOPIC_ROOT}renamed-topic/TOPIC.md`)).toBe(true);
   });
 
+  test("keeps authoring available when GitHub is unreachable", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "" },
+      sourceTransport: null,
+      writeTransport: null,
+      clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
+      generateId: () => `offline-${++sequence}`,
+    });
+
+    const listed = await service.list();
+    expect(listed.map((entry) => entry.key)).toContain("topic:delivery");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    expect(topic.ok).toBe(true);
+    if (!topic.ok) return;
+
+    const updated = await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n源库不可达时仍可编辑。\n",
+    });
+    expect(updated.ok).toBe(true);
+
+    const preview = await service.preview({ kind: "topic", slug: "delivery" });
+    expect(preview.ok).toBe(true);
+
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(publish.status).toBe("published");
+    expect(publish.commit).toBeNull();
+  });
+
   test("keeps the content publish when the repository mirror fails", async () => {
     const { service, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });
