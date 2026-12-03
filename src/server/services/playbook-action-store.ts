@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   playbookActionAudits,
@@ -310,6 +310,39 @@ export class PlaybookActionStore {
       })
       .where(eq(playbookPublishBatches.id, id))
       .run();
+  }
+
+  saveMirrorPlan(id: string, plan: string): void {
+    db.update(playbookPublishBatches)
+      .set({ mirrorPlan: plan })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
+  getMirrorPlan(id: string): string | null {
+    return (
+      db
+        .select({ plan: playbookPublishBatches.mirrorPlan })
+        .from(playbookPublishBatches)
+        .where(eq(playbookPublishBatches.id, id))
+        .get()?.plan ?? null
+    );
+  }
+
+  listMirrorRetryCandidates(limit = 3): Array<{ id: string; plan: string }> {
+    return db
+      .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })
+      .from(playbookPublishBatches)
+      .where(
+        and(
+          inArray(playbookPublishBatches.mirrorStatus, ["pending", "failed"]),
+          sql`${playbookPublishBatches.mirrorPlan} is not null`
+        )
+      )
+      .orderBy(playbookPublishBatches.createdAt)
+      .limit(limit)
+      .all()
+      .filter((row): row is { id: string; plan: string } => row.plan !== null);
   }
 
   saveItems(items: PlaybookBatchItemRecord[]): void {

@@ -63,6 +63,26 @@ const publishInput = z.object({
     .max(50),
 });
 const withdrawInput = z.object({ ...objectShape, ...baseRefShape });
+const pullInput = z.object({
+  objects: z
+    .array(
+      z.object({
+        kind: kindSchema,
+        slug: z.string().min(1).max(200),
+        resolutions: z
+          .array(
+            z.object({
+              conflictId: z.string().min(1),
+              choice: z.enum(["local", "remote"]),
+            })
+          )
+          .optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+});
+const rollbackInput = z.object({});
 
 const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
   validation: "VALIDATION",
@@ -245,6 +265,43 @@ export function createPlaybookTools(
       async execute(ctx, input) {
         const result = await service.withdraw({ actor: actorFor(ctx), ...input });
         return result.ok ? ok(result.value) : actionFailure(result.error);
+      },
+    }),
+
+    defineTool<z.infer<typeof pullInput>, unknown>({
+      name: "playbook.pull",
+      title: "Pull Playbook content",
+      description:
+        "Merge the configured source library into the content library with baseline-backed object merges.",
+      input: pullInput,
+      capabilities: ["content.publish"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          return ok(await service.pull({ actor: actorFor(ctx), objects: input.objects }));
+        } catch (error) {
+          return playbookFailure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof rollbackInput>, unknown>({
+      name: "playbook.rollback",
+      title: "Roll back Playbook generation",
+      description: "Republish the previous projection generation as a new revision.",
+      input: rollbackInput,
+      capabilities: ["content.publish"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx) {
+        try {
+          return ok(await service.rollback({ actor: actorFor(ctx) }));
+        } catch (error) {
+          return playbookFailure(error);
+        }
       },
     }),
   ];

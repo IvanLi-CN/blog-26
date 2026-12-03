@@ -1366,6 +1366,7 @@ export const playbookPublishBatches = sqliteTable(
     mirrorStatus: text("mirror_status"),
     mirrorCommit: text("mirror_commit"),
     mirrorError: text("mirror_error"),
+    mirrorPlan: text("mirror_plan"),
     errorCode: text("error_code"),
     error: text("error"),
     createdAt: integer("created_at").notNull(),

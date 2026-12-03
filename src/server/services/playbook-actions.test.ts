@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { dump as dumpYaml } from "js-yaml";
@@ -39,6 +40,7 @@ import {
   playbookPublishBatches,
   playbookPublishBatchItems,
   playbookSnapshots,
+  playbookSyncBaselines,
 } from "@/lib/schema";
 import {
   PlaybookActionService,
@@ -1412,6 +1414,48 @@ describe("adopted Playbook version reads", () => {
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error(topic.error.message);
     expect(topic.value.source?.body).toContain("拉取定义");
+  });
+
+  test("resolves pull conflicts with explicit choices", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    db.delete(playbookSyncBaselines)
+      .where(eq(playbookSyncBaselines.objectKey, "topic:delivery"))
+      .run();
+
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "远端定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+
+    const conflicted = await service.pull({ actor });
+    expect(conflicted.status).toBe("conflict");
+    const conflictId = conflicted.conflicts[0]?.conflicts[0]?.id;
+    expect(conflictId).toBeString();
+
+    const merged = await service.pull({
+      actor,
+      objects: [
+        {
+          kind: "topic",
+          slug: "delivery",
+          resolutions: [{ conflictId: conflictId ?? "", choice: "remote" }],
+        },
+      ],
+    });
+    expect(merged.status).toBe("merged");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("远端定义");
   });
 
   test("rolls back to the previous projection generation as a new revision", async () => {

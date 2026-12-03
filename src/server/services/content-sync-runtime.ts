@@ -40,6 +40,7 @@ import {
   updateContentTask,
   waitContentTask,
 } from "./content-tasks";
+import { getPlaybookActionService } from "./playbook-actions";
 import {
   getPlaybookSnapshotStore,
   type PlaybookSnapshotCandidate,
@@ -675,6 +676,7 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
     () =>
       recover()
         .then(() => checkPlaybook("automatic", undefined, runtimeOptions))
+        .then(() => getPlaybookActionService().retryPendingMirrors(3))
         .then(() => prepare())
         .then(() => undefined)
         .catch(() => undefined),

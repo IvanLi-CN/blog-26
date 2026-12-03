@@ -56,6 +56,7 @@ export async function pullPlaybookContent(input: {
   actor: { id: string; source: string };
   batchId: string;
   now?: number;
+  resolutions?: Map<string, PlaybookMergeResolution[]>;
 }): Promise<PlaybookPullResult> {
   const now = input.now ?? Date.now();
   const local = buildPlaybookSourceSnapshotFromContent(
@@ -96,6 +97,15 @@ export async function pullPlaybookContent(input: {
         removeObjectFiles(target, localObject);
         changes += 1;
       } else {
+        const choice = input.resolutions
+          ?.get(key)
+          ?.find((entry) => entry.conflictId === `${key}|deleted`)?.choice;
+        if (choice === "remote") {
+          removeObjectFiles(target, localObject);
+          changes += 1;
+          continue;
+        }
+        if (choice === "local") continue;
         conflicts.push({
           key,
           conflicts: [
@@ -123,6 +133,16 @@ export async function pullPlaybookContent(input: {
     if (!localObject || !remoteObject) continue;
     if (localObject.sourceHash === remoteObject.sourceHash) continue;
     if (!baseline) {
+      const choice = input.resolutions
+        ?.get(key)
+        ?.find((entry) => entry.conflictId === `${key}|baseline`)?.choice;
+      if (choice === "remote") {
+        removeObjectFiles(target, localObject);
+        addObjectFiles(target, objectFiles(remoteObject));
+        changes += 1;
+        continue;
+      }
+      if (choice === "local") continue;
       conflicts.push({
         key,
         conflicts: [
@@ -155,7 +175,7 @@ export async function pullPlaybookContent(input: {
       base: objectFiles(baseline),
       local: objectFiles(localObject),
       remote: objectFiles(remoteObject),
-      resolutions: [],
+      resolutions: input.resolutions?.get(key) ?? [],
     });
     if (merged.conflicts.length > 0) {
       conflicts.push({ key, conflicts: merged.conflicts });
@@ -166,7 +186,14 @@ export async function pullPlaybookContent(input: {
     changes += 1;
   }
 
-  if (changes === 0 && conflicts.length === 0) return { status: "unchanged", conflicts: [] };
+  if (changes === 0) {
+    if (conflicts.length === 0) return { status: "unchanged", conflicts: [] };
+    return {
+      status: "conflict",
+      conflicts,
+      error: "Playbook pull has unresolved conflicts",
+    };
+  }
 
   let candidate: PlaybookSourceSnapshot;
   try {

@@ -326,8 +326,19 @@ async function executePlaybookRoute(
 
   if (pathname === "/playbook/pull") {
     if (request.method !== "POST") return methodNotSupported();
+    const body = await readJsonBody(request);
+    if (!body) return invalidJsonResult();
+    const entries = Array.isArray(body.objects) ? body.objects : [];
+    const objects = entries.map((entry) => {
+      const record = optionalRecord(entry) ?? {};
+      return {
+        kind: textFrom(record.kind) as PlaybookObjectKind,
+        slug: textFrom(record.slug) ?? "",
+        resolutions: resolutionsFrom(record.resolutions),
+      };
+    });
     try {
-      return { status: 200, body: await service.pull({ actor }, control) };
+      return { status: 200, body: await service.pull({ actor, objects }, control) };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;
       return errorOf(toPlaybookActionError(error));
