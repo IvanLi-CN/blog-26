@@ -57,3 +57,8 @@ test("refuses to splice when the block count changes", () => {
   if (result.ok) return;
   expect(result.reason).toContain("顶层块数量");
 });
+
+test("rejects a splice that would absorb the following block", () => {
+  const result = spliceMarkdownBlocks("# Title\nSome text\n", "Title\n\nSome text\n");
+  expect(result.ok).toBe(false);
+});

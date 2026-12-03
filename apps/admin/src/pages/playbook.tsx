@@ -1475,9 +1475,24 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
                 <Badge tone={batch.batch.status === "published" ? "success" : "warning"}>
                   {statusLabel(BATCH_STATUS_LABELS, batch.batch.status)}
                 </Badge>
+                {batch.batch.mirrorStatus ? (
+                  <Badge
+                    tone={
+                      batch.batch.mirrorStatus === "mirrored"
+                        ? "success"
+                        : batch.batch.mirrorStatus === "failed"
+                          ? "danger"
+                          : "warning"
+                    }
+                    title={batch.batch.mirrorError ?? undefined}
+                  >
+                    镜像{batch.batch.mirrorStatus}
+                  </Badge>
+                ) : null}
                 <code className="font-mono text-xs">{batch.batch.id}</code>
                 <span className="text-xs text-muted-foreground">
-                  {batch.items.length} 项 · {shortIdentity(batch.batch.commit)} ·{" "}
+                  {batch.items.length} 项 ·{" "}
+                  {shortIdentity(batch.batch.mirrorCommit ?? batch.batch.commit)} ·{" "}
                   {formatDateTime(batch.batch.createdAt)}
                 </span>
               </div>
@@ -1791,6 +1806,9 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
                     对照
                   </Button>
                 </fieldset>
+                {!wysiwyg.supported ? (
+                  <span className="text-xs text-muted-foreground">{wysiwyg.reason}</span>
+                ) : null}
                 <Button
                   size="sm"
                   variant="outline"
@@ -2343,7 +2361,7 @@ export function PlaybookPage() {
       setTabs((current) =>
         current.map((tab) => {
           if (tab.id !== activeTab.id) return tab;
-          return tab.content === savedContent
+          return tab.content === prepared.document.content
             ? { ...tab, content: savedContent, baseContent: savedContent, dirty: false }
             : tab;
         })
@@ -2405,17 +2423,20 @@ export function PlaybookPage() {
             entry !== null
         );
       if (entries.length === 0) return;
-      const result = await adminApi.publishPlaybook({
-        objects: entries.map((entry) => ({
-          ...entry,
-          resolutions: (
-            publishResult?.objects.find((item) => item.key === entry.key)?.error?.conflicts ?? []
-          ).map((conflict) => ({
-            conflictId: conflict.id,
-            choice: resolutions[conflict.id] ?? "local",
+      const result = await adminApi.publishPlaybook(
+        {
+          objects: entries.map((entry) => ({
+            ...entry,
+            resolutions: (
+              publishResult?.objects.find((item) => item.key === entry.key)?.error?.conflicts ?? []
+            ).map((conflict) => ({
+              conflictId: conflict.id,
+              choice: resolutions[conflict.id] ?? "local",
+            })),
           })),
-        })),
-      });
+        },
+        trackProgress("publish")
+      );
       setPublishResult(result);
       if (result.status === "published") {
         setCheckedKeys([]);

@@ -63,7 +63,11 @@ import {
 import { publishPlaybookContent } from "./playbook-content-publish";
 import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
-import { type PlaybookPullConflict, pullPlaybookContent } from "./playbook-pull";
+import {
+  type PlaybookPullConflict,
+  type PlaybookPullResult,
+  pullPlaybookContent,
+} from "./playbook-pull";
 import {
   getPlaybookSnapshotStore,
   type PlaybookSnapshotSourceRevision,
@@ -126,6 +130,7 @@ export type PlaybookActionResult<T> =
   | { ok: false; error: PlaybookActionError };
 
 export interface PlaybookWriteTransport {
+  resolveHead?(): Promise<{ commit: string; tree: string }>;
   createBlob(bytes: Uint8Array): Promise<string>;
   createTree(baseTree: string, entries: ContentRepoTreeEntry[]): Promise<string>;
   createCommit(input: { message: string; tree: string; parents: string[] }): Promise<string>;
@@ -268,7 +273,7 @@ export interface PlaybookPublishResult {
 
 export interface PlaybookPullActionResult {
   batchId: string;
-  status: "unchanged" | "merged" | "conflict";
+  status: "unchanged" | "merged" | "conflict" | "failed";
   revision?: number;
   conflicts: PlaybookPullConflict[];
   error?: PlaybookActionError;
@@ -692,6 +697,7 @@ export class PlaybookActionService {
   private readonly generateId: () => string;
   private readonly readEdition: PlaybookEditionReader;
   private readonly maxBatchObjects = 50;
+  private readonly mirrorInFlight = new Set<string>();
 
   constructor(private readonly options: PlaybookActionServiceOptions) {
     this.store = options.store ?? new PlaybookActionStore();
@@ -1541,11 +1547,17 @@ export class PlaybookActionService {
       durationMs: null,
     });
     try {
+      const current = getPlaybookSnapshotStore().getCurrent();
       const result = publishPlaybookContent({
         snapshot: previous.sourceSnapshot,
+        sourceRevision: previous.sourceRevision,
+        tree: previous.sourceIdentity.tree ?? previous.sourceSnapshot.tree,
         batchId,
         actor: input.actor,
         now: startedAt,
+        expectedCurrent: current
+          ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
+          : undefined,
       });
       this.finishBatch(batchId, "published", null, null, [], startedAt, undefined, result.revision);
       return { batchId, status: "published", commit: null, objects: [], error: null };
@@ -1593,17 +1605,28 @@ export class PlaybookActionService {
       completedAt: null,
       durationMs: null,
     });
-    const result = await pullPlaybookContent({
-      remote: loaded.snapshot,
-      actor: input.actor,
-      batchId,
-      now: startedAt,
-      resolutions: new Map(
-        (input.objects ?? [])
-          .filter((entry) => entry.resolutions && entry.resolutions.length > 0)
-          .map((entry) => [playbookObjectKey(entry.kind, entry.slug), entry.resolutions ?? []])
-      ),
-    });
+    let result: PlaybookPullResult;
+    try {
+      const current = getPlaybookSnapshotStore().getCurrent();
+      result = await pullPlaybookContent({
+        remote: loaded.snapshot,
+        actor: input.actor,
+        batchId,
+        now: startedAt,
+        expectedCurrent: current
+          ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
+          : undefined,
+        resolutions: new Map(
+          (input.objects ?? [])
+            .filter((entry) => entry.resolutions && entry.resolutions.length > 0)
+            .map((entry) => [playbookObjectKey(entry.kind, entry.slug), entry.resolutions ?? []])
+        ),
+      });
+    } catch (error) {
+      const failure = this.toActionError(error);
+      this.finishBatch(batchId, "failed", null, failure, [], startedAt);
+      return { batchId, status: "failed", conflicts: [], error: failure };
+    }
     if (result.status === "unchanged") {
       this.store.deleteBatch(batchId);
       return { batchId, status: "unchanged", conflicts: [] };
@@ -1645,6 +1668,9 @@ export class PlaybookActionService {
       deletes: string[];
     };
     try {
+      const head = this.options.writeTransport.resolveHead
+        ? await this.options.writeTransport.resolveHead()
+        : { commit: plan.baseCommit, tree: plan.baseTree };
       const blobShas = new Map<string, string>();
       for (const upsert of plan.upserts)
         blobShas.set(
@@ -1658,13 +1684,14 @@ export class PlaybookActionService {
         })),
         ...plan.deletes.map((path) => ({ path, sha: null })),
       ];
-      const tree = await this.options.writeTransport.createTree(plan.baseTree, entries);
+      const tree = await this.options.writeTransport.createTree(head.tree, entries);
       const commit = await this.options.writeTransport.createCommit({
         message: plan.message,
         tree,
-        parents: [plan.baseCommit],
+        parents: [head.commit],
       });
       await this.options.writeTransport.updateRef(commit);
+      getPlaybookSnapshotStore().updateCurrentProvenance(plan.baseCommit, commit, tree);
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
       return { status: "mirrored", commit };
     } catch (error) {
@@ -1677,6 +1704,7 @@ export class PlaybookActionService {
   async retryPendingMirrors(limit = 3): Promise<number> {
     let mirrored = 0;
     for (const candidate of this.store.listMirrorRetryCandidates(limit)) {
+      if (this.mirrorInFlight.has(candidate.id)) continue;
       const result = await this.retryMirror(candidate.id);
       if (result.status === "mirrored") mirrored += 1;
     }
@@ -2048,9 +2076,17 @@ export class PlaybookActionService {
       control?.onProgress?.({ phase: "switch" });
       revision = publishPlaybookContent({
         snapshot: plan.candidate,
+        sourceRevision: snapshot.sourceRevision,
+        tree: snapshot.tree,
         batchId,
         actor,
         now: startedAt,
+        expectedCurrent: (() => {
+          const current = getPlaybookSnapshotStore().getCurrent();
+          return current
+            ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
+            : undefined;
+        })(),
       }).revision;
     } catch (error) {
       const failure = this.toActionError(error);
@@ -2095,6 +2131,9 @@ export class PlaybookActionService {
         })
       );
       const mirror = async () => {
+        const head = writeTransport.resolveHead
+          ? await writeTransport.resolveHead()
+          : { commit: snapshot.sourceRevision.commit, tree: snapshot.tree };
         const blobShas = new Map<string, string>();
         for (const upsert of plan.upserts)
           blobShas.set(upsert.path, await writeTransport.createBlob(upsert.bytes));
@@ -2105,30 +2144,43 @@ export class PlaybookActionService {
           })),
           ...plan.deletes.map((path) => ({ path, sha: null })),
         ];
-        const tree = await writeTransport.createTree(snapshot.tree, entries);
+        const tree = await writeTransport.createTree(head.tree, entries);
         const next = await writeTransport.createCommit({
           message,
           tree,
-          parents: [snapshot.sourceRevision.commit],
+          parents: [head.commit],
         });
         await writeTransport.updateRef(next);
-        return next;
+        return { commit: next, tree };
       };
       this.store.updateBatchMirror(batchId, { status: "pending" });
       if (this.options.asyncMirror) {
+        this.mirrorInFlight.add(batchId);
         void mirror()
-          .then((next) =>
-            this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next })
-          )
+          .then((next) => {
+            getPlaybookSnapshotStore().updateCurrentProvenance(
+              snapshot.sourceRevision.commit,
+              next.commit,
+              next.tree
+            );
+            this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next.commit });
+          })
           .catch((error) =>
             this.store.updateBatchMirror(batchId, {
               status: "failed",
               error: error instanceof Error ? error.message : String(error),
             })
-          );
+          )
+          .finally(() => this.mirrorInFlight.delete(batchId));
       } else {
         try {
-          commit = await mirror();
+          const mirrored = await mirror();
+          commit = mirrored.commit;
+          getPlaybookSnapshotStore().updateCurrentProvenance(
+            snapshot.sourceRevision.commit,
+            mirrored.commit,
+            mirrored.tree
+          );
           this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
         } catch (error) {
           this.store.updateBatchMirror(batchId, {

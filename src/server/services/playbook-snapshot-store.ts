@@ -34,7 +34,7 @@ import { playbookSnapshots } from "@/lib/schema";
 import {
   compactPlaybookContentPayloads,
   countPlaybookContentObjects,
-  importPlaybookSourceSnapshot,
+  writePlaybookContentImport,
 } from "./playbook-content-store";
 
 export type {
@@ -383,10 +383,66 @@ export class PlaybookSnapshotStore {
     }
     const current = this.getCurrent();
     if (!current?.sourceSnapshot) return;
-    importPlaybookSourceSnapshot(current.sourceSnapshot, {
-      actor: "migration",
-      source: "system",
+    db.transaction((tx) => {
+      if (!this.getPrevious()) {
+        tx.insert(playbookSnapshots)
+          .values(
+            rowFor(current, "previous", {
+              checkedAt: current.checkedAt,
+              adoptedAt: current.adoptedAt,
+              taskId: current.taskId,
+            })
+          )
+          .onConflictDoUpdate({
+            target: playbookSnapshots.slot,
+            set: rowFor(current, "previous", {
+              checkedAt: current.checkedAt,
+              adoptedAt: current.adoptedAt,
+              taskId: current.taskId,
+            }),
+          })
+          .run();
+      }
+      writePlaybookContentImport(tx, current.sourceSnapshot as PlaybookSourceSnapshot, {
+        actor: "migration",
+        source: "system",
+        recordBaseline: true,
+      });
     });
+    this.versions.clear();
+  }
+
+  /**
+   * Advances the current row's repository provenance after a successful mirror.
+   * Content and projections stay unchanged; only the commit/tree identity moves.
+   */
+  updateCurrentProvenance(expectedCommit: string, commit: string, tree: string): boolean {
+    const current = this.getCurrent();
+    if (
+      !current?.sourceSnapshot ||
+      current.sourceRevision.provider !== "github" ||
+      current.sourceRevision.commit !== expectedCommit
+    )
+      return false;
+    const sourceSnapshot: PlaybookSourceSnapshot = {
+      ...current.sourceSnapshot,
+      sourceRevision: { ...current.sourceRevision, commit },
+      tree,
+    };
+    const encoded = encodePlaybookSourceSnapshot(sourceSnapshot);
+    const decoded = decodePlaybookSourceSnapshot(encoded);
+    const sourceIdentity = encodePlaybookSourceSnapshotIdentity(
+      computePlaybookSourceSnapshotIdentity(decoded)
+    );
+    const updated = db
+      .update(playbookSnapshots)
+      .set({ commit, sourceSnapshot: encoded, sourceIdentity })
+      .where(
+        and(eq(playbookSnapshots.slot, "current"), eq(playbookSnapshots.commit, expectedCommit))
+      )
+      .run();
+    if (updated.changes > 0) this.versions.clear();
+    return updated.changes > 0;
   }
 
   getPrevious(): PlaybookStoredVersion | null {
@@ -514,14 +570,17 @@ export class PlaybookSnapshotStore {
       beforeCommit?: (tx: PlaybookSnapshotTransaction) => void;
     } = {}
   ) {
-    const adoption = db.transaction((tx) => this.writeAdoption(tx, candidate, options));
-    if (candidate.sourceSnapshot) {
-      importPlaybookSourceSnapshot(candidate.sourceSnapshot, {
-        actor: "system",
-        source: "adopt",
-        recordBaseline: true,
-      });
-    }
+    const adoption = db.transaction((tx) => {
+      const result = this.writeAdoption(tx, candidate, options);
+      if (candidate.sourceSnapshot) {
+        writePlaybookContentImport(tx, candidate.sourceSnapshot, {
+          actor: "system",
+          source: "adopt",
+          recordBaseline: true,
+        });
+      }
+      return result;
+    });
     this.versions.clear();
     return adoption;
   }

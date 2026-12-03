@@ -44,7 +44,7 @@ Playbook 普通查询、短语、字段、布尔组合、前缀和名称边界�
 
 ## 版本与可用性元信息
 
-现代 envelope 可增加 `playbook: { revision, snapshotFingerprint }`、`visibility`、`incompleteSources` 和 `ragIncompleteSources`；HTTP 以 `Search-Playbook-Revision`、`Search-Playbook-Snapshot-Fingerprint`、`Search-Visibility`、`Search-Incomplete-Sources` 与 `Search-RAG-Incomplete-Sources` 表达同等事实，并按既有跨域响应策略使调用客户端可读取。`Search-Playbook-Edition`、`Search-Playbook-Source-Release-Id` 与 `Search-Playbook-Source-Tag` 仅作为兼容别名保留，不表示当前内容身份。HTTP 继续使用 `Search-Requested-Mode`、`Search-Effective-Mode`、`Search-Reason` 表达模式，不用模式回退字段替代来源不可用。只有实际参与检索的投影代才能报告为已使用投影代；`Search-Visibility` 必须报告实际范围，而不是仅回显请求值。
+现代 envelope 可增加 `playbook: { revision, snapshotFingerprint }`、`visibility`、`incompleteSources` 和 `ragIncompleteSources`；HTTP 以 `Search-Playbook-Revision`、`Search-Playbook-Snapshot-Fingerprint`、`Search-Visibility`、`Search-Incomplete-Sources` 与 `Search-RAG-Incomplete-Sources` 表达同等事实，并按既有跨域响应策略使调用客户端可读取。`Search-Playbook-Edition` 是 `revision` 的兼容别名；`Search-Playbook-Source-Release-Id` 与 `Search-Playbook-Source-Tag` 只保留历史来源信息，不表示当前内容身份。HTTP 继续使用 `Search-Requested-Mode`、`Search-Effective-Mode`、`Search-Reason` 表达模式，不用模式回退字段替代来源不可用。只有实际参与检索的投影代才能报告为已使用投影代；`Search-Visibility` 必须报告实际范围，而不是仅回显请求值。
 
 遗留版本字段无论值是否完整、未知或畸形都不能触发搜索版本冲突；除这三个字段外的未知输入由入口拒绝。仅 Playbook 且没有可查询投影代时返回受控不可用，JSON 与 SSE 分别以响应状态或 error event 保留同一受控 code/message。全部范围在没有 Playbook 时可返回博客结果，同时明确 `incompleteSources=["playbook"]`；用户可以区分结果不完整与完全检索后的正常零命中。镜像或拉取失败时 current 不变；缓存仍可查询时报告当前投影代，不能将其误报为搜索故障。
 

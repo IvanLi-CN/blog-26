@@ -7,8 +7,8 @@ import { publishPlaybookContent } from "./playbook-content-publish";
 import {
   buildPlaybookSourceSnapshotFromContent,
   decodePlaybookObjectPayload,
-  writePlaybookSyncBaselines,
 } from "./playbook-content-store";
+import type { PlaybookSnapshotIdentity } from "./playbook-snapshot-store";
 
 export interface PlaybookPullConflict {
   key: string;
@@ -46,7 +46,10 @@ function addObjectFiles(target: Map<string, Uint8Array>, files: Map<string, Uint
 function baselineObjects() {
   const map = new Map<string, PlaybookSourceObject>();
   for (const row of db.select().from(playbookSyncBaselines).all()) {
-    map.set(row.objectKey, decodePlaybookObjectPayload(row.files));
+    const [kind, ...slugParts] = row.objectKey.split(":");
+    const slug = slugParts.join(":");
+    if ((kind !== "topic" && kind !== "project" && kind !== "policy") || !slug) continue;
+    map.set(row.objectKey, decodePlaybookObjectPayload(row.files, { kind, slug }));
   }
   return map;
 }
@@ -57,13 +60,26 @@ export async function pullPlaybookContent(input: {
   batchId: string;
   now?: number;
   resolutions?: Map<string, PlaybookMergeResolution[]>;
+  expectedCurrent?: PlaybookSnapshotIdentity | null;
 }): Promise<PlaybookPullResult> {
   const now = input.now ?? Date.now();
   const local = buildPlaybookSourceSnapshotFromContent(
     input.remote.sourceRevision,
     input.remote.tree
   );
-  if (!local) return { status: "unchanged", conflicts: [] };
+  if (!local) {
+    const published = publishPlaybookContent({
+      snapshot: input.remote,
+      sourceRevision: input.remote.sourceRevision,
+      tree: input.remote.tree,
+      batchId: input.batchId,
+      actor: input.actor,
+      now,
+      expectedCurrent: input.expectedCurrent,
+      baseline: { snapshot: input.remote },
+    });
+    return { status: "merged", revision: published.revision, conflicts: [] };
+  }
 
   const localByKey = new Map(
     [...local.topics, ...local.projects, ...local.policies].map((object) => [
@@ -212,10 +228,16 @@ export async function pullPlaybookContent(input: {
 
   const published = publishPlaybookContent({
     snapshot: candidate,
+    sourceRevision: input.remote.sourceRevision,
+    tree: input.remote.tree,
     batchId: input.batchId,
     actor: input.actor,
     now,
+    expectedCurrent: input.expectedCurrent,
+    baseline: {
+      snapshot: input.remote,
+      preserveKeys: new Set(conflicts.map((entry) => entry.key)),
+    },
   });
-  writePlaybookSyncBaselines(candidate, now);
   return { status: "merged", revision: published.revision, conflicts };
 }

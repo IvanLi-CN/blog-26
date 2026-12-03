@@ -115,5 +115,19 @@ export function spliceMarkdownBlocks(
     if (!block || !replacement) continue;
     body = `${body.slice(0, block.start)}${replacement.text}${body.slice(block.end)}`;
   }
+  const reparsed = blockSlices(body);
+  if (
+    !reparsed ||
+    reparsed.length !== edited.length ||
+    reparsed.some(
+      (block, index) => normalizeBlock(block.text) !== normalizeBlock(edited[index]?.text ?? "")
+    )
+  )
+    return {
+      ok: false,
+      reason: "拼接结果改变了顶层块结构，无法保证未修改区域",
+      changedBlocks: changed.length,
+    };
+
   return { ok: true, body, changedBlocks: changed.length };
 }

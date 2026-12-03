@@ -1,6 +1,6 @@
 # 管理端共享文档工作区
 
-> 状态：需求边界已锁定；共享工作区已落地，Playbook baseRevision 与 WYSIWYG 子集待实现，覆盖与验证现状见 `./IMPLEMENTATION.md`。本主题拥有管理端两个文档编辑面共用的编辑载体、标签、脏状态与保存流水线；各内容领域的数据、路由、公开投影与领域面板仍由原主题拥有。
+> 状态：需求边界已锁定；共享工作区已落地，Playbook WYSIWYG 已落地，baseRevision 迁移待完成，覆盖与验证现状见 `./IMPLEMENTATION.md`。本主题拥有管理端两个文档编辑面共用的编辑载体、标签、脏状态与保存流水线；各内容领域的数据、路由、公开投影与领域面板仍由原主题拥有。
 > 边界：后台视觉系统与验收 #13/#18 中的编辑器行为继续由 [Admin Soft UI redesign](../admin-soft-ui-redesign/SPEC.md) 拥有；Playbook 对象、内容库权威、投影代、发布批次与 REQ-PBA-019 的对象树/面板/批次语义继续由 [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 拥有。
 
 ## Context and Scope
@@ -56,7 +56,7 @@
 ### REQ-ADW-005 — 编辑器模式与 canonical 安全
 
 - 文章编辑 MUST 保持 WYSIWYG、Source 与对照三种模式；纯文本文件 MUST 仅提供 Source。
-- Playbook 编辑 MUST 提供 WYSIWYG、Source 与对照。WYSIWYG MUST 限定在受支持的 Markdown 子集内；不满足子集的文档 MUST 强制 Source 并说明原因。frontmatter 与正文 MUST 分开编辑；保存 MUST 只替换变更的顶层块，无法保证未修改区域时 MUST 展示差异并要求显式确认。
+- Playbook 编辑 MUST 提供 WYSIWYG、Source 与对照。WYSIWYG MUST 限定在受支持的 Markdown 子集内；不满足子集的文档 MUST 强制 Source 并说明原因。frontmatter 与正文 MUST 分开编辑；保存 MUST 只替换变更的顶层块；无法保证未修改区域时 MUST 拒绝保存、说明原因并引导切换到 Source。
 - 两个编辑面 MUST 渲染同一个编辑器实现。
 - 编辑器所需的附件或内联图片上传入口 MUST 由适配器提供；共享层 MUST NOT 硬编码 `/api/files/local` 等领域通道。
 - Playbook 的附件或内联图片（若提供）MUST 写入该对象的资源文件，MUST NOT 写入文章文件通道。
@@ -120,7 +120,7 @@
 
 - Method: 分别打开 Markdown 文章、纯文本文件与 Playbook 对象，检查模式切换与子集降级；分别编辑 frontmatter 与正文并保存；修改单个顶层块并保存；触发一次内联图片或附件上传。
 - covers: `REQ-ADW-005`
-- Pass condition: 文章与受支持 Playbook 提供三模式、纯文本仅 Source、子集外 Playbook 强制 Source 并说明原因；frontmatter 与正文可独立编辑，正文保存不重写 frontmatter，反之亦然；未修改顶层块字节不变，无法保证时出现确认；上传请求经适配器进入各自通道，未出现硬编码文章文件 API。
+- Pass condition: 文章与受支持 Playbook 提供三模式、纯文本仅 Source、子集外 Playbook 强制 Source 并说明原因；frontmatter 与正文可独立编辑，正文保存不重写 frontmatter，反之亦然；未修改顶层块字节不变，无法保证时拒绝保存并引导切换 Source；上传请求经适配器进入各自通道，未出现硬编码文章文件 API。
 
 ### VER-ADW-006
 

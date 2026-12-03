@@ -86,7 +86,7 @@
 - 内容库 MUST 保存每个 Playbook 对象的完整 canonical 字节、frontmatter、资源清单与内容指纹。
 - 打开、编辑、保存草稿、预览、发布、公开读取、搜索与 RAG MUST 只依赖内容库；MUST NOT 在请求路径访问内容仓库或公开导出。
 - 内容仓库 MUST 保持 canonical 路径布局，只在镜像、拉取、漂移检查与迁移时访问；MUST NOT 成为写权威。
-- 对象级生成物 MUST 只存在于内容仓库镜像，由镜像提交删除或移动；内容库 MUST NOT 存储或读取它们。
+- 对象级生成物 MAY 随对象存入内容库以维持同版读取；内容仓库镜像 MUST 保持 canonical 路径，并由镜像提交删除或移动。
 - 运行时 MUST NOT 读取 `public/playbook/{manifest,catalog,search-documents}.json`。
 
 ### REQ-PBA-002 — 对象身份、指纹与基线
@@ -196,7 +196,7 @@
 - 发布事务 MUST 对批次内所有对象重跑对象级校验，并执行集合级校验：关系、可见性、隐私、anchor、重复 slug、悬空引用与公开边界。拉取批次只校验合并后可发布的对象集合，失效对象按冲突处理。
 - 对象级与集合级校验 MUST 使用同一验证器；失败 MUST NOT 发布、MUST NOT 切换投影代，并 MUST 返回具体文件与原因。
 - 公开投影 MUST 通过 strict schema；隐私检查失败 MUST fail closed。
-- 镜像失败与发布失败 MUST 分开报告：对象状态 MUST 标记为 `mirror-failed`，revision 与公开内容 MUST 保持有效。
+- 镜像失败与发布失败 MUST 分开报告：批次镜像状态 MUST 标记为 `failed`，revision 与公开内容 MUST 保持有效；对象发布状态不因镜像失败回退。
 - 内容仓库读取中断 MUST 只影响漂移检查与拉取状态；MUST NOT 影响内容库、发布或公开读取。
 
 ### REQ-PBA-014 — MCP 契约
@@ -205,13 +205,13 @@
 - MCP MUST 复用管理端认证与管理员 scope；MUST NOT 提供独立的写入路径或绕过校验。
 - 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook_publish` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
 - 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook_pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
-- `playbook_publish` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
+- `playbook_pull` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
 
 ### REQ-PBA-015 — 审计与状态
 
 - 系统 MUST 持久记录每个 action：批次 ID、revision、actor、来源（admin/MCP）、对象、动作、base 指纹/revision、结果、错误、开始/结束时间。
 - 批次 MUST 持久记录整体状态、产出的 revision、镜像状态与逐对象状态；任一对象失败时不得出现部分发布，但审计仍保留每个对象的校验或冲突结果。
-- 对象状态 MUST 至少覆盖：`draft`、`published`、`mirror-pending`、`mirrored`、`mirror-failed`、`conflict`、`deleted`。
+- 对象状态 MUST 至少覆盖：`draft`、`published`、`conflict`、`deleted`；批次 MUST 额外记录 `mirror-pending`、`mirrored`、`mirror-failed`。
 - 内容仓库漂移与镜像状态 MUST 分开记录：漂移表示远端有可拉取变更，镜像状态表示最近一次推送结果。
 - 管理员与 MCP MUST 能查询对象当前状态、最近一次发布、最近一次镜像、拉取冲突与失败详情。
 
@@ -248,7 +248,7 @@
 - 草稿预览 MUST 由当前对象与草稿即时派生，只对管理员可见，MUST NOT 进入投影代。
 - 没有投影代或对象不存在时 MUST 返回明确的 `unavailable`；MUST NOT 回退内容仓库、返回空目录或用旧投影代冒充成功。`status` MUST 保持 HTTP 200，以 `adopted: null` 与 `drift.state: "unknown"` 表示尚未发布；`adopted` MUST 作为兼容别名等同当前投影代与 revision。
 - 内容仓库漂移 MUST 可见：状态响应 MUST 携带当前 projection/revision 与最近一次漂移检查结果；漂移 MUST NOT 改变内容库或公开内容。
-- 编辑器 MUST 默认 WYSIWYG，并保留 Source 与对照；不满足 WYSIWYG 子集的文档 MUST 强制 Source 并说明原因。frontmatter MUST 独立编辑；保存 MUST 只替换变更的顶层块，无法保证未修改区域时 MUST 展示差异并要求显式确认。
+- 编辑器 MUST 默认 WYSIWYG，并保留 Source 与对照；不满足 WYSIWYG 子集的文档 MUST 强制 Source 并说明原因。frontmatter MUST 独立编辑；保存 MUST 只替换变更的顶层块，无法保证未修改区域时 MUST 拒绝保存并引导切换到 Source。
 - 内联图片与附件上传 MUST 经适配器写入该对象的资源，MUST NOT 写入文章文件通道。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、镜像失败、冲突与拉取裁决状态 MUST 可操作，并链接到批次、revision、base 与对象身份。
 - 工作区的编辑壳、标签、未保存保护与保存流水线由 [管理端共享文档工作区](../admin-document-workspace/SPEC.md) 拥有。

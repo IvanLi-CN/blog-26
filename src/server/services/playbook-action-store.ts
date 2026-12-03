@@ -52,6 +52,10 @@ export interface PlaybookBatchRecord {
   source: string;
   status: PlaybookBatchStatus;
   commit: string | null;
+  revision: number | null;
+  mirrorStatus: "pending" | "mirrored" | "failed" | null;
+  mirrorCommit: string | null;
+  mirrorError: string | null;
   errorCode: string | null;
   error: string | null;
   createdAt: number;
@@ -149,6 +153,10 @@ function batchFromRow(row: BatchRow): PlaybookBatchRecord {
     source: row.source,
     status: row.status as PlaybookBatchStatus,
     commit: row.commit,
+    revision: row.revision ?? null,
+    mirrorStatus: row.mirrorStatus as "pending" | "mirrored" | "failed" | null,
+    mirrorCommit: row.mirrorCommit ?? null,
+    mirrorError: row.mirrorError ?? null,
     errorCode: row.errorCode,
     error: row.error,
     createdAt: row.createdAt,

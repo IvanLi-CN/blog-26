@@ -41,6 +41,7 @@ import {
   waitContentTask,
 } from "./content-tasks";
 import { getPlaybookActionService } from "./playbook-actions";
+import { countPlaybookContentObjects } from "./playbook-content-store";
 import {
   getPlaybookSnapshotStore,
   type PlaybookSnapshotCandidate,
@@ -487,6 +488,14 @@ export function checkPlaybook(
         };
       }
 
+      // The content library is authoritative after migration. Repository drift is
+      // reported, not adopted over published DB content; an explicit pull reconciles it.
+      if (current?.sourceRevision.provider === "github" && countPlaybookContentObjects() > 0) {
+        finishContentTask(task.id, "unchanged", undefined, task.ownerToken ?? undefined);
+        terminal = true;
+        return { cancelled: false, adopted: false };
+      }
+
       const adoption = store.adopt(candidate, {
         taskId: task.id,
         checkedAt: now(),
@@ -676,7 +685,11 @@ export async function startContentSyncRuntime(options: ContentSyncRuntimeOptions
     () =>
       recover()
         .then(() => checkPlaybook("automatic", undefined, runtimeOptions))
-        .then(() => getPlaybookActionService().retryPendingMirrors(3))
+        .then(() =>
+          getPlaybookActionService()
+            .retryPendingMirrors(3)
+            .catch(() => 0)
+        )
         .then(() => prepare())
         .then(() => undefined)
         .catch(() => undefined),

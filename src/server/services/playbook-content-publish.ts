@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
 import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import type { PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
-import { writePlaybookContentImport } from "./playbook-content-store";
+import { writePlaybookContentImport, writePlaybookSyncBaselinesTx } from "./playbook-content-store";
 import {
   getPlaybookSnapshotStore,
   type PlaybookSnapshotCandidate,
@@ -15,6 +15,14 @@ export interface PublishPlaybookContentInput {
   actor: { id: string; source: string };
   now?: number;
   expectedCurrent?: PlaybookSnapshotIdentity | null;
+  /** Real repository identity; defaults to the snapshot's own provenance. */
+  sourceRevision?: PlaybookSourceSnapshot["sourceRevision"];
+  tree?: string;
+  /** Remote-side ancestor to persist for a pull; conflicted keys keep their previous baseline. */
+  baseline?: {
+    snapshot: PlaybookSourceSnapshot;
+    preserveKeys?: ReadonlySet<string>;
+  };
 }
 
 export interface PublishPlaybookContentResult {
@@ -31,15 +39,20 @@ export function publishPlaybookContent(
   input: PublishPlaybookContentInput
 ): PublishPlaybookContentResult {
   const now = input.now ?? Date.now();
-  const projection = projectPlaybookSourceSnapshot(input.snapshot, {
+  const snapshot: PlaybookSourceSnapshot = {
+    ...input.snapshot,
+    sourceRevision: input.sourceRevision ?? input.snapshot.sourceRevision,
+    tree: input.tree ?? input.snapshot.tree,
+  };
+  const projection = projectPlaybookSourceSnapshot(snapshot, {
     generatedAt: new Date(now).toISOString(),
   });
   const contentHash = computePlaybookContentHash(projection.public);
   const candidate: PlaybookSnapshotCandidate = {
     ...projection.public,
-    sourceRevision: input.snapshot.sourceRevision,
+    sourceRevision: snapshot.sourceRevision,
     contentHash,
-    sourceSnapshot: input.snapshot,
+    sourceSnapshot: snapshot,
     admin: projection.admin,
   };
 
@@ -50,12 +63,16 @@ export function publishPlaybookContent(
       adoptedAt: now,
       expectedCurrent: input.expectedCurrent,
     });
-    const imported = writePlaybookContentImport(tx, input.snapshot, {
+    const imported = writePlaybookContentImport(tx, snapshot, {
       actor: input.actor.id,
       source: input.actor.source,
       batchId: input.batchId,
       now,
+      forceNewRevision: true,
     });
+    if (input.baseline) {
+      writePlaybookSyncBaselinesTx(tx, input.baseline.snapshot, now, input.baseline.preserveKeys);
+    }
     return {
       revision: imported.revision,
       contentHash,

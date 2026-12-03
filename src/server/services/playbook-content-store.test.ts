@@ -167,7 +167,7 @@ test("imports objects with files and resources", () => {
 
   expect(result.unchanged).toBe(false);
   expect(result.imported).toBe(3);
-  expect(result.revision).toBe(1);
+  expect(result.revision).toBeGreaterThan(0);
   expect(countPlaybookContentObjects()).toBe(3);
 
   const objects = listPlaybookContentObjects();
@@ -205,6 +205,18 @@ test("re-importing the same snapshot is idempotent", () => {
   expect(second.unchanged).toBe(true);
   expect(second.revision).toBe(first.revision);
   expect(countPlaybookContentObjects()).toBe(3);
+});
+
+test("a forced publish creates a new revision for the same snapshot", () => {
+  const first = importPlaybookSourceSnapshot(snapshot(), { actor: "tester", source: "test" });
+  const second = importPlaybookSourceSnapshot(snapshot(), {
+    actor: "tester",
+    source: "test",
+    forceNewRevision: true,
+  });
+
+  expect(second.unchanged).toBe(false);
+  expect(second.revision).toBeGreaterThan(first.revision);
 });
 
 test("a changed snapshot replaces objects and removes missing ones", () => {

@@ -179,11 +179,18 @@ export function encodePlaybookObjectPayload(
   return JSON.stringify(payload);
 }
 
-export function decodePlaybookObjectPayload(payload: string): PlaybookSourceObject {
+export function decodePlaybookObjectPayload(
+  payload: string,
+  expected?: { kind: PlaybookObjectKind; slug: string }
+): PlaybookSourceObject {
   const parsed = JSON.parse(payload) as { version?: unknown };
   if (parsed.version !== 3) {
     const snapshot = decodePlaybookSourceSnapshot(payload);
-    const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
+    const object = expected
+      ? [...snapshot.topics, ...snapshot.projects, ...snapshot.policies].find(
+          (candidate) => candidate.kind === expected.kind && candidate.slug === expected.slug
+        )
+      : (snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0]);
     if (!object) throw new Error("Playbook content object payload has no object");
     return object;
   }
@@ -257,7 +264,9 @@ export function compactPlaybookContentPayloads(): number {
     const parsed = JSON.parse(row.payload) as { version?: unknown };
     if (parsed.version === 3) continue;
     const snapshot = decodePlaybookSourceSnapshot(row.payload);
-    const object = snapshot.topics[0] ?? snapshot.projects[0] ?? snapshot.policies[0];
+    const object = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies].find(
+      (candidate) => candidate.kind === row.kind && candidate.slug === row.slug
+    );
     if (!object) continue;
     db.update(playbookContentObjects)
       .set({ payload: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree) })
@@ -348,6 +357,7 @@ export function importPlaybookSourceSnapshot(
     batchId?: string | null;
     now?: number;
     recordBaseline?: boolean;
+    forceNewRevision?: boolean;
   }
 ): PlaybookContentImportResult {
   return db.transaction((tx) => writePlaybookContentImport(tx, snapshot, options));
@@ -362,6 +372,7 @@ export function writePlaybookContentImport(
     batchId?: string | null;
     now?: number;
     recordBaseline?: boolean;
+    forceNewRevision?: boolean;
   }
 ): PlaybookContentImportResult {
   const now = options.now ?? Date.now();
@@ -369,13 +380,15 @@ export function writePlaybookContentImport(
   const objects = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies];
   const keys = new Set(objects.map((object) => playbookObjectKey(object.kind, object.slug)));
 
-  const existing = tx
-    .select()
-    .from(playbookContentRevisions)
-    .where(eq(playbookContentRevisions.snapshotFingerprint, snapshotFingerprint))
-    .orderBy(desc(playbookContentRevisions.revision))
-    .limit(1)
-    .get();
+  const existing = options.forceNewRevision
+    ? undefined
+    : tx
+        .select()
+        .from(playbookContentRevisions)
+        .where(eq(playbookContentRevisions.snapshotFingerprint, snapshotFingerprint))
+        .orderBy(desc(playbookContentRevisions.revision))
+        .limit(1)
+        .get();
   let revision = existing?.revision;
   if (revision === undefined) {
     const revisionRow = tx
@@ -439,15 +452,17 @@ export function writePlaybookContentImport(
   };
 }
 
-function writePlaybookSyncBaselinesTx(
+export function writePlaybookSyncBaselinesTx(
   tx: PlaybookContentTransaction,
   snapshot: PlaybookSourceSnapshot,
-  now: number
+  now: number,
+  preserveKeys?: ReadonlySet<string>
 ) {
   const objects = [...snapshot.topics, ...snapshot.projects, ...snapshot.policies];
   const keys = new Set(objects.map((object) => playbookObjectKey(object.kind, object.slug)));
   for (const object of objects) {
     const key = playbookObjectKey(object.kind, object.slug);
+    if (preserveKeys?.has(key)) continue;
     const baseline = {
       objectKey: key,
       files: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
@@ -459,12 +474,13 @@ function writePlaybookSyncBaselinesTx(
       .onConflictDoUpdate({ target: playbookSyncBaselines.objectKey, set: baseline })
       .run();
   }
+  const retained = new Set([...keys, ...(preserveKeys ?? [])]);
   tx.delete(playbookSyncBaselines)
     .where(
-      keys.size === 0
+      retained.size === 0
         ? sql`1 = 1`
         : sql`${playbookSyncBaselines.objectKey} not in (${sql.join(
-            [...keys].map((key) => sql`${key}`),
+            [...retained].map((key) => sql`${key}`),
             sql`, `
           )})`
     )
@@ -485,7 +501,7 @@ function mapObjectRow(
     path: row.path,
     contentHash: row.contentHash,
     revision: row.revision,
-    object: decodePlaybookObjectPayload(row.payload),
+    object: decodePlaybookObjectPayload(row.payload, { kind: row.kind, slug: row.slug }),
     updatedAt: row.updatedAt,
   };
 }

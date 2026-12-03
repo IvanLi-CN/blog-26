@@ -328,15 +328,22 @@ async function executePlaybookRoute(
     if (request.method !== "POST") return methodNotSupported();
     const body = await readJsonBody(request);
     if (!body) return invalidJsonResult();
+    if (body.objects !== undefined && !Array.isArray(body.objects))
+      return errorOf({ code: "validation", message: "Playbook pull objects must be an array" });
     const entries = Array.isArray(body.objects) ? body.objects : [];
-    const objects = entries.map((entry) => {
+    const objects = [];
+    for (const entry of entries) {
       const record = optionalRecord(entry) ?? {};
-      return {
-        kind: textFrom(record.kind) as PlaybookObjectKind,
-        slug: textFrom(record.slug) ?? "",
+      const kind = parseKind(textFrom(record.kind));
+      const slug = textFrom(record.slug) ?? "";
+      if (!kind || !slug)
+        return errorOf({ code: "validation", message: "Unknown Playbook pull object" });
+      objects.push({
+        kind,
+        slug,
         resolutions: resolutionsFrom(record.resolutions),
-      };
-    });
+      });
+    }
     try {
       return { status: 200, body: await service.pull({ actor, objects }, control) };
     } catch (error) {
