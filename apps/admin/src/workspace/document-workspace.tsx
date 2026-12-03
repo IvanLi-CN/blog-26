@@ -135,7 +135,7 @@ export function DocumentWorkspace<T extends WorkspaceTab>({
                         </div>
                       ) : null}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted/36 p-1 shadow-inner shadow-shadow-inset">
+                    <div className="flex flex-wrap items-center gap-2">
                       {header.modeBar}
                       <Badge
                         tone={active.dirty ? "warning" : "muted"}
