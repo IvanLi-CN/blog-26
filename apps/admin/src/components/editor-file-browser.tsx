@@ -492,6 +492,8 @@ function DirectoryPickerTree({
   onSelect,
   onDirectoryExpand,
 }: {
+  title?: string;
+  description?: string;
   selectedSource: "local";
   rootItems: FileItem[];
   directoryItemsByPath: Record<string, FileItem[]>;
@@ -877,6 +879,8 @@ function SidebarSelectionFloatingFooter({
 }
 
 export function EditorFileBrowser({
+  title = "文件浏览器",
+  description = "浏览内容源，打开要编辑的文件。",
   selectedSource,
   browserPath,
   onNavigateUp,
@@ -906,7 +910,10 @@ export function EditorFileBrowser({
   onMoveEntries,
   onCopyEntries,
   onDeleteEntries,
+  renderItemBadge,
 }: {
+  title?: string;
+  description?: string;
   selectedSource: "local";
   browserPath: string;
   onNavigateUp: () => void;
@@ -942,6 +949,7 @@ export function EditorFileBrowser({
     destinationPath: string
   ) => Promise<TreeSelection[] | undefined>;
   onDeleteEntries: (entries: TreeSelection[]) => Promise<void>;
+  renderItemBadge?: (item: FileItem) => ReactNode;
 }) {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedEntries, setSelectedEntries] = useState<TreeSelection[]>([]);
@@ -1837,7 +1845,7 @@ export function EditorFileBrowser({
                 data-cut-pending={isCutPending || undefined}
                 data-tree-row="true"
                 className={cn(
-                  "relative flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-transparent px-3 py-1 text-left text-sm transition",
+                  "relative flex w-full min-w-0 items-center justify-between gap-1 overflow-hidden rounded-2xl border border-transparent px-[var(--admin-tree-row-px)] py-1 text-left text-sm transition",
                   !isEditing && !isPending && "hover:bg-muted/40 hover:text-foreground",
                   isSelected && "border-primary/35 bg-primary/10 text-primary shadow-sm",
                   isCutPending && "saturate-75",
@@ -1860,12 +1868,12 @@ export function EditorFileBrowser({
                 )}
                 style={{
                   opacity: isPending ? 0.74 : isCutPending ? 0.6 : undefined,
-                  paddingLeft: `${0.65 + depth * 0.45}rem`,
+                  paddingLeft: `calc(var(--admin-tree-indent-base) + ${depth} * var(--admin-tree-indent-step))`,
                 }}
               >
                 <span
                   className={cn(
-                    "relative z-10 flex min-w-0 flex-1 items-center gap-2",
+                    "relative z-10 flex min-w-0 flex-1 items-center gap-1",
                     !isEditing && "pointer-events-none"
                   )}
                 >
@@ -1873,7 +1881,7 @@ export function EditorFileBrowser({
                     type="button"
                     variant="bare"
                     size="content"
-                    className="pointer-events-auto flex shrink-0 items-center gap-2"
+                    className="pointer-events-auto flex shrink-0 items-center gap-2 p-0!"
                     tabIndex={isEditing ? -1 : 0}
                     aria-label={isDirectory ? `${item.name} 目录` : `${item.name} 文件`}
                     aria-busy={isPending ? "true" : undefined}
@@ -1926,7 +1934,7 @@ export function EditorFileBrowser({
                       type="button"
                       variant="row"
                       size="content"
-                      className="pointer-events-auto min-w-0 flex-1 truncate text-left"
+                      className="pointer-events-auto min-w-0 flex-1 truncate px-0! text-left"
                       aria-busy={isPending ? "true" : undefined}
                       onFocus={() => updateFocusedAnchor(entry.path)}
                       onClick={(event) => handlePrimaryAction(item, event)}
@@ -1936,11 +1944,12 @@ export function EditorFileBrowser({
                       onKeyDown={(event) => handleTreeItemKeyDown(event, item, entry)}
                       disabled={isPending}
                     >
-                      {item.name}
+                      <span className="block min-w-0 flex-1 truncate">{item.name}</span>
                     </Button>
                   )}
                 </span>
                 <div className="relative z-10 pointer-events-none flex shrink-0 items-center gap-2">
+                  {!isEditing ? renderItemBadge?.(item) : null}
                   {!isEditing && isPending ? (
                     <span
                       className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
@@ -2083,6 +2092,7 @@ export function EditorFileBrowser({
       onFilePermanentOpen,
       openMoreActionsKey,
       pendingStateMap,
+      renderItemBadge,
       selectedPathSet,
       selectedSource,
       selectionMode,
@@ -2225,61 +2235,69 @@ export function EditorFileBrowser({
         >
           <div className="flex shrink-0 items-center justify-between border-b border-border/54 py-3">
             <div>
-              <div className="font-medium">文件浏览器</div>
-              <div className="text-xs text-muted-foreground">浏览内容源，打开要编辑的文件。</div>
+              <div className="font-medium">{title}</div>
+              <div className="text-xs text-muted-foreground">{description}</div>
             </div>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-4">
             <div className="grid min-w-0 shrink-0 gap-2 pb-4">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="@container flex min-w-0 flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  variant={selectionMode ? "secondary" : "outline"}
+                  variant={selectionMode ? "selected" : "outline"}
                   onClick={() => setSelectionMode((current) => !current)}
                   title="切换批量选择模式"
                   aria-label="切换批量选择模式"
                   disabled={hasTreePendingState}
                 >
                   <CheckSquare className="size-4" />
-                  {selectionMode ? "复选框已开" : "批量选择"}
+                  <span className="@max-[17rem]:hidden">
+                    {selectionMode ? "复选框已开" : "批量选择"}
+                  </span>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onCreateFile(normalizeTreePath(browserPath))}
-                  disabled={!canCreateInBrowserPath || hasTreePendingState}
-                  title="新建文件"
-                  aria-label="新建文件"
-                >
-                  <FilePlus2 className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onCreateDirectory(normalizeTreePath(browserPath))}
-                  disabled={!canCreateInBrowserPath || hasTreePendingState}
-                  title="新建目录"
-                  aria-label="新建目录"
-                >
-                  <FolderPlus className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={onNavigateUp}
-                  disabled={!browserPath || hasTreePendingState}
-                >
-                  <FolderUp className="size-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={onRefresh}
-                  disabled={hasTreePendingState}
-                >
-                  <RefreshCcw className="size-4" />
-                </Button>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={() => onCreateFile(normalizeTreePath(browserPath))}
+                    disabled={!canCreateInBrowserPath || hasTreePendingState}
+                    title="新建文件"
+                    aria-label="新建文件"
+                  >
+                    <FilePlus2 className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={() => onCreateDirectory(normalizeTreePath(browserPath))}
+                    disabled={!canCreateInBrowserPath || hasTreePendingState}
+                    title="新建目录"
+                    aria-label="新建目录"
+                  >
+                    <FolderPlus className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={onNavigateUp}
+                    disabled={!browserPath || hasTreePendingState}
+                  >
+                    <FolderUp className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="@max-[19rem]:px-2"
+                    onClick={onRefresh}
+                    disabled={hasTreePendingState}
+                  >
+                    <RefreshCcw className="size-4" />
+                  </Button>
+                </div>
               </div>
 
               <div
@@ -2290,7 +2308,7 @@ export function EditorFileBrowser({
               </div>
             </div>
 
-            <div className="admin-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden pr-1">
+            <div className="admin-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden pr-0">
               {sourcesLoading || (treeLoading && rootItems.length === 0) ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner /> 读取文件树…

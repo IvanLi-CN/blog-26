@@ -59,6 +59,7 @@ import {
 } from "@/lib/web-demo-runtime";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
+import { handleDemoPlaybookRequest } from "./mock-playbook-api";
 
 const now = Date.now();
 const demoResolvedHashes = new Map<string, string>();
@@ -2023,6 +2024,10 @@ async function handleAdminRequest(
   }
   if (environment?.persona !== "admin") {
     return json({ error: { code: "FORBIDDEN", message: "演示会话没有管理员权限。" } }, 403);
+  }
+  if (path.startsWith("/api/admin/playbook/")) {
+    const playbookResponse = handleDemoPlaybookRequest(path, method, body);
+    if (playbookResponse) return playbookResponse;
   }
   if (path === "/api/admin/github-binding" && method === "GET") {
     const binding = environment.githubBinding === "bound";

@@ -1,15 +1,6 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
-import {
-  ArrowLeft,
-  Code2,
-  Columns2,
-  Eye,
-  FilePlus2,
-  ImagePlus,
-  PenSquare,
-  Save,
-} from "lucide-react";
+import { ArrowLeft, Code2, Columns2, Eye, FilePlus2, ImagePlus, PenSquare } from "lucide-react";
 import { nanoid } from "nanoid";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorChangeMeta } from "@/editor/editor-change";
@@ -21,19 +12,15 @@ import {
   type FileItem,
 } from "@/lib/admin-api-client";
 import {
-  autoFixFrontmatterStyle,
   buildFrontmatterSuggestions,
   type FrontmatterDiagnostic,
-  parseFrontmatterDocument,
   parseFrontmatterMap,
   splitFrontmatterDiagnosticMessage,
-  updateFrontmatterDocument,
-  validateFrontmatterText,
 } from "@/lib/frontmatter-document";
 import { isMemoContentPath } from "@/lib/memo-paths";
 import { extractPostDraftFields } from "@/lib/post-body-contract";
 import { generateContentUrl } from "@/lib/url-utils";
-import { AdminToastViewport, dismissAdminToast, showAdminToast } from "~/components/admin-toast";
+import { dismissAdminToast, showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import {
   deriveBaseDirectory,
@@ -52,19 +39,14 @@ import {
   type TreeSelection,
   toDirectoryRequestPath,
 } from "~/components/editor-file-browser";
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  EmptyState,
-  Input,
-  Spinner,
-  Tabs,
-  TabsContent,
-} from "~/components/ui";
-import { EditorTabStrip } from "~/editor/editor-tab-strip";
+import { Badge, Button, EmptyState, Input, Spinner } from "~/components/ui";
 import { UniversalEditor, type UniversalEditorRef } from "~/editor/universal-editor";
-import { getErrorMessage, PageHeader } from "~/pages/helpers";
+import { getErrorMessage } from "~/pages/helpers";
+import { prepareDocumentWrite } from "~/workspace/document-save";
+import { DocumentWorkspace } from "~/workspace/document-workspace";
+import { useDocumentSession } from "~/workspace/use-document-session";
+import { useDocumentUrlSync } from "~/workspace/use-document-url";
+
 import {
   buildDatabaseAuthoringDocument,
   type DatabaseDraft,
@@ -317,7 +299,6 @@ export function EditorPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<EditorErrorToast | null>(null);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
-  const [closeTargetTabId, setCloseTargetTabId] = useState<string | null>(null);
   const [savePending, setSavePending] = useState(false);
   const [uploadPending, setUploadPending] = useState(false);
   const [didHandleInitialUrl, setDidHandleInitialUrl] = useState(false);
@@ -330,6 +311,12 @@ export function EditorPage() {
   );
   const tabsRef = useRef<EditorTab[]>(tabs);
   const queryClient = useQueryClient();
+  const session = useDocumentSession({
+    documents: tabs,
+    setDocuments: setTabs,
+    activeId: activeTabId,
+    setActiveId: setActiveTabId,
+  });
 
   useEffect(() => {
     tabsRef.current = tabs;
@@ -442,10 +429,7 @@ export function EditorPage() {
     })),
   });
 
-  const activeTab = useMemo(
-    () => tabs.find((tab) => tab.id === activeTabId) ?? null,
-    [tabs, activeTabId]
-  );
+  const activeTab = session.active;
   const activeEditorContext = useMemo(
     () => (activeTab ? getEditorContext(activeTab) : null),
     [activeTab]
@@ -466,7 +450,6 @@ export function EditorPage() {
     activeTab?.kind === "database"
       ? (activeTab.database?.content ?? "")
       : (activeTab?.file?.content ?? "");
-  const activeEditorModes = getAvailableEditorModes(activeTab);
   const previewEnabled = isPreviewableEditorTab(activeTab);
   const attachmentEnabled = supportsEditorAttachments(activeTab);
   const frontmatterSuggestions = useMemo(
@@ -718,35 +701,33 @@ export function EditorPage() {
     }
   }, [didHandleInitialUrl, openFromCompatId, openPostBySlug]);
 
-  useEffect(() => {
-    if (!activeTab) {
-      window.history.replaceState(null, "", "/admin/posts/editor");
-      return;
-    }
-
-    if (activeTab.dirty) {
-      return;
-    }
+  const buildEditorUrl = useCallback((tab: EditorTab | null) => {
+    if (!tab) return "/admin/posts/editor";
+    if (tab.dirty) return null;
 
     const params = new URLSearchParams();
-    if (activeTab.kind === "database" && activeTab.database) {
-      if (activeTab.database.isNew || activeTab.dirty) {
-        params.set("id", activeTab.database.postId);
-      } else if (activeTab.database.slug) {
-        params.set("slug", activeTab.database.slug);
+    if (tab.kind === "database" && tab.database) {
+      if (tab.database.isNew) {
+        params.set("id", tab.database.postId);
+      } else if (tab.database.slug) {
+        params.set("slug", tab.database.slug);
       } else {
-        params.set("id", activeTab.database.postId);
+        params.set("id", tab.database.postId);
       }
     }
-    if (activeTab.kind === "file" && activeTab.file) {
-      params.set("id", activeTab.file.path);
+    if (tab.kind === "file" && tab.file) {
+      params.set("id", tab.file.path);
     }
 
-    const next = params.toString()
-      ? `/admin/posts/editor?${params.toString()}`
-      : "/admin/posts/editor";
-    window.history.replaceState(null, "", next);
-  }, [activeTab]);
+    return params.toString() ? `/admin/posts/editor?${params.toString()}` : "/admin/posts/editor";
+  }, []);
+
+  const editorAdapter = {
+    load: (id: string) => openFromCompatId(id),
+    save: () => saveActiveTab(),
+    documentSearch: buildEditorUrl,
+  };
+  useDocumentUrlSync({ active: activeTab, buildUrl: editorAdapter.documentSearch });
 
   useEffect(() => {
     if (!activeEditorContext) {
@@ -819,7 +800,10 @@ export function EditorPage() {
 
   const queryTitle = useSearch({
     strict: false,
-    select: (search) => (search as { title?: unknown }).title,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("title" in search)) return undefined;
+      return search.title;
+    },
   });
   const appliedQueryTitleRef = useRef(false);
   useEffect(() => {
@@ -958,40 +942,25 @@ export function EditorPage() {
     }
   }
 
-  function performCloseTab(tabId: string) {
-    const remaining = tabs.filter((item) => item.id !== tabId);
-    setTabs(remaining);
-    if (activeTabId === tabId) {
-      setActiveTabId(remaining[remaining.length - 1]?.id ?? null);
-    }
-  }
-
-  function requestCloseTab(tabId: string) {
-    const tab = tabs.find((item) => item.id === tabId);
-    if (tab?.dirty) {
-      setCloseTargetTabId(tabId);
-      return;
-    }
-    performCloseTab(tabId);
-  }
-
   async function saveActiveTab() {
     if (!activeTab) return;
     const syncedLiveContent =
       syncActiveTabFromEditor({ markDirty: activeTab.dirty }) ??
       (activeTab.kind === "database" ? activeTab.database?.content : activeTab.file?.content) ??
       "";
-    const parsedLiveDocument = parseFrontmatterDocument(syncedLiveContent);
-    const liveFrontmatterText = parsedLiveDocument.frontmatterText;
-    const fixedFrontmatter = autoFixFrontmatterStyle(liveFrontmatterText);
-    const liveContent =
-      fixedFrontmatter.frontmatterText === liveFrontmatterText
-        ? syncedLiveContent
-        : updateFrontmatterDocument(syncedLiveContent, fixedFrontmatter.frontmatterText);
-    const saveDiagnostics = validateFrontmatterText(fixedFrontmatter.frontmatterText).diagnostics;
+    const prepared = prepareDocumentWrite(syncedLiveContent);
+    if (!prepared.ok) {
+      frontmatterDiagnosticsRef.current = prepared.diagnostics;
+      setErrorBanner({
+        message: formatFrontmatterSaveError(prepared.diagnostics),
+        persistent: true,
+      });
+      return;
+    }
+    const liveContent = prepared.document.content;
     const publishStyleFixNotice = () => {
-      if (fixedFrontmatter.fixedFields.length === 0) return;
-      showAdminToast("default", formatFrontmatterStyleFixNotice(fixedFrontmatter.fixedFields));
+      if (prepared.document.fixedFields.length === 0) return;
+      showAdminToast("default", formatFrontmatterStyleFixNotice(prepared.document.fixedFields));
     };
     const syncEditorWithSavedContent = (targetTabId?: string) => {
       if (liveContent === syncedLiveContent) return;
@@ -1031,14 +1000,7 @@ export function EditorPage() {
         })
       );
     };
-    frontmatterDiagnosticsRef.current = saveDiagnostics;
-    if (saveDiagnostics.some((diagnostic) => diagnostic.severity === "error")) {
-      setErrorBanner({
-        message: formatFrontmatterSaveError(saveDiagnostics),
-        persistent: true,
-      });
-      return;
-    }
+    frontmatterDiagnosticsRef.current = prepared.document.diagnostics;
     setSavePending(true);
     setErrorBanner(null);
     try {
@@ -1711,9 +1673,22 @@ export function EditorPage() {
   useAppShellSidebar(editorSidebarPanel);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-6">
-      <AdminToastViewport />
-      <PageHeader
+    <>
+      <Input
+        ref={uploadInputRef}
+        id="admin-editor-attachment-upload"
+        name="admin-editor-attachment-upload"
+        aria-label="上传编辑器附件"
+        type="file"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) {
+            void handleAttachmentUpload(file);
+          }
+        }}
+      />
+      <DocumentWorkspace
         title={editorHeaderCopy.title}
         description={editorHeaderCopy.description}
         actions={
@@ -1751,183 +1726,116 @@ export function EditorPage() {
                 插入附件
               </Button>
             ) : null}
-            <Button
-              onClick={saveActiveTab}
-              disabled={!activeTab || savePending}
-              data-testid="editor-save"
-            >
-              {savePending ? <Spinner /> : <Save className="size-4" />}
-              保存
-            </Button>
           </>
         }
-      />
-
-      <Input
-        ref={uploadInputRef}
-        id="admin-editor-attachment-upload"
-        name="admin-editor-attachment-upload"
-        aria-label="上传编辑器附件"
-        type="file"
-        className="hidden"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) {
-            void handleAttachmentUpload(file);
-          }
+        session={session}
+        adapter={editorAdapter}
+        savePending={savePending}
+        saveTestId="editor-save"
+        testIds={{
+          surface: "editor",
+          documentTitle: "editor-active-title",
+          documentSubtitle: "editor-active-slug",
+          status: "editor-status-badge",
         }}
-      />
-
-      <Tabs
-        value={activeTabId ?? "__empty__"}
-        activationMode="manual"
-        onValueChange={(value) => {
-          if (value !== "__empty__") setActiveTabId(value);
-        }}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border/58 bg-card/80 shadow-xl shadow-shadow-soft"
-      >
-        <EditorTabStrip
-          tabs={tabs}
-          activeTabId={activeTabId}
-          onActivate={setActiveTabId}
-          onClose={requestCloseTab}
-        />
-
-        <TabsContent value={activeTabId ?? "__empty__"} forceMount asChild>
-          <section className="min-h-0 flex-1 p-0" data-testid="editor">
-            {!activeTab ? (
-              <div className="p-4 lg:p-6">
-                <EmptyState
-                  title={editorHeaderCopy.emptyTitle}
-                  description={editorHeaderCopy.emptyDescription}
-                  action={
-                    editorHeaderCopy.emptyActionLabel ? (
-                      <Button onClick={() => createEmptyDraft()}>
-                        <FilePlus2 className="size-4" />
-                        {editorHeaderCopy.emptyActionLabel}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              </div>
-            ) : (
-              <div className="flex h-full min-h-0 flex-col">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/58 px-4 py-4">
-                  <div>
-                    <div className="text-base font-semibold" data-testid="editor-active-title">
-                      {activeTab.label || editorHeaderCopy.untitledLabel}
-                    </div>
-                    <div
-                      className="mt-0.5 text-sm text-muted-foreground"
-                      data-testid="editor-active-slug"
-                    >
-                      {activeTab.kind === "database"
-                        ? activeTab.database?.slug || editorHeaderCopy.inlineDraftLabel
-                        : `${activeTab.file?.source}:${activeTab.file?.path}`}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted/36 p-1 shadow-inner shadow-shadow-inset">
-                    {activeEditorModes.includes("wysiwyg") ? (
-                      <Button
-                        size="sm"
-                        variant={activeTab.mode === "wysiwyg" ? "default" : "outline"}
-                        onClick={() => {
-                          syncActiveTabFromEditor({ markDirty: activeTab.dirty });
-                          updateActiveTab((tab) => ({ ...tab, mode: "wysiwyg" }));
-                        }}
-                      >
-                        <PenSquare className="size-4" />
-                        WYSIWYG
-                      </Button>
-                    ) : null}
-                    <Button
-                      size="sm"
-                      variant={activeTab.mode === "source" ? "default" : "outline"}
-                      onClick={() => {
-                        syncActiveTabFromEditor({ markDirty: activeTab.dirty });
-                        updateActiveTab((tab) => ({ ...tab, mode: "source" }));
-                      }}
-                    >
-                      <Code2 className="size-4" />
-                      Source
-                    </Button>
-                    {activeEditorModes.includes("compare") ? (
-                      <Button
-                        size="sm"
-                        variant={activeTab.mode === "compare" ? "default" : "outline"}
-                        onClick={() => {
-                          syncActiveTabFromEditor({ markDirty: activeTab.dirty });
-                          updateActiveTab((tab) => ({ ...tab, mode: "compare" }));
-                        }}
-                      >
-                        <Columns2 className="size-4" />
-                        对照
-                      </Button>
-                    ) : null}
-                    {activeTab.kind === "file" && isTextFileDraft(activeTab.file) ? (
-                      <Badge tone="outline">纯文本</Badge>
-                    ) : null}
-                    <Badge
-                      tone={activeTab.dirty ? "warning" : "muted"}
-                      data-testid="editor-status-badge"
-                    >
-                      {activeTab.dirty ? "未保存" : "已保存"}
-                    </Badge>
-                  </div>
-                </div>
-
-                <UniversalEditor
-                  ref={editorRef}
-                  key={activeTab.id}
-                  editorId={activeTab.id}
-                  initialContent={activeContent}
-                  onFrontmatterDiagnosticsChange={(diagnostics) => {
-                    frontmatterDiagnosticsRef.current = diagnostics;
+        renderHeader={(tab) => ({
+          title: tab.label || editorHeaderCopy.untitledLabel,
+          subtitle:
+            tab.kind === "database"
+              ? tab.database?.slug || editorHeaderCopy.inlineDraftLabel
+              : `${tab.file?.source}:${tab.file?.path}`,
+          modeBar: (
+            <>
+              {getAvailableEditorModes(tab).includes("wysiwyg") ? (
+                <Button
+                  size="sm"
+                  variant={tab.mode === "wysiwyg" ? "default" : "outline"}
+                  onClick={() => {
+                    syncActiveTabFromEditor({ markDirty: tab.dirty });
+                    updateActiveTab((current) => ({ ...current, mode: "wysiwyg" }));
                   }}
-                  onContentChange={(nextContent: string, meta?: EditorChangeMeta) =>
-                    updateActiveTabContent(nextContent, {
-                      markDirty: meta?.source !== "programmatic",
-                    })
-                  }
-                  placeholder={
-                    activeTab.kind === "file" && isTextFileDraft(activeTab.file)
-                      ? editorHeaderCopy.placeholder
-                      : editorHeaderCopy.placeholder
-                  }
-                  attachmentBasePath={buildAttachmentUploadPath(
-                    activeEditorContext?.articlePath ?? "/__unknown__.md",
-                    "placeholder.bin"
-                  ).replace(/\/placeholder\.bin$/, "")}
-                  articlePath={activeEditorContext?.articlePath ?? "/__unknown__.md"}
-                  contentSource={activeEditorContext?.contentSource ?? "local"}
-                  contentKind={
-                    activeTab.kind === "file" && isTextFileDraft(activeTab.file)
-                      ? "text"
-                      : "markdown"
-                  }
-                  mode={activeTab.mode}
-                  frontmatterSuggestions={frontmatterSuggestions}
-                  className="min-h-0 flex-1"
-                />
-              </div>
-            )}
-          </section>
-        </TabsContent>
-      </Tabs>
-      <ConfirmDialog
-        open={closeTargetTabId !== null}
-        onOpenChange={(open) => {
-          if (!open) setCloseTargetTabId(null);
+                >
+                  <PenSquare className="size-4" />
+                  WYSIWYG
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant={tab.mode === "source" ? "default" : "outline"}
+                onClick={() => {
+                  syncActiveTabFromEditor({ markDirty: tab.dirty });
+                  updateActiveTab((current) => ({ ...current, mode: "source" }));
+                }}
+              >
+                <Code2 className="size-4" />
+                Source
+              </Button>
+              {getAvailableEditorModes(tab).includes("compare") ? (
+                <Button
+                  size="sm"
+                  variant={tab.mode === "compare" ? "default" : "outline"}
+                  onClick={() => {
+                    syncActiveTabFromEditor({ markDirty: tab.dirty });
+                    updateActiveTab((current) => ({ ...current, mode: "compare" }));
+                  }}
+                >
+                  <Columns2 className="size-4" />
+                  对照
+                </Button>
+              ) : null}
+              {tab.kind === "file" && isTextFileDraft(tab.file) ? (
+                <Badge tone="outline">纯文本</Badge>
+              ) : null}
+            </>
+          ),
+        })}
+        renderEditor={(tab) => {
+          const tabContext = getEditorContext(tab);
+          const tabContent =
+            tab.kind === "database" ? (tab.database?.content ?? "") : (tab.file?.content ?? "");
+          return (
+            <UniversalEditor
+              ref={editorRef}
+              key={tab.id}
+              editorId={tab.id}
+              initialContent={tabContent}
+              onFrontmatterDiagnosticsChange={(diagnostics) => {
+                frontmatterDiagnosticsRef.current = diagnostics;
+              }}
+              onContentChange={(nextContent: string, meta?: EditorChangeMeta) =>
+                updateActiveTabContent(nextContent, {
+                  markDirty: meta?.source !== "programmatic",
+                })
+              }
+              placeholder={editorHeaderCopy.placeholder}
+              attachmentBasePath={buildAttachmentUploadPath(
+                tabContext.articlePath,
+                "placeholder.bin"
+              ).replace(/\/placeholder\.bin$/, "")}
+              articlePath={tabContext.articlePath}
+              contentSource={tabContext.contentSource}
+              contentKind={tab.kind === "file" && isTextFileDraft(tab.file) ? "text" : "markdown"}
+              mode={tab.mode}
+              frontmatterSuggestions={frontmatterSuggestions}
+              className="min-h-0 flex-1"
+            />
+          );
         }}
-        destructive
-        title="关闭未保存标签"
-        description="此标签包含未保存内容，关闭后这些更改会丢失。"
-        confirmLabel="仍然关闭"
-        onConfirm={() => {
-          if (!closeTargetTabId) return;
-          performCloseTab(closeTargetTabId);
-        }}
+        renderEmpty={() => (
+          <EmptyState
+            title={editorHeaderCopy.emptyTitle}
+            description={editorHeaderCopy.emptyDescription}
+            action={
+              editorHeaderCopy.emptyActionLabel ? (
+                <Button onClick={() => createEmptyDraft()}>
+                  <FilePlus2 className="size-4" />
+                  {editorHeaderCopy.emptyActionLabel}
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
       />
-    </div>
+    </>
   );
 }

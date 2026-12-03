@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type {
   PlaybookObjectDetail,
@@ -11,9 +12,10 @@ import type {
 } from "@/lib/admin-api-client";
 import {
   PlaybookBatchPanel,
-  PlaybookObjectPanel,
+  PlaybookObjectMetaPanel,
   PlaybookPreviewPanel,
   PlaybookStatusPanel,
+  type PlaybookTab,
   PlaybookTree,
   PlaybookWorkspace,
   type PlaybookWorkspaceProps,
@@ -141,7 +143,7 @@ function publishResult(): PlaybookPublishResult {
   };
 }
 
-function status(): PlaybookStatusResult {
+function status(overrides: Partial<PlaybookStatusResult> = {}): PlaybookStatusResult {
   return {
     drafts: [draft()],
     batches: [
@@ -191,6 +193,7 @@ function status(): PlaybookStatusResult {
       checkedAt: now,
     },
     drift: { state: "none", candidateCommit: "a".repeat(40), checkedAt: now, message: null },
+    ...overrides,
   };
 }
 
@@ -236,15 +239,32 @@ function conflictResult(): PlaybookPublishResult {
   };
 }
 
+function playbookTab(overrides: Partial<PlaybookTab> = {}): PlaybookTab {
+  return {
+    id: "topic:delivery",
+    key: "topic:delivery",
+    kind: "topic",
+    slug: "delivery",
+    label: "topic:delivery",
+    content: "---\nslug: delivery\n---\n\n正文",
+    contentKind: "markdown",
+    mode: "source",
+    dirty: false,
+    ...overrides,
+  };
+}
+
 function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): PlaybookWorkspaceProps {
   return {
     objects: [summary()],
     status: status(),
     detail: detail(),
     preview: preview(),
-    selectedKey: "topic:delivery",
+    tabs: [playbookTab()],
+    activeTabId: "topic:delivery",
+    setTabs: () => undefined,
+    setActiveTabId: () => undefined,
     checkedKeys: ["topic:delivery"],
-    documentText: "---\nslug: delivery\n---\n\n正文",
     previewMode: "public",
     loading: false,
     detailLoading: false,
@@ -253,9 +273,10 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     error: null,
     publishResult: null,
     resolutions: {},
-    onSelect: () => undefined,
+    onOpen: () => undefined,
     onToggleCheck: () => undefined,
-    onDocumentTextChange: () => undefined,
+    onContentChange: () => undefined,
+    onModeChange: () => undefined,
     onPreviewModeChange: () => undefined,
     onSave: () => undefined,
     onMove: () => undefined,
@@ -266,37 +287,50 @@ function workspaceProps(overrides: Partial<PlaybookWorkspaceProps> = {}): Playbo
     onCreate: () => undefined,
     onWriteResource: () => undefined,
     onDeleteResource: () => undefined,
+    onUploadAsset: async () => ({}),
+    onRefresh: () => undefined,
+    documentSearch: (tab) =>
+      tab ? `/admin/playbook?key=${encodeURIComponent(tab.key)}` : "/admin/playbook",
     ...overrides,
   };
 }
 
 describe("PlaybookTree", () => {
-  test("groups objects and marks visibility and draft state", () => {
-    const { getAllByText, getByLabelText } = render(
-      <PlaybookTree
-        objects={[
-          summary({ draft: draft() }),
-          summary({
-            key: "policy:private-policy",
-            kind: "policy",
-            slug: "private-policy",
-            visibility: "private",
-            draft: null,
-          }),
-        ]}
-        selectedKey="topic:delivery"
-        checkedKeys={["topic:delivery"]}
-        onSelect={() => undefined}
-        onToggleCheck={() => undefined}
-      />
+  test("renders the shared file browser and expands object groups", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { getAllByText, getByText, queryAllByText } = render(
+      <QueryClientProvider client={client}>
+        <PlaybookTree
+          objects={[
+            summary({ draft: draft() }),
+            summary({
+              key: "policy:private-policy",
+              kind: "policy",
+              slug: "private-policy",
+              visibility: "private",
+              draft: null,
+            }),
+          ]}
+          selectedKey="topic:delivery"
+          onSelect={() => undefined}
+          onRefresh={() => undefined}
+        />
+      </QueryClientProvider>
     );
 
+    expect(getByText("文件浏览器")).toBeTruthy();
     expect(getAllByText("主题").length).toBeGreaterThan(0);
     expect(getAllByText("规则").length).toBeGreaterThan(0);
+
+    const groupRow = () =>
+      [...document.querySelectorAll("[data-tree-row]")].find((row) =>
+        row.textContent?.includes("主题")
+      );
+    fireEvent.click(groupRow()!.querySelector("button")!);
+    expect(getAllByText("delivery").length).toBeGreaterThan(0);
     expect(getAllByText("公开").length).toBeGreaterThan(0);
-    expect(getAllByText("私有").length).toBeGreaterThan(0);
-    expect(getAllByText("修改").length).toBeGreaterThan(0);
-    expect((getByLabelText("选择 policy:private-policy") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(groupRow()!.querySelector("button")!);
+    expect(queryAllByText("delivery").length).toBe(0);
   });
 });
 
@@ -305,18 +339,17 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getByTestId, getByText } = render(
-        <PlaybookWorkspace {...workspaceProps({ objects: [] })} />
+      const { getAllByText, getByRole } = render(
+        <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
-      expect(getByText("还没有可用的 Playbook 对象")).toBeTruthy();
-      expect(getByTestId("playbook-status")).toBeTruthy();
-      expect(getByText("已采用版本")).toBeTruthy();
+      expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
+      expect(getByRole("button", { name: "面板" })).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
   });
 
-  test("surfaces the missing adopted version in the empty tree", () => {
+  test("surfaces the missing adopted version in the status panel", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
@@ -325,9 +358,7 @@ describe("PlaybookWorkspace", () => {
         adopted: null,
         drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
       };
-      const { getByText } = render(
-        <PlaybookWorkspace {...workspaceProps({ objects: [], status: payload })} />
-      );
+      const { getByText } = render(<PlaybookStatusPanel status={payload} />);
       expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
@@ -341,16 +372,15 @@ describe("PlaybookWorkspace", () => {
     expect(getByText("上游读取失败")).toBeTruthy();
   });
 
-  test("renders the tree, editor, preview, batch, and status surfaces", () => {
-    const { getAllByText, getByTestId } = render(
+  test("renders the editor surface", () => {
+    const { getAllByText, getByLabelText, getByTestId } = render(
       <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
     );
-    expect(getByTestId("playbook-tree")).toBeTruthy();
-    expect(getByTestId("playbook-object")).toBeTruthy();
-    expect(getByTestId("playbook-preview")).toBeTruthy();
-    expect(getByTestId("playbook-batch")).toBeTruthy();
-    expect(getByTestId("playbook-status")).toBeTruthy();
-    expect(getAllByText("batch-123").length).toBeGreaterThan(0);
+    expect(getByTestId("workspace-surface")).toBeTruthy();
+    expect(getByLabelText("Markdown source editor")).toBeTruthy();
+    expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
+    expect(getAllByText("Source").length).toBe(1);
+    expect(getAllByText("对照").length).toBe(1);
   });
 
   test("renders streamed source read progress", () => {
@@ -374,27 +404,20 @@ describe("PlaybookWorkspace", () => {
   });
 });
 
-describe("PlaybookObjectPanel", () => {
-  test("shows draft identity, base identity, source text, and resources", () => {
-    const { getByText, getByLabelText } = render(
-      <PlaybookObjectPanel
+describe("PlaybookObjectMetaPanel", () => {
+  test("shows object identity, base identity, metadata, and resources", () => {
+    const { getByText } = render(
+      <PlaybookObjectMetaPanel
         detail={detail()}
-        documentText="---\nslug: delivery\n---\n\n正文"
-        error={null}
         pending={false}
-        onDocumentTextChange={() => undefined}
-        onSave={() => undefined}
-        onMove={() => undefined}
-        onDelete={() => undefined}
         onSaveRecord={() => undefined}
         onWriteResource={() => undefined}
         onDeleteResource={() => undefined}
       />
     );
     expect(getByText("topic:delivery")).toBeTruthy();
-    expect(getByText("草稿")).toBeTruthy();
     expect(getByText(/base commit-source/)).toBeTruthy();
-    expect(getByLabelText("Playbook 源文件")).toBeTruthy();
+    expect(getByText("主题")).toBeTruthy();
     expect(getByText("assets/checklist.md")).toBeTruthy();
   });
 });
@@ -553,7 +576,7 @@ describe("PlaybookBatchPanel and status", () => {
     expect(getByText("batch-123")).toBeTruthy();
     expect(getAllByText("commit-456").length).toBeGreaterThan(0);
     expect(getAllByText("topic:delivery").length).toBeGreaterThan(0);
-    expect(getByText("pushed")).toBeTruthy();
+    expect(getByText("已推送")).toBeTruthy();
   });
 
   test("shows structured conflicts and resolves them before republishing", () => {
@@ -583,7 +606,7 @@ describe("PlaybookBatchPanel and status", () => {
     const { getByText } = render(<PlaybookStatusPanel status={status()} />);
     expect(getByText("修改")).toBeTruthy();
     expect(getByText("batch-123")).toBeTruthy();
-    expect(getByText("publish")).toBeTruthy();
+    expect(getByText("发布")).toBeTruthy();
     expect(getByText("已采用版本")).toBeTruthy();
   });
 
@@ -617,5 +640,15 @@ describe("PlaybookBatchPanel and status", () => {
   test("does not claim a missing adopted version before status loads", () => {
     const { queryByText } = render(<PlaybookStatusPanel status={null} />);
     expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
+  });
+
+  test("translates the unconfigured source error", () => {
+    const { getByText, queryByText } = render(
+      <PlaybookStatusPanel
+        status={status({ sourceError: "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured" })}
+      />
+    );
+    expect(getByText(/尚未配置 Style Playbook 源库凭据/)).toBeTruthy();
+    expect(queryByText("STYLE_PLAYBOOK_GITHUB_TOKEN is not configured")).toBeNull();
   });
 });
