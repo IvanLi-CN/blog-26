@@ -8,6 +8,7 @@ import {
   History,
   ImagePlus,
   Info,
+  PenLine,
   Plus,
   RefreshCcw,
   Send,
@@ -38,6 +39,8 @@ import {
   type PlaybookSourceProgress,
   type PlaybookStatusResult,
 } from "@/lib/admin-api-client";
+import { parseFrontmatterDocument, updateDocumentBody } from "@/lib/frontmatter-document";
+import { detectWysiwygSupport, spliceMarkdownBlocks } from "@/lib/playbook/wysiwyg";
 import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
@@ -161,8 +164,10 @@ export type PlaybookTab = WorkspaceTab & {
   kind: PlaybookObjectKind;
   slug: string;
   content: string;
+  /** Source content of the last load/save, used for block-level splice. */
+  baseContent: string;
   contentKind: "markdown";
-  mode: "source" | "compare";
+  mode: "wysiwyg" | "source" | "compare";
 };
 
 export type PlaybookTabUpload = (
@@ -1720,6 +1725,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         saveTestId="playbook-save"
         renderHeader={(tab) => {
           const detail = props.detail;
+          const wysiwyg = detectWysiwygSupport(parseFrontmatterDocument(tab.content).body);
           return {
             title: tab.key,
             subtitle: detail ? (
@@ -1731,6 +1737,16 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
             ),
             modeBar: (
               <>
+                <Button
+                  size="sm"
+                  variant={tab.mode === "wysiwyg" ? "default" : "outline"}
+                  disabled={!wysiwyg.supported}
+                  title={wysiwyg.supported ? undefined : wysiwyg.reason}
+                  onClick={() => props.onModeChange("wysiwyg")}
+                >
+                  <PenLine className="size-4" />
+                  WYSIWYG
+                </Button>
                 <Button
                   size="sm"
                   variant={tab.mode === "source" ? "default" : "outline"}
@@ -2140,15 +2156,19 @@ export function PlaybookPage() {
     setActionError(null);
     try {
       const loaded = await adminApi.getPlaybookObject(parsed.kind, parsed.slug);
+      const downloaded = loaded.documentText ?? "";
       const tab: PlaybookTab = {
         id: key,
         key,
         kind: parsed.kind,
         slug: parsed.slug,
         label: key,
-        content: loaded.documentText ?? "",
+        content: downloaded,
+        baseContent: downloaded,
         contentKind: "markdown",
-        mode: "source",
+        mode: detectWysiwygSupport(parseFrontmatterDocument(downloaded).body).supported
+          ? "wysiwyg"
+          : "source",
         dirty: false,
       };
       setTabs((current) =>
@@ -2260,18 +2280,30 @@ export function PlaybookPage() {
         delete frontmatter.catalog_visibility;
         delete frontmatter.source_visibility;
       }
+      let body = prepared.document.body;
+      let savedContent = prepared.document.content;
+      if (activeTab.mode === "wysiwyg") {
+        const baseBody = parseFrontmatterDocument(activeTab.baseContent).body;
+        const spliced = spliceMarkdownBlocks(baseBody, prepared.document.body);
+        if (!spliced.ok) throw new Error(`${spliced.reason}。请切换到 Source 模式保存。`);
+        if (spliced.body !== prepared.document.body) {
+          body = spliced.body;
+          savedContent = updateDocumentBody(prepared.document.content, body);
+        }
+      }
       await adminApi.updatePlaybookObject(activeTab.kind, activeTab.slug, {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
         frontmatter,
-        body: prepared.document.body,
+        body,
       });
-      const savedContent = prepared.document.content;
       savedContentRef.current.set(activeTab.id, savedContent);
       setTabs((current) =>
         current.map((tab) => {
           if (tab.id !== activeTab.id) return tab;
-          return tab.content === savedContent ? { ...tab, dirty: false } : tab;
+          return tab.content === savedContent
+            ? { ...tab, content: savedContent, baseContent: savedContent, dirty: false }
+            : tab;
         })
       );
       showAdminToast("success", "Playbook 草稿已保存。");
