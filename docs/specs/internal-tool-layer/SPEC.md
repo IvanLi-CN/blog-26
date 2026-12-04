@@ -84,7 +84,7 @@
 - 审批执行：同一路由在 `input` 不变的前提下携带 `approvalId`；服务端校验 principal、tool、surface 与输入哈希后执行一次。
 - AI 搜索：命令框回车跳转 `/search?q=…&mode=rag`，复用现有搜索页与 SSE；不在命令框内复制结果列表。
 - 助手：Pi Harness 继续承担多轮编排；变更工具返回 `approval_required` 时，对话内呈现确认卡，确认后以同一输入和 `approvalId` 重新调用。
-- MCP：`/mcp` 继续使用 Streamable HTTP；`initialize` 建立会话，`Mcp-Session-Id` 复用，`DELETE` 关闭；工具列表按 PAT scope 过滤。
+- MCP：`/mcp` 继续使用 Streamable HTTP；每个请求都必须携带有效 PAT，`Mcp-Session-Id` 只负责传输路由且不得作为认证凭据；工具列表按 PAT scope 过滤。传输、认证、会话与 Origin 的完整合同见 [Remote MCP Spec](../remote-mcp/SPEC.md)。
 
 ## Requirements
 
@@ -210,6 +210,8 @@
 ### REQ-ITL-016 — MCP 契约
 
 - `/mcp` MUST 继续支持 `POST`、`GET` 与 `DELETE`，使用 MCP Streamable HTTP 会话；`initialize` 建立会话，`Mcp-Session-Id` 复用，`DELETE` 关闭已知会话。
+- 每个请求 MUST 携带有效个人访问令牌（PAT）；`Mcp-Session-Id` MUST NOT 作为认证凭据，会话 MUST 绑定创建它的令牌。
+- 认证、会话与 Origin 的错误状态码及其优先级 MUST 以 [Remote MCP Spec](../remote-mcp/SPEC.md) 为准：不可信 `Origin` 优先返回 403；未认证或失效令牌返回 401；非 `DELETE` 请求遇到未知或已终止会话返回 404，`DELETE` 对未知、已终止或非自有会话返回 204。
 - 工具列表 MUST 按 PAT scope 过滤；未授权工具的调用 MUST 返回权限错误，不得泄露工具细节。
 - 工具名 MUST 使用本文的资源与动词命名，不保留历史名称兼容层。
 - 写工具 MUST 使用 scope 预授权并记录审计；结果 MUST 使用统一包络，`status: "error"` MUST 标记 `isError`。
@@ -294,9 +296,9 @@
 
 ### VER-ITL-009 — MCP 会话与契约
 
-- Method: 使用当前 MCP 客户端覆盖 initialize、工具列表、读调用、scope 拒绝、写调用、审批结果、无效会话与 DELETE。
+- Method: 使用当前 MCP 客户端覆盖 initialize、工具列表、读调用、scope 拒绝、写调用、审批结果、无令牌、失效令牌、未知令牌、跨令牌会话、未知/终止会话、Origin 与 DELETE；正向流程的每个请求都携带 PAT，负向用例分别发送缺失、未知、错误前缀与已撤销令牌。
 - covers: `REQ-ITL-016`
-- Pass condition: 会话建立与关闭正确；工具列表按 scope 过滤；写调用以 scope 预授权并审计；错误结构化且不中断传输；不存在历史工具名兼容层。
+- Pass condition: 未认证请求不建立会话；缺失、未知、错误前缀与已撤销令牌返回 401；非 `DELETE` 请求只接受创建会话的令牌，遇到未知或终止会话返回 404；`DELETE` 对自有会话返回 200 或 204，对未知、已终止或非自有会话返回 204；不可信 Origin 返回 403；工具列表按 scope 过滤；写调用以 scope 预授权并审计；错误结构化且不中断传输；不存在历史工具名兼容层。
 
 ### VER-ITL-010 — 安全边界与注入
 

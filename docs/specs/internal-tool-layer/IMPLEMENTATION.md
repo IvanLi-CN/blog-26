@@ -1,6 +1,6 @@
 # Internal Tool Layer Implementation
 
-Status: implemented for the catalog, MCP, command box, content lifecycle, configuration, search, AI, and approval slices; audit and approval retention use lazy sweeps and the remaining gaps below stay open. The contract is [SPEC.md](./SPEC.md); this file records what shipped, how it was verified, and the remaining gaps. It does not add or change requirements.
+Status: implemented for the catalog, MCP adapter (catalog/scope/envelope), command box, content lifecycle, configuration, search, AI, and approval slices; MCP transport authentication hardening and the remaining gaps below stay open. The contract is [SPEC.md](./SPEC.md); this file records what shipped, how it was verified, and the remaining gaps. It does not add or change requirements.
 
 ## Implemented slices
 
@@ -16,7 +16,7 @@ Status: implemented for the catalog, MCP, command box, content lifecycle, config
 | Assistant tools and approvals | Catalog toolset wired into Pi, principal/surface scoping, persisted challenges, confirm/cancel endpoint, in-conversation approval card | `src/server/tools/adapters/pi.ts`, `src/server/assistant/{pi-answer,approvals,runtime,api,service}.ts`, `src/lib/{assistant-contracts,assistant-storage}.ts`, `site/components/{AssistantApprovalCard,KnowledgeAssistant}.tsx` | `REQ-ITL-010`, `REQ-ITL-011` | `adapters/{adapters,pi}.test.ts`, `assistant/{pi-answer,approvals}.test.ts`, `tests/components/KnowledgeAssistant.test.tsx` |
 | Approval and audit | One-time challenges, five-minute TTL, idempotency, lazy 90-day audit retention, expired-approval cleanup, and a replay window for consumed approvals | `src/server/tools/{approval-store,audit-store,idempotency-store}.ts` | `REQ-ITL-011`, `REQ-ITL-012`, `REQ-ITL-018` | `registry.test.ts`, `approval-store.test.ts` |
 | Command box | Shared component for header, mobile entry, and `/search`; tiered key/Chinese/English matching, curated commands, approval preview, assistant handoff | `src/components/search/CommandBox.tsx`, `command-options.ts`, `src/lib/command/{match,contracts}.ts`, `site/layouts/BaseLayout.astro` | `REQ-ITL-013`, `REQ-ITL-014`, `REQ-ITL-015`, `REQ-ITL-017` | `command-options.test.ts`, `src/lib/command/match.test.ts`, `CommandBox.test.tsx`, `tests/e2e/web-demo/command-box.spec.ts` |
-| MCP adapter | Catalog-only registration, scope filtering, canonical names, envelope and `isError` | `src/server/tools/adapters/mcp.ts`, `src/server/mcp.ts`, `src/server/mcp-http.ts` | `REQ-ITL-016` | `adapters/mcp.test.ts`, `mcp-http.test.ts` |
+| MCP adapter | Catalog-only registration, scope filtering, canonical names, envelope and `isError` | `src/server/tools/adapters/mcp.ts`, `src/server/mcp.ts`, `src/server/mcp-http.ts` | `REQ-ITL-016` (catalog/scope/envelope only; transport auth pending) | `adapters/mcp.test.ts`, `mcp-http.test.ts` |
 | Security hardening | No `ai.web_search`, no hard delete, no secret echo, live/Demo isolation | catalog descriptors, adapters, `src/lib/web-demo-fetch.ts` | `REQ-ITL-019` | `registry.test.ts`, `tests/lib/web-demo-fetch.test.ts` |
 
 ## Integration points
@@ -61,6 +61,7 @@ Commands run from the repository root:
 
 ## Remaining gaps
 
+- MCP 的逐请求 PAT 认证、会话绑定、Origin 校验、会话 TTL/上限与 404 语义尚未实现；当前 `/mcp` 仍按 `initialize` 缓存身份，现有 `mcp-http.test.ts` 仍验证旧行为。合同见 [Remote MCP Spec](../remote-mcp/SPEC.md)，实现状态见 [Remote MCP Implementation](../remote-mcp/IMPLEMENTATION.md)。
 - Approval previews carry the tool title and summary plus the validated input, with `config.llm.update` applying a secret-redacting projection. Structured before/after diffs and an explicit impact scope are not implemented; `SPEC.md` records the narrowed preview contract and this gap.
 - `tool_audit` and expired `tool_approvals` rows are pruned lazily from the next write path with hourly throttling. Consumed approvals keep their recorded result for a 24-hour replay window; their raw `input` is cleared and `preview` is nulled after execution. The ninety-day audit minimum remains a lower bound, and the AI-usage ninety-day figure remains a read-time detail cutoff.
 - Command-box visual evidence covers the static Web Demo at 1440×1000 and 393×852 only. SSR frontend/live parity, the empty state, and keyboard-focus screenshots are not captured, and no automated check asserts absence of horizontal overflow or layout shift; those evidence gaps remain open.

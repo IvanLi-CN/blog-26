@@ -8,6 +8,10 @@ The legacy MCP implementation mixed transport concerns with content write logic 
 
 Real Codex CLI validation showed that some Streamable HTTP clients authenticate the initialized MCP session but may omit authorization on later session-bound tool calls. The `/mcp` session store now carries the PAT-derived auth context with the transport so follow-up requests using the same `Mcp-Session-Id` preserve admin write capability.
 
+## Authorization Hardening
+
+Session-cached authorization kept initialize-only clients working, but it made `Mcp-Session-Id` an authentication credential, left revoked PATs usable for the life of a session, and had no Origin or lifetime controls. [ADR 0054](../../adr/0054-mcp-static-bearer-per-request-auth.md) and [SPEC.md](./SPEC.md) define the replacement: every request carries a PAT, sessions are bound to the token that created them, and the session ID is transport-only. OAuth 2.1 discovery and authorization remain out of scope.
+
 ## Live Delete Consistency
 
 Live Codex CLI validation showed that MCP delete tools removed Markdown files but left indexed rows visible until a later database cleanup path. Delete now removes the storage file and the matching `posts` row in the same tool call before triggering sync.
