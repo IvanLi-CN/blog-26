@@ -281,8 +281,10 @@ html[data-ui-theme="dark"] .featured-project-logo-dark {
 }
 
 .project-external-links[data-adaptive="true"][data-compact="true"] .nature-button {
-  width: 2.25rem;
-  min-width: 2.25rem;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
   padding-inline: 0;
 }
 
@@ -295,13 +297,12 @@ html[data-ui-theme="dark"] .featured-project-logo-dark {
     height: 2.25rem;
     min-height: 2.25rem;
   }
-}
 
-@media (max-width: 640px) {
   .project-external-links[data-adaptive="true"][data-compact="true"] .nature-button {
-    width: 2.75rem;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
+    width: 2.25rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
   }
 }
 
