@@ -4,17 +4,27 @@
  * Memo WYSIWYG editor consume the same values. Article, Playbook and clipping
  * source/translation surfaces keep their own typography.
  *
+ * Memo text is rendered content, so it uses the reader's browser font stack
+ * from `content-typography.css` instead of the self-hosted public payload.
+ *
  * `variant="memo"` uses `.memo-prose`; the public Milkdown surfaces map the
  * same values onto Crepe's hard-coded heading rules below.
  */
 
 :root {
-  --memo-font-display: var(--font-display, "Noto Serif SC"), "Noto Serif SC", serif;
-  --memo-font-body:
-    var(--font-body, "Noto Sans SC"), "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
-  --memo-font-mono:
-    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
-    monospace;
+  --memo-font-display: var(--font-content-display, ui-sans-serif, system-ui, sans-serif);
+  --memo-font-body: var(--font-content, ui-sans-serif, system-ui, sans-serif);
+  --memo-font-mono: var(
+    --font-code,
+    ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    "Courier New",
+    monospace
+  );
   --memo-title-size: 1.25rem;
   --memo-title-weight: 600;
   --memo-title-line-height: 1.4;

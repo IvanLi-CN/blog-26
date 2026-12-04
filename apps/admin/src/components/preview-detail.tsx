@@ -247,7 +247,7 @@ export function PreviewArticleShell({
         className={cn(
           bodyContent
             ? "min-w-0"
-            : "admin-editor-preview rounded-[1.6rem] border border-border/54 bg-background/88 px-5 py-6 shadow-inner shadow-shadow-inset sm:px-6",
+            : "content-typography admin-editor-preview rounded-[1.6rem] border border-border/54 bg-background/88 px-5 py-6 shadow-inner shadow-shadow-inset sm:px-6",
           bodyClassName
         )}
         data-testid={bodyTestId}

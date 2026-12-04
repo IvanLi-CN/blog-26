@@ -1,0 +1,36 @@
+/*
+ * Content typography.
+ *
+ * Rendered content — posts, memos, clippings, comments, search snippets, and
+ * assistant answers — uses the reader's own browser fonts. The self-hosted
+ * Noto payload in `public-fonts.css` serves only the static site chrome.
+ *
+ * Both content roles use the same mainstream system sans stack, ordered by
+ * platform: SF Pro / PingFang SC on Apple, Segoe UI / Microsoft YaHei on
+ * Windows, Roboto / Noto Sans CJK on Android and Linux. Hierarchy comes from
+ * size and weight, not from switching to an OS-specific serif.
+ */
+:root {
+  --font-content:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI",
+    "Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Noto Sans CJK SC", "Noto Sans SC",
+    "Noto Sans", "Helvetica Neue", Arial, system-ui, sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-content-display: var(--font-content);
+  --font-code:
+    "M PLUS U Variable", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  --font-mono: var(--font-code);
+}
+
+.content-typography {
+  font-family: var(--font-content);
+}
+
+.content-typography :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-content-display);
+}
+
+.content-typography-display {
+  font-family: var(--font-content-display);
+}

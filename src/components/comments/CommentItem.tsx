@@ -232,7 +232,7 @@ export default function CommentItem({
               </div>
             </div>
           ) : (
-            <div className="comment-item__content nature-prose max-w-none text-[color:var(--nature-text)]">
+            <div className="comment-item__content content-typography nature-prose max-w-none text-[color:var(--nature-text)]">
               <p className="mb-0 whitespace-pre-wrap leading-7">
                 {comment.deleted && !isAdmin
                   ? "评论已删除"

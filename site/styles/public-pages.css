@@ -1638,6 +1638,7 @@ html[data-ui-theme="dark"] .runtime-project-logo-has-dark .runtime-project-logo-
   margin: 0;
   font-family: var(--font-display), "Noto Serif SC", serif;
   font-size: 2rem;
+  font-weight: 600;
   line-height: 1.12;
   letter-spacing: -0.03em;
   color: var(--nature-text);

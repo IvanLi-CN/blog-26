@@ -8,18 +8,32 @@
  * The faces preserve the upstream package's full character coverage, so
  * future posts, memos, clippings, and UI copy render without a new font build.
  *
- * The public typography contract in DESIGN.md names these families. The old
- * declarations referenced undefined custom properties, so they were invalid;
- * defining the tokens here is what makes the self-hosted fonts apply to body
- * text and headings instead of silently falling back to the system UI font.
+ * The public typography contract in DESIGN.md names these families for static
+ * chrome. Rendered content uses the reader's browser stack from
+ * `content-typography.css`; the tokens here must not leak into content.
  */
 @import "../generated/public-fonts/fonts.css";
+/* Static chrome uses character-subset fonts generated from the site's static text. */
+@import "@fontsource-variable/m-plus-u/index.css";
+@import "../assets/fonts/lxgw-subset/lxgw-subset.css";
 
 :root {
-  --font-body: "Noto Sans SC";
-  --font-display: "Noto Serif SC";
+  --font-body: "LXGW WenKai";
+  --font-display: "Noto Sans SC";
   /* The only bare `var(--font-heading)` consumers are the two `/chat` titles;
    * keep the generic serif tail so those headings degrade to a serif face when
    * the payload is blocked, as REQ-FONT-007 requires. */
   --font-heading: var(--font-display), serif;
+}
+
+.nature-brand-name {
+  font-family: "LXGW WenKai", "Noto Serif SC", Georgia, serif;
+}
+
+.home-static-title {
+  font-family: "LXGW WenKai", "Noto Serif SC", Georgia, serif;
+}
+
+.footer-brand-name {
+  font-family: "LXGW WenKai", "Noto Serif SC", Georgia, serif;
 }

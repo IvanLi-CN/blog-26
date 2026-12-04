@@ -701,7 +701,11 @@ export function ClippingDetail({
                 : "可以先阅读原文；已完成的摘要不会受影响。"}
             </p>
           ) : null}
-          <div data-testid="clipping-article-source" hidden={activeLanguage !== "source"}>
+          <div
+            className="content-typography"
+            data-testid="clipping-article-source"
+            hidden={activeLanguage !== "source"}
+          >
             <MarkdownRenderer
               surface={surface}
               content={article.source ?? "原文尚未抓取，请等待处理或重试。"}
@@ -713,7 +717,11 @@ export function ClippingDetail({
               mapContentUrl={mapArticleUrl}
             />
           </div>
-          <div data-testid="clipping-article-translation" hidden={activeLanguage !== "translation"}>
+          <div
+            className="content-typography"
+            data-testid="clipping-article-translation"
+            hidden={activeLanguage !== "translation"}
+          >
             <MarkdownRenderer
               surface={surface}
               content={article.translation ?? "译文尚未生成。"}

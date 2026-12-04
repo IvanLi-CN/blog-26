@@ -130,8 +130,7 @@ function buildYamlTheme() {
     },
     ".cm-scroller": {
       overflow: "hidden",
-      fontFamily:
-        "ui-monospace, SFMono-Regular, SF Mono, Menlo, Monaco, Consolas, Liberation Mono, monospace",
+      fontFamily: "var(--font-code)",
     },
     ".cm-content": {
       padding: "0.75rem 1rem",

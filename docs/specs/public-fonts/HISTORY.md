@@ -13,7 +13,9 @@
 
 ## Related Changes
 
-- The accepted approach is build-time self-hosting of the complete upstream unicode-range slices, not content-scanned subsetting. This keeps future posts, memos, clippings, search excerpts, and UI copy covered without another font build.
+- The accepted approach is build-time self-hosting of the complete upstream Noto unicode-range slices; content is never scanned or subset. The static chrome subset is a fixed asset collected only from static routes, so future content remains covered by the browser stack and static UI copy falls back to Noto until the subset is regenerated.
+- Static chrome uses LXGW WenKai (body, nav, brand), Noto Sans SC (headings), and M PLUS U (code); the LXGW subset is committed with its OFL text, and M PLUS U is a local Fontsource dependency. Noto Serif SC remains a display fallback.
+- Content typography moved to the reader's browser font stack (`--font-content` / `--font-content-display`); the self-hosted payload now serves static chrome only. Content surfaces no longer request payload slices for their own characters.
 - EdgeOne Makers full-artifact upload is accepted; the platform has no file-level incremental deployment for this upload path.
 
 ## References

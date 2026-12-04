@@ -67,12 +67,14 @@ export default function postPage(data: Awaited<ReturnType<typeof loadpost>>) {
                 </span>
               </div>
 
-              <h1 className="mt-5 font-heading text-3xl font-semibold leading-tight tracking-[-0.05em] text-[color:var(--nature-text)] sm:text-4xl md:text-5xl">
+              <h1 className="mt-5 content-typography-display text-3xl font-semibold leading-tight tracking-[-0.05em] text-[color:var(--nature-text)] sm:text-4xl md:text-5xl">
                 {post.title}
               </h1>
 
               {post.excerpt && (
-                <p className="nature-muted mt-5 max-w-3xl text-base sm:text-lg">{post.excerpt}</p>
+                <p className="content-typography nature-muted mt-5 max-w-3xl text-base sm:text-lg">
+                  {post.excerpt}
+                </p>
               )}
 
               {post.tags.length > 0 && (
@@ -106,7 +108,7 @@ export default function postPage(data: Awaited<ReturnType<typeof loadpost>>) {
             )}
           </header>
 
-          <div className="nature-panel nature-mobile-reading-surface post-detail-body mt-6 px-4 py-5 sm:mt-8 sm:px-8 sm:py-7">
+          <div className="content-typography nature-panel nature-mobile-reading-surface post-detail-body mt-6 px-4 py-5 sm:mt-8 sm:px-8 sm:py-7">
             <MarkdownRenderer
               content={post.body}
               variant="article"

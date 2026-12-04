@@ -195,7 +195,7 @@ export function SearchResultCard({
               {displayTitle ? (
                 <h2
                   className={cn(
-                    "min-w-0 line-clamp-2 font-heading text-lg font-semibold leading-7 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline sm:text-xl",
+                    "content-typography-display min-w-0 line-clamp-2 text-lg font-semibold leading-7 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline sm:text-xl",
                     r.searchOrigin === "ai" && "pr-8"
                   )}
                 >
@@ -219,7 +219,7 @@ export function SearchResultCard({
               <div
                 data-search-snippet
                 className={cn(
-                  "nature-muted mt-2 w-full max-w-none overflow-hidden break-words text-sm leading-6",
+                  "content-typography nature-muted mt-2 w-full max-w-none overflow-hidden break-words text-sm leading-6",
                   showSections ? "max-h-12" : "max-h-48"
                 )}
               >
@@ -242,12 +242,12 @@ export function SearchResultCard({
                     className="group block min-h-11 py-2 text-[color:var(--nature-text-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--nature-accent-strong)]"
                     data-search-section
                   >
-                    <h3 className="text-sm font-medium leading-6 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline">
+                    <h3 className="content-typography-display text-sm font-medium leading-6 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline">
                       {section.title}
                     </h3>
                     <div
                       data-search-snippet
-                      className="mt-1 max-h-36 w-full max-w-none overflow-hidden break-words text-sm leading-6"
+                      className="content-typography mt-1 max-h-36 w-full max-w-none overflow-hidden break-words text-sm leading-6"
                     >
                       {renderSnippet(section.snippet, terms, 2, true)}
                     </div>

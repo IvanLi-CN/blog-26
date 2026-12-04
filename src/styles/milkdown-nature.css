@@ -297,7 +297,7 @@ body:has(.quick-memo-edit-modal) .nature-site-header {
   border-right: 1px solid var(--nature-line);
   background: rgba(var(--nature-surface-rgb), 0.5);
   color: var(--nature-text-faint);
-  font-family: "Space Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-code, "Space Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace);
   font-size: 0.75rem;
   line-height: 1.6rem;
   text-align: right;
@@ -312,7 +312,7 @@ body:has(.quick-memo-edit-modal) .nature-site-header {
   border: 0;
   background: transparent;
   color: var(--nature-text);
-  font-family: "Space Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-code, "Space Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace);
   font-size: 0.875rem;
   line-height: 1.6rem;
   white-space: pre;
