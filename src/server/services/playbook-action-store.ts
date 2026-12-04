@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   playbookActionAudits,
@@ -52,6 +52,10 @@ export interface PlaybookBatchRecord {
   source: string;
   status: PlaybookBatchStatus;
   commit: string | null;
+  revision: number | null;
+  mirrorStatus: "pending" | "mirrored" | "failed" | null;
+  mirrorCommit: string | null;
+  mirrorError: string | null;
   errorCode: string | null;
   error: string | null;
   createdAt: number;
@@ -149,6 +153,10 @@ function batchFromRow(row: BatchRow): PlaybookBatchRecord {
     source: row.source,
     status: row.status as PlaybookBatchStatus,
     commit: row.commit,
+    revision: row.revision ?? null,
+    mirrorStatus: row.mirrorStatus as "pending" | "mirrored" | "failed" | null,
+    mirrorCommit: row.mirrorCommit ?? null,
+    mirrorError: row.mirrorError ?? null,
     errorCode: row.errorCode,
     error: row.error,
     createdAt: row.createdAt,
@@ -269,6 +277,7 @@ export class PlaybookActionStore {
     patch: {
       status: PlaybookBatchStatus;
       commit: string | null;
+      revision?: number | null;
       errorCode?: string | null;
       error?: string | null;
       completedAt: number;
@@ -279,6 +288,7 @@ export class PlaybookActionStore {
       .set({
         status: patch.status,
         commit: patch.commit,
+        revision: patch.revision ?? null,
         errorCode: patch.errorCode ?? null,
         error: patch.error ?? null,
         completedAt: patch.completedAt,
@@ -286,6 +296,61 @@ export class PlaybookActionStore {
       })
       .where(eq(playbookPublishBatches.id, id))
       .run();
+  }
+
+  deleteBatch(id: string): void {
+    db.delete(playbookPublishBatches).where(eq(playbookPublishBatches.id, id)).run();
+  }
+
+  updateBatchMirror(
+    id: string,
+    patch: {
+      status: "pending" | "mirrored" | "failed";
+      commit?: string | null;
+      error?: string | null;
+    }
+  ): void {
+    db.update(playbookPublishBatches)
+      .set({
+        mirrorStatus: patch.status,
+        mirrorCommit: patch.commit ?? null,
+        mirrorError: patch.error ?? null,
+      })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
+  saveMirrorPlan(id: string, plan: string): void {
+    db.update(playbookPublishBatches)
+      .set({ mirrorPlan: plan })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
+  getMirrorPlan(id: string): string | null {
+    return (
+      db
+        .select({ plan: playbookPublishBatches.mirrorPlan })
+        .from(playbookPublishBatches)
+        .where(eq(playbookPublishBatches.id, id))
+        .get()?.plan ?? null
+    );
+  }
+
+  listMirrorRetryCandidates(limit = 3): Array<{ id: string; plan: string }> {
+    return db
+      .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })
+      .from(playbookPublishBatches)
+      .where(
+        and(
+          inArray(playbookPublishBatches.mirrorStatus, ["pending", "failed"]),
+          sql`${playbookPublishBatches.mirrorPlan} is not null`
+        )
+      )
+      .orderBy(playbookPublishBatches.createdAt)
+      .limit(limit)
+      .all()
+      .filter((row): row is { id: string; plan: string } => row.plan !== null);
   }
 
   saveItems(items: PlaybookBatchItemRecord[]): void {

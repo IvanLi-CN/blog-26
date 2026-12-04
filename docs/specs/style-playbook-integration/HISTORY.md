@@ -1,8 +1,10 @@
 # Style Playbook集成主题历史
 
+> 本文件记录历史模型与实现；动态来源的现行契约见 [ADR 0053](../../adr/0053-playbook-database-content-authority.md) 与 [SPEC.md](./SPEC.md)。下文 GitHub-only 与源库采用描述属于 ADR 0047 时代历史。
+
 ## Lifecycle / Compatibility
 
-本主题是 active 的长期需求主题。博客原生阅读集合保留既有合同；静态发布契约已废弃，但静态站仍随产品发布构建，只作为历史输入保留；动态服务的源库读取、公开投影与 Playbook 版本边界记录在 [源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md)；ADR 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
+本主题是 active 的长期需求主题。博客原生阅读集合保留既有合同；静态发布契约已废弃，但静态站仍随产品发布构建，只作为历史输入保留；动态服务的内容库、公开投影与投影代边界记录在 [内容库与投影 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0053](../../adr/0053-playbook-database-content-authority.md)；ADR 0047 与 0030 为历史。文章与 Memo 的实时 console 边界继续由 [ADR 0010](../../adr/0010-self-contained-console-runtime.md) 定义。
 
 ## 管理端 RAG 覆盖状态修复
 
@@ -14,7 +16,7 @@
 
 来源比较使用 provider、配置仓库/ref、resolved commit 与完整内容 hash：同 source revision 的 hash 不一致仍是 stale 候选，只有结构、公共边界或内部文件 digest 校验失败才是无效候选；配置仓库/ref 或 commit 改变但内容相同只更新来源修订；只要内容 hash 不同且候选通过校验，就整体替换 current 快照，并按 source revision 变化更新来源修订。数据库保留 current/previous，GitHub 失败或候选无效时继续使用 current；启动、默认五分钟轮询和管理员异步触发共用同一采用边界。同步状态、回退原因和 RAG 覆盖不足只对管理员可见，访客只读取已采用内容。
 
-对应长期契约见 [SPEC.md](./SPEC.md)、[源库读写 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0047](../../adr/0047-source-library-playbook-authoring.md)。本节记录需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
+对应长期契约见 [SPEC.md](./SPEC.md)、[内容库与投影 Spec](../style-playbook-authoring/SPEC.md) 与 [ADR 0053](../../adr/0053-playbook-database-content-authority.md)。本节记录历史需求决定，不代表运行时代码、数据库迁移或部署配置已经完成切换。
 
 ## 双可见性与补充包接收
 

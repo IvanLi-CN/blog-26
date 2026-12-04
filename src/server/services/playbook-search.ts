@@ -170,8 +170,8 @@ function publicHref(edition: PlaybookSearchEdition, route: string, sectionId?: s
     : playbookVersionHref(edition.edition, route, sectionId);
 }
 
-function parentIdentity(edition: PlaybookSearchEdition, type: PlaybookSearchType, slug: string) {
-  return `playbook:${editionVersion(edition)}:${type}:${slug}`;
+function parentIdentity(_edition: PlaybookSearchEdition, type: PlaybookSearchType, slug: string) {
+  return `playbook:${type}:${slug}`;
 }
 
 function parseRoute(route: string) {

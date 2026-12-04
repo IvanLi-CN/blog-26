@@ -407,16 +407,8 @@ export function validateFrontmatterText(
     if (
       !KNOWN_FRONTMATTER_FIELD_KEYS.has(key as FrontmatterKnownField) &&
       key !== COMPAT_DATE_FIELD
-    ) {
-      diagnostics.push({
-        severity: "warning",
-        field: key,
-        message: `未知字段 “${key}” 会被保留，但不在首版 frontmatter schema 内。`,
-        from: range?.from,
-        to: range?.to,
-      });
+    )
       continue;
-    }
 
     const value = parsed[key];
 

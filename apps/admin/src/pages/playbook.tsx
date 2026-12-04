@@ -4,10 +4,12 @@ import {
   ArrowRightLeft,
   Code2,
   Columns2,
+  Copy,
   Eye,
   History,
   ImagePlus,
   Info,
+  PenLine,
   Plus,
   RefreshCcw,
   Send,
@@ -38,6 +40,8 @@ import {
   type PlaybookSourceProgress,
   type PlaybookStatusResult,
 } from "@/lib/admin-api-client";
+import { parseFrontmatterDocument, updateDocumentBody } from "@/lib/frontmatter-document";
+import { detectWysiwygSupport, spliceMarkdownBlocks } from "@/lib/playbook/wysiwyg";
 import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
@@ -161,8 +165,10 @@ export type PlaybookTab = WorkspaceTab & {
   kind: PlaybookObjectKind;
   slug: string;
   content: string;
+  /** Source content of the last load/save, used for block-level splice. */
+  baseContent: string;
   contentKind: "markdown";
-  mode: "source" | "compare";
+  mode: "wysiwyg" | "source" | "compare";
 };
 
 export type PlaybookTabUpload = (
@@ -1469,9 +1475,24 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
                 <Badge tone={batch.batch.status === "published" ? "success" : "warning"}>
                   {statusLabel(BATCH_STATUS_LABELS, batch.batch.status)}
                 </Badge>
+                {batch.batch.mirrorStatus ? (
+                  <Badge
+                    tone={
+                      batch.batch.mirrorStatus === "mirrored"
+                        ? "success"
+                        : batch.batch.mirrorStatus === "failed"
+                          ? "danger"
+                          : "warning"
+                    }
+                    title={batch.batch.mirrorError ?? undefined}
+                  >
+                    镜像{batch.batch.mirrorStatus}
+                  </Badge>
+                ) : null}
                 <code className="font-mono text-xs">{batch.batch.id}</code>
                 <span className="text-xs text-muted-foreground">
-                  {batch.items.length} 项 · {shortIdentity(batch.batch.commit)} ·{" "}
+                  {batch.items.length} 项 ·{" "}
+                  {shortIdentity(batch.batch.mirrorCommit ?? batch.batch.commit)} ·{" "}
                   {formatDateTime(batch.batch.createdAt)}
                 </span>
               </div>
@@ -1720,33 +1741,74 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
         saveTestId="playbook-save"
         renderHeader={(tab) => {
           const detail = props.detail;
+          const wysiwyg = detectWysiwygSupport(parseFrontmatterDocument(tab.content).body);
           return {
             title: tab.key,
             subtitle: detail ? (
-              <span className="font-mono">
-                {detail.path} · base {shortIdentity(detail.baseCommit)}
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-mono">{detail.path}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 [&_svg]:size-3.5"
+                  aria-label="复制路径"
+                  title="复制路径"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(detail.path).then(
+                      () => showAdminToast("default", "已复制路径"),
+                      () => showAdminToast("warning", "复制路径失败")
+                    );
+                  }}
+                >
+                  <Copy />
+                </Button>
               </span>
             ) : (
               <span className="font-mono">{tab.key}</span>
             ),
             modeBar: (
               <>
-                <Button
-                  size="sm"
-                  variant={tab.mode === "source" ? "default" : "outline"}
-                  onClick={() => props.onModeChange("source")}
+                <fieldset
+                  aria-label="编辑器模式"
+                  className="m-0 inline-flex overflow-hidden rounded-xl border border-border/60 bg-card/40 p-0 shadow-sm shadow-shadow-soft"
                 >
-                  <Code2 className="size-4" />
-                  Source
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tab.mode === "compare" ? "default" : "outline"}
-                  onClick={() => props.onModeChange("compare")}
-                >
-                  <Columns2 className="size-4" />
-                  对照
-                </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "wysiwyg" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "wysiwyg"}
+                    className="rounded-none! px-3 shadow-none hover:translate-y-0"
+                    disabled={!wysiwyg.supported}
+                    title={wysiwyg.supported ? undefined : wysiwyg.reason}
+                    onClick={() => props.onModeChange("wysiwyg")}
+                  >
+                    <PenLine className="size-4" />
+                    WYSIWYG
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "source" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "source"}
+                    className="rounded-none! border-x border-border/50 px-3 shadow-none hover:translate-y-0"
+                    onClick={() => props.onModeChange("source")}
+                  >
+                    <Code2 className="size-4" />
+                    Source
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={tab.mode === "compare" ? "default" : "ghost"}
+                    aria-pressed={tab.mode === "compare"}
+                    className="rounded-none! px-3 shadow-none hover:translate-y-0"
+                    onClick={() => props.onModeChange("compare")}
+                  >
+                    <Columns2 className="size-4" />
+                    对照
+                  </Button>
+                </fieldset>
+                {!wysiwyg.supported ? (
+                  <span className="text-xs text-muted-foreground">{wysiwyg.reason}</span>
+                ) : null}
                 <Button
                   size="sm"
                   variant="outline"
@@ -1984,10 +2046,24 @@ function describeSourceProgress(progress: PlaybookSourceProgress): string {
       return `正在读取源库文件 ${progress.done}/${progress.total}…`;
     case "parse":
       return `正在解析对象 ${progress.done}/${progress.total}…`;
+    case "validate":
+      return "正在校验 Playbook 对象…";
+    case "project":
+      return "正在生成投影代…";
+    case "switch":
+      return "正在切换投影代…";
   }
 }
 
-const SOURCE_PHASE_ORDER = ["revision", "tree", "files", "parse"] as const;
+const SOURCE_PHASE_ORDER = [
+  "revision",
+  "tree",
+  "files",
+  "parse",
+  "validate",
+  "project",
+  "switch",
+] as const;
 
 /** Keep the visible stage monotonic and avoid per-file announcement churn. */
 function isNoteworthyProgress(
@@ -2086,6 +2162,7 @@ export function PlaybookPage() {
         detail: detailQuery.isFetching,
         preview: previewQuery.isFetching,
         status: statusQuery.isFetching,
+        publish: actionPending,
       };
       const next = { ...current };
       let changed = false;
@@ -2101,6 +2178,7 @@ export function PlaybookPage() {
     detailQuery.isFetching,
     previewQuery.isFetching,
     statusQuery.isFetching,
+    actionPending,
   ]);
 
   const sourceProgress = mergeSourceProgress(Object.values(progressByQuery));
@@ -2140,15 +2218,19 @@ export function PlaybookPage() {
     setActionError(null);
     try {
       const loaded = await adminApi.getPlaybookObject(parsed.kind, parsed.slug);
+      const downloaded = loaded.documentText ?? "";
       const tab: PlaybookTab = {
         id: key,
         key,
         kind: parsed.kind,
         slug: parsed.slug,
         label: key,
-        content: loaded.documentText ?? "",
+        content: downloaded,
+        baseContent: downloaded,
         contentKind: "markdown",
-        mode: "source",
+        mode: detectWysiwygSupport(parseFrontmatterDocument(downloaded).body).supported
+          ? "wysiwyg"
+          : "source",
         dirty: false,
       };
       setTabs((current) =>
@@ -2260,18 +2342,30 @@ export function PlaybookPage() {
         delete frontmatter.catalog_visibility;
         delete frontmatter.source_visibility;
       }
+      let body = prepared.document.body;
+      let savedContent = prepared.document.content;
+      if (activeTab.mode === "wysiwyg") {
+        const baseBody = parseFrontmatterDocument(activeTab.baseContent).body;
+        const spliced = spliceMarkdownBlocks(baseBody, prepared.document.body);
+        if (!spliced.ok) throw new Error(`${spliced.reason}。请切换到 Source 模式保存。`);
+        if (spliced.body !== prepared.document.body) {
+          body = spliced.body;
+          savedContent = updateDocumentBody(prepared.document.content, body);
+        }
+      }
       await adminApi.updatePlaybookObject(activeTab.kind, activeTab.slug, {
         baseHash: detail?.baseHash ?? undefined,
         baseCommit: detail?.baseCommit ?? undefined,
         frontmatter,
-        body: prepared.document.body,
+        body,
       });
-      const savedContent = prepared.document.content;
       savedContentRef.current.set(activeTab.id, savedContent);
       setTabs((current) =>
         current.map((tab) => {
           if (tab.id !== activeTab.id) return tab;
-          return tab.content === savedContent ? { ...tab, dirty: false } : tab;
+          return tab.content === prepared.document.content
+            ? { ...tab, content: savedContent, baseContent: savedContent, dirty: false }
+            : tab;
         })
       );
       showAdminToast("success", "Playbook 草稿已保存。");
@@ -2331,17 +2425,20 @@ export function PlaybookPage() {
             entry !== null
         );
       if (entries.length === 0) return;
-      const result = await adminApi.publishPlaybook({
-        objects: entries.map((entry) => ({
-          ...entry,
-          resolutions: (
-            publishResult?.objects.find((item) => item.key === entry.key)?.error?.conflicts ?? []
-          ).map((conflict) => ({
-            conflictId: conflict.id,
-            choice: resolutions[conflict.id] ?? "local",
+      const result = await adminApi.publishPlaybook(
+        {
+          objects: entries.map((entry) => ({
+            ...entry,
+            resolutions: (
+              publishResult?.objects.find((item) => item.key === entry.key)?.error?.conflicts ?? []
+            ).map((conflict) => ({
+              conflictId: conflict.id,
+              choice: resolutions[conflict.id] ?? "local",
+            })),
           })),
-        })),
-      });
+        },
+        trackProgress("publish")
+      );
       setPublishResult(result);
       if (result.status === "published") {
         setCheckedKeys([]);

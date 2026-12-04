@@ -31,6 +31,11 @@ import type {
   PlaybookSnapshotComparison,
 } from "@/lib/playbook/types";
 import { playbookSnapshots } from "@/lib/schema";
+import {
+  compactPlaybookContentPayloads,
+  countPlaybookContentObjects,
+  writePlaybookContentImport,
+} from "./playbook-content-store";
 
 export type {
   PlaybookSourceFileIdentity,
@@ -370,6 +375,72 @@ export class PlaybookSnapshotStore {
     return this.slotVersion("current");
   }
 
+  /** Imports the adopted snapshot into the content library once, after migration. */
+  ensureContentLibrary() {
+    if (countPlaybookContentObjects() > 0) {
+      compactPlaybookContentPayloads();
+      return;
+    }
+    const current = this.getCurrent();
+    if (!current?.sourceSnapshot) return;
+    db.transaction((tx) => {
+      const previous = rowFor(current, "previous", {
+        checkedAt: current.checkedAt,
+        adoptedAt: current.adoptedAt,
+        taskId: current.taskId,
+      });
+      tx.insert(playbookSnapshots)
+        .values(previous)
+        .onConflictDoUpdate({ target: playbookSnapshots.slot, set: previous })
+        .run();
+      writePlaybookContentImport(tx, current.sourceSnapshot as PlaybookSourceSnapshot, {
+        actor: "migration",
+        source: "system",
+        recordBaseline: true,
+      });
+    });
+    this.versions.clear();
+  }
+
+  /**
+   * Advances the current row's repository provenance after a successful mirror.
+   * Content and projections stay unchanged; only the commit/tree identity moves.
+   */
+  updateCurrentProvenance(
+    expectedCommit: string,
+    expectedContentHash: string,
+    commit: string,
+    tree: string
+  ): boolean {
+    const current = this.getCurrent();
+    if (
+      !current?.sourceSnapshot ||
+      current.sourceRevision.provider !== "github" ||
+      current.sourceRevision.commit !== expectedCommit ||
+      current.contentHash !== expectedContentHash
+    )
+      return false;
+    const sourceSnapshot: PlaybookSourceSnapshot = {
+      ...current.sourceSnapshot,
+      sourceRevision: { ...current.sourceRevision, commit },
+      tree,
+    };
+    const encoded = encodePlaybookSourceSnapshot(sourceSnapshot);
+    const decoded = decodePlaybookSourceSnapshot(encoded);
+    const sourceIdentity = encodePlaybookSourceSnapshotIdentity(
+      computePlaybookSourceSnapshotIdentity(decoded)
+    );
+    const updated = db
+      .update(playbookSnapshots)
+      .set({ commit, sourceSnapshot: encoded, sourceIdentity })
+      .where(
+        and(eq(playbookSnapshots.slot, "current"), eq(playbookSnapshots.commit, expectedCommit))
+      )
+      .run();
+    if (updated.changes > 0) this.versions.clear();
+    return updated.changes > 0;
+  }
+
   getPrevious(): PlaybookStoredVersion | null {
     return this.slotVersion("previous");
   }
@@ -495,6 +566,33 @@ export class PlaybookSnapshotStore {
       beforeCommit?: (tx: PlaybookSnapshotTransaction) => void;
     } = {}
   ) {
+    const adoption = db.transaction((tx) => {
+      const result = this.writeAdoption(tx, candidate, options);
+      if (candidate.sourceSnapshot) {
+        writePlaybookContentImport(tx, candidate.sourceSnapshot, {
+          actor: "system",
+          source: "adopt",
+          recordBaseline: true,
+        });
+      }
+      return result;
+    });
+    this.versions.clear();
+    return adoption;
+  }
+
+  /** Adoption body for callers that already own a database transaction. */
+  writeAdoption(
+    tx: PlaybookSnapshotTransaction,
+    candidate: PlaybookSnapshotCandidate,
+    options: {
+      taskId?: string | null;
+      checkedAt?: number;
+      adoptedAt?: number;
+      expectedCurrent?: PlaybookSnapshotIdentity | null;
+      beforeCommit?: (tx: PlaybookSnapshotTransaction) => void;
+    } = {}
+  ) {
     githubSourceRevisionSchema.parse(candidate.sourceRevision);
     digestSchema.parse(candidate.contentHash);
     const checkedAt = options.checkedAt ?? Date.now();
@@ -504,82 +602,78 @@ export class PlaybookSnapshotStore {
       adoptedAt,
       taskId: options.taskId,
     });
-    const adoption = db.transaction((tx) => {
-      const current = readSlot(tx, "current");
-      if (
-        options.expectedCurrent !== undefined &&
-        !samePlaybookSnapshotIdentity(asIdentity(current), options.expectedCurrent)
-      )
-        throw new PlaybookSnapshotConflictError();
-      if (current) {
-        const currentIdentity = versionIdentity(
-          current.sourceRevision,
-          current.sourceIdentity,
-          current.publicProjectionHash
-        );
-        const candidateIdentity = versionIdentity(
-          candidate.sourceRevision,
-          next.sourceIdentity
-            ? decodePlaybookSourceSnapshotIdentity(next.sourceIdentity as string)
-            : {
-                sourceRevision: candidate.sourceRevision,
-                tree: null,
-                contentHash: candidate.contentHash,
-                files: [],
-              },
-          candidate.contentHash
-        );
-        if (sameVersionIdentity(candidateIdentity, currentIdentity)) {
-          options.beforeCommit?.(tx);
-          tx.update(playbookSnapshots)
-            .set({
-              provider: candidate.sourceRevision.provider,
-              repository: candidate.sourceRevision.repository,
-              ref: candidate.sourceRevision.ref,
-              commit: candidate.sourceRevision.commit,
-              sourceSnapshot: next.sourceSnapshot ?? null,
-              sourceIdentity: next.sourceIdentity ?? null,
-              adminCatalog: next.adminCatalog ?? null,
-              adminSearch: next.adminSearch ?? null,
-              checkedAt,
-              taskId: options.taskId === undefined ? current.taskId : options.taskId,
-            })
-            .where(eq(playbookSnapshots.slot, "current"))
-            .run();
-          const updated = readSlot(tx, "current");
-          if (!updated) throw new Error("Updated Playbook snapshot could not be read back");
-          return { status: "unchanged" as const, current: updated };
-        }
-      }
-      options.beforeCommit?.(tx);
-      if (current)
-        tx.insert(playbookSnapshots)
-          .values(
-            rowFor(current, "previous", {
-              checkedAt: current.checkedAt,
-              adoptedAt: current.adoptedAt,
-              taskId: current.taskId,
-            })
-          )
-          .onConflictDoUpdate({
-            target: playbookSnapshots.slot,
-            set: rowFor(current, "previous", {
-              checkedAt: current.checkedAt,
-              adoptedAt: current.adoptedAt,
-              taskId: current.taskId,
-            }),
+    const current = readSlot(tx, "current");
+    if (
+      options.expectedCurrent !== undefined &&
+      !samePlaybookSnapshotIdentity(asIdentity(current), options.expectedCurrent)
+    )
+      throw new PlaybookSnapshotConflictError();
+    if (current) {
+      const currentIdentity = versionIdentity(
+        current.sourceRevision,
+        current.sourceIdentity,
+        current.publicProjectionHash
+      );
+      const candidateIdentity = versionIdentity(
+        candidate.sourceRevision,
+        next.sourceIdentity
+          ? decodePlaybookSourceSnapshotIdentity(next.sourceIdentity as string)
+          : {
+              sourceRevision: candidate.sourceRevision,
+              tree: null,
+              contentHash: candidate.contentHash,
+              files: [],
+            },
+        candidate.contentHash
+      );
+      if (sameVersionIdentity(candidateIdentity, currentIdentity)) {
+        options.beforeCommit?.(tx);
+        tx.update(playbookSnapshots)
+          .set({
+            provider: candidate.sourceRevision.provider,
+            repository: candidate.sourceRevision.repository,
+            ref: candidate.sourceRevision.ref,
+            commit: candidate.sourceRevision.commit,
+            sourceSnapshot: next.sourceSnapshot ?? null,
+            sourceIdentity: next.sourceIdentity ?? null,
+            adminCatalog: next.adminCatalog ?? null,
+            adminSearch: next.adminSearch ?? null,
+            checkedAt,
+            taskId: options.taskId === undefined ? current.taskId : options.taskId,
           })
+          .where(eq(playbookSnapshots.slot, "current"))
           .run();
+        const updated = readSlot(tx, "current");
+        if (!updated) throw new Error("Updated Playbook snapshot could not be read back");
+        return { status: "unchanged" as const, current: updated };
+      }
+    }
+    options.beforeCommit?.(tx);
+    if (current)
       tx.insert(playbookSnapshots)
-        .values(next)
-        .onConflictDoUpdate({ target: playbookSnapshots.slot, set: next })
+        .values(
+          rowFor(current, "previous", {
+            checkedAt: current.checkedAt,
+            adoptedAt: current.adoptedAt,
+            taskId: current.taskId,
+          })
+        )
+        .onConflictDoUpdate({
+          target: playbookSnapshots.slot,
+          set: rowFor(current, "previous", {
+            checkedAt: current.checkedAt,
+            adoptedAt: current.adoptedAt,
+            taskId: current.taskId,
+          }),
+        })
         .run();
-      const adopted = readSlot(tx, "current");
-      if (!adopted) throw new Error("Adopted Playbook snapshot could not be read back");
-      return { status: "adopted" as const, current: adopted };
-    });
-    this.versions.clear();
-    return adoption;
+    tx.insert(playbookSnapshots)
+      .values(next)
+      .onConflictDoUpdate({ target: playbookSnapshots.slot, set: next })
+      .run();
+    const adopted = readSlot(tx, "current");
+    if (!adopted) throw new Error("Adopted Playbook snapshot could not be read back");
+    return { status: "adopted" as const, current: adopted };
   }
 }
 
@@ -589,6 +683,7 @@ export function getPlaybookSnapshotStore() {
   let store = stores.get(key);
   if (!store) {
     store = new PlaybookSnapshotStore();
+    store.ensureContentLibrary();
     stores.set(key, store);
   }
   return store;

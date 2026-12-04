@@ -782,7 +782,14 @@ function parseSseBlock(block: string): { event: string; data: unknown } | null {
 function parseProgressEvent(data: unknown): PlaybookSourceProgress | null {
   if (!data || typeof data !== "object" || !("phase" in data)) return null;
   if (typeof data.phase !== "string") return null;
-  if (data.phase === "revision" || data.phase === "tree") return { phase: data.phase };
+  if (
+    data.phase === "revision" ||
+    data.phase === "tree" ||
+    data.phase === "validate" ||
+    data.phase === "project" ||
+    data.phase === "switch"
+  )
+    return { phase: data.phase };
   if (data.phase !== "files" && data.phase !== "parse") return null;
   if (!("done" in data) || !("total" in data)) return null;
   if (typeof data.done !== "number" || typeof data.total !== "number") return null;

@@ -123,7 +123,10 @@ export type PlaybookSourceProgress =
   | { phase: "revision" }
   | { phase: "tree" }
   | { phase: "files"; done: number; total: number }
-  | { phase: "parse"; done: number; total: number };
+  | { phase: "parse"; done: number; total: number }
+  | { phase: "validate" }
+  | { phase: "project" }
+  | { phase: "switch" };
 
 export interface PlaybookSourceControl {
   /** Aborts the read. An aborted read rejects instead of returning a failure result. */

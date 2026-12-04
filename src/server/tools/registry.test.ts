@@ -173,6 +173,8 @@ describe("catalog registration", () => {
       "playbook.get",
       "playbook.list",
       "playbook.publish_batch",
+      "playbook.pull",
+      "playbook.rollback",
       "playbook.update_draft",
       "playbook.withdraw",
       "post.archive",

@@ -262,7 +262,7 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
 
         <div className="min-h-0 flex-1 overflow-hidden">
           {effectiveMode === "wysiwyg" ? (
-            <div className="admin-editor-surface admin-scrollbar flex h-full flex-col gap-4 overflow-auto p-4">
+            <div className="admin-editor-surface admin-scrollbar flex h-full flex-col gap-4 overflow-auto py-4 px-[4.5rem]">
               <FrontmatterBlock
                 value={parsedDocument.frontmatterText}
                 onChange={handleFrontmatterChange}

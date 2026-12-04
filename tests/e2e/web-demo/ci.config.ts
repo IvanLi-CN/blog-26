@@ -5,6 +5,7 @@ export const consoleFiles = [
   "admin-demo-controls.spec.ts",
   "console-memo-boundary.spec.ts",
   "console-comments.spec.ts",
+  "playbook-wysiwyg.spec.ts",
   "content-sync.spec.ts",
   "content-repo-progress.spec.ts",
   "project-status.spec.ts",

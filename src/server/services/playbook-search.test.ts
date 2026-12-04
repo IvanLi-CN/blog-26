@@ -64,9 +64,9 @@ describe("unified Playbook search adapter", () => {
     expect(new Set(resourceChunks.map((chunk) => chunk.chunkIndex)).size).toBe(
       resourceChunks.length
     );
-    expect(resourceChunks.every((chunk) => chunk.id.includes(edition.edition.editionDigest))).toBe(
-      true
-    );
+    expect(
+      resourceChunks.every((chunk) => chunk.id.startsWith("playbook:policy:safe-release"))
+    ).toBe(true);
   });
 
   test("escapes untrusted resource paths and evidence before model submission", () => {
@@ -92,7 +92,7 @@ describe("unified Playbook search adapter", () => {
   test("binds runtime candidates to the full snapshot hash without exposing versioned hrefs", () => {
     const [candidate] = searchPlaybookCandidates(snapshot, "verify", { limit: 10 });
     if (!candidate) throw new Error("Snapshot policy fixture is missing");
-    expect(candidate.id).toContain(snapshot.contentHash);
+    expect(candidate.id).toBe("playbook:policy:safe-release");
     expect(candidate.version).toBe(snapshot.contentHash);
     expect(candidate.edition.edition).toBe(snapshot.contentHash);
     expect(candidate.href).toContain("/playbook/policies/safe-release/");

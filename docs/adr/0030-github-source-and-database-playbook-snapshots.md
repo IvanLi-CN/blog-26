@@ -1,8 +1,8 @@
 ---
-status: superseded by ADR-0047
+status: superseded by ADR-0047, ADR-0053
 ---
 
-> 本 ADR 由 [ADR 0047](./0047-source-library-playbook-authoring.md) 整体取代；current/previous Playbook 版本、轮询与原子采用的现行结论以 ADR 0047 和 [源库读写 Spec](../specs/style-playbook-authoring/SPEC.md) 为准。
+> 本 ADR 由 [ADR 0047](./0047-source-library-playbook-authoring.md) 整体取代，ADR 0047 又由 [ADR 0053](./0053-playbook-database-content-authority.md) 取代；current/previous 投影代、镜像/拉取与原子发布的现行结论以 ADR 0053 和 [内容库与投影 Spec](../specs/style-playbook-authoring/SPEC.md) 为准。
 
 # Use GitHub as the dynamic Playbook source and retain adopted snapshots in the database
 
