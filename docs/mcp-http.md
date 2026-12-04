@@ -2,7 +2,7 @@
 
 The authoritative contract is [docs/specs/remote-mcp/SPEC.md](specs/remote-mcp/SPEC.md). Current implementation status is recorded in [docs/specs/remote-mcp/IMPLEMENTATION.md](specs/remote-mcp/IMPLEMENTATION.md).
 
-> Contract status: the Authentication, Sessions, and Origin sections plus the `MCP_SESSION_*` environment variables describe the target contract. The current build still authenticates at `initialize`, returns 400 for unknown sessions, and has no Origin check or session TTL.
+> Contract status: implemented. Every request carries a PAT; sessions are bound to the creating token and expire; Origin is validated before authentication and session resolution.
 
 ## Run
 
@@ -87,7 +87,7 @@ http_headers = { Authorization = "Bearer blog-pat-..." }
 
 - Clients send `MCP-Protocol-Version` after initialization. The SDK negotiates supported versions.
 - Missing version is treated as `2025-03-26`; an unsupported value returns 400.
-- Target: tests, health probes, and examples use `2025-11-25`. The current tests and gateway probe still send `2025-03-26` until `REQ-RMCP-009` is implemented.
+- Tests, health probes, and examples use `2025-11-25`.
 - Responses use `application/json` or `text/event-stream` per Streamable HTTP.
 
 ## Tools

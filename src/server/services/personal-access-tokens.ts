@@ -14,6 +14,9 @@ type UserRow = typeof users.$inferSelect;
 
 type PersonalAccessTokenRow = PersonalAccessToken;
 
+/** Reused PATs update lastUsedAt at most once per minute to avoid a write per request. */
+export const PAT_LAST_USED_AT_WRITE_INTERVAL_MS = 60 * 1000;
+
 async function ensureDBReady(): Promise<void> {
   if (!db) {
     await initializeDB();
@@ -182,10 +185,15 @@ export async function resolveUserByPersonalAccessToken(
   }
 
   const now = Date.now();
-  await db
-    .update(personalAccessTokens)
-    .set({ lastUsedAt: now, updatedAt: now })
-    .where(eq(personalAccessTokens.id, result.token.id));
+  if (
+    result.token.lastUsedAt === null ||
+    now - result.token.lastUsedAt >= PAT_LAST_USED_AT_WRITE_INTERVAL_MS
+  ) {
+    await db
+      .update(personalAccessTokens)
+      .set({ lastUsedAt: now, updatedAt: now })
+      .where(eq(personalAccessTokens.id, result.token.id));
+  }
 
   return {
     token: result.token,

@@ -434,51 +434,28 @@ async function checkGatewayApiHealth() {
 
   const mcp = await (async () => {
     try {
-      const initializeResponse = await handleMcpHttpRequest(
+      const response = await handleMcpHttpRequest(
         new Request(`${origin}/mcp`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             accept: "application/json, text/event-stream",
-            "mcp-protocol-version": "2025-03-26",
+            "mcp-protocol-version": "2025-11-25",
           },
           body: JSON.stringify({
             jsonrpc: "2.0",
             id: "health-check",
             method: "initialize",
             params: {
-              protocolVersion: "2025-03-26",
+              protocolVersion: "2025-11-25",
               capabilities: {},
               clientInfo: { name: "gateway-health", version: "1.0.0" },
             },
           }),
         })
       );
-
-      if (!initializeResponse.ok) {
-        return false;
-      }
-
-      const sessionId =
-        initializeResponse.headers.get("mcp-session-id") ||
-        initializeResponse.headers.get("Mcp-Session-Id");
-
-      if (!sessionId) {
-        return false;
-      }
-
-      const closeResponse = await handleMcpHttpRequest(
-        new Request(`${origin}/mcp`, {
-          method: "DELETE",
-          headers: {
-            accept: "application/json, text/event-stream",
-            "mcp-session-id": sessionId,
-            "mcp-protocol-version": "2025-03-26",
-          },
-        })
-      );
-
-      return closeResponse.ok;
+      const challenge = response.headers.get("www-authenticate") || "";
+      return response.status === 401 && challenge.startsWith("Bearer");
     } catch {
       return false;
     }
