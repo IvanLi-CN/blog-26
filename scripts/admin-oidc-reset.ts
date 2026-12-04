@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 
 /**
- * 清除管理员 OIDC 绑定。
+ * Clear the administrator OIDC binding.
  *
- * 用法：
+ * Usage:
  *   bun run admin:oidc:reset --force
  */
 

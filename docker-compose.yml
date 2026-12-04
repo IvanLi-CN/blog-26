@@ -59,8 +59,8 @@ services:
       # 管理员配置
       - ADMIN_EMAIL=${ADMIN_EMAIL}
 
-      # 管理员 OIDC（默认留空；未配置时应用自动关闭 OIDC，保留邮箱验证码）
-      # 启用 Authelia profile 时由 .env 提供 https 值，见
+      # Admin OIDC (empty by default; unconfigured disables OIDC and keeps email OTP)
+      # The Authelia profile supplies HTTPS values via .env; see
       # docs/runbooks/oidc-authelia-deployment.md
       - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
       - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
@@ -74,19 +74,19 @@ services:
       - PUBLIC_SITE_URL=${PUBLIC_SITE_URL:-}
       - TRUST_PROXY_FORWARD_HEADERS=${TRUST_PROXY_FORWARD_HEADERS:-}
       - COOKIE_SECURE=${COOKIE_SECURE:-}
-      # Authelia profile 的 Caddy 内部 CA；未启用 profile 时文件不存在，Bun 会忽略。
+      # Caddy internal CA for the Authelia profile; Bun ignores the missing file when the profile is off.
       - NODE_EXTRA_CA_CERTS=/etc/ssl/caddy-local/caddy-root.crt
       
       # 验证码配置
       - PUBLIC_LUOSIMAO_SITE_KEY=${PUBLIC_LUOSIMAO_SITE_KEY}
       - LUOSIMAO_SECRET_KEY=${LUOSIMAO_SECRET_KEY}
     extra_hosts:
-      # 容器内 OIDC discovery 通过宿主机 8443 访问 auth.example.com
+      # In-container OIDC discovery reaches auth.example.com through host port 8443
       - "auth.example.com:host-gateway"
     volumes:
       # 数据持久化（固定挂载到 docker-data/）
       - ./docker-data:/app/data
-      # 只读挂载 Authelia 的公开 CA；IdP 密钥不在 blog 可读范围内
+      # Read-only public CA; IdP secrets are outside the blog container reach
       - ./authelia-runtime/public:/etc/ssl/caddy-local:ro
       # 任务运行日志（明确绑定到宿主机目录）
       - ./docker-data/job-logs:/app/data/job-logs
@@ -115,9 +115,9 @@ services:
       timeout: 10s
       retries: 3
 
-  # 可选的 Authelia OIDC 示例身份提供方。
-  # 默认 `docker compose up` 不启动；使用 `docker compose --profile authelia up`。
-  # 部署说明：docs/runbooks/oidc-authelia-deployment.md
+  # Optional Authelia OIDC example identity provider.
+  # Off by default; enable with `docker compose --profile authelia up`.
+  # Deployment guide: docs/runbooks/oidc-authelia-deployment.md
   authelia:
     image: authelia/authelia:4.39.28
     profiles: ["authelia"]
@@ -125,19 +125,19 @@ services:
       TZ: ${TZ:-UTC}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
-      # 配置模板只读挂载在 /authelia，运行时数据在 /config。
+      # Configuration template is read-only at /authelia; runtime data is at /config.
       X_AUTHELIA_CONFIG: /authelia/configuration.yml
-      # 启用 {{ secret "..." }} 模板过滤器。
+      # Enables the {{ secret "..." }} template filter.
       X_AUTHELIA_CONFIG_FILTERS: template
     volumes:
       - ./deploy/authelia/configuration.yml:/authelia/configuration.yml:ro
       - ./authelia-runtime/data:/config
-    # 不发布 9091；只允许 compose 网络内的 Caddy 访问。
-    # 不覆盖镜像内置 healthcheck。
+    # Do not publish 9091; only Caddy on the Compose network may reach it.
+    # Do not override the image built-in healthcheck.
     restart: unless-stopped
 
-  # 本地 TLS 终结与反向代理。
-  # 宿主机 8443 -> 容器 443；Caddy 同时代理 auth.example.com 与 blog.example.com。
+  # Local TLS termination and reverse proxy.
+  # Host 8443 -> container 443; Caddy proxies auth.example.com and blog.example.com.
   authelia-proxy:
     image: caddy:2.10.2-alpine
     profiles: ["authelia"]

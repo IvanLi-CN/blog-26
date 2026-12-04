@@ -684,7 +684,7 @@ export async function createAdminOidcStartResponse(request: Request): Promise<Re
   if (!configState.config) return loginErrorRedirect("oidc_not_configured");
   if (!hasTrustedSameOriginNavigation(request)) {
     return Response.json(
-      { error: "请求来源不受信任" },
+      { error: "Untrusted request origin" },
       { status: 403, headers: { "cache-control": "no-store" } }
     );
   }

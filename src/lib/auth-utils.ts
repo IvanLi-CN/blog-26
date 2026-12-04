@@ -173,7 +173,7 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
     }
   }
 
-  // OIDC 登录在生产环境也会创建普通 session；绑定会话或显式 break-glass OTP 可提升。
+  // OIDC login also creates a normal session in production; bound sessions or an explicit break-glass OTP may elevate it.
   if (!isAdmin && user && userSource === "cookie" && db) {
     const adminEmail = getAdminEmail();
     if (adminEmail && user.email.toLowerCase() === adminEmail.toLowerCase()) {
@@ -184,7 +184,7 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
         .get();
       if (binding || isAdminEmailOtpEnabled()) {
         isAdmin = true;
-        console.log("✅ [AUTH-UTILS] 绑定或 break-glass 会话被识别为管理员");
+        console.log("✅ [AUTH-UTILS] bound or break-glass session recognized as administrator");
       }
     }
   }

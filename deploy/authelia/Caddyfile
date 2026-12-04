@@ -1,17 +1,17 @@
-# 本地开发示例：Caddy 使用内部 CA 为两个域名签发证书。
-# compose 将宿主机 8443 映射到容器 443；浏览器访问
+# Local development example: Caddy issues certificates for both domains from
+# its internal CA. Compose maps host port 8443 to container port 443; browse:
 #   https://auth.example.com:8443
 #   https://blog.example.com:8443
 #
-# 生产环境请改用真实证书，并确保反向代理传递 Host、
-# X-Forwarded-Proto 和 X-Forwarded-Host。
+# For production, use real certificates and ensure the reverse proxy forwards
+# Host, X-Forwarded-Proto, and X-Forwarded-Host.
 
 auth.example.com {
 	tls internal
 
 	reverse_proxy authelia:9091 {
-		# Authelia 用 X-Forwarded-Proto + X-Forwarded-Host 推导 issuer；
-		# 必须保留 :8443，否则 issuer 与 OIDC_ISSUER_URL 不一致。
+		# Authelia derives the issuer from X-Forwarded-Proto + X-Forwarded-Host.
+		# Keep :8443 or the issuer will not match OIDC_ISSUER_URL.
 		header_up Host {http.request.hostport}
 		header_up X-Forwarded-Proto {http.request.scheme}
 		header_up X-Forwarded-Host {http.request.hostport}
