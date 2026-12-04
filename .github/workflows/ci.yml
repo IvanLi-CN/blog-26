@@ -687,7 +687,8 @@ jobs:
           assert "isAdmin" in payload, payload
           PY
 
-          wait_for_status "401" "http://127.0.0.1:25090/admin" "/tmp/docker-admin.html"
+          # Unauthenticated admin page requests redirect to the login page.
+          wait_for_status "302" "http://127.0.0.1:25090/admin" "/tmp/docker-admin.html"
 
       - name: Dump docker smoke logs on failure
         if: failure()
