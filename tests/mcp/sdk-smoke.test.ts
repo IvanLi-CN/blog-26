@@ -20,7 +20,7 @@ const LOCAL_CONTENT = path.resolve(
   process.env.LOCAL_CONTENT_BASE_PATH || "./test-data/local"
 );
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@example.com";
-const PROTOCOL_VERSION = "2025-03-26";
+const PROTOCOL_VERSION = "2025-11-25";
 const TEST_PAT = process.env.MCP_TEST_PAT_TOKEN || "blog-test-pat-mcp-admin-seed-token-smoke";
 const TEST_READ_PAT =
   process.env.MCP_TEST_READ_PAT_TOKEN || "blog-test-pat-mcp-read-seed-token-smoke";

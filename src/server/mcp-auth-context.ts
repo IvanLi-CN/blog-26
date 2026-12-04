@@ -6,6 +6,8 @@ export interface McpAuthContext {
   isAdmin: boolean;
   userEmail?: string;
   userId?: string;
+  /** PAT row id that authenticated this request; binds the session to its token. */
+  tokenId?: string;
   /** Capabilities granted by the personal access token for this MCP session. */
   scopes?: ToolCapability[];
 }
