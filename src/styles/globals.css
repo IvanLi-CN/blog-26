@@ -1270,6 +1270,12 @@ html[data-ui-theme="dark"] .nature-icon-button:hover:not(:disabled) {
 }
 
 @media (max-width: 639px) {
+  html[data-ui-theme="dark"] .nature-header-tools .nature-icon-button:hover:not(:disabled) {
+    border-color: transparent;
+  }
+}
+
+@media (max-width: 639px) {
   .nature-main > .nature-container,
   .nature-main > .nature-detail-container {
     padding-top: 1.75rem !important;
