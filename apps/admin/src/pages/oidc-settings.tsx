@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw, Save, ShieldCheck } from "lucide-react";
+import { Copy, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminApiError, adminApi } from "@/lib/admin-api-client";
 import type {
@@ -88,6 +88,7 @@ export function OidcSettingsPage() {
   });
   const [editor, setEditor] = useState<Editor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [redirectCopied, setRedirectCopied] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const payload = settingsQuery.data;
@@ -96,6 +97,13 @@ export function OidcSettingsPage() {
   useEffect(() => {
     if (savedEditor) setEditor(savedEditor);
   }, [savedEditor]);
+
+  async function copyRedirectUri() {
+    if (!editor?.redirectUri) return;
+    await navigator.clipboard.writeText(editor.redirectUri);
+    setRedirectCopied(true);
+    window.setTimeout(() => setRedirectCopied(false), 1500);
+  }
 
   const saveMutation = useMutation({
     mutationFn: (next: Editor) => {
@@ -223,7 +231,8 @@ export function OidcSettingsPage() {
         <CardHeader>
           <CardTitle>身份提供方</CardTitle>
           <CardDescription>
-            只需 Issuer、Client ID 和 Client Secret；授权、Token 与 JWKS 端点通过{" "}
+            填写 Issuer、Client ID 和 Client Secret；回调地址用于在提供方注册。授权、Token 与 JWKS
+            端点通过{" "}
             <code className="rounded bg-muted px-1 py-0.5">/.well-known/openid-configuration</code>{" "}
             自动发现。
           </CardDescription>
@@ -267,6 +276,35 @@ export function OidcSettingsPage() {
               }
               placeholder="blog"
             />
+          </div>
+          <div>
+            <FieldLabel>回调地址（Redirect URI）</FieldLabel>
+            <div className="flex gap-2">
+              <Input
+                value={editor.redirectUri}
+                onChange={(event) => {
+                  setRedirectCopied(false);
+                  setEditor((current) =>
+                    current ? { ...current, redirectUri: event.target.value } : current
+                  );
+                }}
+                placeholder={defaultRedirectUri()}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="复制回调地址"
+                onClick={() => void copyRedirectUri()}
+              >
+                <Copy className="size-4" />
+              </Button>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {redirectCopied
+                ? "已复制。"
+                : "需与提供方注册值逐字一致；默认按当前 Console origin 生成。"}
+            </p>
           </div>
           <div>
             <FieldLabel>Client Secret</FieldLabel>
@@ -313,24 +351,9 @@ export function OidcSettingsPage() {
           </div>
           <Disclosure
             className="rounded-2xl border border-border/54 bg-muted/16 p-4 lg:col-span-2"
-            summary={<span className="font-medium">高级：回调地址、Scopes、门户 URL</span>}
+            summary={<span className="font-medium">高级：Scopes、门户 URL</span>}
           >
             <div className="grid gap-5 lg:grid-cols-2">
-              <div>
-                <FieldLabel>Redirect URI</FieldLabel>
-                <Input
-                  value={editor.redirectUri}
-                  onChange={(event) =>
-                    setEditor((current) =>
-                      current ? { ...current, redirectUri: event.target.value } : current
-                    )
-                  }
-                  placeholder={defaultRedirectUri()}
-                />
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                  必须与提供方注册值逐字一致；默认按当前 Console origin 生成。
-                </p>
-              </div>
               <div>
                 <FieldLabel>Scopes</FieldLabel>
                 <Input
@@ -343,7 +366,7 @@ export function OidcSettingsPage() {
                   placeholder="openid profile email"
                 />
               </div>
-              <div className="lg:col-span-2">
+              <div>
                 <FieldLabel>门户 URL（可选）</FieldLabel>
                 <Input
                   value={editor.portalUrl}
