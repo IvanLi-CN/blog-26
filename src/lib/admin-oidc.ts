@@ -148,15 +148,22 @@ function parseCookies(request: Request) {
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function enforceRateLimit(request: Request, scope: string, limit: number, windowMs: number) {
+  const trustForwarded = (process.env.TRUST_PROXY_FORWARD_HEADERS || "").trim() === "true";
+  const forwardedFor = request.headers.get("x-forwarded-for");
   const address =
-    request.headers.get("x-forwarded-for")?.split(",", 1)[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "unknown";
+    trustForwarded && forwardedFor
+      ? forwardedFor.split(",").at(-1)?.trim() || "unknown"
+      : "unknown";
   const key = `${scope}:${address}`;
   const now = Date.now();
   if (rateLimitBuckets.size > 2048) {
     for (const [bucketKey, bucket] of rateLimitBuckets) {
       if (bucket.resetAt <= now) rateLimitBuckets.delete(bucketKey);
+    }
+    while (rateLimitBuckets.size > 2048) {
+      const oldest = rateLimitBuckets.keys().next().value;
+      if (!oldest) break;
+      rateLimitBuckets.delete(oldest);
     }
   }
   const bucket = rateLimitBuckets.get(key);
@@ -174,6 +181,10 @@ function safeEqual(left: string, right: string) {
   const leftBuffer = Buffer.from(left);
   const rightBuffer = Buffer.from(right);
   return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function normalizeIssuer(value: string) {
+  return value.replace(/\/$/, "");
 }
 
 function isSecureEndpoint(raw: string) {
@@ -262,7 +273,7 @@ async function loadDiscovery(config: AdminOidcConfig) {
   const parsed = discoverySchema.safeParse(payload);
   if (
     !parsed.success ||
-    parsed.data.issuer !== config.issuer ||
+    normalizeIssuer(parsed.data.issuer) !== config.issuer ||
     !isSecureEndpoint(parsed.data.authorization_endpoint) ||
     !isSecureEndpoint(parsed.data.token_endpoint) ||
     !isSecureEndpoint(parsed.data.jwks_uri)
@@ -333,7 +344,7 @@ function validateIdTokenClaims(
   const iat = typeof claims.iat === "number" ? claims.iat : null;
   const nbf = typeof claims.nbf === "number" ? claims.nbf : null;
 
-  if (claims.iss !== config.issuer) {
+  if (!claims.iss || normalizeIssuer(claims.iss) !== config.issuer) {
     throw new AdminOidcError("invalid_id_token", "ID token issuer does not match");
   }
   if (!audienceMatches(claims.aud, config.clientId)) {
@@ -531,12 +542,23 @@ async function resolveAdminUserId(config: AdminOidcConfig, claims: IdTokenClaims
     .get();
 
   if (existing) {
-    const user = await db.select().from(users).where(eq(users.id, existing.adminUserId)).get();
+    let user = await db.select().from(users).where(eq(users.id, existing.adminUserId)).get();
     if (!user || user.email.toLowerCase() !== adminEmail.toLowerCase()) {
       throw new AdminOidcError(
         "binding_stale",
         "Admin OIDC binding no longer matches the configured administrator"
       );
+    }
+    if (user.email !== adminEmail) {
+      try {
+        await db.update(users).set({ email: adminEmail }).where(eq(users.id, user.id));
+        user = { ...user, email: adminEmail };
+      } catch {
+        throw new AdminOidcError(
+          "binding_stale",
+          "Administrator email differs from the configured address"
+        );
+      }
     }
     await db
       .update(adminOidcIdentities)

@@ -6,6 +6,7 @@ import {
   getAdminEmail,
   getSsoEmailHeaderName,
 } from "./admin-config";
+import { isAdminEmailOtpEnabled } from "./admin-oidc-config";
 import { db, initializeDB } from "./db";
 import { adminOidcIdentities, users } from "./schema";
 import { SESSION_COOKIE_NAME, updateSessionActivity, validateSession } from "./session";
@@ -172,18 +173,18 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
     }
   }
 
-  // OIDC 登录在生产环境也会创建普通 session；只有存在绑定且邮箱仍是当前管理员时提升。
+  // OIDC 登录在生产环境也会创建普通 session；绑定会话或显式 break-glass OTP 可提升。
   if (!isAdmin && user && userSource === "cookie" && db) {
     const adminEmail = getAdminEmail();
-    if (adminEmail && user.email === adminEmail) {
+    if (adminEmail && user.email.toLowerCase() === adminEmail.toLowerCase()) {
       const binding = await db
         .select({ id: adminOidcIdentities.id })
         .from(adminOidcIdentities)
         .where(eq(adminOidcIdentities.adminUserId, user.id))
         .get();
-      if (binding) {
+      if (binding || isAdminEmailOtpEnabled()) {
         isAdmin = true;
-        console.log("✅ [AUTH-UTILS] OIDC 绑定会话被识别为管理员");
+        console.log("✅ [AUTH-UTILS] 绑定或 break-glass 会话被识别为管理员");
       }
     }
   }

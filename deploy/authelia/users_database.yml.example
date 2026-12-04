@@ -3,7 +3,7 @@
 #                 Authelia 用户数据库示例                      #
 ###############################################################
 #
-# 复制到 docker-data/authelia/data/users_database.yml，
+# 复制到 authelia-runtime/data/users_database.yml，
 # 然后用部署文档中的 argon2id 命令生成密码哈希并替换占位值。
 #
 # 本文件不包含任何可用凭据；未替换哈希前 Authelia 不会启动。

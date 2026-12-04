@@ -12,13 +12,18 @@ import {
   recordAdminBreakGlassEvent,
   resetAdminOidcBinding,
 } from "@/lib/admin-oidc";
-import { getAdminAuthPublicConfig, isAdminEmailOtpEnabled } from "@/lib/admin-oidc-config";
+import {
+  getAdminAuthPublicConfig,
+  getAdminOidcConfig,
+  isAdminEmailOtpEnabled,
+} from "@/lib/admin-oidc-config";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
 import { db, initializeDB } from "@/lib/db";
 import {
   adminOidcAttempts,
   adminOidcEvents,
   adminOidcIdentities,
+  emailVerificationCodes,
   sessions,
   users,
 } from "@/lib/schema";
@@ -228,6 +233,10 @@ describe("admin OIDC login", () => {
     const adminUser = await db?.select().from(users).all();
     expect(adminUser).toHaveLength(1);
     expect(adminUser?.[0]?.email).toBe(ADMIN_EMAIL);
+    const bindEvents = await db?.select().from(adminOidcEvents).all();
+    expect(bindEvents?.some((event) => event.action === "bind" && event.result === "success")).toBe(
+      true
+    );
 
     const second = await startLogin("/admin/comments");
     const secondResponse = await completeLogin({
@@ -501,6 +510,12 @@ describe("admin OIDC login", () => {
     expect(await db?.select().from(users).all()).toHaveLength(0);
     expect(await db?.select().from(adminOidcIdentities).all()).toHaveLength(0);
     expect(await db?.select().from(sessions).all()).toHaveLength(0);
+    const failureEvents = await db?.select().from(adminOidcEvents).all();
+    expect(
+      failureEvents?.some(
+        (event) => event.action === "login_failure" && event.errorCode === "not_admin"
+      )
+    ).toBe(true);
   });
 
   it("uses PKCE and client_secret_basic at the token endpoint", async () => {
@@ -523,6 +538,14 @@ describe("admin OIDC login", () => {
       new Request(`${CALLBACK_URL}?state=${encodeURIComponent(login.state)}&code=code`)
     );
     expect(noCookie.headers.get("location")).toBe("/admin/login?error=invalid_state");
+
+    const mismatched = await startLogin();
+    const mismatch = await completeAdminOidcCallbackResponse(
+      new Request(`${CALLBACK_URL}?state=${encodeURIComponent(mismatched.state)}&code=code`, {
+        headers: { cookie: "admin_oidc_state=different-value" },
+      })
+    );
+    expect(mismatch.headers.get("location")).toBe("/admin/login?error=invalid_state");
 
     const expired = await startLogin();
     if (!db) throw new Error("Database has not been initialised");
@@ -620,8 +643,10 @@ describe("admin OIDC login", () => {
 
     const savedNodeEnv = process.env.NODE_ENV;
     const savedAllow = process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+    const savedOtp = process.env.ADMIN_EMAIL_OTP_ENABLED;
     process.env.NODE_ENV = "production";
     delete process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+    delete process.env.ADMIN_EMAIL_OTP_ENABLED;
     try {
       const auth = await extractAuthFromRequest(
         new Request("https://console.example/admin/dashboard", {
@@ -629,9 +654,21 @@ describe("admin OIDC login", () => {
         })
       );
       expect(auth.isAdmin).toBe(true);
+
+      const adminUser = await db?.select().from(users).where(eq(users.email, ADMIN_EMAIL)).get();
+      expect(adminUser).toBeTruthy();
+      await db?.delete(adminOidcIdentities);
+      const unboundSession = await createSession({ userId: adminUser?.id ?? "" });
+      const unboundAuth = await extractAuthFromRequest(
+        new Request("https://console.example/admin/dashboard", {
+          headers: { cookie: `session_id=${unboundSession.id}` },
+        })
+      );
+      expect(unboundAuth.isAdmin).toBe(false);
     } finally {
       restoreEnv("NODE_ENV", savedNodeEnv);
       restoreEnv("ALLOW_ADMIN_SESSION_IN_PRODUCTION", savedAllow);
+      restoreEnv("ADMIN_EMAIL_OTP_ENABLED", savedOtp);
     }
   });
 
@@ -639,6 +676,7 @@ describe("admin OIDC login", () => {
     const saved = process.env.OIDC_SCOPES;
     process.env.OIDC_SCOPES = "";
     expect(getAdminAuthPublicConfig().oidc.enabled).toBe(true);
+    expect(getAdminOidcConfig()?.scopes).toEqual(["openid", "profile", "email"]);
     restoreEnv("OIDC_SCOPES", saved);
   });
 
@@ -646,5 +684,78 @@ describe("admin OIDC login", () => {
     await recordAdminBreakGlassEvent(null);
     const events = await db?.select().from(adminOidcEvents).all();
     expect(events?.some((event) => event.action === "break_glass")).toBe(true);
+  });
+
+  it("preserves the registered redirect URI and falls back from an invalid portal URL", () => {
+    const savedRedirect = process.env.OIDC_REDIRECT_URI;
+    const savedPortal = process.env.OIDC_PORTAL_URL;
+    process.env.OIDC_REDIRECT_URI = `${CALLBACK_URL}/`;
+    process.env.OIDC_PORTAL_URL = "not-a-url";
+    const config = getAdminOidcConfig();
+    expect(config?.redirectUri).toBe(`${CALLBACK_URL}/`);
+    expect(config?.portalUrl).toBe(ISSUER);
+    restoreEnv("OIDC_REDIRECT_URI", savedRedirect);
+    restoreEnv("OIDC_PORTAL_URL", savedPortal);
+  });
+
+  it("accepts a trailing slash in the configured issuer", async () => {
+    const saved = process.env.OIDC_ISSUER_URL;
+    process.env.OIDC_ISSUER_URL = `${ISSUER}/`;
+    const login = await startLogin();
+    expect(login.state).toBeTruthy();
+    restoreEnv("OIDC_ISSUER_URL", saved);
+  });
+
+  it("records break-glass audit through verifyCode", async () => {
+    const savedOtp = process.env.ADMIN_EMAIL_OTP_ENABLED;
+    process.env.ADMIN_EMAIL_OTP_ENABLED = "true";
+    try {
+      const user = {
+        id: "otp-admin",
+        email: ADMIN_EMAIL,
+        name: "Admin",
+        createdAt: Date.now(),
+      };
+      await db?.insert(users).values(user);
+      await db?.insert(emailVerificationCodes).values({
+        id: "otp-code",
+        email: ADMIN_EMAIL,
+        code: "123456",
+        expiresAt: Math.floor(Date.now() / 1000) + 600,
+      });
+      const resHeaders = new Headers();
+      const caller = appRouter.createCaller({
+        req: new Request("https://console.example/api/trpc"),
+        resHeaders,
+        isAdmin: false,
+      });
+      const result = await caller.auth.verifyCode({ email: ADMIN_EMAIL, code: "123456" });
+      expect(result.success).toBe(true);
+      const events = await db?.select().from(adminOidcEvents).all();
+      expect(events?.find((event) => event.action === "break_glass")).toMatchObject({
+        adminUserId: user.id,
+        result: "success",
+      });
+
+      const sessionId = resHeaders.get("set-cookie")?.match(/session_id=([^;]+)/)?.[1];
+      expect(sessionId).toBeTruthy();
+      const savedNodeEnv = process.env.NODE_ENV;
+      const savedAllow = process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+      process.env.NODE_ENV = "production";
+      delete process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+      try {
+        const auth = await extractAuthFromRequest(
+          new Request("https://console.example/admin/dashboard", {
+            headers: { cookie: `session_id=${sessionId}` },
+          })
+        );
+        expect(auth.isAdmin).toBe(true);
+      } finally {
+        restoreEnv("NODE_ENV", savedNodeEnv);
+        restoreEnv("ALLOW_ADMIN_SESSION_IN_PRODUCTION", savedAllow);
+      }
+    } finally {
+      restoreEnv("ADMIN_EMAIL_OTP_ENABLED", savedOtp);
+    }
   });
 });

@@ -78,10 +78,10 @@
 ### REQ-OIDC-005 — 授权码流程
 
 - 登录必须使用 OIDC Authorization Code Flow，并强制 PKCE S256。
-- 发起登录时生成一次性 `state`、`nonce` 和 PKCE verifier，绑定当前浏览器，设置短有效期（不超过 10 分钟），服务端以哈希或等价方式保存，回调后立即失效。
+- 发起登录时生成一次性 `state`、`nonce` 和 PKCE verifier，绑定当前浏览器，设置短有效期（不超过 10 分钟）。服务端只保存 `state` 哈希；`nonce` 与 verifier 为完成回调校验和 token 交换而在 attempt 记录中短期保存，回调后立即失效。
 - 回调必须校验 `state`、`nonce`、授权码、浏览器绑定和有效期；重放、过期、缺失或不匹配必须拒绝。
 - 回调地址必须与注册的 `redirect_uri` 精确匹配；生产必须使用 HTTPS。
-- 后端通过 discovery 获取授权、token 与 JWKS 端点；issuer 必须与配置完全一致，端点必须为 HTTPS。
+- 后端通过 discovery 获取授权、token 与 JWKS 端点；issuer 在规范化尾随斜杠后必须与配置一致，端点必须为 HTTPS。
 
 ### REQ-OIDC-006 — ID Token 校验
 
@@ -162,7 +162,7 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
   - `blog`：在 profile 下获得 OIDC 环境变量和 `https://blog.example.com:8443` 的公开 origin。
 - 使用 Caddy `tls internal` 自签证书；文档必须说明 hosts 条目、信任 Caddy 本地 CA、访问端口和浏览器证书警告的处理。
 - Authelia 使用内置 healthcheck；不得用镜像内不存在的 `curl` 覆盖。
-- 运行时状态、密钥和 SQLite 数据库放在 `docker-data/authelia/`（已被 git 忽略）；提交的配置模板放在 `deploy/authelia/`。
+- 运行时状态、密钥和 SQLite 数据库放在 `authelia-runtime/`（已被 git 忽略）；提交的配置模板放在 `deploy/authelia/`。
 - 不提交真实密钥、真实密码哈希或可用的默认凭据；示例用户文件只提供占位值和生成命令。
 
 ### REQ-OIDC-013 — Authelia 配置
@@ -213,6 +213,6 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 - 非管理员 OIDC 身份直接拒绝，不创建普通用户。
 - 绑定重置只提供文档化的运维命令/数据库操作，不新增管理 UI。
 - 本地示例使用 Caddy 同时代理 `auth.example.com` 与 `blog.example.com`，端口 `8443`。
-- 配置模板放在 `deploy/authelia/`，运行时数据放在 `docker-data/authelia/`。
+- 配置模板放在 `deploy/authelia/`，运行时数据放在 `authelia-runtime/`。
 - 部署文档放在 `docs/runbooks/oidc-authelia-deployment.md`。
 - 启用 OIDC 不自动撤销既有后台会话；运维在切换时清理或等待过期。

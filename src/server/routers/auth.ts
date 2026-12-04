@@ -285,7 +285,7 @@ export const authRouter = createTRPCRouter({
         })
       );
 
-      if (isAdminOidcConfigured() && user.email === getAdminEmail()) {
+      if (isAdminOidcConfigured() && user.email.toLowerCase() === getAdminEmail().toLowerCase()) {
         await recordAdminBreakGlassEvent(user.id);
       }
 

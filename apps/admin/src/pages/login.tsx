@@ -21,29 +21,34 @@ type WindowWithCaptcha = Window & {
   handleCaptchaSuccess?: (response: string) => void;
 };
 
-const loginErrorMessages: Record<string, string> = {
-  oidc_not_configured: "OIDC 登录尚未配置，请检查服务端环境变量。",
-  invalid_return_to: "登录回跳地址无效，请从管理后台重新进入。",
-  invalid_state: "登录请求已过期或被重复使用，请重新登录。",
-  oidc_denied: "身份提供方取消了登录，请重试。",
-  upstream_unavailable: "身份提供方暂时不可用，请稍后重试。",
-  oidc_failed: "登录未完成，请重试。",
-  invalid_id_token: "身份提供方返回的凭据无效，请联系管理员检查配置。",
-  email_missing: "身份提供方没有返回邮箱，无法确认管理员身份。",
-  email_unverified: "身份提供方返回的邮箱未验证，无法登录。",
-  not_admin: "当前身份不是配置的管理员，无法进入后台。",
-  binding_conflict: "管理员已绑定其他 OIDC 身份，请先执行显式重置。",
-  binding_stale: "管理员 OIDC 绑定与当前配置不一致，请执行显式重置。",
-  session_failed: "后台会话创建失败，请重试。",
-  rate_limited: "登录请求过于频繁，请稍后再试。",
-};
+const loginErrorMessages = new Map<string, string>([
+  ["oidc_not_configured", "OIDC 登录尚未配置，请检查服务端环境变量。"],
+  ["invalid_return_to", "登录回跳地址无效，请从管理后台重新进入。"],
+  ["invalid_state", "登录请求已过期或被重复使用，请重新登录。"],
+  ["oidc_denied", "身份提供方取消了登录，请重试。"],
+  ["upstream_unavailable", "身份提供方暂时不可用，请稍后重试。"],
+  ["oidc_failed", "登录未完成，请重试。"],
+  ["invalid_id_token", "身份提供方返回的凭据无效，请联系管理员检查配置。"],
+  ["email_missing", "身份提供方没有返回邮箱，无法确认管理员身份。"],
+  ["email_unverified", "身份提供方返回的邮箱未验证，无法登录。"],
+  ["not_admin", "当前身份不是配置的管理员，无法进入后台。"],
+  ["binding_conflict", "管理员已绑定其他 OIDC 身份，请先执行显式重置。"],
+  ["binding_stale", "管理员 OIDC 绑定与当前配置不一致，请执行显式重置。"],
+  ["session_failed", "后台会话创建失败，请重试。"],
+  ["rate_limited", "登录请求过于频繁，请稍后再试。"],
+]);
 
 function readReturnTo() {
   const value = new URLSearchParams(window.location.search).get("returnTo");
   if (!value?.startsWith("/admin/") || value.startsWith("//")) {
     return "/admin/dashboard";
   }
-  if (value === "/admin/login" || value.startsWith("/admin/login/")) {
+  try {
+    const pathname = new URL(value, window.location.origin).pathname;
+    if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
+      return "/admin/dashboard";
+    }
+  } catch {
     return "/admin/dashboard";
   }
   return value;
@@ -51,7 +56,8 @@ function readReturnTo() {
 
 function readLoginError() {
   const code = new URLSearchParams(window.location.search).get("error");
-  return code ? (loginErrorMessages[code] ?? "登录未完成，请重试。") : null;
+  if (!code) return null;
+  return loginErrorMessages.get(code) ?? "登录未完成，请重试。";
 }
 
 function errorMessage(error: unknown) {
@@ -174,6 +180,8 @@ export function AdminLoginPage() {
       });
       setStep("code");
     } catch (sendError) {
+      setCaptchaResponse("");
+      setCaptchaResetKey((value) => value + 1);
       setError(errorMessage(sendError));
     } finally {
       setLoading(false);

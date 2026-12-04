@@ -5,7 +5,7 @@
 #
 # 本文件是只读挂载的配置模板，由 Caddy 终止 TLS，Authelia 只监听
 # 容器网络内的 9091。运行时数据、密钥和用户数据库都放在
-# ./docker-data/authelia/data/（已被 .gitignore 忽略）。
+# ./authelia-runtime/data/（已被 .gitignore 忽略）。
 #
 # 配置里的 secret 模板函数由 compose 中的
 # X_AUTHELIA_CONFIG_FILTERS=template 渲染；仓库不包含任何真实密钥。

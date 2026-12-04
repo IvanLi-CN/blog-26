@@ -75,7 +75,7 @@ services:
       - TRUST_PROXY_FORWARD_HEADERS=${TRUST_PROXY_FORWARD_HEADERS:-}
       - COOKIE_SECURE=${COOKIE_SECURE:-}
       # Authelia profile 的 Caddy 内部 CA；未启用 profile 时文件不存在，Bun 会忽略。
-      - NODE_EXTRA_CA_CERTS=/app/data/authelia/caddy-root.crt
+      - NODE_EXTRA_CA_CERTS=/etc/ssl/caddy-local/caddy-root.crt
       
       # 验证码配置
       - PUBLIC_LUOSIMAO_SITE_KEY=${PUBLIC_LUOSIMAO_SITE_KEY}
@@ -86,6 +86,8 @@ services:
     volumes:
       # 数据持久化（固定挂载到 docker-data/）
       - ./docker-data:/app/data
+      # 只读挂载 Authelia 的公开 CA；IdP 密钥不在 blog 可读范围内
+      - ./authelia-runtime/public:/etc/ssl/caddy-local:ro
       # 任务运行日志（明确绑定到宿主机目录）
       - ./docker-data/job-logs:/app/data/job-logs
       # 数据库迁移文件
@@ -129,7 +131,7 @@ services:
       X_AUTHELIA_CONFIG_FILTERS: template
     volumes:
       - ./deploy/authelia/configuration.yml:/authelia/configuration.yml:ro
-      - ./docker-data/authelia/data:/config
+      - ./authelia-runtime/data:/config
     # 不发布 9091；只允许 compose 网络内的 Caddy 访问。
     # 不覆盖镜像内置 healthcheck。
     restart: unless-stopped
@@ -143,8 +145,8 @@ services:
       - "8443:443"
     volumes:
       - ./deploy/authelia/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./docker-data/authelia/caddy:/data
-      - ./docker-data/authelia/caddy-config:/config
+      - ./authelia-runtime/caddy:/data
+      - ./authelia-runtime/caddy-config:/config
     depends_on:
       - authelia
     restart: unless-stopped

@@ -49,29 +49,29 @@ dscacheutil -q host -a name auth.example.com     # macOS
 
 ### 2.3 运行时目录与密钥
 
-运行时数据放在 `docker-data/authelia/data/`，该目录已被 `.gitignore` 忽略。配置模板只读挂载，不要修改运行中的容器内文件。
+运行时数据放在 `authelia-runtime/data/`，该目录已被 `.gitignore` 忽略。配置模板只读挂载，不要修改运行中的容器内文件。
 
 ```bash
-mkdir -p docker-data/authelia/data/secrets
-cp deploy/authelia/users_database.yml.example docker-data/authelia/data/users_database.yml
+mkdir -p authelia-runtime/data/secrets authelia-runtime/public
+cp deploy/authelia/users_database.yml.example authelia-runtime/data/users_database.yml
 ```
 
 生成 Authelia 需要的四个随机密钥：
 
 ```bash
 for name in storage_encryption_key session_secret reset_password_jwt_secret oidc_hmac_secret; do
-  openssl rand -hex 32 > "docker-data/authelia/data/secrets/$name"
+  openssl rand -hex 32 > "authelia-runtime/data/secrets/$name"
 done
-chmod 700 docker-data/authelia/data/secrets
-chmod 600 docker-data/authelia/data/secrets/*
+chmod 700 authelia-runtime/data/secrets
+chmod 600 authelia-runtime/data/secrets/*
 ```
 
 生成 OIDC 的 RSA JWKS 私钥（2048 位，PKCS#8 PEM）：
 
 ```bash
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
-  -out docker-data/authelia/data/secrets/oidc_jwks.pem
-chmod 600 docker-data/authelia/data/secrets/oidc_jwks.pem
+  -out authelia-runtime/data/secrets/oidc_jwks.pem
+chmod 600 authelia-runtime/data/secrets/oidc_jwks.pem
 ```
 
 `storage_encryption_key` 用于加密 SQLite 中的敏感数据；丢失后已有数据库无法解密，必须和数据库一起备份。
@@ -85,7 +85,7 @@ docker run --rm authelia/authelia:4.39.28 \
   authelia crypto hash generate argon2 --variant argon2id --password '替换为你的管理员密码'
 ```
 
-命令输出中的 `Digest:` 行就是哈希。把它替换到 `docker-data/authelia/data/users_database.yml`：
+命令输出中的 `Digest:` 行就是哈希。把它替换到 `authelia-runtime/data/users_database.yml`：
 
 ```yaml
 users:
@@ -113,14 +113,14 @@ docker run --rm authelia/authelia:4.39.28 \
 输出包含 `Random Password:` 和 `Digest:` 两行：
 
 - `Random Password:` 的值写入 `.env` 的 `OIDC_CLIENT_SECRET`。
-- `Digest:` 的值写入 `docker-data/authelia/data/secrets/oidc_client_secret_hash`。
+- `Digest:` 的值写入 `authelia-runtime/data/secrets/oidc_client_secret_hash`。
 
 写入哈希时使用单引号或编辑器，避免 shell 展开 `$`：
 
 ```bash
 printf '%s' '$pbkdf2-sha512$310000$...' \
-  > docker-data/authelia/data/secrets/oidc_client_secret_hash
-chmod 600 docker-data/authelia/data/secrets/oidc_client_secret_hash
+  > authelia-runtime/data/secrets/oidc_client_secret_hash
+chmod 600 authelia-runtime/data/secrets/oidc_client_secret_hash
 ```
 
 两边的值不能互换：Authelia 配置里是哈希，应用环境变量里是明文。更换 client secret 时必须同时更新两边并重启两个服务。
@@ -137,7 +137,7 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 
 | 变量 | 示例 | 说明 |
 | --- | --- | --- |
-| `OIDC_ISSUER_URL` | `https://auth.example.com:8443` | 必须 HTTPS、无尾随斜杠，且与 discovery 的 `issuer` 完全一致 |
+| `OIDC_ISSUER_URL` | `https://auth.example.com:8443` | 必须 HTTPS，且与 discovery 的 `issuer` 在规范化尾随斜杠后一致 |
 | `OIDC_CLIENT_ID` | `blog` | 与 Authelia `client_id` 一致 |
 | `OIDC_CLIENT_SECRET` | 生成的随机明文 | 与 Authelia 保存的哈希对应 |
 | `OIDC_REDIRECT_URI` | `https://blog.example.com:8443/api/admin-auth/oidc/callback` | 与 Authelia `redirect_uris` 精确匹配 |
@@ -151,7 +151,7 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 | `TRUST_PROXY_FORWARD_HEADERS` | `true` | 仅在应用位于受控代理之后时启用 |
 | `COOKIE_SECURE` | `true` | HTTPS 下会话 cookie 带 `Secure` |
 
-Linux 上建议把 `PUID` / `PGID` 设为当前用户，避免 `docker-data/authelia` 被容器改成其他属主：
+Linux 上建议把 `PUID` / `PGID` 设为当前用户，避免 `authelia-runtime` 被容器改成其他属主：
 
 ```bash
 printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" >> .env
@@ -176,12 +176,12 @@ docker compose --profile authelia logs -f authelia
 
 ```bash
 docker compose cp authelia-proxy:/data/caddy/pki/authorities/local/root.crt \
-  ./docker-data/authelia/caddy-root.crt
+  ./authelia-runtime/public/caddy-root.crt
 ```
 
 如果提示容器内文件不存在，说明 Caddy 尚未完成首次启动；查看 `docker compose --profile authelia logs authelia-proxy`，等 Caddy 开始监听后重试。
 
-`blog` 服务已经把 `./docker-data` 挂载到 `/app/data`，并设置 `NODE_EXTRA_CA_CERTS=/app/data/authelia/caddy-root.crt`，不需要额外的文件挂载。然后启动完整 profile：
+`blog` 服务已经把 `./authelia-runtime/public` 以只读方式挂载到 `/etc/ssl/caddy-local`，并设置 `NODE_EXTRA_CA_CERTS=/etc/ssl/caddy-local/caddy-root.crt`；IdP 密钥不进入 blog 容器。然后启动完整 profile：
 
 ```bash
 docker compose --profile authelia up -d
@@ -195,44 +195,54 @@ docker compose --profile authelia up -d
 docker compose restart blog
 ```
 
-Caddy 首次启动会在 `docker-data/authelia/caddy/` 下生成内部 CA。删除该目录会重新生成 CA，宿主机和 blog 容器都必须重新信任。
+Caddy 首次启动会在 `authelia-runtime/caddy/` 下生成内部 CA。删除该目录会重新生成 CA，宿主机和 blog 容器都必须重新信任。
 
 ### 2.8 信任 Caddy 本地 CA
 
-只把 `docker-data/authelia/caddy-root.crt` 加入信任，不要关闭浏览器或系统的证书校验。
+只把 `authelia-runtime/public/caddy-root.crt` 加入信任，不要关闭浏览器或系统的证书校验。
 
 macOS：
 
 ```bash
 sudo security add-trusted-cert -d -r trustRoot \
   -k /Library/Keychains/System.keychain \
-  ./docker-data/authelia/caddy-root.crt
+  ./authelia-runtime/public/caddy-root.crt
 ```
 
 Debian / Ubuntu：
 
 ```bash
-sudo cp ./docker-data/authelia/caddy-root.crt \
+sudo cp ./authelia-runtime/public/caddy-root.crt \
   /usr/local/share/ca-certificates/blog-local-caddy.crt
 sudo update-ca-certificates
 ```
 
-Firefox 使用独立证书库，需要在“设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构”中手动导入同一个 `caddy-root.crt`。Chrome / Edge 在 macOS 和多数 Linux 桌面使用系统证书库；若仍提示证书错误，重启浏览器。
+Firefox 使用独立证书库，需要在“设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构”中手动导入同一个 `caddy-root.crt`。Chrome / Edge 在 macOS 使用系统证书库；Linux Chromium 使用 NSS 数据库，不会读取 `/etc/ssl/certs`：
+
+```bash
+# Debian / Ubuntu 可先安装 libnss3-tools
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Blog local Caddy" \
+  -i ./authelia-runtime/public/caddy-root.crt
+# Chromium M146+ 使用 $HOME/.local/share/pki/nssdb
+```
+
+若仍提示证书错误，重启浏览器。
 
 ### 2.9 验证 issuer 与端口
 
 ```bash
-curl --cacert ./docker-data/authelia/caddy-root.crt \
+curl --cacert ./authelia-runtime/public/caddy-root.crt \
   https://auth.example.com:8443/.well-known/openid-configuration \
   | jq '{issuer, authorization_endpoint, token_endpoint, jwks_uri}'
 ```
 
-`issuer` 必须逐字等于 `https://auth.example.com:8443`，不能多斜杠、不能是 `http`、不能缺少 `:8443`。
+`issuer` 在去掉一个尾随斜杠后必须等于 `https://auth.example.com:8443`，不能是 `http`、不能缺少 `:8443`。
 
 确认 `9091` 没有发布到宿主机：
 
 ```bash
-docker compose --profile authelia ps authelia           # PORTS 列不应出现 9091
+# 应返回 "no port 9091/tcp ..." 错误；若打印 host:port->9091/tcp 则已发布
+docker compose --profile authelia port authelia 9091 || true
 lsof -nP -iTCP:9091 -sTCP:LISTEN                       # 应无输出
 ```
 
@@ -284,6 +294,8 @@ Authelia 门户登出只结束 IdP 会话：
 - 打开 `https://auth.example.com:8443/`，选择登出。
 - 应用侧会话仍然有效，直到应用登出或 7 天过期。
 
+启用或关闭 OIDC 不会自动撤销既有应用会话。切换认证方式时，清理 `sessions` 中对应管理员的行或等待 7 天过期；否则旧会话在绑定仍存在时继续拥有管理员权限。
+
 Authelia 4.39 不提供 RP-initiated logout，也没有 `end_session_endpoint`。应用不会伪造标准单点登出，也不会调用不存在的端点。需要同时结束两边时，先在应用登出，再到 Authelia 门户登出；反过来操作同理。
 
 ## 7. 生产替换
@@ -323,13 +335,20 @@ Authelia 通过 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 推导 issuer。生�
 
 必须备份：
 
-- `docker-data/authelia/data/db.sqlite3`（或 PostgreSQL 数据库）。
-- `docker-data/authelia/data/users_database.yml`。
-- `docker-data/authelia/data/secrets/` 下的所有密钥，尤其是 `storage_encryption_key`。
-- `docker-data/authelia/caddy/`（本地 CA 和证书；生产使用外部证书时按实际证书目录备份）。
+- `authelia-runtime/data/db.sqlite3`（或 PostgreSQL 数据库）。
+- `authelia-runtime/data/users_database.yml`。
+- `authelia-runtime/data/secrets/` 下的所有密钥，尤其是 `storage_encryption_key`。
+- `authelia-runtime/caddy/`（本地 CA 和证书；生产使用外部证书时按实际证书目录备份）。
 - 项目 `.env` 中的 `OIDC_CLIENT_SECRET` 和 `JWT_SECRET`。
 
-SQLite 备份建议先停 Authelia 或使用 `sqlite3 db.sqlite3 ".backup 'backup.sqlite3'"`，不要直接复制正在写入的文件。
+SQLite 备份建议先停 Authelia 或使用：
+
+```bash
+sqlite3 authelia-runtime/data/db.sqlite3 \
+  ".backup 'authelia-runtime/data/backup.sqlite3'"
+```
+
+不要直接复制正在写入的文件。
 
 轮换规则：
 
@@ -347,7 +366,7 @@ SQLite 备份建议先停 Authelia 或使用 `sqlite3 db.sqlite3 ".backup 'backu
 固定 `authelia/authelia:4.39.28`，不要使用 `latest`。升级步骤：
 
 1. 阅读目标版本的 release notes，重点看 OIDC、claims、issuer、cookie 和配置 schema 变化。
-2. 备份数据库与 `docker-data/authelia/data`。
+2. 备份数据库与 `authelia-runtime/data`。
 3. 修改 compose 中的镜像 tag，执行 `docker compose --profile authelia pull` 和 `up -d`。
 4. 重新执行第 2.9 节的 discovery 检查。
 5. 完成一次完整的登录、回调、绑定校验和登出回归。
@@ -358,20 +377,20 @@ Authelia OIDC Provider 仍是 beta，小版本也可能改变行为；没有完�
 
 ### 8.1 discovery issuer 不一致
 
-症状：应用日志或登录页提示 issuer 不匹配，或 discovery 返回的 `issuer` 与 `OIDC_ISSUER_URL` 不同。
+症状：登录页显示“身份提供方暂时不可用”或“身份提供方返回的凭据无效”，或 discovery 返回的 `issuer` 与 `OIDC_ISSUER_URL` 不同。应用日志只记录 `upstream_unavailable` / `invalid_id_token` 错误码，不打印 issuer 原文。
 
 检查：
 
 ```bash
-curl --cacert ./docker-data/authelia/caddy-root.crt \
+curl --cacert ./authelia-runtime/public/caddy-root.crt \
   https://auth.example.com:8443/.well-known/openid-configuration | jq -r .issuer
 ```
 
 常见原因：
 
-- Caddy 没有传 `X-Forwarded-Host`，Authelia 使用了容器内部的 `Host`，得到 `https://authelia:9091` 一类值。
+- Caddy 没有传 `X-Forwarded-Host`，Authelia 使用了容器内部的 `Host`；示例 Caddyfile 会显式传 `auth.example.com:8443`，若自行改写代理需确认该头。
 - `X-Forwarded-Host` 丢失了 `:8443`，issuer 变成 `https://auth.example.com`。
-- `OIDC_ISSUER_URL` 带了尾随斜杠，或使用 `http`。
+- `OIDC_ISSUER_URL` 使用 `http`、缺少 `:8443`，或与代理实际 Host 不一致。
 - `session.cookies[].authelia_url` 与 issuer 的主机/端口不一致，Authelia 无法匹配 cookie 配置。
 - 修改配置后没有重启 Authelia。
 
@@ -387,7 +406,7 @@ Authelia 的 `redirect_uris` 与应用 `OIDC_REDIRECT_URI` 必须逐字一致：
 
 - scheme、主机、端口、路径、大小写都一致。
 - 示例端口是 `:8443`，不是默认 443。
-- 不要带尾随斜杠。
+- 尾随斜杠必须与 IdP 注册值一致；示例不带尾随斜杠。
 - 不要用 `localhost` 替代 `blog.example.com`，除非两边都改。
 
 修改后重启 Authelia 和 blog，并重新发起登录；旧的 state 不能复用。
@@ -405,17 +424,17 @@ Authelia 的 `redirect_uris` 与应用 `OIDC_REDIRECT_URI` 必须逐字一致：
 
 ### 8.5 证书与 CA 信任
 
-症状：blog 日志出现 `x509: certificate signed by unknown authority`，或浏览器提示证书不受信任。
+症状：blog 日志出现 `[admin-oidc] login start failed upstream_unavailable`，或浏览器提示证书不受信任。Bun 的 TLS 错误详情不会写入该日志；需要结合 `ls`/`printenv` 和容器日志判断。
 
 检查：
 
 ```bash
-ls -l docker-data/authelia/caddy-root.crt
+ls -l authelia-runtime/public/caddy-root.crt
 docker compose exec blog printenv NODE_EXTRA_CA_CERTS
 docker compose restart blog
 ```
 
-`caddy-root.crt` 必须来自当前 `docker-data/authelia/caddy/` 中的 Caddy 数据；删除 Caddy 数据目录后 CA 会变化，需要重新导出并重启 blog。浏览器侧单独信任同一个根证书。
+`caddy-root.crt` 必须来自当前 `authelia-runtime/caddy/` 中的 Caddy 数据；删除 Caddy 数据目录后 CA 会变化，需要重新导出并重启 blog。浏览器侧单独信任同一个根证书。
 
 ### 8.6 Authelia 启动失败
 
@@ -427,7 +446,7 @@ docker compose --profile authelia logs authelia
 
 常见原因：
 
-- `docker-data/authelia/data/secrets/` 下缺少文件，或路径与配置模板不一致。
+- `authelia-runtime/data/secrets/` 下缺少文件，或路径与配置模板不一致。
 - `users_database.yml` 仍是占位哈希，未替换为 argon2id 哈希。
 - `oidc_client_secret_hash` 不是合法的 PBKDF2/argon2 摘要。
 - `oidc_jwks.pem` 不是有效 RSA 私钥，或少于 2048 位。

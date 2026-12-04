@@ -43,6 +43,22 @@ function normalizeHttpUrl(raw: string | undefined, options: { loopbackHttp: bool
   }
 }
 
+function normalizeRedirectUri(raw: string | undefined) {
+  const value = raw?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.hash) return null;
+    const isHttps = url.protocol === "https:";
+    const isLoopbackHttp =
+      url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (!isHttps && !isLoopbackHttp) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeScopes(raw: string | undefined) {
   const scopes = (raw?.trim() || "openid profile email")
     .split(/\s+/u)
@@ -68,7 +84,7 @@ export function getAdminOidcConfigState(): AdminOidcConfigState {
   const clientSecret = process.env.OIDC_CLIENT_SECRET?.trim() || "";
   if (!clientSecret) missing.push("OIDC_CLIENT_SECRET");
 
-  const redirectUri = normalizeHttpUrl(process.env.OIDC_REDIRECT_URI, { loopbackHttp: true });
+  const redirectUri = normalizeRedirectUri(process.env.OIDC_REDIRECT_URI);
   if (!process.env.OIDC_REDIRECT_URI?.trim()) missing.push("OIDC_REDIRECT_URI");
   else if (!redirectUri) invalid.push("OIDC_REDIRECT_URI");
 
@@ -84,15 +100,10 @@ export function getAdminOidcConfigState(): AdminOidcConfigState {
     invalid.push("OIDC_ADMIN_EMAIL");
   }
 
-  const portalUrl = normalizeHttpUrl(process.env.OIDC_PORTAL_URL || issuer || undefined, {
-    loopbackHttp: true,
-  });
-  if (!portalUrl) invalid.push("OIDC_PORTAL_URL");
+  const portalUrl = normalizeHttpUrl(process.env.OIDC_PORTAL_URL, { loopbackHttp: true }) ?? issuer;
 
   const configured =
-    missing.length === 0 &&
-    invalid.length === 0 &&
-    Boolean(issuer && redirectUri && scopes && portalUrl);
+    missing.length === 0 && invalid.length === 0 && Boolean(issuer && redirectUri && scopes);
 
   const warningKey = [...missing, ...invalid].join(",");
   if (!configured && warningKey && warnedConfigKey !== warningKey) {

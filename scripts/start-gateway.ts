@@ -200,6 +200,8 @@ function isAdminAssetRequest(pathname: string) {
   return (
     relativePath.startsWith("/assets/") ||
     relativePath.startsWith("/@vite/") ||
+    relativePath === "/@react-refresh" ||
+    relativePath.startsWith("/@id/") ||
     relativePath.startsWith("/src/") ||
     relativePath.startsWith("/node_modules/") ||
     relativePath.startsWith("/@fs/") ||
