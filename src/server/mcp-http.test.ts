@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
-import { hashPersonalAccessToken } from "@/lib/personal-access-token";
+import { getPersonalAccessTokenPrefix, hashPersonalAccessToken } from "@/lib/personal-access-token";
 import { personalAccessTokens, users } from "@/lib/schema";
 import {
   createMcpJsonRpcErrorResponse,
@@ -15,6 +15,7 @@ import {
   getMcpSessionCountForTests,
   handleMcpHttpRequest,
   isMcpInitializeRequest,
+  type McpAuthResolution,
   resetMcpSessionsForTests,
 } from "./mcp-http";
 import { PAT_LAST_USED_AT_WRITE_INTERVAL_MS } from "./services/personal-access-tokens";
@@ -48,6 +49,7 @@ function restoreEnv() {
     "DB_PATH",
     "ADMIN_EMAIL",
     "BLOG_PAT_ENV",
+    "BLOG_PAT_PREFIX",
     "MCP_SESSION_MAX_AGE_MS",
     "MCP_SESSION_IDLE_TTL_MS",
     "MCP_SESSION_MAX_COUNT",
@@ -69,15 +71,17 @@ async function setupTestDb(): Promise<TestContext> {
   const userId = `mcp-http-user-${testId}`;
   const tokenAId = `mcp-http-token-a-${testId}`;
   const tokenBId = `mcp-http-token-b-${testId}`;
-  const rawA = `blog-test-pat-a-${testId}`;
-  const rawB = `blog-test-pat-b-${testId}`;
-  const invalidToken = `blog-test-pat-invalid-${testId}`;
-  const wrongPrefixToken = `blog-pat-${testId}`;
   const now = Date.now();
 
   process.env.DB_PATH = testDbPath;
   process.env.ADMIN_EMAIL = adminEmail;
   process.env.BLOG_PAT_ENV = "test";
+
+  const prefix = getPersonalAccessTokenPrefix();
+  const rawA = `${prefix}a-${testId}`;
+  const rawB = `${prefix}b-${testId}`;
+  const invalidToken = `${prefix}invalid-${testId}`;
+  const wrongPrefixToken = `wrong-${prefix}${testId}`;
   fs.rmSync(testDbPath, { force: true });
   fs.mkdirSync(path.dirname(testDbPath), { recursive: true });
 
@@ -112,6 +116,17 @@ async function setupTestDb(): Promise<TestContext> {
         userId,
         label: "MCP HTTP token B",
         tokenHash: hashPersonalAccessToken(rawB),
+        scopes: JSON.stringify(["content.read"]),
+        createdAt: now,
+        updatedAt: now,
+        revokedAt: null,
+        lastUsedAt: null,
+      },
+      {
+        id: `mcp-http-token-wrong-${testId}`,
+        userId,
+        label: "MCP HTTP wrong-prefix token",
+        tokenHash: hashPersonalAccessToken(wrongPrefixToken),
         scopes: JSON.stringify(["content.read"]),
         createdAt: now,
         updatedAt: now,
@@ -161,13 +176,13 @@ function makeRequest(options: {
   return new Request("http://localhost/mcp", init);
 }
 
-function initializeBody(id = "init") {
+function initializeBody(id = "init", protocolVersion = PROTOCOL_VERSION) {
   return {
     jsonrpc: "2.0",
     id,
     method: "initialize",
     params: {
-      protocolVersion: PROTOCOL_VERSION,
+      protocolVersion,
       capabilities: {},
       clientInfo: { name: "bun-test", version: "1.0.0" },
     },
@@ -287,6 +302,16 @@ describe("MCP HTTP authentication and sessions", () => {
     );
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    expect(getMcpSessionCountForTests()).toBe(0);
+  });
+
+  it("returns 500 when authentication resolution fails", async () => {
+    const response = await handleMcpHttpRequest(
+      makeRequest({ token: context.rawA, body: initializeBody() }),
+      { resolveAuth: async (): Promise<McpAuthResolution> => ({ status: "error" }) }
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get("www-authenticate")).toBeNull();
     expect(getMcpSessionCountForTests()).toBe(0);
   });
 
@@ -550,10 +575,62 @@ describe("MCP HTTP authentication and sessions", () => {
       makeRequest({
         token: context.rawA,
         protocolVersion: "2025-06-18",
-        body: initializeBody("older"),
+        body: initializeBody("older", "2025-06-18"),
       })
     );
     expect(older.status).toBe(200);
+    const olderPayload = await readRpc<{ result?: { protocolVersion?: string } }>(older);
+    expect(olderPayload.result?.protocolVersion).toBe("2025-06-18");
+    const olderSessionId = older.headers.get("mcp-session-id") || undefined;
+    await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: olderSessionId,
+        protocolVersion: "2025-06-18",
+        body: { jsonrpc: "2.0", method: "notifications/initialized" },
+      })
+    );
+    const olderTools = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: olderSessionId,
+        protocolVersion: "2025-06-18",
+        body: toolsListBody("older-tools"),
+      })
+    );
+    expect(olderTools.status).toBe(200);
+    await readRpc(olderTools);
+    await resetMcpSessionsForTests();
+
+    const legacy = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        protocolVersion: "2025-03-26",
+        body: initializeBody("legacy", "2025-03-26"),
+      })
+    );
+    expect(legacy.status).toBe(200);
+    const legacyPayload = await readRpc<{ result?: { protocolVersion?: string } }>(legacy);
+    expect(legacyPayload.result?.protocolVersion).toBe("2025-03-26");
+    const legacySessionId = legacy.headers.get("mcp-session-id") || undefined;
+    await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: legacySessionId,
+        protocolVersion: "2025-03-26",
+        body: { jsonrpc: "2.0", method: "notifications/initialized" },
+      })
+    );
+    const legacyTools = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: legacySessionId,
+        protocolVersion: "2025-03-26",
+        body: toolsListBody("legacy-tools"),
+      })
+    );
+    expect(legacyTools.status).toBe(200);
+    await readRpc(legacyTools);
     await resetMcpSessionsForTests();
 
     const missingSession = await initializeSession(context.rawA);

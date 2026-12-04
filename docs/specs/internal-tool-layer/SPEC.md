@@ -212,7 +212,7 @@
 - `/mcp` MUST 继续支持 `POST`、`GET` 与 `DELETE`，使用 MCP Streamable HTTP 会话；`initialize` 建立会话，`Mcp-Session-Id` 复用，`DELETE` 关闭已知会话。
 - 每个请求 MUST 携带有效个人访问令牌（PAT）；`Mcp-Session-Id` MUST NOT 作为认证凭据，会话 MUST 绑定创建它的令牌。
 - 认证、会话与 Origin 的错误状态码及其优先级 MUST 以 [Remote MCP Spec](../remote-mcp/SPEC.md) 为准：不可信 `Origin` 优先返回 403；未认证或失效令牌返回 401；非 `DELETE` 请求遇到未知或已终止会话返回 404，`DELETE` 对未知、已终止或非自有会话返回 204。
-- 工具列表 MUST 按 PAT scope 过滤；未授权工具的调用 MUST 返回权限错误，不得泄露工具细节。
+- 工具列表 MUST 按 PAT scope 过滤；未授权工具 MUST 不注册，调用时 MUST 以未注册工具的 JSON-RPC 错误返回（见 [Remote MCP Spec](../remote-mcp/SPEC.md) REQ-RMCP-008），且不得泄露工具细节。
 - 工具名 MUST 使用本文的资源与动词命名，不保留历史名称兼容层。
 - 写工具 MUST 使用 scope 预授权并记录审计；结果 MUST 使用统一包络，`status: "error"` MUST 标记 `isError`。
 - 无效会话、未知工具、权限拒绝与审批结果 MUST 返回协议安全的结构化错误，不得中断传输。

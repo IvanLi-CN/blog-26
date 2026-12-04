@@ -76,7 +76,7 @@
 - 请求不带 `Origin` 时 MUST 放行；命令行与服务端客户端不发送该头。
 - 可信集合 MUST 由请求自身 origin、`SITE_URL`、`PUBLIC_SITE_URL` 与 `PUBLIC_CORS_ALLOWED_ORIGINS` 组成，并按规范化后的 origin 精确匹配。
 - 本期 MUST NOT 返回 CORS 响应头或处理浏览器预检；`OPTIONS /mcp` MAY 返回 405。
-- 403 响应体 MAY 是 JSON-RPC 错误，且 MUST NOT 带 `id`。
+- 403 响应体 MUST 是 JSON-RPC 错误，`id` MUST 为 `null`（不回显请求 `id`），且 MUST NOT 包含令牌、哈希或内部异常文本。
 
 ### REQ-RMCP-008 — Scope 与工具授权
 

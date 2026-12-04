@@ -13,11 +13,15 @@ type McpSessionEntry = McpWebTransport & {
   lastSeenAt: number;
 };
 
-type AuthResolution =
+export type McpAuthResolution =
   | { status: "ok"; auth: McpAuthContext; tokenHash: string }
   | { status: "missing" }
   | { status: "invalid"; tokenHash?: string }
   | { status: "error" };
+
+export interface McpHttpOptions {
+  resolveAuth?: (request: Request) => Promise<McpAuthResolution>;
+}
 
 const mcpWebTransportSessions = new Map<string, McpSessionEntry>();
 
@@ -154,7 +158,7 @@ function readBearerToken(request: Request): string | undefined {
   return match?.[1]?.trim() || undefined;
 }
 
-async function resolveRequestAuth(request: Request): Promise<AuthResolution> {
+async function resolveRequestAuth(request: Request): Promise<McpAuthResolution> {
   const hasAuthHeader = request.headers.has("authorization");
   const rawToken = readBearerToken(request);
   if (!rawToken) {
@@ -214,7 +218,7 @@ export async function resetMcpSessionsForTests(): Promise<void> {
   await Promise.all(entries.map((entry) => entry.transport.close().catch(() => undefined)));
 }
 
-export async function handleMcpHttpRequest(request: Request) {
+export async function handleMcpHttpRequest(request: Request, options: McpHttpOptions = {}) {
   if (!isTrustedMcpOrigin(request)) {
     return createMcpJsonRpcErrorResponse(undefined, "Untrusted Origin", 403, -32000, {
       forceNullId: true,
@@ -222,7 +226,7 @@ export async function handleMcpHttpRequest(request: Request) {
   }
 
   const { parsedBody, transportRequest } = await normalizeMcpRequest(request);
-  const authResolution = await resolveRequestAuth(request);
+  const authResolution = await (options.resolveAuth ?? resolveRequestAuth)(request);
   const requestedSessionId = readMcpSessionId(request);
 
   if (authResolution.status === "error") {

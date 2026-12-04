@@ -82,7 +82,7 @@ http_headers = { Authorization = "Bearer blog-pat-..." }
 - An `Origin` outside the trusted set returns 403.
 - `Origin` is checked before authentication and session resolution; an untrusted `Origin` returns 403 even when the token or session is also invalid.
 - The trusted set is the request origin plus `SITE_URL`, `PUBLIC_SITE_URL`, and `PUBLIC_CORS_ALLOWED_ORIGINS`, compared by normalized origin.
-- Browser CORS and preflight are not supported; `OPTIONS /mcp` may return 405.
+- Browser CORS and preflight are not supported; `OPTIONS /mcp` returns 401 without a PAT and 400 with one, never a CORS preflight response.
 
 ## Protocol
 
@@ -119,3 +119,4 @@ Content mutations go through the shared tool catalog and the content library. Th
 - Sessions are in-memory and single-instance; there is no cross-instance sharing or SSE replay.
 - There is no per-request `/mcp` rate limit; the existing PAT-level AI invocation limit still applies. Browser CORS is not supported.
 - There is no OAuth 2.1 authorization server or discovery metadata.
+- `/api/health` checks the MCP auth gate and PAT/DB resolution; it does not initialize a transport or exercise the tool catalog.
