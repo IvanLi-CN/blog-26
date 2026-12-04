@@ -166,7 +166,7 @@ export const adminOidcEvents = sqliteTable(
     issuer: text("issuer"),
     subject: text("subject"),
     action: text("action", {
-      enum: ["bind", "reset", "login_success", "login_failure"],
+      enum: ["bind", "reset", "login_success", "login_failure", "break_glass"],
     }).notNull(),
     result: text("result", { enum: ["success", "failure", "rejected"] }).notNull(),
     errorCode: text("error_code"),

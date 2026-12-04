@@ -24,6 +24,7 @@ import { handleTrpcHttpRequest } from "@/server/trpc-http";
 import { handleVersionRequest, readRuntimeVersionInfo } from "@/server/version-api";
 
 loadWorktreeEnvFileIfPresent();
+if (!process.env.NODE_ENV) process.env.NODE_ENV = "development";
 await startClippingRuntime();
 await startSearchIndexRuntime();
 await startAssistantRuntime();
@@ -664,11 +665,14 @@ async function handleGatewayRequest(request: Request) {
     if (requiresAdminAuth) {
       const auth = await extractAuthFromRequest(effectiveRequest);
       if (!auth.user) {
-        return renderHtmlStatusPage(
-          401,
-          "Authentication required",
-          "Open the admin area with a valid development session or SSO identity."
-        );
+        const returnTo = `${pathname}${search}`;
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: `/admin/login?returnTo=${encodeURIComponent(returnTo)}`,
+            "cache-control": "no-store",
+          },
+        });
       }
 
       if (!auth.isAdmin) {

@@ -110,7 +110,7 @@
 ### REQ-OIDC-009 — 邮箱验证码的开关
 
 - 当 OIDC 配置完整时，邮箱验证码登录默认禁用；`sendAdminCode` 与 `verifyCode` 必须在服务端拒绝，而不能只隐藏前端入口。
-- 设置 `ADMIN_EMAIL_OTP_ENABLED=true` 可显式恢复邮箱验证码登录，作为临时 break-glass；启用时必须记录警告日志，文档必须说明其临时性。
+- 设置 `ADMIN_EMAIL_OTP_ENABLED=true` 可显式恢复邮箱验证码登录，作为临时 break-glass；成功使用时必须记录审计事件，文档必须说明其临时性。
 - 当 OIDC 配置不完整时，不得部分启用 OIDC；保持现有邮箱验证码行为，并在登录页显示 OIDC 不可用说明。
 - 启用或关闭 OIDC 不自动撤销已存在的后台会话；切换认证方式的部署步骤必须提示运维清理旧会话或等待过期。
 
@@ -127,6 +127,7 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 | `OIDC_SCOPES` | 否 | `openid profile email` | 不请求仓库、离线或管理权限 |
 | `OIDC_ADMIN_EMAIL` | 否 | `ADMIN_EMAIL` | 首次绑定使用的管理员邮箱；必须与 `ADMIN_EMAIL` 相同 |
 | `OIDC_PORTAL_URL` | 否 | `OIDC_ISSUER_URL` | 登出提示中跳转的 Authelia 门户 |
+| `OIDC_PROVIDER_NAME` | 否 | `SSO` | 登录按钮显示的身份提供方名称 |
 | `ADMIN_EMAIL_OTP_ENABLED` | 否 | OIDC 完整时 `false`，否则 `true` | 邮箱验证码 break-glass 开关 |
 
 - 生产环境 `OIDC_ISSUER_URL` 与 `OIDC_REDIRECT_URI` 必须为 HTTPS；本地示例通过 Caddy 提供 HTTPS。

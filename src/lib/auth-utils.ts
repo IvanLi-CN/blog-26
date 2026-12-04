@@ -7,7 +7,7 @@ import {
   getSsoEmailHeaderName,
 } from "./admin-config";
 import { db, initializeDB } from "./db";
-import { users } from "./schema";
+import { adminOidcIdentities, users } from "./schema";
 import { SESSION_COOKIE_NAME, updateSessionActivity, validateSession } from "./session";
 
 export interface AuthResult {
@@ -169,6 +169,22 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
           process.env.NODE_ENV === "production" ? "显式允许的 production preview" : "开发/测试环境"
         }中根据邮箱识别管理员用户`
       );
+    }
+  }
+
+  // OIDC 登录在生产环境也会创建普通 session；只有存在绑定且邮箱仍是当前管理员时提升。
+  if (!isAdmin && user && userSource === "cookie" && db) {
+    const adminEmail = getAdminEmail();
+    if (adminEmail && user.email === adminEmail) {
+      const binding = await db
+        .select({ id: adminOidcIdentities.id })
+        .from(adminOidcIdentities)
+        .where(eq(adminOidcIdentities.adminUserId, user.id))
+        .get();
+      if (binding) {
+        isAdmin = true;
+        console.log("✅ [AUTH-UTILS] OIDC 绑定会话被识别为管理员");
+      }
     }
   }
 

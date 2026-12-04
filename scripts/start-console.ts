@@ -137,13 +137,12 @@ async function serveAdmin(
   if (!isAdminAssetRequest(pathname) && !isAdminLoginPath) {
     const auth = await extractAuthFromRequest(toAuthRequest(request, url));
     if (!auth.user) {
-      const status = renderHtmlStatusPage(
-        401,
-        "Authentication required",
-        "Open the admin area with a valid development session or SSO identity."
-      );
-      response.writeHead(status.status, Object.fromEntries(status.headers));
-      response.end(await status.text());
+      const returnTo = `${url.pathname}${url.search}`;
+      response.writeHead(302, {
+        location: `/admin/login?returnTo=${encodeURIComponent(returnTo)}`,
+        "cache-control": "no-store",
+      });
+      response.end();
       return true;
     }
     if (!auth.isAdmin) {

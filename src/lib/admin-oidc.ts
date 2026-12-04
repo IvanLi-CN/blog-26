@@ -487,7 +487,7 @@ async function recordAdminOidcEvent(input: {
   adminUserId?: string | null;
   issuer?: string | null;
   subject?: string | null;
-  action: "bind" | "reset" | "login_success" | "login_failure";
+  action: "bind" | "reset" | "login_success" | "login_failure" | "break_glass";
   result: "success" | "failure" | "rejected";
   errorCode?: string | null;
 }) {
@@ -505,6 +505,15 @@ async function recordAdminOidcEvent(input: {
   } catch (error) {
     console.warn("[admin-oidc] failed to record audit event", error);
   }
+}
+
+export async function recordAdminBreakGlassEvent(adminUserId: string | null) {
+  await initializeDB();
+  await recordAdminOidcEvent({
+    adminUserId,
+    action: "break_glass",
+    result: "success",
+  });
 }
 
 async function resolveAdminUserId(config: AdminOidcConfig, claims: IdTokenClaims) {
@@ -635,13 +644,13 @@ async function resolveAdminUserId(config: AdminOidcConfig, claims: IdTokenClaims
 async function createAdminSession(request: Request, userId: string) {
   const cookies = parseCookies(request);
   const existingSessionId = cookies[SESSION_COOKIE_NAME];
-  if (existingSessionId) await deleteSession(existingSessionId);
 
   const session = await createSession({
     userId,
     deviceInfo: extractDeviceInfo(request),
     ipAddress: extractIpAddress(request),
   });
+  if (existingSessionId) await deleteSession(existingSessionId);
   return createSessionCookieHeader(request, SESSION_COOKIE_NAME, {
     value: session.id,
     maxAge: ADMIN_SESSION_MAX_AGE_SECONDS,

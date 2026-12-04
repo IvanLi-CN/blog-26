@@ -26,7 +26,7 @@ const loginErrorMessages: Record<string, string> = {
   invalid_return_to: "登录回跳地址无效，请从管理后台重新进入。",
   invalid_state: "登录请求已过期或被重复使用，请重新登录。",
   oidc_denied: "身份提供方取消了登录，请重试。",
-  oidc_unavailable: "身份提供方暂时不可用，请稍后重试。",
+  upstream_unavailable: "身份提供方暂时不可用，请稍后重试。",
   oidc_failed: "登录未完成，请重试。",
   invalid_id_token: "身份提供方返回的凭据无效，请联系管理员检查配置。",
   email_missing: "身份提供方没有返回邮箱，无法确认管理员身份。",
@@ -70,6 +70,7 @@ export function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [captchaResponse, setCaptchaResponse] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(readLoginError);
 
@@ -129,8 +130,8 @@ export function AdminLoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!config?.luosimaoSiteKey || isDevelopment) return;
-    const scriptId = "luosimao-captcha-script";
+    if (!config?.emailOtpEnabled || !config.luosimaoSiteKey || isDevelopment) return;
+    const scriptId = `luosimao-captcha-script-${captchaResetKey}`;
     if (!document.getElementById(scriptId)) {
       const script = document.createElement("script");
       script.id = scriptId;
@@ -148,7 +149,7 @@ export function AdminLoginPage() {
       if (script) script.remove();
       delete windowWithCaptcha.handleCaptchaSuccess;
     };
-  }, [config?.luosimaoSiteKey]);
+  }, [config?.emailOtpEnabled, config?.luosimaoSiteKey, captchaResetKey]);
 
   function startOidcLogin() {
     if (!config?.oidc.enabled) return;
@@ -253,7 +254,11 @@ export function AdminLoginPage() {
                     <p className="text-center text-xs text-muted-foreground">
                       邮箱验证码为临时回退入口
                     </p>
-                  ) : null}
+                  ) : (
+                    <p className="text-center text-xs text-muted-foreground">
+                      OIDC 登录未配置，当前使用邮箱验证码。
+                    </p>
+                  )}
                   {step === "email" ? (
                     <form className="space-y-4" onSubmit={sendCode}>
                       <div className="space-y-2">
@@ -274,6 +279,7 @@ export function AdminLoginPage() {
                       ) : hasCaptcha ? (
                         <div className="overflow-hidden rounded-2xl border border-border/54 bg-input-surface p-3">
                           <div
+                            key={captchaResetKey}
                             className="l-captcha"
                             data-site-key={config.luosimaoSiteKey ?? undefined}
                             data-callback="handleCaptchaSuccess"
@@ -316,6 +322,8 @@ export function AdminLoginPage() {
                           onClick={() => {
                             setStep("email");
                             setCode("");
+                            setCaptchaResponse("");
+                            setCaptchaResetKey((value) => value + 1);
                             setError(null);
                           }}
                         >

@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { getAdminEmail } from "../../lib/admin-config";
+import { recordAdminBreakGlassEvent } from "../../lib/admin-oidc";
 import { isAdminEmailOtpEnabled, isAdminOidcConfigured } from "../../lib/admin-oidc-config";
 import { getAvatarUrl } from "../../lib/avatar";
 import { verifyCaptcha } from "../../lib/captcha";
@@ -122,9 +123,6 @@ export const authRouter = createTRPCRouter({
         message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
       });
     }
-    if (isAdminOidcConfigured()) {
-      console.warn("[admin-auth] email OTP break-glass used for sendAdminCode");
-    }
     const { email, captchaResponse } = input;
     const _clientAddress = ctx.clientAddress;
 
@@ -140,6 +138,9 @@ export const authRouter = createTRPCRouter({
     // 检查是否为管理员邮箱
     const adminEmail = getAdminEmail();
     const isAdminEmail = adminEmail && email === adminEmail;
+    if (isAdminEmail && isAdminOidcConfigured()) {
+      console.warn("[admin-auth] email OTP break-glass code requested");
+    }
 
     try {
       if (isAdminEmail) {
@@ -213,9 +214,6 @@ export const authRouter = createTRPCRouter({
         message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
       });
     }
-    if (isAdminOidcConfigured()) {
-      console.warn("[admin-auth] email OTP break-glass used for verifyCode");
-    }
     const { email, code } = input;
 
     try {
@@ -286,6 +284,10 @@ export const authRouter = createTRPCRouter({
           maxAge: 7 * 24 * 60 * 60,
         })
       );
+
+      if (isAdminOidcConfigured() && user.email === getAdminEmail()) {
+        await recordAdminBreakGlassEvent(user.id);
+      }
 
       // 删除已使用的验证码
       await db

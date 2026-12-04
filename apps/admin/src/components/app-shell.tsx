@@ -250,6 +250,7 @@ function SessionPanel({
   coveredByFloatingFooter: boolean;
 }) {
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const sessionQuery = useQuery({
     queryKey: ["admin-session"],
     queryFn: adminApi.session,
@@ -258,10 +259,15 @@ function SessionPanel({
 
   async function handleLogout() {
     setLoggingOut(true);
+    setLogoutError(null);
     try {
       await trpcVanilla.auth.logout.mutate();
-    } finally {
       window.location.assign("/admin/login");
+    } catch (error) {
+      setLogoutError(
+        error instanceof Error && error.message ? error.message : "退出登录失败，请重试"
+      );
+      setLoggingOut(false);
     }
   }
 
@@ -294,16 +300,23 @@ function SessionPanel({
           </a>
         </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mt-2 w-full justify-start text-muted-foreground"
-        onClick={handleLogout}
-        disabled={loggingOut}
-      >
-        <LogOut className="size-4" />
-        {loggingOut ? "退出中..." : "退出登录"}
-      </Button>
+      {logoutError ? (
+        <div className="mt-2">
+          <Alert tone="danger">{logoutError}</Alert>
+        </div>
+      ) : null}
+      {!isAdminWebDemoBuild ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 w-full justify-start text-muted-foreground"
+          onClick={handleLogout}
+          disabled={loggingOut}
+        >
+          <LogOut className="size-4" />
+          {loggingOut ? "退出中..." : "退出登录"}
+        </Button>
+      ) : null}
     </section>
   );
 }

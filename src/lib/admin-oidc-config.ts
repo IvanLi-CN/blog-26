@@ -44,7 +44,7 @@ function normalizeHttpUrl(raw: string | undefined, options: { loopbackHttp: bool
 }
 
 function normalizeScopes(raw: string | undefined) {
-  const scopes = (raw ?? "openid profile email")
+  const scopes = (raw?.trim() || "openid profile email")
     .split(/\s+/u)
     .map((scope) => scope.trim())
     .filter(Boolean);
@@ -133,6 +133,11 @@ export function isAdminEmailOtpEnabled() {
   return !isAdminOidcConfigured();
 }
 
+function readRuntimeEnv(name: string) {
+  const value = process.env[name];
+  return typeof value === "string" ? value : undefined;
+}
+
 export function getAdminAuthPublicConfig() {
   const state = getAdminOidcConfigState();
   return {
@@ -143,6 +148,6 @@ export function getAdminAuthPublicConfig() {
       portalUrl: state.config?.portalUrl ?? null,
     },
     emailOtpEnabled: isAdminEmailOtpEnabled(),
-    luosimaoSiteKey: process.env.PUBLIC_LUOSIMAO_SITE_KEY?.trim() || null,
+    luosimaoSiteKey: readRuntimeEnv("PUBLIC_LUOSIMAO_SITE_KEY")?.trim() || null,
   };
 }

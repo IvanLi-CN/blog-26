@@ -15,7 +15,7 @@ Authelia 的 OpenID Connect 1.0 Provider 在 4.39 仍是 beta。示例固定使�
 
 默认 `docker compose up` 只启动 `blog` 与 `redis`，行为不变。只有显式加 `--profile authelia` 才会启动 Authelia 和 Caddy。
 
-应用侧 OIDC 配置完整时，邮箱验证码登录默认关闭；`ADMIN_EMAIL_OTP_ENABLED=true` 只用于临时 break-glass。OIDC 配置不完整时，应用保持原有邮箱验证码行为，并显示 OIDC 不可用说明。
+应用侧 OIDC 配置完整时，邮箱验证码登录默认关闭；`ADMIN_EMAIL_OTP_ENABLED=true` 只用于临时 break-glass。OIDC 配置不完整且未显式设置该变量时，应用保持邮箱验证码可用，并显示 OIDC 不可用说明；一旦显式设为 `false`，即使 OIDC 配置不完整也不会自动回退。
 
 ## 2. 本地启动
 
@@ -144,7 +144,8 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 | `OIDC_SCOPES` | `openid profile email` | 不要请求仓库、离线或管理权限 |
 | `OIDC_ADMIN_EMAIL` | `admin@example.com` | 首次绑定使用的管理员邮箱；必须与 `ADMIN_EMAIL` 相同 |
 | `OIDC_PORTAL_URL` | `https://auth.example.com:8443` | 登出提示中的 Authelia 门户 |
-| `ADMIN_EMAIL_OTP_ENABLED` | `false` | OIDC 完整时关闭邮箱验证码 |
+| `OIDC_PROVIDER_NAME` | `Authelia` | 登录按钮显示的身份提供方名称 |
+| `ADMIN_EMAIL_OTP_ENABLED` | 未设置 | OIDC 完整时默认关闭；仅在需要临时回退时设为 `true` |
 | `SITE_URL` | `https://blog.example.com:8443` | 后台 Console 的公开 origin |
 | `PUBLIC_SITE_URL` | `https://blog.example.com:8443` | 公开站点 origin |
 | `TRUST_PROXY_FORWARD_HEADERS` | `true` | 仅在应用位于受控代理之后时启用 |
@@ -231,7 +232,7 @@ curl --cacert ./docker-data/authelia/caddy-root.crt \
 确认 `9091` 没有发布到宿主机：
 
 ```bash
-docker compose --profile authelia port authelia 9091   # 应无输出
+docker compose --profile authelia ps authelia           # PORTS 列不应出现 9091
 lsof -nP -iTCP:9091 -sTCP:LISTEN                       # 应无输出
 ```
 

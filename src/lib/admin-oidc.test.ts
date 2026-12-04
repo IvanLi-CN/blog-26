@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
@@ -9,9 +9,11 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import {
   completeAdminOidcCallbackResponse,
   createAdminOidcStartResponse,
+  recordAdminBreakGlassEvent,
   resetAdminOidcBinding,
 } from "@/lib/admin-oidc";
 import { getAdminAuthPublicConfig, isAdminEmailOtpEnabled } from "@/lib/admin-oidc-config";
+import { extractAuthFromRequest } from "@/lib/auth-utils";
 import { db, initializeDB } from "@/lib/db";
 import {
   adminOidcAttempts,
@@ -44,6 +46,11 @@ const originalEnv = {
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const publicJwk = publicKey.export({ format: "jwk" });
+let lastTokenRequest: {
+  method: string;
+  authorization: string | null;
+  body: string;
+} | null = null;
 
 function restoreEnv(name: string, value: string | undefined) {
   if (value === undefined) delete process.env[name];
@@ -65,7 +72,7 @@ function signIdToken(
 
 function installOidcFetch(getIdToken: () => string) {
   globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL) => {
+    async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === `${ISSUER}/.well-known/openid-configuration`) {
         return Response.json({
@@ -81,6 +88,12 @@ function installOidcFetch(getIdToken: () => string) {
         });
       }
       if (url === `${ISSUER}/token`) {
+        const headers = new Headers(init?.headers);
+        lastTokenRequest = {
+          method: init?.method ?? "GET",
+          authorization: headers.get("authorization"),
+          body: String(init?.body ?? ""),
+        };
         return Response.json({ id_token: getIdToken() });
       }
       throw new Error(`unexpected OIDC request: ${url}`);
@@ -109,6 +122,7 @@ async function startLogin(returnTo = "/admin/posts") {
     state: state as string,
     nonce: nonce as string,
     cookie: (response.headers.getSetCookie()[0] ?? "").split(";")[0],
+    codeChallenge: location.searchParams.get("code_challenge") ?? "",
   };
 }
 
@@ -162,6 +176,7 @@ describe("admin OIDC login", () => {
 
   beforeEach(async () => {
     if (!db) throw new Error("Database has not been initialised");
+    lastTokenRequest = null;
     installOidcFetch(() => "");
     await db.delete(adminOidcAttempts);
     await db.delete(adminOidcEvents);
@@ -465,5 +480,171 @@ describe("admin OIDC login", () => {
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toContain(`${ISSUER}/authorize`);
+  });
+
+  it("rejects a first binding for a non-admin email", async () => {
+    const login = await startLogin();
+    const response = await completeLogin({
+      ...login,
+      claims: {
+        iss: ISSUER,
+        sub: "attacker",
+        aud: "blog",
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nonce: login.nonce,
+        email: "attacker@example.com",
+        email_verified: true,
+      },
+    });
+    expect(response.headers.get("location")).toBe("/admin/login?error=not_admin");
+    expect(await db?.select().from(users).all()).toHaveLength(0);
+    expect(await db?.select().from(adminOidcIdentities).all()).toHaveLength(0);
+    expect(await db?.select().from(sessions).all()).toHaveLength(0);
+  });
+
+  it("uses PKCE and client_secret_basic at the token endpoint", async () => {
+    const login = await startLogin();
+    await completeLogin(login);
+    expect(lastTokenRequest?.method).toBe("POST");
+    expect(lastTokenRequest?.authorization).toBe(
+      `Basic ${Buffer.from("blog:client-secret").toString("base64")}`
+    );
+    const body = new URLSearchParams(lastTokenRequest?.body ?? "");
+    expect(body.get("grant_type")).toBe("authorization_code");
+    expect(body.get("redirect_uri")).toBe(CALLBACK_URL);
+    const verifier = body.get("code_verifier") ?? "";
+    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(login.codeChallenge);
+  });
+
+  it("rejects missing state cookies and expired attempts", async () => {
+    const login = await startLogin();
+    const noCookie = await completeAdminOidcCallbackResponse(
+      new Request(`${CALLBACK_URL}?state=${encodeURIComponent(login.state)}&code=code`)
+    );
+    expect(noCookie.headers.get("location")).toBe("/admin/login?error=invalid_state");
+
+    const expired = await startLogin();
+    if (!db) throw new Error("Database has not been initialised");
+    await db
+      .update(adminOidcAttempts)
+      .set({ expiresAt: Date.now() - 1 })
+      .where(
+        eq(adminOidcAttempts.stateHash, createHash("sha256").update(expired.state).digest("hex"))
+      );
+    const expiredResponse = await completeAdminOidcCallbackResponse(
+      new Request(`${CALLBACK_URL}?state=${encodeURIComponent(expired.state)}&code=code`, {
+        headers: { cookie: expired.cookie },
+      })
+    );
+    expect(expiredResponse.headers.get("location")).toBe("/admin/login?error=invalid_state");
+  });
+
+  it("rejects wrong issuer, expired tokens, and mismatched azp", async () => {
+    const wrongIssuer = await startLogin();
+    const issuerResponse = await completeLogin({
+      ...wrongIssuer,
+      claims: {
+        iss: "https://other-idp.example",
+        sub: "admin-subject",
+        aud: "blog",
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nonce: wrongIssuer.nonce,
+        email: ADMIN_EMAIL,
+      },
+    });
+    expect(issuerResponse.headers.get("location")).toBe("/admin/login?error=invalid_id_token");
+
+    const expired = await startLogin();
+    const expiredResponse = await completeLogin({
+      ...expired,
+      claims: {
+        iss: ISSUER,
+        sub: "admin-subject",
+        aud: "blog",
+        exp: Math.floor(Date.now() / 1000) - 3600,
+        iat: Math.floor(Date.now() / 1000) - 7200,
+        nonce: expired.nonce,
+        email: ADMIN_EMAIL,
+      },
+    });
+    expect(expiredResponse.headers.get("location")).toBe("/admin/login?error=invalid_id_token");
+
+    const wrongAzp = await startLogin();
+    const azpResponse = await completeLogin({
+      ...wrongAzp,
+      claims: {
+        iss: ISSUER,
+        sub: "admin-subject",
+        aud: "blog",
+        azp: "other-client",
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nonce: wrongAzp.nonce,
+        email: ADMIN_EMAIL,
+      },
+    });
+    expect(azpResponse.headers.get("location")).toBe("/admin/login?error=invalid_id_token");
+  });
+
+  it("rejects unsafe returnTo values and preserves a valid query", async () => {
+    for (const bad of ["https://evil.example", "//evil.example", "/admin/login", "/posts"]) {
+      const response = await createAdminOidcStartResponse(
+        new Request(
+          `https://console.example/api/admin-auth/oidc/start?returnTo=${encodeURIComponent(bad)}`,
+          {
+            headers: {
+              origin: "https://console.example",
+              "sec-fetch-site": "same-origin",
+            },
+          }
+        )
+      );
+      expect(response.headers.get("location")).toBe("/admin/login?error=invalid_return_to");
+    }
+
+    const valid = await startLogin("/admin/posts?x=1");
+    const response = await completeLogin(valid);
+    expect(response.headers.get("location")).toBe("/admin/posts?x=1");
+  });
+
+  it("recognizes a bound OIDC session as admin in production", async () => {
+    const login = await startLogin();
+    const response = await completeLogin(login);
+    const sessionCookie = response.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith("session_id="))
+      ?.split(";")[0];
+    expect(sessionCookie).toBeTruthy();
+
+    const savedNodeEnv = process.env.NODE_ENV;
+    const savedAllow = process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+    process.env.NODE_ENV = "production";
+    delete process.env.ALLOW_ADMIN_SESSION_IN_PRODUCTION;
+    try {
+      const auth = await extractAuthFromRequest(
+        new Request("https://console.example/admin/dashboard", {
+          headers: { cookie: sessionCookie ?? "" },
+        })
+      );
+      expect(auth.isAdmin).toBe(true);
+    } finally {
+      restoreEnv("NODE_ENV", savedNodeEnv);
+      restoreEnv("ALLOW_ADMIN_SESSION_IN_PRODUCTION", savedAllow);
+    }
+  });
+
+  it("uses default scopes when OIDC_SCOPES is blank", () => {
+    const saved = process.env.OIDC_SCOPES;
+    process.env.OIDC_SCOPES = "";
+    expect(getAdminAuthPublicConfig().oidc.enabled).toBe(true);
+    restoreEnv("OIDC_SCOPES", saved);
+  });
+
+  it("records a break-glass audit event", async () => {
+    await recordAdminBreakGlassEvent(null);
+    const events = await db?.select().from(adminOidcEvents).all();
+    expect(events?.some((event) => event.action === "break_glass")).toBe(true);
   });
 });
