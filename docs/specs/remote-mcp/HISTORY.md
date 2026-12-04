@@ -14,7 +14,7 @@ Session-cached authorization kept initialize-only clients working, but it made `
 
 ## Authorization Hardening Implementation
 
-The transport now validates a PAT on every request, binds each session to the creating token, validates Origin before authentication, enforces absolute/idle TTL and the session cap, and returns 404/204 without leaking session existence. The gateway health probe asserts the 401 challenge, and the MCP protocol version moved to 2025-11-25. Unit tests cover the auth/session matrix; real-client and E2E verification remain open.
+The transport now validates a PAT on every request, binds each session to the creating token, validates Origin before authentication, enforces absolute/idle TTL and the session cap, and returns 404/204 without leaking session existence. The gateway health probe asserts the 401 challenge, and the MCP protocol version moved to 2025-11-25. Unit tests and the MCP HTTP E2E pass; official SDK smoke remains open.
 
 ## Live Delete Consistency
 
