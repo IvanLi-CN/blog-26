@@ -19,14 +19,14 @@ test.describe("Admin access denied (guest)", () => {
     await page.waitForFunction(() => window.location.pathname === "/admin/dashboard");
   });
 
-  test("guest sees 404 page on removed admin login route", async ({ page }) => {
+  test("guest sees the admin login page", async ({ page }) => {
     const response = await page.goto("/admin/login", {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
-    expect(response?.status()).toBe(404);
+    expect(response?.status()).toBe(200);
 
-    await expect(page.getByRole("heading", { name: "Admin login removed" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "管理员登录" })).toBeVisible();
     await page.waitForFunction(() => window.location.pathname === "/admin/login");
   });
 });
