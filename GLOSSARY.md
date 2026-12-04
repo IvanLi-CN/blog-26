@@ -454,6 +454,20 @@ _Avoid_: 搜索框、命令面板、AI 聊天框
 **命令键**：命令的稳定机器标识，例如 `open-admin` 或工具名 `memo.publish`；命令框按命令键、中文、英文三类字段检索，命令键优先。命令键不是快捷键。
 _Avoid_: 快捷键、命令别名、搜索关键词
 
+## MCP 访问
+
+**个人访问令牌（PAT）**：管理员创建、长期有效、按**工具能力**授权的程序化访问凭据；不是 OAuth 访问令牌。
+_Avoid_: 长期凭据、API Key、Token
+
+**MCP 会话**：`/mcp` 的 Streamable HTTP 传输状态，由 `initialize` 创建并由 `Mcp-Session-Id` 引用；只负责路由，不构成身份。
+_Avoid_: 登录会话、认证会话
+
+**会话绑定**：一个 **MCP 会话**只接受创建它的**个人访问令牌（PAT）**；换令牌必须重新 `initialize`。
+_Avoid_: 会话复用、会话继承
+
+**静态 Bearer**：每个请求都携带同一个长期**个人访问令牌（PAT）**的授权方式；不提供 OAuth 2.1 的发现、授权码、刷新或 audience 机制。
+_Avoid_: OAuth 授权、OAuth Provider
+
 ## Public project details
 
 **技术栈视图**：项目实践详情中把公开技术栈数据整理成语义分组、可扫描值和可展开长列表的阅读界面，同时保留原始数据入口。

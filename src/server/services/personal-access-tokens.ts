@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or, type SQL } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { db, initializeDB } from "@/lib/db";
 import {
@@ -13,6 +13,9 @@ import type { ToolCapability } from "@/server/tools/types";
 type UserRow = typeof users.$inferSelect;
 
 type PersonalAccessTokenRow = PersonalAccessToken;
+
+/** Reused PATs update lastUsedAt at most once per minute to avoid a write per request. */
+export const PAT_LAST_USED_AT_WRITE_INTERVAL_MS = 60 * 1000;
 
 async function ensureDBReady(): Promise<void> {
   if (!db) {
@@ -185,7 +188,15 @@ export async function resolveUserByPersonalAccessToken(
   await db
     .update(personalAccessTokens)
     .set({ lastUsedAt: now, updatedAt: now })
-    .where(eq(personalAccessTokens.id, result.token.id));
+    .where(
+      and(
+        eq(personalAccessTokens.id, result.token.id),
+        or(
+          isNull(personalAccessTokens.lastUsedAt),
+          lte(personalAccessTokens.lastUsedAt, now - PAT_LAST_USED_AT_WRITE_INTERVAL_MS)
+        )
+      )
+    );
 
   return {
     token: result.token,

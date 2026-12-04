@@ -1542,7 +1542,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       authorization: `Bearer ${rawToken}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
-      "mcp-protocol-version": "2025-03-26",
+      "mcp-protocol-version": "2025-11-25",
     };
     try {
       const init = await handleMcpHttpRequest(
@@ -1554,7 +1554,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
             id: 1,
             method: "initialize",
             params: {
-              protocolVersion: "2025-03-26",
+              protocolVersion: "2025-11-25",
               capabilities: {},
               clientInfo: { name: "visibility-contract", version: "1" },
             },

@@ -6,6 +6,11 @@ import { getMcpAuthContext } from "./mcp-auth-context";
 import { registerMcpToolCatalog } from "./tools/adapters/mcp";
 import { principalFromMcpAuth } from "./tools/capabilities";
 
+export interface McpWebTransport {
+  server: McpServer;
+  transport: WebStandardStreamableHTTPServerTransport;
+}
+
 /**
  * Build one MCP server whose tools come exclusively from the shared catalog.
  * The catalog filters by the PAT scopes captured in the auth context, so no
@@ -24,10 +29,7 @@ async function buildConnectedServer<TTransport>(nextTransport: TTransport) {
   return { server, transport: nextTransport };
 }
 
-export async function createMcpWebTransport(): Promise<{
-  server: McpServer;
-  transport: WebStandardStreamableHTTPServerTransport;
-}> {
+export async function createMcpWebTransport(): Promise<McpWebTransport> {
   return buildConnectedServer(
     new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() })
   );

@@ -16,7 +16,7 @@ export const E2E_GATEWAY_BIND_HOST = "0.0.0.0";
 export const E2E_ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@example.com";
 export const E2E_USER_EMAIL = process.env.USER_EMAIL || "user@test.local";
 export const E2E_EMAIL_HEADER_NAME = process.env.SSO_EMAIL_HEADER_NAME || "Remote-Email";
-export const E2E_MCP_PROTOCOL_VERSION = "2025-03-26";
+export const E2E_MCP_PROTOCOL_VERSION = "2025-11-25";
 export const E2E_MCP_TEST_PAT_TOKEN =
   process.env.MCP_TEST_PAT_TOKEN || "blog-test-pat-mcp-admin-seed-token-e2e";
 

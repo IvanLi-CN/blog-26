@@ -7,6 +7,7 @@ import {
 } from "../runtime";
 
 let mcpSessionId: string | undefined;
+let mcpAuthToken: string | undefined;
 
 export type McpCallResult = {
   error?: { code?: number; message?: string };
@@ -22,6 +23,7 @@ function readMcpUrl() {
 
 export function clearMcpSession() {
   mcpSessionId = undefined;
+  mcpAuthToken = undefined;
 }
 
 export function readMcpSessionId() {
@@ -30,6 +32,7 @@ export function readMcpSessionId() {
 
 export async function initializeMcpSession(authToken?: string): Promise<McpCallResult> {
   clearMcpSession();
+  mcpAuthToken = authToken;
   const initialized = await callMcpRpc(
     {
       jsonrpc: "2.0",
@@ -49,7 +52,7 @@ export async function initializeMcpSession(authToken?: string): Promise<McpCallR
   return initialized;
 }
 
-async function sendMcpNotification(body: unknown, authToken?: string): Promise<void> {
+async function sendMcpNotification(body: unknown, authToken = mcpAuthToken): Promise<void> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -72,7 +75,10 @@ async function sendMcpNotification(body: unknown, authToken?: string): Promise<v
   }
 }
 
-export async function callMcpRpc<T = McpCallResult>(body: unknown, authToken?: string): Promise<T> {
+export async function callMcpRpc<T = McpCallResult>(
+  body: unknown,
+  authToken = mcpAuthToken
+): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -126,12 +132,14 @@ export async function closeMcpSessionIfNeeded() {
   }
 
   try {
+    const headers: Record<string, string> = {
+      "Mcp-Session-Id": mcpSessionId,
+      "Mcp-Protocol-Version": E2E_MCP_PROTOCOL_VERSION,
+    };
+    if (mcpAuthToken) headers.Authorization = `Bearer ${mcpAuthToken}`;
     await fetch(readMcpUrl(), {
       method: "DELETE",
-      headers: {
-        "Mcp-Session-Id": mcpSessionId,
-        "Mcp-Protocol-Version": E2E_MCP_PROTOCOL_VERSION,
-      },
+      headers,
     });
   } catch (error) {
     console.debug("MCP session cleanup skipped", error);
