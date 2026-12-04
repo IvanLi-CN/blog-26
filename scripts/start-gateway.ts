@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { getSsoEmailHeaderName } from "@/lib/admin-config";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
+import { getPersonalAccessTokenPrefix } from "@/lib/personal-access-token";
 import { getPublicStaticCacheControl } from "@/lib/public-static-cache-policy";
 import { applyPrivateResponseDefaults } from "@/lib/response-cache-policy";
 import { loadWorktreeEnvFileIfPresent, resolveWorktreePort } from "@/lib/worktree-env";
@@ -455,7 +456,34 @@ async function checkGatewayApiHealth() {
         })
       );
       const challenge = response.headers.get("www-authenticate") || "";
-      return response.status === 401 && challenge.startsWith("Bearer");
+      const invalidResponse = await handleMcpHttpRequest(
+        new Request(`${origin}/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            authorization: `Bearer ${getPersonalAccessTokenPrefix()}invalid-health-probe`,
+            "mcp-protocol-version": "2025-11-25",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: "health-check-invalid",
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              clientInfo: { name: "gateway-health", version: "1.0.0" },
+            },
+          }),
+        })
+      );
+      const invalidChallenge = invalidResponse.headers.get("www-authenticate") || "";
+      return (
+        response.status === 401 &&
+        challenge.startsWith("Bearer") &&
+        invalidResponse.status === 401 &&
+        invalidChallenge.includes('error="invalid_token"')
+      );
     } catch {
       return false;
     }

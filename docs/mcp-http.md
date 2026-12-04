@@ -2,7 +2,7 @@
 
 The authoritative contract is [docs/specs/remote-mcp/SPEC.md](specs/remote-mcp/SPEC.md). Current implementation status is recorded in [docs/specs/remote-mcp/IMPLEMENTATION.md](specs/remote-mcp/IMPLEMENTATION.md).
 
-> Contract status: implemented. Every request carries a PAT; sessions are bound to the creating token and expire; Origin is validated before authentication and session resolution.
+> Contract status: in progress. Every request carries a PAT; sessions are bound to the creating token and expire; Origin is validated before authentication and session resolution. Official SDK smoke and the real-client check required by REQ-RMCP-011 remain open.
 
 ## Run
 
@@ -36,6 +36,7 @@ Content writes are owned by the shared tool catalog and the content library; see
 - Every request, including `initialize`, `GET`, and `DELETE`, must send `Authorization: Bearer <PAT>`.
 - Missing token returns 401 with `WWW-Authenticate: Bearer realm="mcp"`.
 - Invalid or revoked token returns 401 with `WWW-Authenticate: Bearer realm="mcp", error="invalid_token"`.
+- Authentication dependency failures return 500; they are not reported as invalid tokens.
 - PATs are long-lived and scoped at creation. Revocation takes effect on the next request.
 - The session ID is never an authentication credential; there is no initialize-only fallback.
 - OAuth discovery and authorization endpoints are intentionally not implemented.
@@ -103,7 +104,7 @@ Tools come from the shared catalog and are filtered by PAT scope.
 - Media: `media.upload`, `media.list`.
 - AI: `ai.ask`, `ai.summarize`, `ai.translate`, `ai.rewrite`, `ai.tag_suggest`.
 
-Calling a tool outside the token scope returns HTTP 200 with the shared envelope `{ "status": "error", "code": "FORBIDDEN" }` and `isError: true`. This build does not return an HTTP 403 `insufficient_scope` challenge.
+Calling a tool outside the token scope is rejected because the tool is not registered: the server returns an HTTP 200 JSON-RPC error (`-32602`, "Tool <name> not found") rather than the shared envelope. This build does not return an HTTP 403 `insufficient_scope` challenge.
 
 ## Content Writes
 

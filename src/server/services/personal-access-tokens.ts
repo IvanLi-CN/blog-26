@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or, type SQL } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { db, initializeDB } from "@/lib/db";
 import {
@@ -185,15 +185,18 @@ export async function resolveUserByPersonalAccessToken(
   }
 
   const now = Date.now();
-  if (
-    result.token.lastUsedAt === null ||
-    now - result.token.lastUsedAt >= PAT_LAST_USED_AT_WRITE_INTERVAL_MS
-  ) {
-    await db
-      .update(personalAccessTokens)
-      .set({ lastUsedAt: now, updatedAt: now })
-      .where(eq(personalAccessTokens.id, result.token.id));
-  }
+  await db
+    .update(personalAccessTokens)
+    .set({ lastUsedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(personalAccessTokens.id, result.token.id),
+        or(
+          isNull(personalAccessTokens.lastUsedAt),
+          lte(personalAccessTokens.lastUsedAt, now - PAT_LAST_USED_AT_WRITE_INTERVAL_MS)
+        )
+      )
+    );
 
   return {
     token: result.token,

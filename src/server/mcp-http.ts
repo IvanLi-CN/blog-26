@@ -16,7 +16,8 @@ type McpSessionEntry = McpWebTransport & {
 type AuthResolution =
   | { status: "ok"; auth: McpAuthContext; tokenHash: string }
   | { status: "missing" }
-  | { status: "invalid"; tokenHash?: string };
+  | { status: "invalid"; tokenHash?: string }
+  | { status: "error" };
 
 const mcpWebTransportSessions = new Map<string, McpSessionEntry>();
 
@@ -177,7 +178,7 @@ async function resolveRequestAuth(request: Request): Promise<AuthResolution> {
     return { status: "ok", auth, tokenHash };
   } catch (error) {
     console.warn("[MCP] PAT resolve failed:", error);
-    return { status: "invalid", tokenHash };
+    return { status: "error" };
   }
 }
 
@@ -224,6 +225,10 @@ export async function handleMcpHttpRequest(request: Request) {
   const authResolution = await resolveRequestAuth(request);
   const requestedSessionId = readMcpSessionId(request);
 
+  if (authResolution.status === "error") {
+    return createMcpJsonRpcErrorResponse(parsedBody, "Authentication service unavailable", 500);
+  }
+
   if (authResolution.status !== "ok") {
     if (authResolution.status === "invalid" && authResolution.tokenHash && requestedSessionId) {
       const session = mcpWebTransportSessions.get(requestedSessionId);
@@ -267,6 +272,10 @@ export async function handleMcpHttpRequest(request: Request) {
       const sessionId =
         readMcpSessionId(new Request(request.url), response) || transportState.transport.sessionId;
       if (sessionId) {
+        if (mcpWebTransportSessions.size >= settings.maxCount) {
+          await transportState.transport.close().catch(() => undefined);
+          return createMcpJsonRpcErrorResponse(parsedBody, "MCP session capacity reached.", 503);
+        }
         const entry: McpSessionEntry = {
           ...transportState,
           auth,

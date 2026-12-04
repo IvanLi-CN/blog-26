@@ -42,6 +42,7 @@
 - 认证失败 MUST NOT 创建会话；`initialize` 失败后会话计数 MUST 保持不变。
 - 401 响应 MUST 带 `Cache-Control: no-store`，且 MUST NOT 包含令牌、哈希或内部异常文本。
 - 认证与会话解析 MUST 在 Origin 校验通过后执行；未通过 Origin 的请求按 REQ-RMCP-007 返回 403。
+- 认证依赖的内部错误 MUST 返回 500 JSON-RPC 错误，MUST NOT 伪装为 401。
 
 ### REQ-RMCP-004 — 会话身份绑定
 
@@ -62,7 +63,7 @@
 
 ### REQ-RMCP-006 — 会话错误语义
 
-- 携带任意 `Mcp-Session-Id` 的 `initialize` MUST 返回 404；客户端 MUST 去掉该头后重新初始化。
+- 认证通过后，携带任意 `Mcp-Session-Id` 的 `initialize` MUST 返回 404；客户端 MUST 去掉该头后重新初始化。
 - 认证通过但缺少会话的非 `initialize` 请求 MUST 返回 400。
 - 非 `DELETE` 请求遇到未知、已终止或不属于当前令牌的会话 MUST 返回 404。
 - `DELETE` 关闭当前令牌自己的会话 MUST 返回 200 或 204；对未知、已终止或不属于当前令牌的会话 MUST 返回 204，不得通过状态码区分其是否存在。
@@ -80,7 +81,8 @@
 ### REQ-RMCP-008 — Scope 与工具授权
 
 - `tools/list` MUST 只返回当前 PAT scope 覆盖的工具。
-- 调用未授权工具 MUST 返回 HTTP 200 与统一包络 `{ status: "error", code: "FORBIDDEN" }`，并标记 `isError`。
+- 未覆盖的工具 MUST NOT 被注册或可调用。
+- 调用未注册或未授权工具 MUST 返回 HTTP 200 的 JSON-RPC 错误（SDK `-32602`），且 MUST NOT 泄露工具细节；本期不返回 FORBIDDEN 包络。
 - 本期 MUST NOT 使用 HTTP 403 `insufficient_scope` 挑战；该语义保留给未来的 OAuth step-up。
 - 写工具 MUST 继续以 scope 预授权并记录审计；审计 MUST NOT 包含正文、令牌或会话 ID。
 
@@ -124,7 +126,7 @@
 
 - Method: 覆盖无令牌、错误前缀、未知令牌、已撤销令牌、有效只读令牌、有效写令牌；对 `initialize`、`tools/list`、`tools/call`、`GET` 与 `DELETE` 分别执行。
 - covers: `REQ-RMCP-002`, `REQ-RMCP-003`
-- Pass condition: 无令牌与失效令牌均为 401 且头正确；失败 initialize 不增加会话；有效令牌按 scope 工作；响应不含秘密。
+- Pass condition: 无令牌与失效令牌均为 401 且头正确；认证依赖失败返回 500，不伪装为 401；失败 initialize 不增加会话；有效令牌按 scope 工作；响应不含秘密。
 
 ### VER-RMCP-003 — 会话绑定
 
@@ -154,7 +156,7 @@
 
 - Method: 用只读、写、发布、配置、AI 与空 scope 的 PAT 列出并调用工具；调用未授权工具。
 - covers: `REQ-RMCP-008`
-- Pass condition: 列表严格过滤；未授权调用返回 200 + FORBIDDEN 包络 + isError；写调用有审计且无秘密。
+- Pass condition: 列表严格过滤；未授权调用返回 HTTP 200 JSON-RPC 错误（SDK `-32602`）且不泄露工具细节；写调用有审计且无秘密。
 
 ### VER-RMCP-008 — 协议版本
 

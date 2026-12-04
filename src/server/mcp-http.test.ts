@@ -32,6 +32,7 @@ type TestContext = {
   rawA: string;
   rawB: string;
   invalidToken: string;
+  wrongPrefixToken: string;
 };
 
 let context: TestContext;
@@ -71,6 +72,7 @@ async function setupTestDb(): Promise<TestContext> {
   const rawA = `blog-test-pat-a-${testId}`;
   const rawB = `blog-test-pat-b-${testId}`;
   const invalidToken = `blog-test-pat-invalid-${testId}`;
+  const wrongPrefixToken = `blog-pat-${testId}`;
   const now = Date.now();
 
   process.env.DB_PATH = testDbPath;
@@ -127,21 +129,27 @@ async function setupTestDb(): Promise<TestContext> {
     rawA,
     rawB,
     invalidToken,
+    wrongPrefixToken,
   };
 }
 
 function makeRequest(options: {
   method?: string;
   token?: string;
+  authorization?: string;
   sessionId?: string;
   body?: unknown;
   origin?: string;
+  protocolVersion?: string | null;
 }): Request {
   const headers: Record<string, string> = {
     accept: "application/json, text/event-stream",
-    "mcp-protocol-version": PROTOCOL_VERSION,
   };
-  if (options.token) headers.authorization = `Bearer ${options.token}`;
+  if (options.protocolVersion !== null) {
+    headers["mcp-protocol-version"] = options.protocolVersion ?? PROTOCOL_VERSION;
+  }
+  if (options.authorization) headers.authorization = options.authorization;
+  else if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.sessionId) headers["mcp-session-id"] = options.sessionId;
   if (options.origin !== undefined) headers.origin = options.origin;
 
@@ -264,6 +272,24 @@ describe("MCP HTTP authentication and sessions", () => {
     expect(getMcpSessionCountForTests()).toBe(0);
   });
 
+  it("rejects a wrong-prefix token as invalid", async () => {
+    const response = await handleMcpHttpRequest(
+      makeRequest({ token: context.wrongPrefixToken, body: initializeBody() })
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    expect(getMcpSessionCountForTests()).toBe(0);
+  });
+
+  it("rejects a malformed authorization header as invalid", async () => {
+    const response = await handleMcpHttpRequest(
+      makeRequest({ authorization: "Basic abc", body: initializeBody() })
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    expect(getMcpSessionCountForTests()).toBe(0);
+  });
+
   it("creates a session bound to the authenticating token", async () => {
     const { response, sessionId } = await initializeSession(context.rawA);
     expect(response.status).toBe(200);
@@ -314,6 +340,22 @@ describe("MCP HTTP authentication and sessions", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"');
     expect(getMcpSessionCountForTests()).toBe(0);
+  });
+
+  it("keeps a session alive when a different invalid token is presented", async () => {
+    const { sessionId } = await initializeSession(context.rawA);
+    const invalid = await handleMcpHttpRequest(
+      makeRequest({ token: context.invalidToken, sessionId, body: toolsListBody() })
+    );
+    expect(invalid.status).toBe(401);
+    expect(invalid.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    expect(getMcpSessionCountForTests()).toBe(1);
+
+    const own = await handleMcpHttpRequest(
+      makeRequest({ token: context.rawA, sessionId, body: toolsListBody() })
+    );
+    expect(own.status).toBe(200);
+    await readRpc(own);
   });
 
   it("returns 404 for an unknown session and 204 for an unknown DELETE", async () => {
@@ -412,11 +454,37 @@ describe("MCP HTTP authentication and sessions", () => {
   });
 
   it("expires an idle session", async () => {
-    process.env.MCP_SESSION_IDLE_TTL_MS = "5";
+    process.env.MCP_SESSION_IDLE_TTL_MS = "500";
     const { sessionId } = await initializeSession(context.rawA);
+    const alive = await handleMcpHttpRequest(
+      makeRequest({ token: context.rawA, sessionId, body: toolsListBody() })
+    );
+    expect(alive.status).toBe(200);
+    await readRpc(alive);
+
     // The sweep reads the platform clock; a deterministic clock would not exercise the real expiry path.
     const { promise, resolve } = Promise.withResolvers<void>();
-    setTimeout(resolve, 20);
+    setTimeout(resolve, 700);
+    await promise;
+
+    const response = await handleMcpHttpRequest(
+      makeRequest({ token: context.rawA, sessionId, body: toolsListBody() })
+    );
+    expect(response.status).toBe(404);
+    expect(getMcpSessionCountForTests()).toBe(0);
+  });
+
+  it("expires a session at its absolute lifetime", async () => {
+    process.env.MCP_SESSION_MAX_AGE_MS = "500";
+    const { sessionId } = await initializeSession(context.rawA);
+    const alive = await handleMcpHttpRequest(
+      makeRequest({ token: context.rawA, sessionId, body: toolsListBody() })
+    );
+    expect(alive.status).toBe(200);
+    await readRpc(alive);
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    setTimeout(resolve, 700);
     await promise;
 
     const response = await handleMcpHttpRequest(
@@ -456,6 +524,13 @@ describe("MCP HTTP authentication and sessions", () => {
     )?.lastUsedAt;
     expect(afterInit).toBeGreaterThan(stale);
 
+    const sentinel = Date.now() + PAT_LAST_USED_AT_WRITE_INTERVAL_MS;
+    await requireDb()
+      .update(personalAccessTokens)
+      .set({ lastUsedAt: sentinel })
+      .where(eq(personalAccessTokens.id, context.tokenAId))
+      .run();
+
     const response = await handleMcpHttpRequest(
       makeRequest({ token: context.rawA, sessionId, body: toolsListBody() })
     );
@@ -467,6 +542,41 @@ describe("MCP HTTP authentication and sessions", () => {
         .where(eq(personalAccessTokens.id, context.tokenAId))
         .get()
     )?.lastUsedAt;
-    expect(afterList).toBe(afterInit);
+    expect(afterList).toBe(sentinel);
+  });
+
+  it("negotiates supported protocol versions and rejects unsupported ones", async () => {
+    const older = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        protocolVersion: "2025-06-18",
+        body: initializeBody("older"),
+      })
+    );
+    expect(older.status).toBe(200);
+    await resetMcpSessionsForTests();
+
+    const missingSession = await initializeSession(context.rawA);
+    const missing = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: missingSession.sessionId,
+        protocolVersion: null,
+        body: toolsListBody("missing"),
+      })
+    );
+    expect(missing.status).toBe(200);
+    await resetMcpSessionsForTests();
+
+    const unsupportedSession = await initializeSession(context.rawA);
+    const unsupported = await handleMcpHttpRequest(
+      makeRequest({
+        token: context.rawA,
+        sessionId: unsupportedSession.sessionId,
+        protocolVersion: "1999-01-01",
+        body: toolsListBody("unsupported"),
+      })
+    );
+    expect(unsupported.status).toBe(400);
   });
 });
