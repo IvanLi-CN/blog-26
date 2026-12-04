@@ -119,6 +119,68 @@ export const adminGithubBindingEvents = sqliteTable(
   })
 );
 
+export const adminOidcIdentities = sqliteTable(
+  "admin_oidc_identities",
+  {
+    id: text("id").primaryKey(),
+    adminUserId: text("admin_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => ({
+    adminUnique: uniqueIndex("admin_oidc_identities_admin_unique").on(table.adminUserId),
+    issuerSubjectUnique: uniqueIndex("admin_oidc_identities_issuer_subject_unique").on(
+      table.issuer,
+      table.subject
+    ),
+  })
+);
+
+export const adminOidcAttempts = sqliteTable(
+  "admin_oidc_attempts",
+  {
+    id: text("id").primaryKey(),
+    stateHash: text("state_hash").notNull(),
+    nonce: text("nonce").notNull(),
+    codeVerifier: text("code_verifier").notNull(),
+    returnTo: text("return_to").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+    consumedAt: integer("consumed_at"),
+  },
+  (table) => ({
+    stateUnique: uniqueIndex("admin_oidc_attempts_state_unique").on(table.stateHash),
+    expiryIndex: index("admin_oidc_attempts_expiry_idx").on(table.expiresAt),
+  })
+);
+
+export const adminOidcEvents = sqliteTable(
+  "admin_oidc_events",
+  {
+    id: text("id").primaryKey(),
+    adminUserId: text("admin_user_id").references(() => users.id, { onDelete: "set null" }),
+    issuer: text("issuer"),
+    subject: text("subject"),
+    action: text("action", {
+      enum: ["bind", "reset", "login_success", "login_failure"],
+    }).notNull(),
+    result: text("result", { enum: ["success", "failure", "rejected"] }).notNull(),
+    errorCode: text("error_code"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    adminTimeIndex: index("admin_oidc_events_admin_time_idx").on(
+      table.adminUserId,
+      table.createdAt
+    ),
+    timeIndex: index("admin_oidc_events_time_idx").on(table.createdAt),
+  })
+);
+
 export const commentMigrationState = sqliteTable("comment_migration_state", {
   id: text("id").primaryKey(),
   status: text("status", { enum: ["pending", "running", "blocked", "complete"] }).notNull(),

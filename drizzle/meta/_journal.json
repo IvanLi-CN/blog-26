@@ -351,6 +351,13 @@
       "when": 1796287986866,
       "tag": "0049_playbook_mirror_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796361236403,
+      "tag": "0050_admin_oidc_login",
+      "breakpoints": true
     }
   ]
 }

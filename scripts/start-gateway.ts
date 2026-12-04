@@ -7,6 +7,7 @@ import { getPublicStaticCacheControl } from "@/lib/public-static-cache-policy";
 import { applyPrivateResponseDefaults } from "@/lib/response-cache-policy";
 import { loadWorktreeEnvFileIfPresent, resolveWorktreePort } from "@/lib/worktree-env";
 import { handleAdminApiRequest } from "@/server/admin-api/router";
+import { handleAdminOidcRequest } from "@/server/admin-oidc-api";
 import { startAssistantRuntime, stopAssistantRuntime } from "@/server/assistant/runtime";
 import { startClippingRuntime, stopClippingRuntime } from "@/server/clipping/runtime";
 import { handleDevApiRequest } from "@/server/dev-api/router";
@@ -74,6 +75,14 @@ function isInternalAssetSourcePath(pathname: string) {
 
 function isAdminPath(pathname: string) {
   return pathname === "/admin" || pathname.startsWith("/admin/");
+}
+
+function isAdminAuthApiPath(pathname: string) {
+  return pathname === "/api/admin-auth" || pathname.startsWith("/api/admin-auth/");
+}
+
+function isAdminLoginPath(pathname: string) {
+  return pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 }
 
 function isPreviewableContentPath(pathname: string) {
@@ -571,6 +580,11 @@ async function handleGatewayRequest(request: Request) {
     return handleAdminApiRequest(effectiveRequest, subPath);
   }
 
+  if (isAdminAuthApiPath(pathname)) {
+    const subPath = pathname.replace(/^\/api\/admin-auth/, "") || "/";
+    return handleAdminOidcRequest(effectiveRequest, subPath);
+  }
+
   if (isFilesApiPath(pathname)) {
     const match = pathname.match(/^\/api\/files\/([^/]+)\/?(.*)$/);
     if (!match) {
@@ -621,14 +635,6 @@ async function handleGatewayRequest(request: Request) {
     return handleMcpHttpRequest(effectiveRequest);
   }
 
-  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
-    return renderHtmlStatusPage(
-      404,
-      "Admin login removed",
-      "This deployment no longer serves a standalone admin login page."
-    );
-  }
-
   if (isLegacyPreviewRequest(pathname, searchParams)) {
     const isHtmlRequest = isHtmlNavigationRequest(effectiveRequest, pathname);
     if (isHtmlRequest) {
@@ -653,7 +659,7 @@ async function handleGatewayRequest(request: Request) {
   }
 
   if (isAdminPath(pathname)) {
-    const requiresAdminAuth = !isAdminAssetRequest(pathname);
+    const requiresAdminAuth = !isAdminAssetRequest(pathname) && !isAdminLoginPath(pathname);
 
     if (requiresAdminAuth) {
       const auth = await extractAuthFromRequest(effectiveRequest);

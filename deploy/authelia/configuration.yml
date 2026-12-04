@@ -1,0 +1,114 @@
+---
+###############################################################
+#              Authelia 4.39.28 OIDC 示例配置                  #
+###############################################################
+#
+# 本文件是只读挂载的配置模板，由 Caddy 终止 TLS，Authelia 只监听
+# 容器网络内的 9091。运行时数据、密钥和用户数据库都放在
+# ./docker-data/authelia/data/（已被 .gitignore 忽略）。
+#
+# 配置里的 secret 模板函数由 compose 中的
+# X_AUTHELIA_CONFIG_FILTERS=template 渲染；仓库不包含任何真实密钥。
+#
+# 部署说明：docs/runbooks/oidc-authelia-deployment.md
+
+theme: 'auto'
+
+server:
+  address: 'tcp://:9091'
+
+log:
+  level: 'info'
+  format: 'text'
+
+authentication_backend:
+  file:
+    path: '/config/users_database.yml'
+    password:
+      algorithm: 'argon2'
+      argon2:
+        variant: 'argon2id'
+        iterations: 3
+        memory: 65536
+        parallelism: 4
+        key_length: 32
+        salt_length: 16
+
+access_control:
+  default_policy: 'deny'
+  rules:
+    # Authelia 自身的门户与 OIDC 端点必须可访问。
+    - domain: 'auth.example.com'
+      policy: 'bypass'
+
+session:
+  name: 'authelia_session'
+  # 生成方式见部署文档；不要把真实值写入仓库。
+  secret: '{{ secret "/config/secrets/session_secret" }}'
+  expiration: '1h'
+  inactivity: '5m'
+  remember_me: '1M'
+  cookies:
+    # 同时覆盖 auth.example.com 与 blog.example.com。
+    - domain: 'example.com'
+      # 必须与 Caddy 传入的 Host 和 X-Forwarded-Proto 推导出的 issuer 一致。
+      authelia_url: 'https://auth.example.com:8443'
+
+regulation:
+  max_retries: 5
+  find_time: '2m'
+  ban_time: '5m'
+
+storage:
+  # 丢失该密钥会导致已有 SQLite 数据无法解密，必须备份。
+  encryption_key: '{{ secret "/config/secrets/storage_encryption_key" }}'
+  local:
+    path: '/config/db.sqlite3'
+
+notifier:
+  filesystem:
+    filename: '/config/notification.txt'
+
+identity_validation:
+  reset_password:
+    jwt_secret: '{{ secret "/config/secrets/reset_password_jwt_secret" }}'
+
+identity_providers:
+  oidc:
+    # 签名访问令牌等对象；使用 64 字符以上的随机值。
+    hmac_secret: '{{ secret "/config/secrets/oidc_hmac_secret" }}'
+    jwks:
+      - key_id: 'blog-rs256'
+        algorithm: 'RS256'
+        use: 'sig'
+        # RSA 私钥由 openssl 生成，见部署文档；mindent/msquote 保持 PEM 块格式。
+        key: {{ secret "/config/secrets/oidc_jwks.pem" | mindent 10 "|" | msquote }}
+    # 管理员登录必须使用授权码 + PKCE S256。
+    enforce_pkce: 'always'
+    claims_policies:
+      blog_admin:
+        # 应用只读取 ID Token，不调用 UserInfo。
+        id_token:
+          - 'email'
+          - 'email_verified'
+          - 'preferred_username'
+          - 'name'
+    clients:
+      - client_id: 'blog'
+        client_name: 'Blog Admin'
+        # Authelia 保存的是 client secret 的哈希；应用侧保存明文。
+        client_secret: '{{ secret "/config/secrets/oidc_client_secret_hash" }}'
+        public: false
+        # 示例只配置密码登录，不要求 TOTP。
+        authorization_policy: 'one_factor'
+        # 必须与应用 OIDC_REDIRECT_URI 完全一致（大小写、端口、路径）。
+        redirect_uris:
+          - 'https://blog.example.com:8443/api/admin-auth/oidc/callback'
+        scopes:
+          - 'openid'
+          - 'profile'
+          - 'email'
+        token_endpoint_auth_method: 'client_secret_basic'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        claims_policy: 'blog_admin'

@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { getAdminEmail } from "../../lib/admin-config";
+import { isAdminEmailOtpEnabled, isAdminOidcConfigured } from "../../lib/admin-oidc-config";
 import { getAvatarUrl } from "../../lib/avatar";
 import { verifyCaptcha } from "../../lib/captcha";
 import { db } from "../../lib/db";
@@ -115,6 +116,15 @@ export const authRouter = createTRPCRouter({
 
   // 发送管理员验证码
   sendAdminCode: publicProcedure.input(adminSendCodeSchema).mutation(async ({ input, ctx }) => {
+    if (!isAdminEmailOtpEnabled()) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
+      });
+    }
+    if (isAdminOidcConfigured()) {
+      console.warn("[admin-auth] email OTP break-glass used for sendAdminCode");
+    }
     const { email, captchaResponse } = input;
     const _clientAddress = ctx.clientAddress;
 
@@ -197,6 +207,15 @@ export const authRouter = createTRPCRouter({
 
   // 验证验证码并登录
   verifyCode: publicProcedure.input(verifyCodeSchema).mutation(async ({ input, ctx }) => {
+    if (!isAdminEmailOtpEnabled()) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
+      });
+    }
+    if (isAdminOidcConfigured()) {
+      console.warn("[admin-auth] email OTP break-glass used for verifyCode");
+    }
     const { email, code } = input;
 
     try {

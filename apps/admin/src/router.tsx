@@ -8,6 +8,7 @@ import { DashboardPage } from "~/pages/dashboard";
 import { EditorPage } from "~/pages/editor";
 import { GithubBindingPage } from "~/pages/github-binding";
 import { LlmSettingsPage } from "~/pages/llm-settings";
+import { AdminLoginPage } from "~/pages/login";
 import { PatsPage } from "~/pages/pats";
 import { PlaybookPage } from "~/pages/playbook";
 import { PostsPage } from "~/pages/posts";
@@ -69,6 +70,11 @@ const githubBindingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "github-binding",
   component: GithubBindingPage,
+});
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "login",
+  component: AdminLoginPage,
 });
 const contentMergeRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -174,6 +180,7 @@ export const routeTree = rootRoute.addChildren([
   editorRoute,
   commentsRoute,
   githubBindingRoute,
+  loginRoute,
   contentMergeRoute,
   contentSyncRoute,
   playbookRoute,

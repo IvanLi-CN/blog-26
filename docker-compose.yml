@@ -58,10 +58,30 @@ services:
       
       # 管理员配置
       - ADMIN_EMAIL=${ADMIN_EMAIL}
+
+      # 管理员 OIDC（默认留空；未配置时应用自动关闭 OIDC，保留邮箱验证码）
+      # 启用 Authelia profile 时由 .env 提供 https 值，见
+      # docs/runbooks/oidc-authelia-deployment.md
+      - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
+      - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
+      - OIDC_REDIRECT_URI=${OIDC_REDIRECT_URI:-}
+      - OIDC_SCOPES=${OIDC_SCOPES:-}
+      - OIDC_ADMIN_EMAIL=${OIDC_ADMIN_EMAIL:-}
+      - OIDC_PORTAL_URL=${OIDC_PORTAL_URL:-}
+      - ADMIN_EMAIL_OTP_ENABLED=${ADMIN_EMAIL_OTP_ENABLED:-}
+      - PUBLIC_SITE_URL=${PUBLIC_SITE_URL:-}
+      - TRUST_PROXY_FORWARD_HEADERS=${TRUST_PROXY_FORWARD_HEADERS:-}
+      - COOKIE_SECURE=${COOKIE_SECURE:-}
+      # Authelia profile 的 Caddy 内部 CA；未启用 profile 时文件不存在，Bun 会忽略。
+      - NODE_EXTRA_CA_CERTS=/app/data/authelia/caddy-root.crt
       
       # 验证码配置
       - PUBLIC_LUOSIMAO_SITE_KEY=${PUBLIC_LUOSIMAO_SITE_KEY}
       - LUOSIMAO_SECRET_KEY=${LUOSIMAO_SECRET_KEY}
+    extra_hosts:
+      # 容器内 OIDC discovery 通过宿主机 8443 访问 auth.example.com
+      - "auth.example.com:host-gateway"
     volumes:
       # 数据持久化（固定挂载到 docker-data/）
       - ./docker-data:/app/data
@@ -91,5 +111,41 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # 可选的 Authelia OIDC 示例身份提供方。
+  # 默认 `docker compose up` 不启动；使用 `docker compose --profile authelia up`。
+  # 部署说明：docs/runbooks/oidc-authelia-deployment.md
+  authelia:
+    image: authelia/authelia:4.39.28
+    profiles: ["authelia"]
+    environment:
+      TZ: ${TZ:-UTC}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      # 配置模板只读挂载在 /authelia，运行时数据在 /config。
+      X_AUTHELIA_CONFIG: /authelia/configuration.yml
+      # 启用 {{ secret "..." }} 模板过滤器。
+      X_AUTHELIA_CONFIG_FILTERS: template
+    volumes:
+      - ./deploy/authelia/configuration.yml:/authelia/configuration.yml:ro
+      - ./docker-data/authelia/data:/config
+    # 不发布 9091；只允许 compose 网络内的 Caddy 访问。
+    # 不覆盖镜像内置 healthcheck。
+    restart: unless-stopped
+
+  # 本地 TLS 终结与反向代理。
+  # 宿主机 8443 -> 容器 443；Caddy 同时代理 auth.example.com 与 blog.example.com。
+  authelia-proxy:
+    image: caddy:2.10.2-alpine
+    profiles: ["authelia"]
+    ports:
+      - "8443:443"
+    volumes:
+      - ./deploy/authelia/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker-data/authelia/caddy:/data
+      - ./docker-data/authelia/caddy-config:/config
+    depends_on:
+      - authelia
+    restart: unless-stopped
 volumes:
   redis_data:

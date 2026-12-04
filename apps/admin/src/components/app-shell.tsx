@@ -10,6 +10,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Link2,
+  LogOut,
   Menu,
   MessageSquareMore,
   RefreshCcw,
@@ -35,6 +36,7 @@ import {
 } from "react";
 import WebDemoInspector from "@/components/WebDemoInspector";
 import { adminApi } from "@/lib/admin-api-client";
+import { trpcVanilla } from "@/lib/trpc";
 import { productVersionLabel, productVersionUrl } from "@/lib/version-info";
 import { WEB_DEMO_ROUTE_EVENT } from "@/lib/web-demo-runtime";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -247,11 +249,21 @@ function SessionPanel({
   sessionLoading: boolean;
   coveredByFloatingFooter: boolean;
 }) {
+  const [loggingOut, setLoggingOut] = useState(false);
   const sessionQuery = useQuery({
     queryKey: ["admin-session"],
     queryFn: adminApi.session,
     staleTime: 30_000,
   });
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await trpcVanilla.auth.logout.mutate();
+    } finally {
+      window.location.assign("/admin/login");
+    }
+  }
 
   return (
     <section
@@ -282,6 +294,16 @@ function SessionPanel({
           </a>
         </Button>
       </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="mt-2 w-full justify-start text-muted-foreground"
+        onClick={handleLogout}
+        disabled={loggingOut}
+      >
+        <LogOut className="size-4" />
+        {loggingOut ? "退出中..." : "退出登录"}
+      </Button>
     </section>
   );
 }
@@ -543,6 +565,15 @@ export function AppShell() {
         : undefined,
     [sidebarFloatingFooterHeight]
   );
+
+  if (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/admin/login" ||
+    pathname.startsWith("/admin/login/")
+  ) {
+    return <Outlet />;
+  }
 
   return (
     <AppShellSidebarContext.Provider value={sidebarContext}>

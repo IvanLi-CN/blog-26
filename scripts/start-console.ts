@@ -132,18 +132,9 @@ async function serveAdmin(
   url: URL
 ) {
   const pathname = url.pathname;
-  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
-    const status = renderHtmlStatusPage(
-      404,
-      "Admin login removed",
-      "This deployment no longer serves a standalone admin login page."
-    );
-    response.writeHead(status.status, Object.fromEntries(status.headers));
-    response.end(await status.text());
-    return true;
-  }
+  const isAdminLoginPath = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
 
-  if (!isAdminAssetRequest(pathname)) {
+  if (!isAdminAssetRequest(pathname) && !isAdminLoginPath) {
     const auth = await extractAuthFromRequest(toAuthRequest(request, url));
     if (!auth.user) {
       const status = renderHtmlStatusPage(

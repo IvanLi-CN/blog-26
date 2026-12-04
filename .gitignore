@@ -41,6 +41,7 @@ yarn-error.log*
 # env files
 !/.env.development
 .env*
+!deploy/authelia/.env.example
 
 # vercel
 .vercel
