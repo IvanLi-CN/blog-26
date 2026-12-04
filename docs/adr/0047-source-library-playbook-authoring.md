@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: superseded by ADR-0053
 ---
+
+> 本 ADR 的权威模型（读写）、发布与可用性结论由 [ADR 0053](./0053-playbook-database-content-authority.md) 取代；公开投影、fail-closed 与版本边界等结论在 ADR 0053 与 [Style Playbook 内容库与投影 Spec](../specs/style-playbook-authoring/SPEC.md) 中重新表述。
 
 # Read and write the Style Playbook source library directly
 
@@ -31,4 +33,4 @@ Blog 的 console 目前只消费上游生成的 `public/playbook/{manifest,catal
 
 首次切换到源库快照会触发一次全量采用和 RAG 重建，旧 Playbook 版本作为 previous 保留。静态站不再参与一致性门禁。
 
-动态来源边界由 [Style Playbook 源库读写 Spec](../specs/style-playbook-authoring/SPEC.md) 定义；本 ADR 整体取代 [ADR 0030](./0030-github-source-and-database-playbook-snapshots.md)；其 current/previous 版本、轮询和原子采用结论已在本 ADR 重新表述。
+动态来源边界由 [Style Playbook 内容库与投影 Spec](../specs/style-playbook-authoring/SPEC.md) 定义；本 ADR 整体取代 [ADR 0030](./0030-github-source-and-database-playbook-snapshots.md)；其 current/previous 版本、轮询和原子采用结论的现行表述见 ADR 0053 与该 Spec。

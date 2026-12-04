@@ -6,11 +6,11 @@
 
 - Context: 文章与 Memo 仍由本地文件源扫描入数据库，同时编辑器直接写库。两个写入者并存使保存可能被文件扫描回填覆盖，内容也没有可核对的异地副本。本主题把内容权威收敛到数据库，并以一次手动 Git 交互与对等的私有内容仓库同步。
 - In scope: 数据库内容库作为唯一权威；私有内容仓库作为对等副本；规范化形态、同步基线、内容差异状态、推送、拉取、三方合并、差异对比与合并界面、媒体文件存储、管理端形态、配置与安全，以及本地内容源退役的原子切换。
-- Out of scope: Style Playbook 的源库读取、公开投影与 Playbook 版本由 [Style Playbook 源库读写](../style-playbook-authoring/SPEC.md) 拥有，本主题只提供同步基线、差异、合并、推送与任务原语；项目详情正文是站点代码内的 MDX，不属于内容库；静态站发布合同、RAG 语义索引与检索排序由相邻主题拥有；多管理员与审核流程不变。
+- Out of scope: Style Playbook 的内容库、公开投影与投影代由 [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 拥有，本主题只提供同步基线、差异、合并、推送与任务原语；项目详情正文是站点代码内的 MDX，不属于内容库；静态站发布合同、RAG 语义索引与检索排序由相邻主题拥有；多管理员与审核流程不变。
 
 ## Terms and Interfaces
 
-- `内容库`: 数据库中持有文章、Memo 与剪藏材料的权威内容集合。这些内容引用的媒体文件保存在本地媒体存储，由内容库记录其身份。
+- `内容库`: 数据库中持有文章、Memo 与剪藏材料的权威内容集合。这些内容引用的媒体文件保存在本地媒体存储，由内容库记录其身份。本主题只使用该内容库的文章、Memo 与剪藏子集；Style Playbook 对象同属共享内容库模型，由 Playbook 主题拥有。
 - `本地媒体存储`: 保存内容引用附件的本地文件系统位置。它不是内容源，不被扫描为内容，也不参与内容差异比较；内容库记录每个附件的 sha 与大小。
 - `内容仓库`: 与内容库双向同步的私有 GitHub 仓库，是内容库的对等副本。两侧都以同步基线为准合并差异，任何一侧都不是无条件权威；内容仓库不是内容源，不参与访客阅读、搜索或快照构建。
 - `内容同步面`: 管理端统一观察内容源与内容仓库的界面概念。它不表示两者具有相同的内容权威；内容仓库仍不是内容源。
@@ -257,7 +257,8 @@
 ## Related ADRs
 
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
-- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
+- [源库读写决策（历史）](../../adr/0047-source-library-playbook-authoring.md)
+- [Playbook 内容权威迁入内容库](../../adr/0053-playbook-database-content-authority.md)
 - [数据库内容权威与内容仓库双向同步](../../adr/0043-database-content-authority-and-repository-sync.md)
 - [内容仓库同步任务的逐项进度与恢复](../../adr/0044-content-sync-task-progress-and-recovery.md)
 
@@ -273,5 +274,5 @@
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
 - [Style Playbook 集成](../style-playbook-integration/SPEC.md)
-- [源库读写与双向同步](../style-playbook-authoring/SPEC.md)
+- [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md)
 - [本地内容源真实目录布局（被本主题取代）](../local-real-content-layout/SPEC.md)

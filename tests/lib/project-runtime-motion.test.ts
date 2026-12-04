@@ -28,6 +28,22 @@ function setup() {
     Node: browser.Node,
     getComputedStyle: browser.getComputedStyle.bind(browser),
   });
+  const mediaListeners = new Set<(event: { matches: boolean }) => void>();
+  const mediaState = { matches: false };
+  Object.defineProperty(browser, "matchMedia", {
+    configurable: true,
+    value: () => ({
+      get matches() {
+        return mediaState.matches;
+      },
+      addEventListener(type: string, listener: (event: { matches: boolean }) => void) {
+        if (type === "change") mediaListeners.add(listener);
+      },
+      removeEventListener(type: string, listener: (event: { matches: boolean }) => void) {
+        if (type === "change") mediaListeners.delete(listener);
+      },
+    }),
+  });
   let now = 0;
   let nextId = 0;
   const timers = new Map<number, { at: number; callback: () => void }>();
@@ -112,7 +128,27 @@ function setup() {
     now = end;
   };
   const starts = () => records.filter((record) => record.duration === 420);
-  return { motion, panels, records, frame, advance, starts, browser, timers, frames };
+  // readMatches lets a test model the race where the change event arrives before
+  // a fresh media.matches read reflects the new preference.
+  const fireMediaChange = (matches: boolean, readMatches = matches, notify = true) => {
+    mediaState.matches = readMatches;
+    if (!notify) return;
+    [...mediaListeners].forEach((listener) => {
+      listener({ matches });
+    });
+  };
+  return {
+    motion,
+    panels,
+    records,
+    frame,
+    advance,
+    starts,
+    browser,
+    timers,
+    frames,
+    fireMediaChange,
+  };
 }
 
 async function flushPromises() {
@@ -237,6 +273,44 @@ test("reduced motion flushes playing and queued cards and skips future delays", 
   });
   expect(records).toHaveLength(count);
   expect(panels.map((panel) => panel.style.opacity)).toEqual(["0", "0", "0"]);
+});
+
+test("media change settles playing cards when the list read still reports the old preference", async () => {
+  const { motion, panels, frame, fireMediaChange } = setup();
+  panels.forEach((panel) => {
+    motion.request(panel, "panel");
+  });
+  frame();
+  expect(
+    panels.map(
+      (panel) => panel.closest<HTMLElement>(".projects-poster-visual")?.dataset.runtimeVisualState
+    )
+  ).toEqual(["entering-panel", "poster", "poster"]);
+  // The browser can dispatch the change before a fresh media.matches read reflects it.
+  fireMediaChange(true, false);
+  await flushPromises();
+  expect(
+    panels.map(
+      (panel) => panel.closest<HTMLElement>(".projects-poster-visual")?.dataset.runtimeVisualState
+    )
+  ).toEqual(["panel", "panel", "panel"]);
+});
+
+test("a playing card settles when reduced motion is active but its change event never arrives", async () => {
+  const { motion, panels, frame, advance, fireMediaChange } = setup();
+  panels.forEach((panel) => {
+    motion.request(panel, "panel");
+  });
+  frame();
+  fireMediaChange(true, true, false);
+  frame();
+  advance(140);
+  await flushPromises();
+  expect(
+    panels.map(
+      (panel) => panel.closest<HTMLElement>(".projects-poster-visual")?.dataset.runtimeVisualState
+    )
+  ).toEqual(["panel", "panel", "panel"]);
 });
 
 test("hidden pages settle targets and dispose removes delayed callbacks", async () => {

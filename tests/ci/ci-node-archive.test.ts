@@ -121,7 +121,7 @@ test("only normal CI producers use the pinned archive recipe; frozen release inp
   });
   const ci = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text()) as Workflow;
   const e2e = Bun.YAML.parse(await Bun.file(".github/workflows/e2e.yml").text()) as Workflow;
-  for (const job of [ci.jobs.build, ci.jobs.docker, e2e.jobs.e2e, e2e.jobs["web-demo"]]) {
+  for (const job of [ci.jobs.build, ci.jobs.docker, e2e.jobs.e2e, e2e.jobs["web-demo-viewports"]]) {
     expect(job.steps.some((step: Step) => step.uses === "./.github/actions/setup-ci-node")).toBe(
       true
     );

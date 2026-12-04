@@ -2,13 +2,15 @@
 status: accepted
 ---
 
+> 本 ADR 的 Playbook WYSIWYG 条款由 [ADR 0053](./0053-playbook-database-content-authority.md) 修订；共享工作区、标签与保存流水线的决定继续有效。
+
 # 管理端共享文档工作区
 
 ## 背景
 
 管理端有两处文档编辑面。`/admin/posts/editor` 由页头操作、多标签、文档条、模式切换与 `UniversalEditor` 组成，标签状态、未保存保护、保存流水线与 URL 同步都已成形。`/admin/playbook` 是后加的独立实现：对象树、编辑面、公共投影预览、发布批次与草稿历史被实现为一列同级卡片，编辑器退化为裸文本域，没有标签、没有未保存保护，也不把选择写入 URL。
 
-两份实现重复声明页头、保存入口、编辑面、状态反馈与 frontmatter 解析，并且已经开始分叉：Playbook 解析 frontmatter 又写了一份本地实现，文章编辑页的编辑器能力（模式切换、诊断、对照）在 Playbook 完全缺失。两个 Spec 也已经分别锁定编辑行为：后台视觉系统的验收 #13/#18 约束文章编辑，Playbook 的 `REQ-PBA-019` 约束源文件主视图、对象树、预览与发布批次。
+两份实现重复声明页头、保存入口、编辑面、状态反馈与 frontmatter 解析，并且已经开始分叉：Playbook 解析 frontmatter 又写了一份本地实现，文章编辑页的编辑器能力（模式切换、诊断、对照）在 Playbook 完全缺失。两个 Spec 也已经分别锁定编辑行为：后台视觉系统的验收 #13/#18 约束文章编辑，Playbook 的 `REQ-PBA-019` 约束编辑视图、对象树、预览与发布批次。
 
 共享的对象应当是编辑载体与保存逻辑，而不是数据、路由或公开投影。把两页合并成一条路由，或共享内容查询，会破坏两个内容领域的权威边界。
 
@@ -18,7 +20,7 @@ status: accepted
 - 文档工作区只通过文档适配器读写领域数据。适配器负责加载、保存、URL 搜索参数映射与可选的资源上传；共享层不引用文章或 Playbook 的 API、查询键或领域类型。领域面板由适配器按需渲染（例如页头打开的对话框），不进入共享层，也不长期占用编辑视口。
 - 文章编辑页作为第一个适配器，行为保持 1:1：文件树操作、数据库与文件两种文档、附件上传、前台预览、纯文本 Source-only、`?slug`/`?id` 入口均不变。Playbook 作为第二个适配器接入。
 - Playbook 接入后使用多标签：对象树选择打开或激活标签，标签内容、模式与未保存状态相互独立；关闭未保存标签先确认。发布批次的对象勾选在发布批次对话框中完成，与标签激活互不影响。
-- Playbook 编辑器默认 Source，允许只读对照，不提供 WYSIWYG。源库是 canonical Markdown，富文本编辑存在重排未修改内容的风险，与 `REQ-PBA-019` 的源文件主视图约束冲突。
+- Playbook 编辑器与文章一样提供 WYSIWYG、Source 与对照。WYSIWYG 只在受支持的 Markdown 子集内可用；frontmatter 独立编辑，保存按顶层块拼接，无法保证未修改区域时拒绝保存、说明原因并引导切换到 Source。内容权威模型见 [ADR 0053](./0053-playbook-database-content-authority.md)。
 - Playbook 对象树注册为 app shell 的 route sidebar；发布批次与冲突、项目记录、资源、公共投影与草稿历史经页头操作按需打开，页面先结构后卡片。
 - app shell 的全高工作区判定改为通用工作区路由机制，不再硬编码 `/posts/editor`。
 - 文档解析、frontmatter 更新与诊断复用 `src/lib/frontmatter-document.ts`；编辑器复用 `UniversalEditor`；标签条复用 `EditorTabStrip`；差异渲染复用 `ContentTextDiff`。删除 Playbook 的本地 YAML 解析，不维护第二套实现。
@@ -35,5 +37,5 @@ status: accepted
 
 - 文章编辑页需要拆分：标签状态机与文件树重命名/移动/删除的 remap 耦合是主要回归风险，抽取时必须保持既有行为，并以其现有测试作为门禁。
 - Playbook 将获得多标签、未保存保护与深链；对象树只负责文件浏览与标签激活；发布批次勾选位于发布对话框，避免把浏览误认为发布选择。
-- Playbook 不能使用 WYSIWYG，编辑仍以文本为主；这是 canonical 源安全的代价，不是功能缺失。
+- Playbook 的 WYSIWYG 受子集限制：不满足子集的文档强制 Source 并说明原因，避免静默重写。
 - 共享层成为两个 Spec 的共同依赖：任一编辑行为的变更必须先改共享契约，再改适配器。横切契约由新增 Spec `docs/specs/admin-document-workspace/SPEC.md` 拥有，`admin-soft-ui-redesign` 与 `style-playbook-authoring` 只保留各自领域条款并加入交叉引用。

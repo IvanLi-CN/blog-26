@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { settlePublicFonts } from "../font-settle";
 
 const isMobileViewport = process.env.WEB_DEMO_VIEWPORT === "mobile";
 
@@ -82,6 +83,9 @@ test.describe("Knowledge Assistant Web Demo", () => {
     const titleRow = panel.locator(".knowledge-assistant-header-conversation-title-row");
     await expect(panel.getByRole("button", { name: "关闭知识对话" })).toHaveCount(1);
     await expect(headerConversation).toHaveCSS("display", "flex");
+    // The fallback font stack can wrap the quota onto a second line and move it
+    // above the title row; measure only after the public slices have swapped in.
+    await settlePublicFonts(page);
     const titleBeforeExpand = await titleRow.boundingBox();
     const quotaBeforeExpand = await quota.boundingBox();
     expect(titleBeforeExpand).not.toBeNull();
@@ -97,6 +101,7 @@ test.describe("Knowledge Assistant Web Demo", () => {
     await toggle.click();
     await expect(list).toBeVisible();
     await expect(list).toHaveCSS("flex-direction", "column");
+    await settlePublicFonts(page);
     const titleBox = await titleRow.boundingBox();
     const listBox = await list.boundingBox();
     expect(titleBox).not.toBeNull();

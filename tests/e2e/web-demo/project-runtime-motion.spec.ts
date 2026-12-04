@@ -340,11 +340,17 @@ for (const preference of ["system", "inspector"]) {
               ?.click();
           })
       );
-    if (preference === "system") await page.emulateMedia({ reducedMotion: "reduce" });
-    else
+    if (preference === "system") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      // The runtime settles on the media change event; only assert after the
+      // emulated preference is observable from the page.
+      await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } else {
       await page
         .getByRole("radio", { name: "减少动效", exact: true })
         .evaluate((element: HTMLElement) => element.click());
+      await page.waitForFunction(() => document.documentElement.dataset.webDemoMotion === "reduce");
+    }
     await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
     expect(
       await page

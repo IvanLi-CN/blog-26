@@ -135,6 +135,8 @@ function matchesPlaybookRoute(pathname: string) {
   return (
     pathname === "/playbook/objects" ||
     pathname === "/playbook/publish" ||
+    pathname === "/playbook/pull" ||
+    pathname === "/playbook/rollback" ||
     pathname === "/playbook/status" ||
     OBJECT_PATH.test(pathname)
   );
@@ -310,6 +312,44 @@ async function executePlaybookRoute(
     });
     const result = await service.publish({ actor, objects }, control);
     return { status: 200, body: result };
+  }
+
+  if (pathname === "/playbook/rollback") {
+    if (request.method !== "POST") return methodNotSupported();
+    try {
+      return { status: 200, body: await service.rollback({ actor }, control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
+  }
+
+  if (pathname === "/playbook/pull") {
+    if (request.method !== "POST") return methodNotSupported();
+    const body = await readJsonBody(request);
+    if (!body) return invalidJsonResult();
+    if (body.objects !== undefined && !Array.isArray(body.objects))
+      return errorOf({ code: "validation", message: "Playbook pull objects must be an array" });
+    const entries = Array.isArray(body.objects) ? body.objects : [];
+    const objects = [];
+    for (const entry of entries) {
+      const record = optionalRecord(entry) ?? {};
+      const kind = parseKind(textFrom(record.kind));
+      const slug = textFrom(record.slug) ?? "";
+      if (!kind || !slug)
+        return errorOf({ code: "validation", message: "Unknown Playbook pull object" });
+      objects.push({
+        kind,
+        slug,
+        resolutions: resolutionsFrom(record.resolutions),
+      });
+    }
+    try {
+      return { status: 200, body: await service.pull({ actor, objects }, control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
   }
 
   if (pathname === "/playbook/status") {

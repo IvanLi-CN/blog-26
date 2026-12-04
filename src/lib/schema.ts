@@ -1304,6 +1304,7 @@ export const playbookSnapshots = sqliteTable(
   "playbook_snapshots",
   {
     slot: text("slot", { enum: ["current", "previous"] }).primaryKey(),
+    revision: integer("revision").notNull().default(0),
     provider: text("provider").notNull(),
     repository: text("repository").notNull(),
     ref: text("ref").notNull(),
@@ -1335,6 +1336,7 @@ export const playbookDrafts = sqliteTable(
     targetSlug: text("target_slug"),
     baseHash: text("base_hash"),
     baseCommit: text("base_commit"),
+    baseRevision: integer("base_revision"),
     status: text("status").notNull(),
     files: text("files").notNull(),
     baseFiles: text("base_files"),
@@ -1356,10 +1358,15 @@ export const playbookPublishBatches = sqliteTable(
   "playbook_publish_batches",
   {
     id: text("id").primaryKey(),
+    revision: integer("revision"),
     actor: text("actor").notNull(),
     source: text("source").notNull(),
     status: text("status").notNull(),
     commit: text("commit"),
+    mirrorStatus: text("mirror_status"),
+    mirrorCommit: text("mirror_commit"),
+    mirrorError: text("mirror_error"),
+    mirrorPlan: text("mirror_plan"),
     errorCode: text("error_code"),
     error: text("error"),
     createdAt: integer("created_at").notNull(),
@@ -1421,6 +1428,45 @@ export const playbookActionAudits = sqliteTable(
     index("playbook_action_audits_started").on(t.startedAt),
   ]
 );
+
+export const playbookContentRevisions = sqliteTable(
+  "playbook_content_revisions",
+  {
+    revision: integer("revision").primaryKey({ autoIncrement: true }),
+    batchId: text("batch_id"),
+    actor: text("actor").notNull(),
+    source: text("source").notNull(),
+    snapshotFingerprint: text("snapshot_fingerprint").notNull(),
+    publicProjectionHash: text("public_projection_hash"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("playbook_content_revisions_created").on(t.createdAt)]
+);
+
+export const playbookContentObjects = sqliteTable(
+  "playbook_content_objects",
+  {
+    key: text("key").primaryKey(),
+    kind: text("kind", { enum: ["topic", "project", "policy"] }).notNull(),
+    slug: text("slug").notNull(),
+    path: text("path").notNull(),
+    contentHash: text("content_hash").notNull(),
+    revision: integer("revision").notNull(),
+    payload: text("payload").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("playbook_content_objects_kind_slug").on(t.kind, t.slug),
+    index("playbook_content_objects_path").on(t.path),
+  ]
+);
+
+export const playbookSyncBaselines = sqliteTable("playbook_sync_baselines", {
+  objectKey: text("object_key").primaryKey(),
+  files: text("files").notNull(),
+  remoteCommit: text("remote_commit").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
 
 export const contentRepoBaselines = sqliteTable(
   "content_repo_baselines",

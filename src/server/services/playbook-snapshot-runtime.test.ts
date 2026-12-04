@@ -575,7 +575,7 @@ test("source mode does not bootstrap from the public-export seed", async () => {
   }
 });
 
-test("a private-only change advances the version while the public projection hash stays stable", async () => {
+test("a private-only upstream change waits for an explicit pull", async () => {
   process.env.STYLE_PLAYBOOK_GITHUB_TOKEN = "synthetic-token";
   process.env.STYLE_PLAYBOOK_GITHUB_REPOSITORY = runtimeRepository;
   const sources = sourceHarness();
@@ -596,17 +596,14 @@ test("a private-only change advances the version while the public projection has
     sourceTransport: sources.transport,
   });
 
-  expect(result.adopted).toBe(true);
+  expect(result.adopted).toBe(false);
   const after = new PlaybookSnapshotStore().getCurrent();
+  expect(after?.sourceRevision.commit).toBe(commitC);
   expect(after?.contentHash).toBe(before?.contentHash);
-  expect(after?.publicProjectionHash).toBe(before?.publicProjectionHash);
-  expect(after?.sourceIdentity.contentHash).not.toBe(before?.sourceIdentity.contentHash);
-  expect(after?.sourceRevision.commit).toBe(commitD);
-  expect((await new PlaybookSnapshotStore().getPrevious())?.sourceRevision.commit).toBe(commitC);
   expect(
     after?.admin?.catalog.project_details.find((detail) => detail.item.slug === "secret-lab")?.item
       .description
-  ).toBe("Updated private purpose.");
+  ).toBe("Secret research purpose.");
 });
 
 test("first source adoption keeps the legacy public export as previous", async () => {
@@ -697,7 +694,7 @@ test("runtime startup performs a source check and keeps the five-minute schedule
 
     sources.add(commitH, treeH, sourceFiles({ privateDescription: "Changed private metadata" }));
     await scheduledRun?.();
-    expect(new PlaybookSnapshotStore().getCurrent()?.sourceRevision.commit).toBe(commitH);
+    expect(new PlaybookSnapshotStore().getCurrent()?.sourceRevision.commit).toBe(commitG);
   } finally {
     stop();
   }

@@ -9,9 +9,12 @@ import { dump as dumpYaml } from "js-yaml";
 import { db, initializeDB } from "@/lib/db";
 import {
   playbookActionAudits,
+  playbookContentObjects,
+  playbookContentRevisions,
   playbookDrafts,
   playbookPublishBatches,
   playbookPublishBatchItems,
+  playbookSnapshots,
 } from "@/lib/schema";
 import { handlePlaybookAuthoringRequest } from "@/server/admin-api/playbook-authoring";
 import { handleAdminApiRequest } from "@/server/admin-api/router";
@@ -106,6 +109,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(playbookContentObjects);
+  await db.delete(playbookContentRevisions);
+  await db.delete(playbookSnapshots);
   await db.delete(playbookActionAudits);
   await db.delete(playbookPublishBatchItems);
   await db.delete(playbookPublishBatches);
@@ -144,6 +150,20 @@ describe("admin Playbook authoring API", () => {
     expect(await readBody(admin)).toMatchObject({
       error: { code: "unavailable" },
     });
+
+    for (const pathname of ["/playbook/pull", "/playbook/rollback"]) {
+      const headers = new Headers({ "Remote-Email": ADMIN_EMAIL });
+      const response = await handleAdminApiRequest(
+        new Request(`http://localhost/api/admin${pathname}`, {
+          method: "POST",
+          headers,
+          body: "{}",
+        }),
+        pathname
+      );
+      expect(response.status).not.toBe(404);
+      expect(response.status).toBe(503);
+    }
   });
 
   test("creates, reads, updates, previews, publishes, and moves object drafts", async () => {
@@ -519,18 +539,17 @@ describe("admin Playbook authoring API", () => {
     );
     source.adopt(remote, "b".repeat(40), "2".repeat(40));
 
-    const conflicted = await readBody(
+    const published = await readBody(
       (await authoringRequest(service, actor, "POST", "/playbook/publish", {
         objects: [{ kind: "topic", slug: "delivery" }],
       })) as Response
     );
-    expect(conflicted.status).toBe("conflict");
-    expect(conflicted.error?.conflicts?.length).toBeGreaterThan(0);
-    const conflict = conflicted.objects?.[0]?.error?.conflicts?.[0];
+    expect(published.status).toBe("conflict");
+    const conflict = published.objects?.[0]?.error?.conflicts?.[0];
     expect(conflict?.target).toBe("body");
     expect(conflict?.id).toBeString();
 
-    const published = await readBody(
+    const republished = await readBody(
       (await authoringRequest(service, actor, "POST", "/playbook/publish", {
         objects: [
           {
@@ -541,7 +560,7 @@ describe("admin Playbook authoring API", () => {
         ],
       })) as Response
     );
-    expect(published.status).toBe("published");
+    expect(republished.status).toBe("published");
     expect(bytesAt(writer.files, topicPath)).toContain("本地定义。");
   });
 
@@ -580,7 +599,9 @@ describe("admin Playbook authoring API", () => {
     const resultOffset = body?.indexOf("event: result") ?? -1;
     expect(progressOffset).toBe(0);
     expect(resultOffset).toBeGreaterThan(progressOffset);
-    expect(body).toContain('"phase":"files"');
+    expect(body).toContain('"phase":"validate"');
+    expect(body).toContain('"phase":"project"');
+    expect(body).toContain('"phase":"switch"');
     expect(body).toContain('"status":"published"');
   });
 
@@ -622,50 +643,5 @@ describe("admin Playbook authoring API", () => {
     const body = await response?.text();
     expect(body).toContain("event: result");
     expect(body).toContain('"status":"invalid"');
-  });
-
-  test("aborts the source read when the stream consumer disconnects", async () => {
-    const harness = createPlaybookActionsHarness();
-    const { service, actor } = harness;
-    const current = await readBody(
-      (await authoringRequest(
-        service,
-        actor,
-        "GET",
-        "/playbook/objects/topic/delivery"
-      )) as Response
-    );
-    await authoringRequest(service, actor, "PATCH", "/playbook/objects/topic/delivery", {
-      baseHash: current.baseHash,
-      body: "# Topic: 可靠交付\n\n挂起发布。\n",
-    });
-
-    let markAborted!: () => void;
-    const aborted = new Promise<void>((resolve) => {
-      markAborted = resolve;
-    });
-    harness.source.transport.resolveRevision = async (input) => {
-      input.signal?.addEventListener("abort", () => markAborted(), { once: true });
-      return new Promise<never>((_, reject) => {
-        input.signal?.addEventListener("abort", () =>
-          reject(new DOMException("cancelled", "AbortError"))
-        );
-      });
-    };
-    const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/publish", {
-        method: "POST",
-        headers: { accept: "text/event-stream", "content-type": "application/json" },
-        body: JSON.stringify({ objects: [{ kind: "topic", slug: "delivery" }] }),
-      }),
-      "/playbook/publish",
-      actor,
-      { service }
-    );
-    const reader = response?.body?.getReader();
-    await reader?.read();
-    await reader?.cancel();
-
-    await aborted;
   });
 });

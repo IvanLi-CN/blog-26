@@ -37,5 +37,6 @@
 ## References
 
 - [内容库与内容仓库双向同步](../specs/content-git-sync/SPEC.md)
-- [源库读写决策](./0047-source-library-playbook-authoring.md)
+- [源库读写决策（历史）](./0047-source-library-playbook-authoring.md)
+- [Playbook 内容权威迁入内容库](./0053-playbook-database-content-authority.md)
 - [术语表](../../GLOSSARY.md)

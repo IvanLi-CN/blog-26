@@ -88,10 +88,16 @@ jobs:
           USER_EMAIL: user-${{ github.run_id }}-${{ github.run_attempt }}@test.local
           SSO_EMAIL_HEADER_NAME: Remote-Email
 
-  web-demo:
-    name: Playwright E2E (web-demo)
+  web-demo-viewports:
+    name: Playwright E2E (web-demo ${{ matrix.viewport }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport:
+          - desktop
+          - mobile
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -155,20 +161,13 @@ jobs:
           cat /tmp/blog-26-public-web-demo.log
           exit 1
 
-      - name: Run desktop Web Demo suites
+      - name: Run ${{ matrix.viewport }} Web Demo suites
         run: bunx playwright test --config tests/e2e/web-demo/ci.config.ts
         env:
           WEB_DEMO_TEST_URL: http://127.0.0.1:38211
           WEB_DEMO_CONSOLE_TEST_URL: http://127.0.0.1:38210
-          WEB_DEMO_TEST_REPORT: test-results/web-demo-desktop.json
-
-      - name: Run mobile Web Demo suites
-        run: bunx playwright test --config tests/e2e/web-demo/ci.config.ts
-        env:
-          WEB_DEMO_TEST_URL: http://127.0.0.1:38211
-          WEB_DEMO_CONSOLE_TEST_URL: http://127.0.0.1:38210
-          WEB_DEMO_VIEWPORT: mobile
-          WEB_DEMO_TEST_REPORT: test-results/web-demo-mobile.json
+          WEB_DEMO_VIEWPORT: ${{ matrix.viewport }}
+          WEB_DEMO_TEST_REPORT: test-results/web-demo-${{ matrix.viewport }}.json
 
       - name: Stop Console Web Demo preview
         if: always()
@@ -188,4 +187,22 @@ jobs:
           fi
           if [ -f /tmp/blog-26-public-web-demo.log ]; then
             tail -n 200 /tmp/blog-26-public-web-demo.log
+          fi
+
+  # Keeps the branch-protection context "Playwright E2E (web-demo)" stable while the
+  # viewport shards above run in parallel.
+  web-demo:
+    name: Playwright E2E (web-demo)
+    needs: [web-demo-viewports]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every Web Demo viewport shard
+        env:
+          VIEWPORT_RESULT: ${{ needs.web-demo-viewports.result }}
+        run: |
+          if [ "$VIEWPORT_RESULT" != "success" ]; then
+            echo "Web Demo viewport shards did not all pass: $VIEWPORT_RESULT" >&2
+            exit 1
           fi

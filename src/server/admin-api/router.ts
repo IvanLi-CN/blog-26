@@ -331,6 +331,8 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       pathname === "/playbook/objects" ||
       pathname.startsWith("/playbook/objects/") ||
       pathname === "/playbook/publish" ||
+      pathname === "/playbook/pull" ||
+      pathname === "/playbook/rollback" ||
       pathname === "/playbook/status"
     ) {
       const response = await handlePlaybookAuthoringRequest(

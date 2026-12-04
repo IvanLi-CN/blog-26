@@ -10,6 +10,7 @@ interface Card {
   settled: Target;
   revision: number;
   animations: Animation[];
+  watchdog?: number;
 }
 
 export interface RuntimeMotionClock {
@@ -70,6 +71,10 @@ export function createProjectRuntimeMotion(root: HTMLElement, timing = clock) {
   };
   const cancel = (card: Card) => {
     card.revision += 1;
+    if (card.watchdog !== undefined) {
+      timing.cancelFrame(card.watchdog);
+      card.watchdog = undefined;
+    }
     card.animations.forEach((animation) => {
       animation.cancel();
     });
@@ -156,6 +161,19 @@ export function createProjectRuntimeMotion(root: HTMLElement, timing = clock) {
       settle(card);
       return;
     }
+    // A media change can be missed by an already-registered listener, which would
+    // leave a playing card frozen in its entering state. Re-check the active
+    // preference every frame until the transition finishes or flushes.
+    const flushIfImmediate = () => {
+      card.watchdog = undefined;
+      if (disposed || card.revision !== revision) return;
+      if (!immediate()) {
+        card.watchdog = timing.frame(flushIfImmediate);
+        return;
+      }
+      settle(card);
+    };
+    card.watchdog = timing.frame(flushIfImmediate);
     void Promise.all(
       card.animations.map((animation) => animation.finished.catch(() => undefined))
     ).then(() => {
@@ -182,13 +200,22 @@ export function createProjectRuntimeMotion(root: HTMLElement, timing = clock) {
     play(next);
     if (queue.size > 0) timer = timing.timeout(drain, 140);
   };
-  const flush = () => {
-    if (!immediate()) return;
+  const settleAll = () => {
     stopQueue();
     cards.forEach(settle);
     lastStart = Number.NEGATIVE_INFINITY;
   };
-  media.addEventListener("change", flush);
+  const flush = () => {
+    if (!immediate()) return;
+    settleAll();
+  };
+  media.addEventListener("change", (event) => {
+    // The event's own matches value is authoritative. Re-reading media.matches can
+    // still report the previous preference and leave a playing card frozen in its
+    // entering state, because nothing else flushes a card that left the queue.
+    if (event.matches) settleAll();
+    else flush();
+  });
   window.addEventListener(WEB_DEMO_MOTION_EVENT, flush);
   document.addEventListener("visibilitychange", flush);
 

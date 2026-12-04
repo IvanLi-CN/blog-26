@@ -1,5 +1,7 @@
 # Content synchronization and RAG status
 
+> 动态 Playbook 的 edition/采用语义由 [ADR 0053](../../../adr/0053-playbook-database-content-authority.md) 的投影代模型修订；本契约的 current/previous edition 读作投影代，`adopted` 为兼容别名。
+
 Administrator HTTP and tRPC routes share the same status snapshot. Reading status and running ordinary searches never enqueue projection repair. Content collection counts adopted current parents, including local project records; public RAG coverage excludes local projects, drafts and revoked clipping visibility. Playbook resources and chapters belong to their public parent, and previous editions do not add to collection totals.
 
 | HTTP route | Contract |
