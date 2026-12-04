@@ -35,14 +35,14 @@
 - LXGW WenKai: 2 WOFF2 slices (500/700), 449 KB total; the committed subset covers 1,010 codepoints including printable ASCII.
 - M PLUS U: 120 Fontsource slices, 2.9 MB total; the browser fetches only matching slices.
 - The `/projects/` page transferred 969 KB of fonts: Noto 486 KB, LXGW 449 KB, M PLUS U 34 KB.
-- The full header consumes 1211px of content on macOS and 1213px on linux/amd64 at the Noto metrics; re-measure the compact-header threshold with the LXGW body font before release.
+- The full header fits on one 63px row at viewports 1266–1440 (header surfaces 1218–1280) at the LXGW metrics: brand 172px, navigation 380px, tools 593px with the search form (205px with the search link), and no surface overflow.
 - Font generation takes about 0.25 seconds on the current workstation.
 - Content surfaces resolve to the browser content stack; only characters in static chrome request Noto slices, so a content page no longer downloads payload slices for its body text.
 
 ## Remaining Gaps
 
 - The content/static split is implemented locally; the next production deployment must verify content computed families and that content characters do not trigger payload slices.
-- The LXGW subset is a fixed static asset; new static copy outside the 1,010-codepoint set falls back to Noto until the subset is regenerated. The compact-header threshold was measured for the previous Noto metrics and needs a fresh measurement with LXGW.
+- The LXGW subset is a fixed static asset; new static copy outside the 1,010-codepoint set falls back to Noto until the subset is regenerated.
 - Web Demo ZIP deploy to the `preview` environment remains a release gate because the combined artifact may exceed the documented 25 MB direct-upload file limit.
 
 ## References
