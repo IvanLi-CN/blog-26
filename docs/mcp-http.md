@@ -2,7 +2,7 @@
 
 The authoritative contract is [docs/specs/remote-mcp/SPEC.md](specs/remote-mcp/SPEC.md). Current implementation status is recorded in [docs/specs/remote-mcp/IMPLEMENTATION.md](specs/remote-mcp/IMPLEMENTATION.md).
 
-> Contract status: in progress. Every request carries a PAT; sessions are bound to the creating token and expire; Origin is validated before authentication and session resolution. Official SDK smoke and the real-client check required by REQ-RMCP-011 remain open.
+> Contract status: in progress. Every request carries a PAT; sessions are bound to the creating token and expire; Origin is validated before authentication and session resolution. Official SDK smoke and the real-client check required by REQ-RMCP-011 passed on Linux x86_64; session-observability SHOULD and health-probe scope remain open.
 
 ## Run
 
