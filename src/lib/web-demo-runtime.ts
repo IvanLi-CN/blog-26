@@ -59,6 +59,7 @@ export type WebDemoScene =
   | "assistant-reconnecting"
   | "admin-login-oidc"
   | "admin-login-otp"
+  | "admin-oidc-settings"
   | "admin-dashboard"
   | "admin-editor"
   | "admin-sync-unindexed"
@@ -231,6 +232,7 @@ const scenes = [
   "assistant-reconnecting",
   "admin-login-oidc",
   "admin-login-otp",
+  "admin-oidc-settings",
   "admin-dashboard",
   "admin-editor",
   "admin-sync-unindexed",
@@ -654,6 +656,7 @@ export type WebDemoSurfaceId =
   | "search"
   | "playbook"
   | "admin-login"
+  | "admin-oidc-settings"
   | "admin"
   | "home";
 
@@ -725,6 +728,12 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
     description: "管理员 OIDC 登录与邮箱验证码回退。",
   },
   {
+    id: "admin-oidc-settings",
+    label: "页面 · OIDC 设置",
+    path: { console: "/admin/oidc-settings" },
+    description: "OIDC Provider 配置、状态与密钥回退。",
+  },
+  {
     id: "admin",
     label: "页面 · 控制台",
     path: { console: "/admin" },
@@ -747,6 +756,7 @@ export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | nu
   if (scene === "system-share-auth-required") return "guest";
   if (scene === "system-share-guest") return "guest";
   if (scene === "admin-login-oidc" || scene === "admin-login-otp") return "guest";
+  if (scene === "admin-oidc-settings") return "admin";
   // The share flow's remaining presets are authored for the admin form. Without
   // this, choosing one after a visitor preset keeps `persona=guest` and renders
   // the login gate under a label that promises the confirmation form.
@@ -788,6 +798,7 @@ export function getWebDemoSurfaceId(pathname: string): WebDemoSurfaceId {
   if (pathname.startsWith("/chat")) return "assistant";
   if (pathname.startsWith("/search")) return "search";
   if (pathname.startsWith("/playbook")) return "playbook";
+  if (pathname.startsWith("/admin/oidc-settings")) return "admin-oidc-settings";
   if (isAdminLoginPath(pathname)) return "admin-login";
   if (pathname.startsWith("/admin")) return "admin";
   return "home";
@@ -805,6 +816,7 @@ export function getWebDemoSurface(id: WebDemoSurfaceId): WebDemoSurface | undefi
 export function getWebDemoSurfaceScene(surface: WebDemoSurface): WebDemoScene | null {
   if (surface.id === "share") return "system-share-confirmation";
   if (surface.id === "admin-login") return "admin-login-oidc";
+  if (surface.id === "admin-oidc-settings") return "admin-oidc-settings";
   return null;
 }
 
@@ -816,6 +828,15 @@ export function getWebDemoSurfacePath(
 }
 
 export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDemoSceneOption[] {
+  if (pathname.startsWith("/admin/oidc-settings")) {
+    return [
+      {
+        value: "admin-oidc-settings",
+        label: "OIDC 配置 · 已启用",
+        description: "数据库或环境变量中的 Provider 配置与密钥状态。",
+      },
+    ];
+  }
   if (isAdminLoginPath(pathname)) {
     return [
       {

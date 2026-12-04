@@ -2,9 +2,12 @@ import { TRPCError } from "@trpc/server";
 import { desc, eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
+import {
+  resolveAdminEmailOtpEnabled,
+  resolveAdminOidcConfigured,
+} from "@/server/services/admin-oidc-settings";
 import { getAdminEmail } from "../../lib/admin-config";
 import { recordAdminBreakGlassEvent } from "../../lib/admin-oidc";
-import { isAdminEmailOtpEnabled, isAdminOidcConfigured } from "../../lib/admin-oidc-config";
 import { getAvatarUrl } from "../../lib/avatar";
 import { verifyCaptcha } from "../../lib/captcha";
 import { db } from "../../lib/db";
@@ -117,7 +120,7 @@ export const authRouter = createTRPCRouter({
 
   // 发送管理员验证码
   sendAdminCode: publicProcedure.input(adminSendCodeSchema).mutation(async ({ input, ctx }) => {
-    if (!isAdminEmailOtpEnabled()) {
+    if (!(await resolveAdminEmailOtpEnabled())) {
       throw new TRPCError({
         code: "FORBIDDEN",
         message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
@@ -138,7 +141,7 @@ export const authRouter = createTRPCRouter({
     // 检查是否为管理员邮箱
     const adminEmail = getAdminEmail();
     const isAdminEmail = adminEmail && email === adminEmail;
-    if (isAdminEmail && isAdminOidcConfigured()) {
+    if (isAdminEmail && (await resolveAdminOidcConfigured())) {
       console.warn("[admin-auth] email OTP break-glass code requested");
     }
 
@@ -208,7 +211,7 @@ export const authRouter = createTRPCRouter({
 
   // 验证验证码并登录
   verifyCode: publicProcedure.input(verifyCodeSchema).mutation(async ({ input, ctx }) => {
-    if (!isAdminEmailOtpEnabled()) {
+    if (!(await resolveAdminEmailOtpEnabled())) {
       throw new TRPCError({
         code: "FORBIDDEN",
         message: "邮箱验证码登录已关闭，请使用 OIDC 登录",
@@ -285,7 +288,10 @@ export const authRouter = createTRPCRouter({
         })
       );
 
-      if (isAdminOidcConfigured() && user.email.toLowerCase() === getAdminEmail().toLowerCase()) {
+      if (
+        (await resolveAdminOidcConfigured()) &&
+        user.email.toLowerCase() === getAdminEmail().toLowerCase()
+      ) {
         await recordAdminBreakGlassEvent(user.id);
       }
 

@@ -9,13 +9,12 @@ import {
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { getAdminEmail } from "./admin-config";
 import {
-  type AdminOidcConfig,
-  getAdminAuthPublicConfig,
-  getAdminOidcConfig,
-  getAdminOidcConfigState,
-} from "./admin-oidc-config";
+  resolveAdminAuthPublicConfig,
+  resolveAdminOidcConfigState,
+} from "@/server/services/admin-oidc-settings";
+import { getAdminEmail } from "./admin-config";
+import type { AdminOidcConfig } from "./admin-oidc-config";
 import { db, initializeDB } from "./db";
 import { hasTrustedSameOriginNavigation } from "./public-cors";
 import { adminOidcAttempts, adminOidcEvents, adminOidcIdentities, users } from "./schema";
@@ -680,7 +679,7 @@ async function createAdminSession(request: Request, userId: string) {
 }
 
 export async function createAdminOidcStartResponse(request: Request): Promise<Response> {
-  const configState = getAdminOidcConfigState();
+  const configState = await resolveAdminOidcConfigState();
   if (!configState.config) return loginErrorRedirect("oidc_not_configured");
   if (!hasTrustedSameOriginNavigation(request)) {
     return Response.json(
@@ -736,7 +735,7 @@ export async function createAdminOidcStartResponse(request: Request): Promise<Re
 }
 
 export async function completeAdminOidcCallbackResponse(request: Request): Promise<Response> {
-  const config = getAdminOidcConfig();
+  const config = (await resolveAdminOidcConfigState()).config;
   if (!config) return loginErrorRedirect("oidc_not_configured");
 
   await initializeDB();
@@ -811,8 +810,8 @@ export async function completeAdminOidcCallbackResponse(request: Request): Promi
   }
 }
 
-export function getAdminOidcPublicConfigResponse() {
-  return Response.json(getAdminAuthPublicConfig(), {
+export async function getAdminOidcPublicConfigResponse() {
+  return Response.json(await resolveAdminAuthPublicConfig(), {
     headers: { "cache-control": "no-store" },
   });
 }

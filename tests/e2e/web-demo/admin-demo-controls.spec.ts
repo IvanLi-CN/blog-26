@@ -24,6 +24,21 @@ test.describe("Admin Web Demo control propagation", () => {
     await expect(page.getByRole("button", { name: "发送验证码" })).toBeVisible();
   });
 
+  test("saves the OIDC provider settings", async ({ page }) => {
+    await page.goto("/admin/oidc-settings?d_persona=admin&d_delay=normal", {
+      waitUntil: "domcontentloaded",
+    });
+
+    await expect(page.getByRole("heading", { name: "OIDC 登录" })).toBeVisible();
+    await expect(page.getByText("OIDC 已启用")).toBeVisible();
+
+    await page.getByPlaceholder("Authelia").fill("Authelia Demo");
+    await page.getByRole("button", { name: "保存设置" }).click();
+
+    await expect(page.getByText("OIDC 提供方配置已保存。")).toBeVisible();
+    await expect(page.getByText("数据库配置")).toBeVisible();
+  });
+
   test("applies the Data preset to the mounted post list", async ({ page }) => {
     await page.goto("/admin/posts?d_persona=admin&d_data=fixture&d_delay=normal", {
       waitUntil: "domcontentloaded",

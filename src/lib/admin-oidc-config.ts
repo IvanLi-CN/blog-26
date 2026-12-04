@@ -17,6 +17,17 @@ export type AdminOidcConfigState = {
   config: AdminOidcConfig | null;
 };
 
+export type AdminOidcConfigInput = {
+  issuer?: string;
+  clientId?: string;
+  clientSecret?: string;
+  redirectUri?: string;
+  scopes?: string;
+  portalUrl?: string;
+  providerName?: string;
+  adminEmail?: string;
+};
+
 function parseBoolean(value: string | undefined): boolean | null {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) return null;
@@ -68,31 +79,29 @@ function normalizeScopes(raw: string | undefined) {
   return [...new Set(scopes)];
 }
 
-let warnedConfigKey = "";
-
-export function getAdminOidcConfigState(): AdminOidcConfigState {
+export function evaluateAdminOidcConfig(input: AdminOidcConfigInput): AdminOidcConfigState {
   const missing: string[] = [];
   const invalid: string[] = [];
 
-  const issuer = normalizeHttpUrl(process.env.OIDC_ISSUER_URL, { loopbackHttp: true });
-  if (!process.env.OIDC_ISSUER_URL?.trim()) missing.push("OIDC_ISSUER_URL");
+  const issuer = normalizeHttpUrl(input.issuer, { loopbackHttp: true });
+  if (!input.issuer?.trim()) missing.push("OIDC_ISSUER_URL");
   else if (!issuer) invalid.push("OIDC_ISSUER_URL");
 
-  const clientId = process.env.OIDC_CLIENT_ID?.trim() || "";
+  const clientId = input.clientId?.trim() || "";
   if (!clientId) missing.push("OIDC_CLIENT_ID");
 
-  const clientSecret = process.env.OIDC_CLIENT_SECRET?.trim() || "";
+  const clientSecret = input.clientSecret?.trim() || "";
   if (!clientSecret) missing.push("OIDC_CLIENT_SECRET");
 
-  const redirectUri = normalizeRedirectUri(process.env.OIDC_REDIRECT_URI);
-  if (!process.env.OIDC_REDIRECT_URI?.trim()) missing.push("OIDC_REDIRECT_URI");
+  const redirectUri = normalizeRedirectUri(input.redirectUri);
+  if (!input.redirectUri?.trim()) missing.push("OIDC_REDIRECT_URI");
   else if (!redirectUri) invalid.push("OIDC_REDIRECT_URI");
 
-  const scopes = normalizeScopes(process.env.OIDC_SCOPES);
+  const scopes = normalizeScopes(input.scopes);
   if (!scopes) invalid.push("OIDC_SCOPES");
 
   const configuredAdminEmail = getAdminEmail();
-  const adminEmail = process.env.OIDC_ADMIN_EMAIL?.trim() || configuredAdminEmail;
+  const adminEmail = input.adminEmail?.trim() || configuredAdminEmail;
   if (
     !adminEmail.includes("@") ||
     adminEmail.toLowerCase() !== configuredAdminEmail.toLowerCase()
@@ -100,17 +109,10 @@ export function getAdminOidcConfigState(): AdminOidcConfigState {
     invalid.push("OIDC_ADMIN_EMAIL");
   }
 
-  const portalUrl = normalizeHttpUrl(process.env.OIDC_PORTAL_URL, { loopbackHttp: true }) ?? issuer;
+  const portalUrl = normalizeHttpUrl(input.portalUrl, { loopbackHttp: true }) ?? issuer;
 
   const configured =
     missing.length === 0 && invalid.length === 0 && Boolean(issuer && redirectUri && scopes);
-
-  const warningKey = [...missing, ...invalid].join(",");
-  if (!configured && warningKey && warnedConfigKey !== warningKey) {
-    warnedConfigKey = warningKey;
-    console.warn("[admin-oidc] incomplete OIDC configuration", { missing, invalid });
-  }
-  if (configured) warnedConfigKey = "";
 
   return {
     configured,
@@ -124,10 +126,37 @@ export function getAdminOidcConfigState(): AdminOidcConfigState {
           redirectUri: redirectUri as string,
           scopes: scopes as string[],
           portalUrl: portalUrl as string,
-          providerName: process.env.OIDC_PROVIDER_NAME?.trim() || "SSO",
+          providerName: input.providerName?.trim() || "SSO",
         }
       : null,
   };
+}
+
+let warnedConfigKey = "";
+
+export function getAdminOidcConfigState(): AdminOidcConfigState {
+  const state = evaluateAdminOidcConfig({
+    issuer: process.env.OIDC_ISSUER_URL,
+    clientId: process.env.OIDC_CLIENT_ID,
+    clientSecret: process.env.OIDC_CLIENT_SECRET,
+    redirectUri: process.env.OIDC_REDIRECT_URI,
+    scopes: process.env.OIDC_SCOPES,
+    portalUrl: process.env.OIDC_PORTAL_URL,
+    providerName: process.env.OIDC_PROVIDER_NAME,
+    adminEmail: process.env.OIDC_ADMIN_EMAIL,
+  });
+
+  const warningKey = [...state.missing, ...state.invalid].join(",");
+  if (!state.configured && warningKey && warnedConfigKey !== warningKey) {
+    warnedConfigKey = warningKey;
+    console.warn("[admin-oidc] incomplete OIDC configuration", {
+      missing: state.missing,
+      invalid: state.invalid,
+    });
+  }
+  if (state.configured) warnedConfigKey = "";
+
+  return state;
 }
 
 export function getAdminOidcConfig(): AdminOidcConfig | null {

@@ -129,11 +129,21 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 | `OIDC_PORTAL_URL` | 否 | `OIDC_ISSUER_URL` | 登出提示中跳转的 Authelia 门户 |
 | `OIDC_PROVIDER_NAME` | 否 | `SSO` | 登录按钮显示的身份提供方名称 |
 | `ADMIN_EMAIL_OTP_ENABLED` | 否 | OIDC 完整时 `false`，否则 `true` | 邮箱验证码 break-glass 开关 |
+| `ADMIN_OIDC_SETTINGS_MASTER_KEY` | 否 | 回退到 `LLM_SETTINGS_MASTER_KEY` | 加密管理后台保存的 Client Secret |
 
 - 生产环境 `OIDC_ISSUER_URL` 与 `OIDC_REDIRECT_URI` 必须为 HTTPS；本地示例通过 Caddy 提供 HTTPS。
 - `OIDC_REDIRECT_URI` 必须位于当前 Console 可信 origin 下；不接受通配符或多 origin。
 - client 使用 `client_secret_basic` 认证；不支持 public client。
 - 配置错误不得回退到不安全的默认值，也不得把 client secret 暴露给前端。
+
+### 管理后台配置页
+
+- `/admin/oidc-settings` 提供 OIDC Provider 的运行时配置页，字段与上面的环境变量契约一致。
+- 未保存数据库配置时，页面展示环境变量值；保存后数据库记录优先，环境变量仅作为回退与首次配置来源。
+- 页面可清除数据库中的 Client Secret，并回退到 `OIDC_CLIENT_SECRET`；清除整个数据库记录后恢复为环境变量配置。
+- Client Secret 使用 `ADMIN_OIDC_SETTINGS_MASTER_KEY` 加密后写入数据库；未配置时回退到 `LLM_SETTINGS_MASTER_KEY`。两个密钥都缺失时，页面仍可编辑非密钥字段，但不能保存新的 Client Secret。
+- 管理员邮箱固定取自 `ADMIN_EMAIL`，配置页只读展示；首次绑定仍要求 ID Token 的 `email` 与之匹配。
+- 保存或恢复配置后，下一次登录立即使用新配置；已存在的后台会话不会被自动撤销。
 
 ## 安全与失败处理
 

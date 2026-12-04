@@ -1,12 +1,12 @@
 import { eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
+import { resolveAdminEmailOtpEnabled } from "@/server/services/admin-oidc-settings";
 import { resolveUserByPersonalAccessToken } from "@/server/services/personal-access-tokens";
 import {
   allowAdminSessionInProduction,
   getAdminEmail,
   getSsoEmailHeaderName,
 } from "./admin-config";
-import { isAdminEmailOtpEnabled } from "./admin-oidc-config";
 import { db, initializeDB } from "./db";
 import { adminOidcIdentities, users } from "./schema";
 import { SESSION_COOKIE_NAME, updateSessionActivity, validateSession } from "./session";
@@ -182,7 +182,7 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
         .from(adminOidcIdentities)
         .where(eq(adminOidcIdentities.adminUserId, user.id))
         .get();
-      if (binding || isAdminEmailOtpEnabled()) {
+      if (binding || (await resolveAdminEmailOtpEnabled())) {
         isAdmin = true;
         console.log("✅ [AUTH-UTILS] bound or break-glass session recognized as administrator");
       }

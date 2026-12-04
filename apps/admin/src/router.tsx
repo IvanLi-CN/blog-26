@@ -9,6 +9,7 @@ import { EditorPage } from "~/pages/editor";
 import { GithubBindingPage } from "~/pages/github-binding";
 import { LlmSettingsPage } from "~/pages/llm-settings";
 import { AdminLoginPage } from "~/pages/login";
+import { OidcSettingsPage } from "~/pages/oidc-settings";
 import { PatsPage } from "~/pages/pats";
 import { PlaybookPage } from "~/pages/playbook";
 import { PostsPage } from "~/pages/posts";
@@ -131,6 +132,11 @@ const llmSettingsRoute = createRoute({
   path: "llm-settings",
   component: LlmSettingsPage,
 });
+const oidcSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "oidc-settings",
+  component: OidcSettingsPage,
+});
 const siteFeaturesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "site-features",
@@ -192,6 +198,7 @@ export const routeTree = rootRoute.addChildren([
   tagIconsRoute,
   patsRoute,
   llmSettingsRoute,
+  oidcSettingsRoute,
   siteFeaturesRoute,
   usersRoute,
   aiUsageRoute,

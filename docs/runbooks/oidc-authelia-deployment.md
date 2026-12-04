@@ -2,7 +2,7 @@
 
 本文说明如何用仓库自带的 Docker Compose profile 启动 Authelia 4.39.28，作为后台管理员 OIDC 登录的示例身份提供方，并说明本地 TLS、首次绑定、登出、生产替换和故障排查。
 
-Authelia 的 OpenID Connect 1.0 Provider 在 4.39 仍是 beta。示例固定使用 `authelia/authelia:4.39.28`，不要改成 `latest`；升级前必须阅读 Authelia release notes，并回归本文第 7 节的登录检查。
+Authelia 的 OpenID Connect 1.0 Provider 在 4.39 仍是 beta。示例固定使用 `authelia/authelia:4.39.28`，不要改成 `latest`；升级前必须阅读 Authelia release notes，并回归本文第 3 节与第 4 节的登录检查。
 
 ## 1. 组件与边界
 
@@ -145,6 +145,7 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 | `OIDC_ADMIN_EMAIL` | `admin@example.com` | 首次绑定使用的管理员邮箱；必须与 `ADMIN_EMAIL` 相同 |
 | `OIDC_PORTAL_URL` | `https://auth.example.com:8443` | 登出提示中的 Authelia 门户 |
 | `OIDC_PROVIDER_NAME` | `Authelia` | 登录按钮显示的身份提供方名称 |
+| `ADMIN_OIDC_SETTINGS_MASTER_KEY` | 长随机字符串 | 加密管理后台保存的 Client Secret；未设置时回退到 `LLM_SETTINGS_MASTER_KEY` |
 | `ADMIN_EMAIL_OTP_ENABLED` | 未设置 | OIDC 完整时默认关闭；仅在需要临时回退时设为 `true` |
 | `SITE_URL` | `https://blog.example.com:8443` | 后台 Console 的公开 origin |
 | `PUBLIC_SITE_URL` | `https://blog.example.com:8443` | 公开站点 origin |
@@ -298,9 +299,19 @@ Authelia 门户登出只结束 IdP 会话：
 
 Authelia 4.39 不提供 RP-initiated logout，也没有 `end_session_endpoint`。应用不会伪造标准单点登出，也不会调用不存在的端点。需要同时结束两边时，先在应用登出，再到 Authelia 门户登出；反过来操作同理。
 
-## 7. 生产替换
+## 7. 在管理后台修改 OIDC Provider
 
-### 7.1 域名与 TLS
+部署后打开 `/admin/oidc-settings`，可以修改 Provider 名称、Issuer、Client ID、Client Secret、Redirect URI、Scopes 和门户 URL。保存后立即生效，不需要重启应用。
+
+- 首次部署仍建议先用环境变量完成配置；配置页会显示环境变量值。
+- 保存后数据库配置优先，环境变量作为回退。
+- 修改 Client Secret 需要 `ADMIN_OIDC_SETTINGS_MASTER_KEY`，或已有的 `LLM_SETTINGS_MASTER_KEY`。
+- “恢复环境变量配置”会删除数据库记录；若环境变量不完整，OIDC 会关闭并回退到邮箱验证码。
+- 管理员邮箱仍由 `ADMIN_EMAIL` 固定，不能在配置页修改。
+
+## 8. 生产替换
+
+### 8.1 域名与 TLS
 
 把示例域名替换为真实域名，至少同步修改：
 
@@ -310,7 +321,7 @@ Authelia 4.39 不提供 RP-initiated logout，也没有 `end_session_endpoint`�
 
 生产不要使用 `tls internal`。改用 ACME、企业 CA 或已有反向代理签发的证书，并移除 `/etc/hosts` 条目和本地 CA 信任。`OIDC_ISSUER_URL` 与 `OIDC_REDIRECT_URI` 必须是 HTTPS。
 
-### 7.2 反向代理与网络
+### 8.2 反向代理与网络
 
 Authelia 通过 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 推导 issuer。生产反向代理必须：
 
@@ -322,7 +333,7 @@ Authelia 通过 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 推导 issuer。生�
 
 本地 compose 仍发布 `25090:25090` 方便开发。生产应删除该端口映射，只让 Caddy 通过 compose 网络访问 `blog:25090`。`TRUST_PROXY_FORWARD_HEADERS=true` 只有在应用端口不直接暴露、代理强制覆盖请求头时才成立；否则客户端可以伪造转发头。
 
-### 7.3 PostgreSQL / Redis（可选）
+### 8.3 PostgreSQL / Redis（可选）
 
 单实例示例使用 SQLite 与内存 session。多副本或需要独立备份时，可改为：
 
@@ -331,7 +342,7 @@ Authelia 通过 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 推导 issuer。生�
 
 这不是本地示例的必需项。启用后要同时备份 PostgreSQL/Redis 持久化数据，并把数据库密码放在 `_FILE` 环境变量或 secret manager 中，不要写进 compose。
 
-### 7.4 备份与密钥轮换
+### 8.4 备份与密钥轮换
 
 必须备份：
 
@@ -361,7 +372,7 @@ sqlite3 authelia-runtime/data/db.sqlite3 \
 | OIDC client secret | token 端点认证失败 | 同时更新 Authelia 哈希文件与 `.env`，重启 Authelia 和 blog |
 | `reset_password_jwt_secret` | 未使用的密码重置链接失效 | 替换后重启 |
 
-### 7.5 版本升级
+### 8.5 版本升级
 
 固定 `authelia/authelia:4.39.28`，不要使用 `latest`。升级步骤：
 
@@ -373,9 +384,9 @@ sqlite3 authelia-runtime/data/db.sqlite3 \
 
 Authelia OIDC Provider 仍是 beta，小版本也可能改变行为；没有完成回归前不要在生产直接替换 tag。
 
-## 8. 故障排查
+## 9. 故障排查
 
-### 8.1 discovery issuer 不一致
+### 9.1 discovery issuer 不一致
 
 症状：登录页显示“身份提供方暂时不可用”或“身份提供方返回的凭据无效”，或 discovery 返回的 `issuer` 与 `OIDC_ISSUER_URL` 不同。应用日志只记录 `upstream_unavailable` / `invalid_id_token` 错误码，不打印 issuer 原文。
 
@@ -396,11 +407,11 @@ curl --cacert ./authelia-runtime/public/caddy-root.crt \
 
 Caddyfile 中的 `header_up X-Forwarded-Host {http.request.hostport}` 和 `header_up Host {http.request.hostport}` 就是为这两个值准备的。
 
-### 8.2 X-Forwarded-Proto 错误
+### 9.2 X-Forwarded-Proto 错误
 
 Authelia 只接受 `X-Forwarded-Proto: https` 推导 issuer。若代理发送 `http`，discovery 的 issuer 会变成 `http://...`，应用会拒绝。检查代理是否覆盖而不是透传客户端的 `X-Forwarded-Proto`，并确认 Caddy 的 `header_up X-Forwarded-Proto {http.request.scheme}` 生效。
 
-### 8.3 回调地址不匹配
+### 9.3 回调地址不匹配
 
 Authelia 的 `redirect_uris` 与应用 `OIDC_REDIRECT_URI` 必须逐字一致：
 
@@ -411,7 +422,7 @@ Authelia 的 `redirect_uris` 与应用 `OIDC_REDIRECT_URI` 必须逐字一致：
 
 修改后重启 Authelia 和 blog，并重新发起登录；旧的 state 不能复用。
 
-### 8.4 缺少 email claim
+### 9.4 缺少 email claim
 
 应用只读 ID Token，不调用 UserInfo。缺少 `email` 时登录会失败并返回明确错误。检查：
 
@@ -422,7 +433,7 @@ Authelia 的 `redirect_uris` 与应用 `OIDC_REDIRECT_URI` 必须逐字一致：
 
 不要通过调用 UserInfo 或读取 access token 来绕过；其他 OIDC 提供方也必须在 ID Token 中包含 `email`。
 
-### 8.5 证书与 CA 信任
+### 9.5 证书与 CA 信任
 
 症状：blog 日志出现 `[admin-oidc] login start failed upstream_unavailable`，或浏览器提示证书不受信任。Bun 的 TLS 错误详情不会写入该日志；需要结合 `ls`/`printenv` 和容器日志判断。
 
@@ -436,7 +447,7 @@ docker compose restart blog
 
 `caddy-root.crt` 必须来自当前 `authelia-runtime/caddy/` 中的 Caddy 数据；删除 Caddy 数据目录后 CA 会变化，需要重新导出并重启 blog。浏览器侧单独信任同一个根证书。
 
-### 8.6 Authelia 启动失败
+### 9.6 Authelia 启动失败
 
 查看日志：
 
@@ -452,7 +463,7 @@ docker compose --profile authelia logs authelia
 - `oidc_jwks.pem` 不是有效 RSA 私钥，或少于 2048 位。
 - 配置模板中的 `{{ secret ... }}` 路径拼写错误；模板过滤器已由 compose 的 `X_AUTHELIA_CONFIG_FILTERS=template` 启用。
 
-### 8.7 Caddy 返回 502
+### 9.7 Caddy 返回 502
 
 `502 Bad Gateway` 通常表示上游未就绪或服务名解析失败。确认 `authelia`、`blog` 在同一 compose 网络，端口分别是 `9091` 和 `25090`，并查看：
 
@@ -462,7 +473,7 @@ docker compose --profile authelia logs authelia-proxy
 docker compose --profile authelia logs authelia
 ```
 
-### 8.8 Authelia OIDC beta 升级回归
+### 9.8 Authelia OIDC beta 升级回归
 
 每次升级固定版本后至少检查：
 

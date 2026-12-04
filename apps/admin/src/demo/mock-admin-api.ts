@@ -28,6 +28,7 @@ import {
   getAdminFileContentKind,
   getAdminFileExtension,
 } from "@/lib/admin-file-content";
+import type { AdminOidcSettingsPayload } from "@/lib/admin-oidc-settings";
 import { createConsoleWebDemoStore } from "@/lib/console-web-demo";
 import type {
   AdminLlmSettingsPayload,
@@ -1654,6 +1655,25 @@ const demoSearchSettings: AdminSearchSettings = {
 const demoSearchRuns = new Map<string, SearchValidationRun>();
 const demoSearchRevision = { rag: 0, rewrite: 0 };
 
+const demoOidcEnvironmentSettings: AdminOidcSettingsPayload = {
+  revision: 0,
+  updatedAt: null,
+  source: "environment",
+  settings: {
+    providerName: "Authelia",
+    issuer: "https://auth.example.com:8443",
+    clientId: "blog",
+    clientSecretConfigured: true,
+    clientSecretSource: "environment",
+    redirectUri: "https://blog.example.com:8443/api/admin-auth/oidc/callback",
+    scopes: "openid profile email",
+    portalUrl: "https://auth.example.com:8443",
+    adminEmail: "author@example.com",
+  },
+  status: { configured: true, missing: [], invalid: [] },
+};
+let demoOidcSettings = structuredClone(demoOidcEnvironmentSettings);
+
 const demoSiteFeatureSettings: AdminSiteFeatureSettings = {
   revision: 0,
   updatedAt: null,
@@ -2597,6 +2617,55 @@ async function handleAdminRequest(
       recordWebDemoMutation("保存搜索设置", "仅更新演示内存配置");
     }
     return json(demoSearchSettings);
+  }
+  if (path === "/api/admin/oidc-settings") {
+    if (method === "PUT") {
+      if (body?.expectedRevision !== demoOidcSettings.revision) {
+        return json(
+          { error: { code: "OIDC_SETTINGS_CONFLICT", message: "OIDC 配置已被其他窗口更新" } },
+          409
+        );
+      }
+      const fields = ["providerName", "issuer", "clientId", "redirectUri", "scopes"] as const;
+      if (fields.some((field) => typeof body?.[field] !== "string" || !body[field].trim())) {
+        return json(
+          { error: { code: "OIDC_SETTINGS_INVALID", message: "OIDC 配置格式不正确" } },
+          400
+        );
+      }
+      const clearSecret = body?.clearClientSecret === true;
+      const secretInput = typeof body?.clientSecret === "string" ? body.clientSecret.trim() : "";
+      const clientSecretConfigured = clearSecret
+        ? false
+        : Boolean(secretInput) || demoOidcSettings.settings.clientSecretConfigured;
+      demoOidcSettings = {
+        revision: demoOidcSettings.revision + 1,
+        updatedAt: Date.now(),
+        source: "database",
+        settings: {
+          providerName: body.providerName.trim(),
+          issuer: body.issuer.trim(),
+          clientId: body.clientId.trim(),
+          clientSecretConfigured,
+          clientSecretSource: clientSecretConfigured
+            ? secretInput
+              ? "database"
+              : demoOidcSettings.settings.clientSecretSource
+            : "none",
+          redirectUri: body.redirectUri.trim(),
+          scopes: body.scopes.trim(),
+          portalUrl: body.portalUrl?.trim() || body.issuer.trim(),
+          adminEmail: demoOidcSettings.settings.adminEmail,
+        },
+        status: { configured: clientSecretConfigured, missing: [], invalid: [] },
+      };
+      recordWebDemoMutation("保存 OIDC 配置", "仅更新隔离 Web Demo 内存配置");
+    }
+    if (method === "DELETE") {
+      demoOidcSettings = structuredClone(demoOidcEnvironmentSettings);
+      recordWebDemoMutation("恢复 OIDC 环境变量配置", "仅更新隔离 Web Demo 内存配置");
+    }
+    return json(demoOidcSettings);
   }
   if (path === "/api/admin/site-features") {
     syncDemoSiteFeatureSettings();
