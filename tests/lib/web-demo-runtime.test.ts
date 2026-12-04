@@ -64,6 +64,22 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoSceneOptions("/memos/")[0]?.value).toBe("memo-newest");
   });
 
+  it("opens the admin login with OIDC enabled and offers both login presets", () => {
+    expect(getDefaultWebDemoState("/admin/login")).toMatchObject({
+      scene: "admin-login-oidc",
+      persona: "guest",
+    });
+    expect(getWebDemoSceneOptions("/admin/login", "admin").map((option) => option.value)).toEqual([
+      "admin-login-oidc",
+      "admin-login-otp",
+    ]);
+    expect(getWebDemoScenePersona("admin-login-oidc")).toBe("guest");
+    expect(getWebDemoScenePersona("admin-login-otp")).toBe("guest");
+    expect(
+      getWebDemoSceneOptions("/admin/dashboard", "admin").map((option) => option.value)
+    ).not.toContain("admin-login-oidc");
+  });
+
   it("normalizes invalid or cross-app states to the current formal route", () => {
     expect(getDefaultWebDemoState("/admin/dashboard")).toMatchObject({
       scene: "admin-dashboard",
@@ -165,6 +181,7 @@ describe("Web Demo runtime state", () => {
       "assistant",
       "search",
       "playbook",
+      "admin-login",
       "admin",
       "home",
     ]);
@@ -186,6 +203,8 @@ describe("Web Demo runtime state", () => {
     }
     const shareSurface = getWebDemoSurfaces("console").find(({ id }) => id === "share");
     expect(shareSurface && getWebDemoSurfaceScene(shareSurface)).toBe("system-share-confirmation");
+    const loginSurface = getWebDemoSurfaces("console").find(({ id }) => id === "admin-login");
+    expect(loginSurface && getWebDemoSurfaceScene(loginSurface)).toBe("admin-login-oidc");
     // The persona mapping is bidirectional: the share form's presets require the
     // admin, and leaving a visitor preset must restore it.
     expect(getWebDemoScenePersona("system-share-guest")).toBe("guest");

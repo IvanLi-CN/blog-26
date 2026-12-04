@@ -2,6 +2,12 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { z } from "zod";
 import { adminApi } from "@/lib/admin-api-client";
 import { trpcVanilla } from "@/lib/trpc";
+import {
+  getWebDemoSceneState,
+  WEB_DEMO_STATE_EVENT,
+  type WebDemoScene,
+  type WebDemoStateChangeDetail,
+} from "@/lib/web-demo-runtime";
 import { Alert, Button, Card, CardContent, Input, Label, Spinner } from "~/components/ui";
 
 const adminAuthConfigSchema = z.object({
@@ -65,6 +71,31 @@ function errorMessage(error: unknown) {
   return "请求失败，请稍后重试。";
 }
 
+function getDemoAuthConfig(scene: WebDemoScene): AdminAuthConfig {
+  if (scene === "admin-login-otp") {
+    return {
+      oidc: {
+        enabled: false,
+        providerName: "Authelia",
+        loginUrl: "/api/admin-auth/oidc/start",
+        portalUrl: null,
+      },
+      emailOtpEnabled: true,
+      luosimaoSiteKey: null,
+    };
+  }
+  return {
+    oidc: {
+      enabled: true,
+      providerName: "Authelia",
+      loginUrl: "/api/admin-auth/oidc/start",
+      portalUrl: null,
+    },
+    emailOtpEnabled: false,
+    luosimaoSiteKey: null,
+  };
+}
+
 export function AdminLoginPage() {
   const emailId = useId();
   const codeId = useId();
@@ -79,10 +110,12 @@ export function AdminLoginPage() {
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(readLoginError);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
   const isDevelopment = import.meta.env.DEV;
   const isWebDemoBuild = import.meta.env.VITE_WEB_DEMO_BUILD === "true";
   const hasCaptcha = Boolean(config?.luosimaoSiteKey);
+  const captchaBypassed = isDevelopment || isWebDemoBuild;
 
   useEffect(() => {
     let cancelled = false;
@@ -106,17 +139,17 @@ export function AdminLoginPage() {
 
   useEffect(() => {
     if (isWebDemoBuild) {
-      setConfig({
-        oidc: {
-          enabled: false,
-          providerName: "SSO",
-          loginUrl: "/api/admin-auth/oidc/start",
-          portalUrl: null,
-        },
-        emailOtpEnabled: false,
-        luosimaoSiteKey: null,
-      });
-      return;
+      const applyScene = (scene: WebDemoScene) => {
+        setConfig(getDemoAuthConfig(scene));
+        setDemoNotice(null);
+      };
+      applyScene(getWebDemoSceneState(window.location, "admin").scene);
+      const handleState = (event: Event) => {
+        const detail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
+        if (detail?.sceneState) applyScene(detail.sceneState.scene);
+      };
+      window.addEventListener(WEB_DEMO_STATE_EVENT, handleState);
+      return () => window.removeEventListener(WEB_DEMO_STATE_EVENT, handleState);
     }
     let cancelled = false;
     fetch("/api/admin-auth/oidc/config", { credentials: "same-origin" })
@@ -159,6 +192,10 @@ export function AdminLoginPage() {
 
   function startOidcLogin() {
     if (!config?.oidc.enabled) return;
+    if (isWebDemoBuild) {
+      setDemoNotice("Web Demo 只展示登录界面，不会跳转到真实身份提供方。");
+      return;
+    }
     const url = new URL(config.oidc.loginUrl, window.location.origin);
     url.searchParams.set("returnTo", returnTo);
     window.location.assign(url.toString());
@@ -166,6 +203,10 @@ export function AdminLoginPage() {
 
   async function sendCode(event: React.FormEvent) {
     event.preventDefault();
+    if (isWebDemoBuild) {
+      setDemoNotice("Web Demo 只展示登录界面，不会发送真实验证码。");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -190,6 +231,10 @@ export function AdminLoginPage() {
 
   async function verifyCode(event: React.FormEvent) {
     event.preventDefault();
+    if (isWebDemoBuild) {
+      setDemoNotice("Web Demo 只展示登录界面，不会建立真实会话。");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -227,6 +272,7 @@ export function AdminLoginPage() {
 
           {configError ? <Alert tone="danger">{configError}</Alert> : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
+          {demoNotice ? <Alert>{demoNotice}</Alert> : null}
 
           {config ? (
             <>
@@ -282,8 +328,10 @@ export function AdminLoginPage() {
                         />
                       </div>
 
-                      {isDevelopment ? (
-                        <Alert>开发环境：人机验证自动通过。</Alert>
+                      {captchaBypassed ? (
+                        <Alert>
+                          {isWebDemoBuild ? "Web Demo" : "开发环境"}：人机验证自动通过。
+                        </Alert>
                       ) : hasCaptcha ? (
                         <div className="overflow-hidden rounded-2xl border border-border/54 bg-input-surface p-3">
                           <div
@@ -300,7 +348,7 @@ export function AdminLoginPage() {
                       <Button
                         type="submit"
                         className="w-full"
-                        disabled={loading || (!isDevelopment && !hasCaptcha)}
+                        disabled={loading || (!captchaBypassed && !hasCaptcha)}
                       >
                         {loading ? <Spinner className="size-4" /> : null}
                         发送验证码

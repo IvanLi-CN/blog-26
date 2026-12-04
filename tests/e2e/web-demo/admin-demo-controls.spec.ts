@@ -6,11 +6,22 @@ async function openInspector(page: Page) {
 }
 
 test.describe("Admin Web Demo control propagation", () => {
-  test("keeps the inspector available on the admin login page", async ({ page }) => {
-    await page.goto("/admin/login?d_persona=guest", { waitUntil: "domcontentloaded" });
+  test("offers both admin login presets on the login page", async ({ page }) => {
+    await page.goto("/admin/login", { waitUntil: "domcontentloaded" });
 
     await expect(page.getByRole("heading", { name: "管理员登录" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "使用 Authelia 登录" })).toBeVisible();
     await expect(page.getByTestId("web-demo-inspector-trigger")).toBeVisible();
+
+    await openInspector(page);
+    const scene = page.getByTestId("web-demo-inspector-scene-select");
+    await expect(scene).toContainText("登录 · OIDC 已启用");
+    await scene.click();
+    await page.getByRole("option", { name: "登录 · OIDC 未启用" }).click();
+
+    await expect(page).toHaveURL(/d_scene=admin-login-otp/);
+    await expect(page.getByText("OIDC 登录未配置，当前使用邮箱验证码。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "发送验证码" })).toBeVisible();
   });
 
   test("applies the Data preset to the mounted post list", async ({ page }) => {
