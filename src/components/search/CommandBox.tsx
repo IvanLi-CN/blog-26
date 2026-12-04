@@ -1221,7 +1221,7 @@ export function CommandBoxTrigger({
   return (
     <button
       type="button"
-      className={`nature-header-search-form nature-input-shell nature-header-search min-w-[18rem] text-left 2xl:min-w-[20rem] ${className ?? ""}`}
+      className={`nature-header-search-form nature-input-shell nature-header-search min-w-[18rem] w-auto text-left 2xl:min-w-[20rem] ${className ?? ""}`}
       aria-label="打开命令框"
       aria-haspopup="dialog"
       onClick={() => openCommandBox("")}

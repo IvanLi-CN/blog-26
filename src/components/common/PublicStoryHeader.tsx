@@ -60,10 +60,12 @@ export function PublicStoryHeader({
 
           <div className="nature-header-tools order-2 ml-0 flex items-center gap-1 sm:ml-auto sm:gap-3 md:order-3">
             <CommandBoxTrigger variant="header" className="hidden xl:flex" />
-            {activeHref !== "/search" && <CommandBoxTrigger variant="icon" className="xl:hidden" />}
+            {activeHref !== "/search" && (
+              <CommandBoxTrigger variant="icon" className="shrink-0 xl:hidden" />
+            )}
             <ThemeToggle compactOnMobile iconClass="h-4 w-4" />
             <a
-              className="nature-header-rss-button nature-icon-button inline-flex"
+              className="nature-header-rss-button nature-icon-button inline-flex shrink-0"
               aria-label="RSS Feed"
               title="RSS Feed"
               href="/feed.xml"
