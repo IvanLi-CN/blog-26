@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  Disclosure,
   FieldLabel,
   Input,
   Spinner,
@@ -43,6 +44,12 @@ const FIELD_LABELS: Record<string, string> = {
   ADMIN_OIDC_SETTINGS: "数据库配置记录",
 };
 
+function defaultRedirectUri() {
+  return typeof window === "undefined"
+    ? ""
+    : `${window.location.origin}/api/admin-auth/oidc/callback`;
+}
+
 function toEditor(payload: AdminOidcSettingsPayload): Editor {
   return {
     providerName: payload.settings.providerName,
@@ -50,7 +57,7 @@ function toEditor(payload: AdminOidcSettingsPayload): Editor {
     clientId: payload.settings.clientId,
     clientSecret: "",
     clearClientSecret: false,
-    redirectUri: payload.settings.redirectUri,
+    redirectUri: payload.settings.redirectUri || defaultRedirectUri(),
     scopes: payload.settings.scopes,
     portalUrl: payload.settings.portalUrl,
   };
@@ -216,12 +223,14 @@ export function OidcSettingsPage() {
         <CardHeader>
           <CardTitle>身份提供方</CardTitle>
           <CardDescription>
-            Issuer 与 Redirect URI 必须与提供方注册值一致。Client Secret 只保存在服务端。
+            只需 Issuer、Client ID 和 Client Secret；授权、Token 与 JWKS 端点通过{" "}
+            <code className="rounded bg-muted px-1 py-0.5">/.well-known/openid-configuration</code>{" "}
+            自动发现。
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-5 lg:grid-cols-2">
           <div>
-            <FieldLabel>提供方名称</FieldLabel>
+            <FieldLabel>显示名称</FieldLabel>
             <Input
               value={editor.providerName}
               onChange={(event) =>
@@ -243,6 +252,9 @@ export function OidcSettingsPage() {
               }
               placeholder="https://auth.example.com"
             />
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              标准 OIDC 提供方（Authelia、Keycloak、Authentik 等）只需填写 issuer。
+            </p>
           </div>
           <div>
             <FieldLabel>Client ID</FieldLabel>
@@ -257,47 +269,7 @@ export function OidcSettingsPage() {
             />
           </div>
           <div>
-            <FieldLabel>Redirect URI</FieldLabel>
-            <Input
-              value={editor.redirectUri}
-              onChange={(event) =>
-                setEditor((current) =>
-                  current ? { ...current, redirectUri: event.target.value } : current
-                )
-              }
-              placeholder="https://blog.example.com/api/admin-auth/oidc/callback"
-            />
-          </div>
-          <div className="lg:col-span-2">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel className="mb-0">Client Secret</FieldLabel>
-              <div className="flex items-center gap-2">
-                <Badge tone={payload.settings.clientSecretConfigured ? "outline" : "warning"}>
-                  {payload.settings.clientSecretSource === "database"
-                    ? "数据库密钥"
-                    : payload.settings.clientSecretSource === "environment"
-                      ? "环境变量密钥"
-                      : "未配置"}
-                </Badge>
-                {payload.settings.clientSecretSource === "database" ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setEditor((current) =>
-                        current
-                          ? { ...current, clearClientSecret: !current.clearClientSecret }
-                          : current
-                      )
-                    }
-                    className="h-auto px-0 text-xs"
-                  >
-                    {editor.clearClientSecret ? "取消清除" : "清除数据库密钥"}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
+            <FieldLabel>Client Secret</FieldLabel>
             <Input
               type="password"
               value={editor.clientSecret}
@@ -309,35 +281,85 @@ export function OidcSettingsPage() {
               disabled={editor.clearClientSecret}
               placeholder={secretPlaceholder}
             />
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              留空保持不变。清除数据库密钥后会回退到环境变量{" "}
-              <code className="rounded bg-muted px-1 py-0.5">OIDC_CLIENT_SECRET</code>。
-            </p>
           </div>
-          <div>
-            <FieldLabel>Scopes</FieldLabel>
-            <Input
-              value={editor.scopes}
-              onChange={(event) =>
-                setEditor((current) =>
-                  current ? { ...current, scopes: event.target.value } : current
-                )
-              }
-              placeholder="openid profile email"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge tone={payload.settings.clientSecretConfigured ? "outline" : "warning"}>
+                {payload.settings.clientSecretSource === "database"
+                  ? "数据库密钥"
+                  : payload.settings.clientSecretSource === "environment"
+                    ? "环境变量密钥"
+                    : "未配置"}
+              </Badge>
+              <span>留空保持不变；清除后回退到环境变量 OIDC_CLIENT_SECRET。</span>
+            </div>
+            {payload.settings.clientSecretSource === "database" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setEditor((current) =>
+                    current
+                      ? { ...current, clearClientSecret: !current.clearClientSecret }
+                      : current
+                  )
+                }
+                className="h-auto px-0 text-xs"
+              >
+                {editor.clearClientSecret ? "取消清除" : "清除数据库密钥"}
+              </Button>
+            ) : null}
           </div>
-          <div>
-            <FieldLabel>门户 URL（可选）</FieldLabel>
-            <Input
-              value={editor.portalUrl}
-              onChange={(event) =>
-                setEditor((current) =>
-                  current ? { ...current, portalUrl: event.target.value } : current
-                )
-              }
-              placeholder="https://auth.example.com"
-            />
-          </div>
+          <Disclosure
+            className="rounded-2xl border border-border/54 bg-muted/16 p-4 lg:col-span-2"
+            summary={<span className="font-medium">高级：回调地址、Scopes、门户 URL</span>}
+          >
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div>
+                <FieldLabel>Redirect URI</FieldLabel>
+                <Input
+                  value={editor.redirectUri}
+                  onChange={(event) =>
+                    setEditor((current) =>
+                      current ? { ...current, redirectUri: event.target.value } : current
+                    )
+                  }
+                  placeholder={defaultRedirectUri()}
+                />
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  必须与提供方注册值逐字一致；默认按当前 Console origin 生成。
+                </p>
+              </div>
+              <div>
+                <FieldLabel>Scopes</FieldLabel>
+                <Input
+                  value={editor.scopes}
+                  onChange={(event) =>
+                    setEditor((current) =>
+                      current ? { ...current, scopes: event.target.value } : current
+                    )
+                  }
+                  placeholder="openid profile email"
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <FieldLabel>门户 URL（可选）</FieldLabel>
+                <Input
+                  value={editor.portalUrl}
+                  onChange={(event) =>
+                    setEditor((current) =>
+                      current ? { ...current, portalUrl: event.target.value } : current
+                    )
+                  }
+                  placeholder="https://auth.example.com"
+                />
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  留空时使用 Issuer URL；仅影响登出提示中的门户链接。
+                </p>
+              </div>
+            </div>
+          </Disclosure>
         </CardContent>
       </Card>
 
