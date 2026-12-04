@@ -578,6 +578,8 @@ export function AppShell() {
         : undefined,
     [sidebarFloatingFooterHeight]
   );
+  const webDemoInspector =
+    isAdminWebDemoBuild && !isAdminWebDemoE2eFixtureBuild ? <WebDemoInspector app="admin" /> : null;
 
   if (
     pathname === "/login" ||
@@ -585,7 +587,12 @@ export function AppShell() {
     pathname === "/admin/login" ||
     pathname.startsWith("/admin/login/")
   ) {
-    return <Outlet />;
+    return (
+      <>
+        <Outlet />
+        {webDemoInspector}
+      </>
+    );
   }
 
   return (
@@ -714,9 +721,7 @@ export function AppShell() {
           </DialogContent>
         </Dialog>
       </div>
-      {isAdminWebDemoBuild && !isAdminWebDemoE2eFixtureBuild ? (
-        <WebDemoInspector app="admin" />
-      ) : null}
+      {webDemoInspector}
     </AppShellSidebarContext.Provider>
   );
 }

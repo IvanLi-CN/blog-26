@@ -6,6 +6,13 @@ async function openInspector(page: Page) {
 }
 
 test.describe("Admin Web Demo control propagation", () => {
+  test("keeps the inspector available on the admin login page", async ({ page }) => {
+    await page.goto("/admin/login?d_persona=guest", { waitUntil: "domcontentloaded" });
+
+    await expect(page.getByRole("heading", { name: "管理员登录" })).toBeVisible();
+    await expect(page.getByTestId("web-demo-inspector-trigger")).toBeVisible();
+  });
+
   test("applies the Data preset to the mounted post list", async ({ page }) => {
     await page.goto("/admin/posts?d_persona=admin&d_data=fixture&d_delay=normal", {
       waitUntil: "domcontentloaded",
