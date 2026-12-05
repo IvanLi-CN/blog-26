@@ -587,14 +587,24 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await expect(freshnessLinks.first()).toHaveRole("link");
     await expect(freshnessLinks.first()).toHaveAttribute("href", "/projects/octo-rill/");
     const freshnessLabels = [
-      "最近成功刷新：4 小时内",
-      "最近成功刷新：4–12 小时前",
-      "最近成功刷新：12–24 小时前",
+      "最近成功刷新：30 分钟内",
+      "最近成功刷新：30 分钟–6 小时前",
+      "最近成功刷新：6–24 小时前",
       "最近成功刷新：超过 24 小时",
       "从未成功刷新",
     ];
+    const freshnessClasses = [
+      "runtime-freshness-cell--within-30-minutes",
+      "runtime-freshness-cell--within-6-hours",
+      "runtime-freshness-cell--within-24-hours",
+      "runtime-freshness-cell--over-24-hours",
+      "runtime-freshness-cell--no-success",
+    ];
     for (const [index, label] of freshnessLabels.entries()) {
       const freshnessCell = freshness.nth(index);
+      await expect(freshnessCell).toHaveClass(
+        new RegExp(`(?:^|\\s)${freshnessClasses[index]}(?:\\s|$)`)
+      );
       await freshnessCell.scrollIntoViewIfNeeded();
       const freshnessBounds = await freshnessCell.boundingBox();
       if (!freshnessBounds) throw new Error("freshness cell has no hitbox");

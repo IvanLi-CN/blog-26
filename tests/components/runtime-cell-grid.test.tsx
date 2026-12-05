@@ -31,6 +31,15 @@ describe("runtime cell grid model", () => {
       })
     ).toBe("2026-07-03 · Token 消耗量：1.23M Token");
     expect(formatRuntimeCellText("tokens", { index: 2, value: 0 })).toContain("0 Token");
-    expect(formatRuntimeCellText("freshness", { index: 3, statusCode: 4 })).toBe("从未成功刷新");
+    const freshnessLabels = [
+      "最近成功刷新：30 分钟内",
+      "最近成功刷新：30 分钟–6 小时前",
+      "最近成功刷新：6–24 小时前",
+      "最近成功刷新：超过 24 小时",
+      "从未成功刷新",
+    ];
+    freshnessLabels.forEach((label, statusCode) => {
+      expect(formatRuntimeCellText("freshness", { index: statusCode, statusCode })).toBe(label);
+    });
   });
 });

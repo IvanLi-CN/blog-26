@@ -45,17 +45,17 @@ interface RuntimeMetricsUpdatedDetail {
 }
 
 const freshnessStatusClasses = [
-  "within-4-hours",
-  "4-to-12-hours",
-  "12-to-24-hours",
+  "within-30-minutes",
+  "within-6-hours",
+  "within-24-hours",
   "over-24-hours",
   "no-success",
 ] as const;
 
 const freshnessStatusLabels = [
-  "最近成功刷新：4 小时内",
-  "最近成功刷新：4–12 小时前",
-  "最近成功刷新：12–24 小时前",
+  "最近成功刷新：30 分钟内",
+  "最近成功刷新：30 分钟–6 小时前",
+  "最近成功刷新：6–24 小时前",
   "最近成功刷新：超过 24 小时",
   "从未成功刷新",
 ] as const;
