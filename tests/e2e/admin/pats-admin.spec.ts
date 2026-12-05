@@ -133,15 +133,46 @@ test.describe("Admin PAT management", () => {
     await expect(page.getByText("访问令牌权限已更新。")).toBeVisible();
     await expect(createdRow.getByText("发布与归档")).toBeVisible();
 
-    await createdRow.getByRole("button", { name: "删除" }).click();
+    await createdRow.getByRole("button", { name: "撤销" }).click();
 
-    const deleteModal = page.getByRole("dialog", { name: "删除访问令牌" });
+    const deleteModal = page.getByRole("dialog", { name: "撤销访问令牌" });
     await expect(deleteModal).toBeVisible();
-    await expect(deleteModal.getByText("此令牌会立即撤销")).toBeVisible();
+    await expect(deleteModal.getByText("此令牌会立即失效")).toBeVisible();
 
-    await deleteModal.getByRole("button", { name: "删除令牌" }).click();
+    let revokeAttempts = 0;
+    await page.route("**/api/admin/pats/*/revoke", async (route) => {
+      revokeAttempts += 1;
+      if (revokeAttempts === 1) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: { code: "INTERNAL_SERVER_ERROR", message: "模拟撤销失败" },
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
 
-    await expect(page.getByText("访问令牌已删除。")).toBeVisible();
+    await deleteModal.getByRole("button", { name: "撤销令牌" }).click();
+
+    const revokeAlert = deleteModal.getByRole("alert");
+    await expect(revokeAlert).toBeVisible();
+    await expect(revokeAlert).toContainText("模拟撤销失败");
+    const [alertBox, revokeButtonBox] = await Promise.all([
+      revokeAlert.boundingBox(),
+      deleteModal.getByRole("button", { name: "撤销令牌" }).boundingBox(),
+    ]);
+    if (!alertBox || !revokeButtonBox) {
+      throw new Error("Revoke dialog geometry is unavailable");
+    }
+    expect(alertBox.y + alertBox.height).toBeLessThanOrEqual(revokeButtonBox.y + 1);
+    await expect(deleteModal).toBeVisible();
+
+    await deleteModal.getByRole("button", { name: "撤销令牌" }).click();
+
+    await expect(page.getByText("访问令牌已撤销。")).toBeVisible();
     await expect(page.locator("table tbody tr", { hasText: label })).toHaveCount(0);
     await expect(tableRows).toHaveCount(initialCount);
   });

@@ -169,7 +169,10 @@ export function OidcSettingsPage() {
             <Button
               ref={resetButtonRef}
               variant="outline"
-              onClick={() => setShowResetConfirm(true)}
+              onClick={() => {
+                resetMutation.reset();
+                setShowResetConfirm(true);
+              }}
               disabled={
                 resetMutation.isPending || saveMutation.isPending || payload.source !== "database"
               }
@@ -190,9 +193,6 @@ export function OidcSettingsPage() {
 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {saveMutation.error ? <Alert tone="danger">{describeError(saveMutation.error)}</Alert> : null}
-      {resetMutation.error ? (
-        <Alert tone="danger">{describeError(resetMutation.error)}</Alert>
-      ) : null}
 
       <Card>
         <CardHeader>
@@ -403,11 +403,13 @@ export function OidcSettingsPage() {
         destructive
         title="恢复环境变量配置"
         description="这会删除数据库中的 OIDC 配置。若环境变量不完整，OIDC 将关闭，邮箱验证码回退可用。"
+        error={resetMutation.error ? describeError(resetMutation.error) : undefined}
         confirmLabel="确认恢复"
         confirmPending={resetMutation.isPending}
+        confirmPendingLabel="正在恢复"
         returnFocusRef={resetButtonRef}
         onConfirm={async () => {
-          await resetMutation.mutateAsync().catch(() => undefined);
+          await resetMutation.mutateAsync();
         }}
       />
     </div>

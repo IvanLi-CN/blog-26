@@ -69,6 +69,13 @@
 - 管理端错误展示 MUST 使用 `apps/admin/src/components/ui.tsx` 导出的本地原语，不得自建等价控件。
 - 缺失能力时 MUST 先扩展本地原语层，再在产品代码中引用。
 
+### REQ-AERR-009 — 确认对话框的失败必须留在对话框内
+
+- 确认对话框在操作完成前保持打开时，失败 MUST 以块级 `Alert` 显示在对话框内容区、操作按钮上方。
+- 失败 MUST NOT 落到页面层级、通知浮层或对话框 Z 轴之下。
+- 对话框 MUST 保持打开并允许原地重试；错误 MUST 在重试、关闭或重新打开时清除。
+- 确认动作进行中 MUST 锁定确认与取消，避免重复提交。
+
 ## Verification
 
 ### VER-AERR-001
@@ -118,6 +125,12 @@
 - Method: 运行 `bun run test:admin-ui` 边界回归套件。
 - covers: `REQ-AERR-008`
 - Pass condition: 扫描未发现自建等价控件。
+
+### VER-AERR-009
+
+- Method: Playwright 用例让 PAT 撤销请求首次返回 500，断言对话框内、操作按钮上方的 danger alert 可见且对话框未关闭；再次点击成功后对话框关闭且行消失。
+- covers: `REQ-AERR-009`
+- Pass condition: alert 位于 `DialogFooter` 之前且可见；失败后对话框仍打开；成功后关闭。
 
 ## Related ADRs
 

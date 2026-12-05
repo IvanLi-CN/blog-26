@@ -115,6 +115,16 @@ export function CommentsPage() {
     await deleteMutation.mutateAsync({ id, expectedRevision: comment?.revision });
   }
 
+  function openDeleteDialog(id: string) {
+    deleteMutation.reset();
+    setDeleteTarget(id);
+  }
+
+  function openBatchAction(action: "approve" | "reject" | "pending" | "delete" | "restore") {
+    batchMutation.reset();
+    setBatchAction(action);
+  }
+
   function openEdit(comment: AdminComment) {
     setEditTarget(comment);
     setEditDraft(comment.content);
@@ -177,12 +187,6 @@ export function CommentsPage() {
       {updateMutation.error ? (
         <Alert tone="danger">{getErrorMessage(updateMutation.error)}</Alert>
       ) : null}
-      {deleteMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(deleteMutation.error)}</Alert>
-      ) : null}
-      {batchMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(batchMutation.error)}</Alert>
-      ) : null}
 
       <Card>
         <CardContent className="grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end">
@@ -236,7 +240,7 @@ export function CommentsPage() {
               size="sm"
               variant="secondary"
               disabled={!selectedIds.length}
-              onClick={() => setBatchAction("approve")}
+              onClick={() => openBatchAction("approve")}
             >
               批量通过
             </Button>
@@ -244,7 +248,7 @@ export function CommentsPage() {
               size="sm"
               variant="outline"
               disabled={!selectedIds.length}
-              onClick={() => setBatchAction("reject")}
+              onClick={() => openBatchAction("reject")}
             >
               批量拒绝
             </Button>
@@ -252,7 +256,7 @@ export function CommentsPage() {
               size="sm"
               variant="outline"
               disabled={!selectedIds.length}
-              onClick={() => setBatchAction("restore")}
+              onClick={() => openBatchAction("restore")}
             >
               批量恢复
             </Button>
@@ -260,7 +264,7 @@ export function CommentsPage() {
               size="sm"
               variant="destructive"
               disabled={!selectedIds.length}
-              onClick={() => setBatchAction("delete")}
+              onClick={() => openBatchAction("delete")}
             >
               批量删除
             </Button>
@@ -455,7 +459,7 @@ export function CommentsPage() {
                                   size="sm"
                                   className="text-destructive hover:text-destructive"
                                   disabled={deleteMutation.isPending}
-                                  onClick={() => setDeleteTarget(comment.id)}
+                                  onClick={() => openDeleteDialog(comment.id)}
                                 >
                                   <Trash2 className="size-4" />
                                   软删除
@@ -557,7 +561,7 @@ export function CommentsPage() {
                                     <DropdownMenuItem
                                       className="text-destructive data-[highlighted]:text-destructive"
                                       disabled={deleteMutation.isPending}
-                                      onSelect={() => setDeleteTarget(comment.id)}
+                                      onSelect={() => openDeleteDialog(comment.id)}
                                     >
                                       <Trash2 className="size-4" />
                                       软删除
@@ -614,7 +618,10 @@ export function CommentsPage() {
         destructive
         title="删除评论"
         description="这条评论会被软删除，原文仍可由管理员查看并恢复为待审。"
+        error={deleteMutation.error ? getErrorMessage(deleteMutation.error) : undefined}
         confirmLabel="删除评论"
+        confirmPending={deleteMutation.isPending}
+        confirmPendingLabel="正在删除"
         onConfirm={async () => {
           if (!deleteTarget) return;
           await removeComment(deleteTarget);
@@ -628,7 +635,10 @@ export function CommentsPage() {
         destructive={batchAction === "delete"}
         title="批量处理评论"
         description={`将对已选择的 ${selectedIds.length} 条评论执行${batchAction === "approve" ? "通过" : batchAction === "reject" ? "拒绝" : batchAction === "restore" ? "恢复" : batchAction === "delete" ? "软删除" : "待审"}操作。`}
+        error={batchMutation.error ? getErrorMessage(batchMutation.error) : undefined}
         confirmLabel="确认执行"
+        confirmPending={batchMutation.isPending}
+        confirmPendingLabel="正在处理"
         onConfirm={applyBatch}
       />
       <Dialog

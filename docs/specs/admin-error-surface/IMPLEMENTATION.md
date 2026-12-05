@@ -16,7 +16,9 @@
 - `REQ-AERR-005`：错误与警告均使用 `--destructive` / `--warning` 四层信号；`apps/admin/src/pages/helpers.tsx` 与 `apps/admin/src/pages/preview.tsx` 的硬编码色改为 token。
 - `REQ-AERR-006`：`apps/admin/src/pages/content-sync.tsx` 的 `text-danger` 改为 `text-destructive`；新增 `scripts/check-admin-semantic-tokens.ts`，接入 `bun run check` 的 `check:admin-tokens`。
 - `REQ-AERR-008`：折叠原文改用本地 `Disclosure` 原语，未自建等价控件。
+- `REQ-AERR-009`：`ConfirmDialog` 将失败渲染为对话框内、`DialogFooter` 上方的块级 `Alert`；请求失败时保持打开并允许重试，进行中锁定取消/确认；PAT、评论、文章、额度、GitHub 解绑、OIDC 重置、内容推送、文件删除与 Playbook 资源删除已迁移。
 - Verification commands: `bun run check`、`bun test tests/lib/admin-semantic-tokens.test.ts`、`bun test tests/lib/admin-ui-controls.test.ts`、单文件运行 `apps/admin/src/editor/universal-editor.test.tsx`。
+- Dialog error verification: `PLAYWRIGHT_TEST_PROJECT=admin bunx playwright test tests/e2e/admin/pats-admin.spec.ts --project=admin`。
 - Rollout facts: `tests/e2e/admin/post-editor-markdown-modes.spec.ts` 与 `apps/admin/src/components/frontmatter-block.stories.tsx` 的断言已从“悬停看到全文”改为“悬停看摘要、常驻列表看全文”。
 
 ## Coverage / rollout summary

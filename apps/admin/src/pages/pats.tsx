@@ -106,7 +106,7 @@ export function PatsPage() {
   const revokeMutation = useMutation({
     mutationFn: adminApi.revokePersonalAccessToken,
     onSuccess: () => {
-      setNotice("访问令牌已删除。");
+      setNotice("访问令牌已撤销。");
       queryClient.invalidateQueries({ queryKey: ["admin-pats"] });
     },
   });
@@ -127,6 +127,11 @@ export function PatsPage() {
     setLabel(token.label ?? "");
     setScopes(token.scopes);
     setDialogOpen(true);
+  }
+
+  function openRevokeDialog(tokenId: string) {
+    revokeMutation.reset();
+    setRevokeTarget(tokenId);
   }
 
   function handleSave() {
@@ -165,9 +170,6 @@ export function PatsPage() {
       ) : null}
       {updateMutation.error ? (
         <Alert tone="danger">{getErrorMessage(updateMutation.error)}</Alert>
-      ) : null}
-      {revokeMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(revokeMutation.error)}</Alert>
       ) : null}
 
       {issuedToken ? (
@@ -321,9 +323,9 @@ export function PatsPage() {
                             <Button
                               size="sm"
                               variant="destructive"
-                              onClick={() => setRevokeTarget(row.token.id)}
+                              onClick={() => openRevokeDialog(row.token.id)}
                             >
-                              删除
+                              撤销
                             </Button>
                           </>
                         )}
@@ -381,9 +383,9 @@ export function PatsPage() {
                       <Button
                         size="sm"
                         variant="destructive"
-                        onClick={() => setRevokeTarget(row.token.id)}
+                        onClick={() => openRevokeDialog(row.token.id)}
                       >
-                        删除
+                        撤销
                       </Button>
                     </>
                   )}
@@ -399,9 +401,12 @@ export function PatsPage() {
           if (!open) setRevokeTarget(null);
         }}
         destructive
-        title="删除访问令牌"
-        description="此令牌会立即撤销，依赖它的脚本或服务将无法继续访问。"
-        confirmLabel="删除令牌"
+        title="撤销访问令牌"
+        description="此令牌会立即失效，依赖它的脚本或服务将无法继续访问。"
+        error={revokeMutation.error ? getErrorMessage(revokeMutation.error) : undefined}
+        confirmLabel="撤销令牌"
+        confirmPending={revokeMutation.isPending}
+        confirmPendingLabel="正在撤销"
         onConfirm={async () => {
           if (!revokeTarget) return;
           await handleRevoke(revokeTarget);

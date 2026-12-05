@@ -323,9 +323,9 @@ function PrimitiveGallery() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         destructive
-        title="删除访问令牌"
-        description="此令牌会立即撤销，依赖它的脚本或服务将无法继续访问。"
-        confirmLabel="删除令牌"
+        title="撤销访问令牌"
+        description="此令牌会立即失效，依赖它的脚本或服务将无法继续访问。"
+        confirmLabel="撤销令牌"
         onConfirm={() => undefined}
       />
     </div>
@@ -608,4 +608,38 @@ export const DialogState: Story = {
       </DialogContent>
     </Dialog>
   ),
+};
+
+export const ConfirmDialogError: Story = {
+  parameters: { adminFullscreen: true },
+  render: () => {
+    const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+    return (
+      <div
+        ref={setSurface}
+        data-visual-evidence-surface
+        className="relative h-[800px] w-[1280px] overflow-hidden bg-background p-6 text-foreground [transform:translateZ(0)]"
+      >
+        <ConfirmDialog
+          open
+          onOpenChange={() => undefined}
+          portalContainer={surface}
+          destructive
+          title="撤销访问令牌"
+          description="此令牌会立即失效，依赖它的脚本或服务将无法继续访问。"
+          error="撤销失败：网络请求失败，请稍后重试"
+          confirmLabel="撤销令牌"
+          confirmPendingLabel="正在撤销"
+          onConfirm={() => Promise.reject(new Error("mock revoke failure"))}
+        />
+      </div>
+    );
+  },
+  play: async () => {
+    const screen = within(document.body);
+    const confirmButton = screen.getByRole("button", { name: "撤销令牌" });
+    await userEvent.click(confirmButton);
+    await expect(screen.getByRole("alert")).toHaveTextContent("撤销失败：网络请求失败，请稍后重试");
+    await expect(confirmButton).toBeEnabled();
+  },
 };

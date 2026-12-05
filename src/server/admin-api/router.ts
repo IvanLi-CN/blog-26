@@ -1690,10 +1690,7 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     );
   } catch (error) {
     if (error instanceof ZodError || error instanceof SyntaxError) {
-      return json(
-        { error: { code: "BAD_REQUEST", message: "Invalid search settings input" } },
-        { status: 400 }
-      );
+      return json({ error: { code: "BAD_REQUEST", message: "请求参数不合法" } }, { status: 400 });
     }
     if (error instanceof TRPCError) {
       return trpcErrorResponse(error);
