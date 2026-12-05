@@ -58,6 +58,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "~/components/ui";
+import { getErrorMessage } from "~/pages/helpers";
 
 export type TreeItemType = FileItem["type"];
 
@@ -963,6 +964,7 @@ export function EditorFileBrowser({
   const [openMoreActionsKey, setOpenMoreActionsKey] = useState<string | null>(null);
   const [moveDialog, setMoveDialog] = useState<MoveDialogState | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [operationPending, setOperationPending] = useState(false);
   const pendingStateMap = useMemo(
     () => normalizePendingStates(pendingStates ?? []),
@@ -1423,6 +1425,7 @@ export function EditorFileBrowser({
 
       if (command === "delete") {
         if (!entries.length) return;
+        setDeleteError(null);
         setDeleteDialog({ entries });
         closeMenus();
       }
@@ -2413,6 +2416,7 @@ export function EditorFileBrowser({
             destructive
             title="确认删除"
             description={`将删除 ${deleteSummary || "选中项目"}。仅支持删除文件和空目录，此操作不可撤销。`}
+            error={deleteError ?? undefined}
             confirmLabel="删除"
             confirmPending={operationPending}
             confirmPendingLabel="删除中..."
@@ -2423,10 +2427,12 @@ export function EditorFileBrowser({
                 await onDeleteEntries(deleteDialog.entries);
                 setDeleteDialog(null);
                 clearSelection();
-              } catch {
-                // Parent handlers surface owner-facing errors.
+              } catch (error) {
+                setDeleteError(getErrorMessage(error));
+                throw error;
+              } finally {
+                setOperationPending(false);
               }
-              setOperationPending(false);
             }}
           />
         </div>
