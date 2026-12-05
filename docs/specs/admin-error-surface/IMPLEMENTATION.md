@@ -23,7 +23,7 @@
 
 ## Coverage / rollout summary
 
-- 视觉证据见 `./assets/frontmatter-diagnostics-dark.png`、`./assets/frontmatter-diagnostics-light.png` 与 `./assets/frontmatter-diagnostics-expanded.png`，由 Storybook canvas 以 Playwright 捕获。
+- 视觉证据见 `./assets/frontmatter-diagnostics-dark.png`、`./assets/frontmatter-diagnostics-light.png`、`./assets/frontmatter-diagnostics-expanded.png` 与 `./assets/confirm-dialog-error-dark.png`，由 Storybook canvas 捕获。
 
 ## Remaining Gaps
 

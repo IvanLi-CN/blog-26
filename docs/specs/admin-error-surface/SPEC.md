@@ -140,6 +140,7 @@
 
 - ![错误诊断卡片在深色主题下的常驻列表与悬停摘要](./assets/frontmatter-diagnostics-dark.png)
 - ![错误诊断卡片在浅色主题下的四层错误色](./assets/frontmatter-diagnostics-light.png)
+- ![确认对话框在深色主题下的块级错误 alert](./assets/confirm-dialog-error-dark.png)
 
 ## References
 
