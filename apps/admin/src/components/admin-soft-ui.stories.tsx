@@ -265,7 +265,7 @@ function PrimitiveGallery() {
               <Button variant="secondary">辅助操作</Button>
               <Button variant="outline">边界操作</Button>
               <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
-                删除
+                撤销
               </Button>
             </div>
           </div>
@@ -541,9 +541,9 @@ export const Primitives: Story = {
     ).toBeLessThanOrEqual(1);
     expect(stateCheckbox.getBoundingClientRect().height).toBe(20);
     expect(overviewTab.getBoundingClientRect().height).toBe(28);
-    await userEvent.click(canvas.getByRole("button", { name: "删除" }));
+    await userEvent.click(canvas.getByRole("button", { name: "撤销" }));
     await expect(
-      within(document.body).getByRole("dialog", { name: "删除访问令牌" })
+      within(document.body).getByRole("dialog", { name: "撤销访问令牌" })
     ).toBeInTheDocument();
   },
 };
