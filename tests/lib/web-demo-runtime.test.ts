@@ -76,6 +76,7 @@ describe("Web Demo runtime state", () => {
     expect(getWebDemoScenePersona("admin-login-oidc")).toBe("guest");
     expect(getWebDemoScenePersona("admin-login-otp")).toBe("guest");
     expect(getWebDemoScenePersona("admin-oidc-settings")).toBe("admin");
+    expect(getDefaultWebDemoState("/admin/oidc-settings").scene).toBe("admin-oidc-settings");
     expect(
       getWebDemoSceneOptions("/admin/oidc-settings", "admin").map((option) => option.value)
     ).toEqual(["admin-oidc-settings"]);

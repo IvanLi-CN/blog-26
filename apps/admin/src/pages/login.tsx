@@ -18,6 +18,7 @@ const adminAuthConfigSchema = z.object({
     portalUrl: z.string().nullable(),
   }),
   emailOtpEnabled: z.boolean(),
+  captchaBypass: z.boolean(),
   luosimaoSiteKey: z.string().nullable(),
 });
 
@@ -46,18 +47,18 @@ const loginErrorMessages = new Map<string, string>([
 
 function readReturnTo() {
   const value = new URLSearchParams(window.location.search).get("returnTo");
-  if (!value?.startsWith("/admin/") || value.startsWith("//")) {
-    return "/admin/dashboard";
-  }
+  if (!value) return "/admin/dashboard";
   try {
-    const pathname = new URL(value, window.location.origin).pathname;
-    if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
+    const candidate = new URL(value, window.location.origin);
+    if (candidate.origin !== window.location.origin) return "/admin/dashboard";
+    if (!candidate.pathname.startsWith("/admin/")) return "/admin/dashboard";
+    if (candidate.pathname === "/admin/login" || candidate.pathname.startsWith("/admin/login/")) {
       return "/admin/dashboard";
     }
+    return `${candidate.pathname}${candidate.search}${candidate.hash}`;
   } catch {
     return "/admin/dashboard";
   }
-  return value;
 }
 
 function readLoginError() {
@@ -81,6 +82,7 @@ function getDemoAuthConfig(scene: WebDemoScene): AdminAuthConfig {
         portalUrl: null,
       },
       emailOtpEnabled: true,
+      captchaBypass: true,
       luosimaoSiteKey: null,
     };
   }
@@ -92,6 +94,7 @@ function getDemoAuthConfig(scene: WebDemoScene): AdminAuthConfig {
       portalUrl: null,
     },
     emailOtpEnabled: false,
+    captchaBypass: true,
     luosimaoSiteKey: null,
   };
 }
@@ -112,10 +115,9 @@ export function AdminLoginPage() {
   const [error, setError] = useState<string | null>(readLoginError);
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
-  const isDevelopment = import.meta.env.DEV;
   const isWebDemoBuild = import.meta.env.VITE_WEB_DEMO_BUILD === "true";
   const hasCaptcha = Boolean(config?.luosimaoSiteKey);
-  const captchaBypassed = isDevelopment || isWebDemoBuild;
+  const captchaBypassed = config?.captchaBypass ?? false;
 
   useEffect(() => {
     let cancelled = false;
@@ -169,7 +171,7 @@ export function AdminLoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!config?.emailOtpEnabled || !config.luosimaoSiteKey || isDevelopment) return;
+    if (!config?.emailOtpEnabled || !config.luosimaoSiteKey || captchaBypassed) return;
     const scriptId = `luosimao-captcha-script-${captchaResetKey}`;
     if (!document.getElementById(scriptId)) {
       const script = document.createElement("script");
@@ -177,6 +179,7 @@ export function AdminLoginPage() {
       script.src = "//captcha.luosimao.com/static/dist/api.js";
       script.async = true;
       script.defer = true;
+      script.onerror = () => setError("人机验证加载失败，请刷新页面重试。");
       document.body.appendChild(script);
     }
     const windowWithCaptcha = window as WindowWithCaptcha;
@@ -185,10 +188,13 @@ export function AdminLoginPage() {
     };
     return () => {
       const script = document.getElementById(scriptId);
-      if (script) script.remove();
+      if (script) {
+        script.onerror = null;
+        script.remove();
+      }
       delete windowWithCaptcha.handleCaptchaSuccess;
     };
-  }, [config?.emailOtpEnabled, config?.luosimaoSiteKey, captchaResetKey]);
+  }, [captchaBypassed, config?.emailOtpEnabled, config?.luosimaoSiteKey, captchaResetKey]);
 
   function startOidcLogin() {
     if (!config?.oidc.enabled) return;
@@ -210,7 +216,7 @@ export function AdminLoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const captchaValue = isDevelopment ? "development-bypass" : captchaResponse;
+      const captchaValue = captchaBypassed ? "development-bypass" : captchaResponse;
       if (!captchaValue) {
         setError("请先完成人机验证。");
         return;
@@ -249,8 +255,13 @@ export function AdminLoginPage() {
 
   if (checkingSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
+      <div
+        className="flex min-h-screen items-center justify-center bg-background text-foreground"
+        role="status"
+        aria-live="polite"
+      >
         <Spinner />
+        <span className="sr-only">正在检查登录状态</span>
       </div>
     );
   }

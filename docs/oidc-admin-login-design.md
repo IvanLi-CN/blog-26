@@ -7,7 +7,7 @@
 - 后台管理员可以通过标准 OpenID Connect 授权码流程登录，而不是只依赖邮箱验证码。
 - OIDC 实现不依赖反向代理注入的请求头，也不改变公开读者的 GitHub 登录。
 - 仓库提供可实际运行的 Docker Compose 示例，以 Authelia 作为示例身份提供方，并补齐部署文档。
-- 现有邮箱验证码登录在未配置 OIDC 时保持可用；配置 OIDC 后默认关闭，仅保留显式 break-glass 开关。
+- 现有邮箱验证码登录在未配置 OIDC 时保持可用；配置 OIDC 后默认关闭，但首次保存数据库配置且尚无 OIDC 绑定时保留为引导入口，首次 OIDC 登录创建绑定后自动关闭；显式 break-glass 开关可随时恢复。
 
 ## 范围与非目标
 
@@ -34,7 +34,7 @@
 | 集成方式 | 应用内 OIDC RP，授权码 + PKCE S256 |
 | 提供方 | 通用单 OIDC 提供方，通过 discovery 发现端点；Authelia 仅作示例 |
 | 管理员授权 | 首次 `email == ADMIN_EMAIL` 匹配后绑定 `(iss, subject)`；之后只认绑定 |
-| 现有邮箱验证码 | OIDC 配置完整时默认禁用；显式 break-glass 开关可恢复 |
+| 现有邮箱验证码 | OIDC 配置完整且已有绑定时默认禁用；首次绑定前保留引导入口；显式 break-glass 可恢复 |
 | 登录入口 | 新增 `/admin/login` 页面，展示 SSO 入口与错误状态 |
 | 登出 | 只清应用会话，并提供前往 Authelia 门户登出的链接 |
 | Compose 位置 | 原 `docker-compose.yml` 增加 `authelia` profile，默认启动行为不变 |
@@ -109,10 +109,11 @@
 
 ### REQ-OIDC-009 — 邮箱验证码的开关
 
-- 当 OIDC 配置完整时，邮箱验证码登录默认禁用；`sendAdminCode` 与 `verifyCode` 必须在服务端拒绝，而不能只隐藏前端入口。
-- 设置 `ADMIN_EMAIL_OTP_ENABLED=true` 可显式恢复邮箱验证码登录，作为临时 break-glass；成功使用时必须记录审计事件，文档必须说明其临时性。
+- 当 OIDC 配置完整且已存在 OIDC 绑定时，邮箱验证码登录默认禁用；`sendAdminCode` 与 `verifyCode` 必须在服务端拒绝，而不能只隐藏前端入口。
+- 首次保存数据库 OIDC 配置且尚无绑定时，邮箱验证码暂时保留，避免管理员在首次 OIDC 绑定前被锁死；首次 OIDC 登录创建绑定后自动关闭。
+- 设置 `ADMIN_EMAIL_OTP_ENABLED=true` 可显式恢复邮箱验证码登录，作为临时 break-glass；成功使用时必须记录审计事件，文档必须说明其临时性。`ADMIN_EMAIL_OTP_ENABLED=false` 则始终关闭。
 - 当 OIDC 配置不完整时，不得部分启用 OIDC；保持现有邮箱验证码行为，并在登录页显示 OIDC 不可用说明。
-- 启用或关闭 OIDC 不自动撤销已存在的后台会话；切换认证方式的部署步骤必须提示运维清理旧会话或等待过期。
+- 启用或关闭 OIDC 不删除已存在的后台会话记录；首次 OIDC 绑定创建后，未绑定 OIDC 的旧邮箱验证码会话会失去管理员权限。部署步骤必须提示先完成 OIDC 登录或保留临时 break-glass。
 
 ## 配置契约
 
@@ -128,11 +129,11 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 | `OIDC_ADMIN_EMAIL` | 否 | `ADMIN_EMAIL` | 首次绑定使用的管理员邮箱；必须与 `ADMIN_EMAIL` 相同 |
 | `OIDC_PORTAL_URL` | 否 | `OIDC_ISSUER_URL` | 登出提示中跳转的 Authelia 门户 |
 | `OIDC_PROVIDER_NAME` | 否 | `SSO` | 登录按钮显示的身份提供方名称 |
-| `ADMIN_EMAIL_OTP_ENABLED` | 否 | OIDC 完整时 `false`，否则 `true` | 邮箱验证码 break-glass 开关 |
+| `ADMIN_EMAIL_OTP_ENABLED` | 否 | OIDC 完整且有绑定时 `false`；首次绑定前或未配置时 `true` | 邮箱验证码 break-glass 开关 |
 | `ADMIN_OIDC_SETTINGS_MASTER_KEY` | 否 | 回退到 `LLM_SETTINGS_MASTER_KEY` | 加密管理后台保存的 Client Secret |
 
 - 生产环境 `OIDC_ISSUER_URL` 与 `OIDC_REDIRECT_URI` 必须为 HTTPS；本地示例通过 Caddy 提供 HTTPS。
-- `OIDC_REDIRECT_URI` 必须位于当前 Console 可信 origin 下；不接受通配符或多 origin。
+- `OIDC_REDIRECT_URI` 必须位于当前 Console 可信 origin 下；管理后台保存时按 `SITE_URL`、`PUBLIC_SITE_URL`、`PUBLIC_API_BASE_URL`、`CONSOLE_URL` 校验，环境变量配置由部署方保证。
 - client 使用 `client_secret_basic` 认证；不支持 public client。
 - 配置错误不得回退到不安全的默认值，也不得把 client secret 暴露给前端。
 
@@ -143,7 +144,7 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 - 页面可清除数据库中的 Client Secret，并回退到 `OIDC_CLIENT_SECRET`；清除整个数据库记录后恢复为环境变量配置。
 - Client Secret 使用 `ADMIN_OIDC_SETTINGS_MASTER_KEY` 加密后写入数据库；未配置时回退到 `LLM_SETTINGS_MASTER_KEY`。两个密钥都缺失时，页面仍可编辑非密钥字段，但不能保存新的 Client Secret。
 - 管理员邮箱固定取自 `ADMIN_EMAIL`，配置页只读展示；首次绑定仍要求 ID Token 的 `email` 与之匹配。
-- 保存或恢复配置后，下一次登录立即使用新配置；已存在的后台会话不会被自动撤销。
+- 保存或恢复配置后，下一次登录立即使用新配置；会话记录不会被删除。首次 OIDC 绑定创建后，未绑定 OIDC 的旧邮箱验证码会话会失去管理员权限。
 
 ## 安全与失败处理
 
@@ -203,13 +204,13 @@ OIDC 只在下列必需项全部有效时启用；部分配置视为未配置，
 
 ## 验收标准
 
-1. OIDC 配置完整时，`/admin/login` 只展示 SSO 入口；邮箱验证码接口在服务端被拒绝。
+1. OIDC 配置完整且已有绑定时，`/admin/login` 只展示 SSO 入口；邮箱验证码接口在服务端被拒绝。
 2. 首次登录按 `email == ADMIN_EMAIL` 建立 `(iss, sub)` 绑定；第二次登录在邮箱变化后仍成功。
 3. 已存在绑定时，不同 `sub`、错误 `iss`、过期/重放 `state`、错误 `nonce`、错误 `aud`、无效签名或缺失 `email` 均被拒绝，且不创建会话。
 4. 非管理员 OIDC 身份被拒绝，不创建用户或前台身份；错误信息不泄露绑定详情。
 5. 显式重置绑定后，下一次邮箱匹配可以重新绑定；未重置时不得自动换绑。
 6. 登出删除应用会话并清除 cookie；页面提供 Authelia 门户链接；不调用不存在的 `end_session_endpoint`。
-7. `ADMIN_EMAIL_OTP_ENABLED=true` 时邮箱验证码恢复可用；未设置时在 OIDC 完整配置下不可用。
+7. `ADMIN_EMAIL_OTP_ENABLED=true` 时邮箱验证码恢复可用；未设置时在 OIDC 完整且已有绑定时不可用，首次绑定前保留引导入口。
 8. OIDC 配置不完整时，邮箱验证码保持现有行为，OIDC 入口显示不可用说明。
 9. `docker compose --profile authelia up` 启动后，`https://auth.example.com:8443/.well-known/openid-configuration` 的 issuer 与 `OIDC_ISSUER_URL` 完全一致，浏览器可完成登录并回到管理端；默认 `docker compose up` 行为不变。
 10. 文档中的生成命令可产出可用的 Authelia 配置；仓库不包含真实密钥或可用默认密码。

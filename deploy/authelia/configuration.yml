@@ -36,10 +36,8 @@ authentication_backend:
 
 access_control:
   default_policy: 'deny'
-  rules:
-    # The Authelia portal and OIDC endpoints must remain reachable.
-    - domain: 'auth.example.com'
-      policy: 'bypass'
+  # The portal and OIDC endpoints are served directly by Authelia; this example
+  # has no forward-auth protected domains. Add explicit rules when enabling one.
 
 session:
   name: 'authelia_session'

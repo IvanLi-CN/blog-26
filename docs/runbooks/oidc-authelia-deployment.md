@@ -15,7 +15,7 @@ Authelia 的 OpenID Connect 1.0 Provider 在 4.39 仍是 beta。示例固定使�
 
 默认 `docker compose up` 只启动 `blog` 与 `redis`，行为不变。只有显式加 `--profile authelia` 才会启动 Authelia 和 Caddy。
 
-应用侧 OIDC 配置完整时，邮箱验证码登录默认关闭；`ADMIN_EMAIL_OTP_ENABLED=true` 只用于临时 break-glass。OIDC 配置不完整且未显式设置该变量时，应用保持邮箱验证码可用，并显示 OIDC 不可用说明；一旦显式设为 `false`，即使 OIDC 配置不完整也不会自动回退。
+应用侧 OIDC 配置完整且已有绑定时，邮箱验证码登录默认关闭；首次保存数据库配置但尚无绑定时暂时保留，避免首次绑定前被锁死，首次 OIDC 登录后自动关闭。`ADMIN_EMAIL_OTP_ENABLED=true` 只用于临时 break-glass；显式设为 `false` 会始终关闭。OIDC 配置不完整且未显式设置该变量时，应用保持邮箱验证码可用，并显示 OIDC 不可用说明。
 
 ## 2. 本地启动
 
@@ -129,6 +129,13 @@ chmod 600 authelia-runtime/data/secrets/oidc_client_secret_hash
 
 `deploy/authelia/.env.example` 是可直接追加到项目根目录 `.env` 的模板。已有 `.env` 时不要覆盖，手动追加 OIDC 段落并替换占位值。
 
+如果宿主机用户不是 UID/GID 1000，追加容器运行身份，避免宿主机执行绑定重置时无法写 `docker-data/sqlite.db`：
+
+```bash
+printf 'APP_UID=%s\nAPP_GID=%s\nPUID=%s\nPGID=%s\n' \
+  "$(id -u)" "$(id -g)" "$(id -u)" "$(id -g)" >> .env
+```
+
 ```bash
 cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 ```
@@ -148,8 +155,8 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 | `ADMIN_OIDC_SETTINGS_MASTER_KEY` | 长随机字符串 | 加密管理后台保存的 Client Secret；未设置时回退到 `LLM_SETTINGS_MASTER_KEY` |
 | `LLM_SETTINGS_MASTER_KEY` | 长随机字符串 | 生产环境必需；加密后台保存的 LLM API Key |
 | `PUBLIC_API_BASE_URL` | `https://blog.example.com:8443` | 公开 API 与媒体 facade 的 origin |
-| `PUBLIC_MEDIA_IMAGOR_BASE_URL` | `https://blog.example.com:8443` | 媒体 facade 的公开地址 |
-| `PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL` | `https://blog.example.com:8443` | 媒体内部源地址 |
+| `PUBLIC_MEDIA_IMAGOR_BASE_URL` | `http://imagorvideo:8000` | Imagor 处理器地址；示例未部署 Imagor 时媒体处理不可用 |
+| `PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL` | `http://blog:25090` | Imagor 回源使用的 blog 内部地址 |
 | `PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET` | 长随机字符串 | 媒体内部源签名密钥 |
 | `ADMIN_EMAIL_OTP_ENABLED` | 未设置 | OIDC 完整时默认关闭；仅在需要临时回退时设为 `true` |
 | `SITE_URL` | `https://blog.example.com:8443` | 后台 Console 的公开 origin |
@@ -181,6 +188,8 @@ docker compose --profile authelia logs -f authelia
 导出 Caddy 根证书：
 
 ```bash
+# If the blog already started once, Docker may have created this directory as root.
+sudo chown -R "$(id -u):$(id -g)" authelia-runtime/public
 docker compose cp authelia-proxy:/data/caddy/pki/authorities/local/root.crt \
   ./authelia-runtime/public/caddy-root.crt
 # The blog container runs as UID 1000; the copied file is root-only by default.
@@ -302,7 +311,7 @@ Authelia 门户登出只结束 IdP 会话：
 - 打开 `https://auth.example.com:8443/`，选择登出。
 - 应用侧会话仍然有效，直到应用登出或 7 天过期。
 
-启用或关闭 OIDC 不会自动撤销既有应用会话。切换认证方式时，清理 `sessions` 中对应管理员的行或等待 7 天过期；否则旧会话在绑定仍存在时继续拥有管理员权限。
+启用或关闭 OIDC 不会删除既有应用会话记录。首次 OIDC 绑定创建后，未绑定 OIDC 的旧邮箱验证码会话会失去管理员权限；切换认证方式时，先用 OIDC 完成一次绑定，再清理 `sessions` 中对应管理员的行，或临时启用 break-glass。
 
 Authelia 4.39 不提供 RP-initiated logout，也没有 `end_session_endpoint`。应用不会伪造标准单点登出，也不会调用不存在的端点。需要同时结束两边时，先在应用登出，再到 Authelia 门户登出；反过来操作同理。
 
@@ -322,8 +331,8 @@ Authelia 4.39 不提供 RP-initiated logout，也没有 `end_session_endpoint`�
 
 把示例域名替换为真实域名，至少同步修改：
 
-- `.env` 中的 `OIDC_ISSUER_URL`、`OIDC_REDIRECT_URI`、`OIDC_PORTAL_URL`、`SITE_URL`、`PUBLIC_SITE_URL`。
-- `deploy/authelia/configuration.yml` 中的 `access_control` 域名、`session.cookies[].domain`、`authelia_url`、`redirect_uris`。
+- `.env` 中的 `OIDC_ISSUER_URL`、`OIDC_REDIRECT_URI`、`OIDC_PORTAL_URL`、`SITE_URL`、`PUBLIC_SITE_URL`、`PUBLIC_API_BASE_URL`、`PUBLIC_MEDIA_IMAGOR_BASE_URL`、`PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL`。
+- `deploy/authelia/configuration.yml` 中的 `session.cookies[].domain`、`authelia_url`、`redirect_uris`。
 - `deploy/authelia/Caddyfile` 的站点地址。
 
 生产不要使用 `tls internal`。改用 ACME、企业 CA 或已有反向代理签发的证书，并移除 `/etc/hosts` 条目和本地 CA 信任。`OIDC_ISSUER_URL` 与 `OIDC_REDIRECT_URI` 必须是 HTTPS。

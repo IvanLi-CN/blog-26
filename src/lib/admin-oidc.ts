@@ -6,7 +6,7 @@ import {
   timingSafeEqual,
   verify as verifySignature,
 } from "node:crypto";
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import {
@@ -149,10 +149,9 @@ const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 function enforceRateLimit(request: Request, scope: string, limit: number, windowMs: number) {
   const trustForwarded = (process.env.TRUST_PROXY_FORWARD_HEADERS || "").trim() === "true";
   const forwardedFor = request.headers.get("x-forwarded-for");
-  const address =
-    trustForwarded && forwardedFor
-      ? forwardedFor.split(",").at(-1)?.trim() || "unknown"
-      : "unknown";
+  if (!trustForwarded || !forwardedFor) return;
+  const address = forwardedFor.split(",").at(-1)?.trim();
+  if (!address) return;
   const key = `${scope}:${address}`;
   const now = Date.now();
   if (rateLimitBuckets.size > 2048) {
@@ -698,6 +697,14 @@ export async function createAdminOidcStartResponse(request: Request): Promise<Re
     await initializeDB();
     const now = Date.now();
     await db.delete(adminOidcAttempts).where(lt(adminOidcAttempts.expiresAt, now));
+    const pending = await db
+      .select({ count: count() })
+      .from(adminOidcAttempts)
+      .where(gt(adminOidcAttempts.expiresAt, now))
+      .get();
+    if ((pending?.count ?? 0) >= 1000) {
+      throw new AdminOidcError("rate_limited", "Too many pending OIDC login attempts");
+    }
 
     const state = randomToken();
     const nonce = randomToken();
@@ -748,7 +755,7 @@ export async function completeAdminOidcCallbackResponse(request: Request): Promi
   try {
     enforceRateLimit(request, "callback", 60, 10 * 60 * 1000);
   } catch {
-    return loginErrorRedirect("rate_limited", [clearCookie]);
+    return loginErrorRedirect("rate_limited");
   }
 
   if (!state) return loginErrorRedirect("invalid_state", [clearCookie]);

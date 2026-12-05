@@ -94,9 +94,14 @@ export function OidcSettingsPage() {
   const payload = settingsQuery.data;
   const savedEditor = useMemo(() => (payload ? toEditor(payload) : null), [payload]);
 
+  const editorDirty =
+    editor !== null &&
+    savedEditor !== null &&
+    JSON.stringify(editor) !== JSON.stringify(savedEditor);
+
   useEffect(() => {
-    if (savedEditor) setEditor(savedEditor);
-  }, [savedEditor]);
+    if (savedEditor && (!editor || !editorDirty)) setEditor(savedEditor);
+  }, [editor, editorDirty, savedEditor]);
 
   async function copyRedirectUri() {
     if (!editor?.redirectUri) return;
@@ -128,7 +133,7 @@ export function OidcSettingsPage() {
   });
 
   const resetMutation = useMutation({
-    mutationFn: adminApi.resetAdminOidcSettings,
+    mutationFn: () => adminApi.resetAdminOidcSettings(payload?.revision ?? 0),
     onSuccess: (nextPayload) => {
       queryClient.setQueryData(["admin-oidc-settings"], nextPayload);
       setEditor(toEditor(nextPayload));
@@ -218,6 +223,10 @@ export function OidcSettingsPage() {
           {status.invalid.length > 0 ? (
             <Alert tone="danger">无效：{labelList(status.invalid)}</Alert>
           ) : null}
+          <Alert tone="warning">
+            首次 OIDC 登录创建绑定后，未绑定 OIDC 的旧邮箱验证码会话会失去管理员权限；请先完成一次
+            OIDC 登录，再清理旧会话。
+          </Alert>
           <p className="text-sm leading-6 text-muted-foreground">
             管理员邮箱固定为{" "}
             <code className="rounded bg-muted px-1.5 py-0.5">{payload.settings.adminEmail}</code>
@@ -329,9 +338,11 @@ export function OidcSettingsPage() {
                     ? "环境变量密钥"
                     : "未配置"}
               </Badge>
-              <span>留空保持不变；清除后回退到环境变量 OIDC_CLIENT_SECRET。</span>
+              <span>
+                留空保持不变；清除后回退到环境变量 OIDC_CLIENT_SECRET，未配置时 OIDC 将关闭。
+              </span>
             </div>
-            {payload.settings.clientSecretSource === "database" ? (
+            {payload.settings.clientSecretStored ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -396,7 +407,7 @@ export function OidcSettingsPage() {
         confirmPending={resetMutation.isPending}
         returnFocusRef={resetButtonRef}
         onConfirm={async () => {
-          await resetMutation.mutateAsync();
+          await resetMutation.mutateAsync().catch(() => undefined);
         }}
       />
     </div>

@@ -23,6 +23,7 @@ export type AdminOidcSettingsPayload = {
     issuer: string;
     clientId: string;
     clientSecretConfigured: boolean;
+    clientSecretStored: boolean;
     clientSecretSource: "database" | "environment" | "none";
     redirectUri: string;
     scopes: string;

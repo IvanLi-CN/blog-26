@@ -1269,8 +1269,11 @@ export const adminApi = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
-  resetAdminOidcSettings: () =>
-    adminRequest<AdminOidcSettingsPayload>("/api/admin/oidc-settings", { method: "DELETE" }),
+  resetAdminOidcSettings: (expectedRevision: number) =>
+    adminRequest<AdminOidcSettingsPayload>(
+      `/api/admin/oidc-settings?expectedRevision=${encodeURIComponent(String(expectedRevision))}`,
+      { method: "DELETE" }
+    ),
   getSiteFeatureSettings: () => adminRequest<AdminSiteFeatureSettings>("/api/admin/site-features"),
   updateSiteFeatureSettings: (input: {
     expectedRevision: number;

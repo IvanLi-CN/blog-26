@@ -12,7 +12,7 @@ import {
   adminOidcSettingsUpdateSchema,
 } from "@/lib/admin-oidc-settings";
 import { db, initializeDB } from "@/lib/db";
-import { adminOidcSettings } from "@/lib/schema";
+import { adminOidcIdentities, adminOidcSettings } from "@/lib/schema";
 
 const SETTINGS_ROW_ID = "default";
 const MASTER_KEY_ENV = "ADMIN_OIDC_SETTINGS_MASTER_KEY";
@@ -168,6 +168,7 @@ function envSettings(): AdminOidcSettingsPayload["settings"] {
     issuer,
     clientId: process.env.OIDC_CLIENT_ID?.trim() || "",
     clientSecretConfigured: Boolean(secret),
+    clientSecretStored: false,
     clientSecretSource: secret ? "environment" : "none",
     redirectUri: process.env.OIDC_REDIRECT_URI?.trim() || "",
     scopes: process.env.OIDC_SCOPES?.trim() || "openid profile email",
@@ -191,12 +192,46 @@ function recordSettings(record: StoredRecord): AdminOidcSettingsPayload["setting
     issuer: record.issuer,
     clientId: record.clientId,
     clientSecretConfigured: Boolean(storedSecret) || (!record.clientSecret && Boolean(envSecret)),
+    clientSecretStored: Boolean(record.clientSecret),
     clientSecretSource,
     redirectUri: record.redirectUri,
     scopes: record.scopes,
     portalUrl: record.portalUrl,
     adminEmail: getAdminEmail(),
   };
+}
+
+function trustedConsoleOrigins() {
+  const origins = new Set<string>();
+  for (const raw of [
+    process.env.SITE_URL,
+    process.env.PUBLIC_SITE_URL,
+    process.env.PUBLIC_API_BASE_URL,
+    process.env.CONSOLE_URL,
+  ]) {
+    try {
+      if (raw?.trim()) origins.add(new URL(raw.trim()).origin);
+    } catch {
+      // Ignore malformed optional origin configuration.
+    }
+  }
+  return origins;
+}
+
+function assertTrustedRedirectUri(redirectUri: string) {
+  const origins = trustedConsoleOrigins();
+  if (origins.size === 0) return;
+  let origin: string;
+  try {
+    origin = new URL(redirectUri).origin;
+  } catch {
+    return;
+  }
+  if (!origins.has(origin)) {
+    throw new AdminOidcSettingsInputError(
+      "OIDC Redirect URI 必须位于当前 Console 的可信 origin 下。"
+    );
+  }
 }
 
 function payload(
@@ -237,7 +272,21 @@ export async function resolveAdminEmailOtpEnabled() {
   const explicit = process.env.ADMIN_EMAIL_OTP_ENABLED?.trim().toLowerCase();
   if (["1", "true", "yes", "on"].includes(explicit ?? "")) return true;
   if (["0", "false", "no", "off"].includes(explicit ?? "")) return false;
-  return !(await resolveAdminOidcConfigured());
+
+  const row = await readRow();
+  if (!row) return !getAdminOidcConfigState().configured;
+  const state = await resolveAdminOidcConfigState();
+  if (!state.configured) return false;
+
+  await initializeDB();
+  const binding = await db
+    .select({ id: adminOidcIdentities.id })
+    .from(adminOidcIdentities)
+    .limit(1)
+    .get();
+  // Bootstrap: a freshly saved DB config must not lock out the OTP admin
+  // before the first OIDC login creates the binding.
+  return !binding;
 }
 
 export async function resolveAdminAuthPublicConfig() {
@@ -250,6 +299,7 @@ export async function resolveAdminAuthPublicConfig() {
       portalUrl: state.config?.portalUrl ?? null,
     },
     emailOtpEnabled: await resolveAdminEmailOtpEnabled(),
+    captchaBypass: process.env.NODE_ENV === "development",
     luosimaoSiteKey: process.env.PUBLIC_LUOSIMAO_SITE_KEY?.trim() || null,
   };
 }
@@ -304,6 +354,7 @@ export async function updateAdminOidcSettings(input: unknown) {
       `OIDC 配置无效：${nextState.invalid.join("、")}。请检查 URL、scopes 与管理员邮箱。`
     );
   }
+  assertTrustedRedirectUri(nextRecord.redirectUri);
 
   const now = Date.now();
   const nextRevision = currentRevision + 1;
@@ -337,7 +388,11 @@ export async function updateAdminOidcSettings(input: unknown) {
   return getAdminOidcSettingsPayload();
 }
 
-export async function resetAdminOidcSettings() {
+export async function resetAdminOidcSettings(expectedRevision: number) {
+  const current = await readRow();
+  if (current ? current.revision !== expectedRevision : expectedRevision !== 0) {
+    throw new AdminOidcSettingsConflictError();
+  }
   await initializeDB();
   await db.delete(adminOidcSettings).where(eq(adminOidcSettings.id, SETTINGS_ROW_ID));
   return getAdminOidcSettingsPayload();

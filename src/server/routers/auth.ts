@@ -138,9 +138,10 @@ export const authRouter = createTRPCRouter({
       });
     }
 
-    // 检查是否为管理员邮箱
+    // 检查是否为管理员邮箱（大小写不敏感；入库与验证码键使用规范地址）
     const adminEmail = getAdminEmail();
-    const isAdminEmail = adminEmail && email === adminEmail;
+    const isAdminEmail = adminEmail && email.trim().toLowerCase() === adminEmail.toLowerCase();
+    const targetEmail = isAdminEmail ? adminEmail : email;
     if (isAdminEmail && (await resolveAdminOidcConfigured())) {
       console.warn("[admin-auth] email OTP break-glass code requested");
     }
@@ -149,19 +150,19 @@ export const authRouter = createTRPCRouter({
       if (isAdminEmail) {
         // 真正的管理员邮箱 - 发送真实验证码
         // 检查用户是否存在，如果不存在则创建
-        let user = await db.select().from(users).where(eq(users.email, email)).get();
+        let user = await db.select().from(users).where(eq(users.email, targetEmail)).get();
 
         if (!user) {
           // 为管理员创建用户记录
           const userId = uuidv4();
           await db.insert(users).values({
             id: userId,
-            email: email,
+            email: targetEmail,
             name: "Admin", // 默认名称
             createdAt: Date.now(),
           });
 
-          user = await db.select().from(users).where(eq(users.email, email)).get();
+          user = await db.select().from(users).where(eq(users.email, targetEmail)).get();
         }
 
         if (!user) {
@@ -175,7 +176,7 @@ export const authRouter = createTRPCRouter({
         // 保存验证码
         await db.insert(emailVerificationCodes).values({
           id: uuidv4(),
-          email,
+          email: targetEmail,
           code,
           expiresAt,
         });
@@ -183,7 +184,7 @@ export const authRouter = createTRPCRouter({
         // 发送邮件
         const emailHTML = generateVerificationEmailHTML(code);
         await sendEmail({
-          to: email,
+          to: targetEmail,
           subject: "管理员验证码",
           text: `您的管理员验证码是: ${code}`,
           html: emailHTML,
@@ -218,13 +219,16 @@ export const authRouter = createTRPCRouter({
       });
     }
     const { email, code } = input;
+    const adminEmail = getAdminEmail();
+    const targetEmail =
+      adminEmail && email.trim().toLowerCase() === adminEmail.toLowerCase() ? adminEmail : email;
 
     try {
       // 查找最新的验证码记录
       const verificationRecord = await db
         .select()
         .from(emailVerificationCodes)
-        .where(eq(emailVerificationCodes.email, email))
+        .where(eq(emailVerificationCodes.email, targetEmail))
         .orderBy(desc(emailVerificationCodes.expiresAt))
         .get();
 
@@ -250,19 +254,19 @@ export const authRouter = createTRPCRouter({
       }
 
       // 查找或创建用户
-      let user = await db.select().from(users).where(eq(users.email, email)).get();
+      let user = await db.select().from(users).where(eq(users.email, targetEmail)).get();
 
       if (!user) {
         // 创建新用户
         const userId = uuidv4();
         await db.insert(users).values({
           id: userId,
-          email,
-          name: email.split("@")[0], // 使用邮箱前缀作为默认名称
+          email: targetEmail,
+          name: targetEmail.split("@")[0], // 使用邮箱前缀作为默认名称
           createdAt: Date.now(),
         });
 
-        user = await db.select().from(users).where(eq(users.email, email)).get();
+        user = await db.select().from(users).where(eq(users.email, targetEmail)).get();
       }
 
       if (!user) {

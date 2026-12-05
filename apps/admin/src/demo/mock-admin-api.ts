@@ -1664,6 +1664,7 @@ const demoOidcEnvironmentSettings: AdminOidcSettingsPayload = {
     issuer: "https://auth.example.com:8443",
     clientId: "blog",
     clientSecretConfigured: true,
+    clientSecretStored: false,
     clientSecretSource: "environment",
     redirectUri: "https://blog.example.com:8443/api/admin-auth/oidc/callback",
     scopes: "openid profile email",
@@ -2636,7 +2637,7 @@ async function handleAdminRequest(
       const clearSecret = body?.clearClientSecret === true;
       const secretInput = typeof body?.clientSecret === "string" ? body.clientSecret.trim() : "";
       const clientSecretConfigured = clearSecret
-        ? false
+        ? demoOidcEnvironmentSettings.settings.clientSecretConfigured
         : Boolean(secretInput) || demoOidcSettings.settings.clientSecretConfigured;
       demoOidcSettings = {
         revision: demoOidcSettings.revision + 1,
@@ -2647,6 +2648,9 @@ async function handleAdminRequest(
           issuer: body.issuer.trim(),
           clientId: body.clientId.trim(),
           clientSecretConfigured,
+          clientSecretStored: clearSecret
+            ? false
+            : Boolean(secretInput) || demoOidcSettings.settings.clientSecretStored,
           clientSecretSource: clientSecretConfigured
             ? secretInput
               ? "database"
@@ -2657,11 +2661,22 @@ async function handleAdminRequest(
           portalUrl: body.portalUrl?.trim() || body.issuer.trim(),
           adminEmail: demoOidcSettings.settings.adminEmail,
         },
-        status: { configured: clientSecretConfigured, missing: [], invalid: [] },
+        status: {
+          configured: clientSecretConfigured,
+          missing: clientSecretConfigured ? [] : ["OIDC_CLIENT_SECRET"],
+          invalid: [],
+        },
       };
       recordWebDemoMutation("保存 OIDC 配置", "仅更新隔离 Web Demo 内存配置");
     }
     if (method === "DELETE") {
+      const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? "0");
+      if (expectedRevision !== demoOidcSettings.revision) {
+        return json(
+          { error: { code: "OIDC_SETTINGS_CONFLICT", message: "OIDC 配置已被其他窗口更新" } },
+          409
+        );
+      }
       demoOidcSettings = structuredClone(demoOidcEnvironmentSettings);
       recordWebDemoMutation("恢复 OIDC 环境变量配置", "仅更新隔离 Web Demo 内存配置");
     }

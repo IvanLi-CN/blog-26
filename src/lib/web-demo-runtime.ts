@@ -380,6 +380,8 @@ export function getDefaultWebDemoSceneState(pathname = ""): WebDemoSceneState {
   }
   if (pathname.startsWith("/share"))
     return { ...defaultSceneState, scene: "system-share-confirmation" };
+  if (pathname.startsWith("/admin/oidc-settings"))
+    return { ...defaultSceneState, scene: "admin-oidc-settings" };
   if (isAdminLoginPath(pathname)) return { ...defaultSceneState, scene: "admin-login-oidc" };
   if (pathname.startsWith("/admin")) return { ...defaultSceneState, scene: "admin-dashboard" };
   if (pathname.startsWith("/playbook/topics/"))
@@ -464,6 +466,11 @@ export function normalizeWebDemoSceneState(
   if (isAdminLoginPath(pathname)) {
     if (!scene.startsWith("admin-login-")) scene = fallback.scene;
   } else if (scene.startsWith("admin-login-")) {
+    scene = fallback.scene;
+  }
+  if (pathname.startsWith("/admin/oidc-settings")) {
+    if (scene !== "admin-oidc-settings") scene = fallback.scene;
+  } else if (scene === "admin-oidc-settings") {
     scene = fallback.scene;
   }
   if (!pathname.startsWith("/projects/mains-aegis") && scene.startsWith("mains-aegis-")) {

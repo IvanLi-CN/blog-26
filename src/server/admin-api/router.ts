@@ -412,7 +412,35 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         }
       }
       if (request.method === "DELETE") {
-        return json(await resetAdminOidcSettings(), { status: 200 }, resHeaders);
+        const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? "0");
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+          return json(
+            {
+              error: {
+                code: "BAD_REQUEST",
+                message: "expectedRevision must be a non-negative integer",
+              },
+            },
+            { status: 400 },
+            resHeaders
+          );
+        }
+        try {
+          return json(
+            await resetAdminOidcSettings(expectedRevision),
+            { status: 200, headers: { "cache-control": "no-store" } },
+            resHeaders
+          );
+        } catch (error) {
+          if (error instanceof AdminOidcSettingsConflictError) {
+            return json(
+              { error: { code: error.code, message: error.message } },
+              { status: error.status },
+              resHeaders
+            );
+          }
+          throw error;
+        }
       }
       return methodNotAllowed(request.method, resHeaders);
     }

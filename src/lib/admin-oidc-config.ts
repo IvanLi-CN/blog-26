@@ -188,6 +188,7 @@ export function getAdminAuthPublicConfig() {
       portalUrl: state.config?.portalUrl ?? null,
     },
     emailOtpEnabled: isAdminEmailOtpEnabled(),
+    captchaBypass: process.env.NODE_ENV === "development",
     luosimaoSiteKey: readRuntimeEnv("PUBLIC_LUOSIMAO_SITE_KEY")?.trim() || null,
   };
 }

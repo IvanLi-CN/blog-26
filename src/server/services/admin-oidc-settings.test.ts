@@ -5,10 +5,12 @@ import path from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
-import { adminOidcSettings } from "@/lib/schema";
+import { adminOidcIdentities, adminOidcSettings, users } from "@/lib/schema";
 import {
   getAdminOidcSettingsPayload,
   resetAdminOidcSettings,
+  resolveAdminAuthPublicConfig,
+  resolveAdminEmailOtpEnabled,
   resolveAdminOidcConfigState,
   updateAdminOidcSettings,
 } from "@/server/services/admin-oidc-settings";
@@ -57,6 +59,8 @@ describe("admin OIDC settings", () => {
 
   beforeEach(async () => {
     if (!db) throw new Error("Database has not been initialised");
+    await db.delete(adminOidcIdentities);
+    await db.delete(users);
     await db.delete(adminOidcSettings);
   });
 
@@ -91,6 +95,8 @@ describe("admin OIDC settings", () => {
     expect(payload.status.configured).toBe(true);
     expect(payload.settings.clientSecretSource).toBe("environment");
     expect((await resolveAdminOidcConfigState()).config?.clientId).toBe("blog");
+    expect((await resolveAdminAuthPublicConfig()).oidc.providerName).toBe("SSO");
+    expect(await resolveAdminEmailOtpEnabled()).toBe(false);
   });
 
   it("stores provider fields and encrypts the client secret", async () => {
@@ -121,6 +127,26 @@ describe("admin OIDC settings", () => {
     const row = await db?.select().from(adminOidcSettings).get();
     expect(row?.config).not.toContain("new-secret");
     expect(row?.config).toContain("ciphertext");
+    const firstSecret = JSON.parse(row?.config ?? "{}").clientSecret;
+
+    const second = await updateAdminOidcSettings({
+      expectedRevision: 1,
+      providerName: "Authelia",
+      issuer: "https://auth.example.com",
+      clientId: "admin-console",
+      clientSecret: "new-secret",
+      redirectUri: CALLBACK_URL,
+      scopes: "openid email",
+      portalUrl: "https://auth.example.com",
+    });
+    expect(second.revision).toBe(2);
+    const secondRow = await db?.select().from(adminOidcSettings).get();
+    const secondSecret = JSON.parse(secondRow?.config ?? "{}").clientSecret;
+    expect(secondSecret.iv).not.toBe(firstSecret.iv);
+    expect(secondSecret.ciphertext).not.toBe(firstSecret.ciphertext);
+
+    expect((await resolveAdminAuthPublicConfig()).oidc.providerName).toBe("Authelia");
+    expect(await resolveAdminEmailOtpEnabled()).toBe(true);
 
     const resolved = await resolveAdminOidcConfigState();
     expect(resolved.config).toMatchObject({
@@ -129,6 +155,40 @@ describe("admin OIDC settings", () => {
       clientSecret: "new-secret",
       scopes: ["openid", "email"],
     });
+  });
+
+  it("keeps OTP available until the first OIDC binding, then disables it", async () => {
+    await updateAdminOidcSettings({
+      expectedRevision: 0,
+      providerName: "Authelia",
+      issuer: "https://auth.example.com",
+      clientId: "admin-console",
+      clientSecret: "new-secret",
+      redirectUri: CALLBACK_URL,
+      scopes: "openid email",
+    });
+    expect(await resolveAdminEmailOtpEnabled()).toBe(true);
+
+    if (!db) throw new Error("Database has not been initialised");
+    const now = Date.now();
+    const userId = "admin-user";
+    await db.insert(users).values({
+      id: userId,
+      email: ADMIN_EMAIL,
+      name: "Admin",
+      createdAt: now,
+    });
+    await db.insert(adminOidcIdentities).values({
+      id: "admin-binding",
+      adminUserId: userId,
+      issuer: "https://auth.example.com",
+      subject: "admin-subject",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(await resolveAdminEmailOtpEnabled()).toBe(false);
+    expect((await resolveAdminAuthPublicConfig()).emailOtpEnabled).toBe(false);
   });
 
   it("keeps the saved secret when only provider fields change, and clears it explicitly", async () => {
@@ -166,6 +226,37 @@ describe("admin OIDC settings", () => {
     expect((await resolveAdminOidcConfigState()).config?.clientSecret).toBe("env-secret");
   });
 
+  it("rejects invalid provider URLs before writing a row", async () => {
+    await expect(
+      updateAdminOidcSettings({
+        expectedRevision: 0,
+        providerName: "Authelia",
+        issuer: "http://auth.example.com",
+        clientId: "admin-console",
+        redirectUri: CALLBACK_URL,
+        scopes: "openid email",
+      })
+    ).rejects.toMatchObject({ code: "OIDC_SETTINGS_INVALID" });
+    expect(await db?.select().from(adminOidcSettings).get()).toBeUndefined();
+
+    const savedSiteUrl = process.env.SITE_URL;
+    process.env.SITE_URL = "https://console.example";
+    try {
+      await expect(
+        updateAdminOidcSettings({
+          expectedRevision: 0,
+          providerName: "Authelia",
+          issuer: "https://auth.example.com",
+          clientId: "admin-console",
+          redirectUri: "https://attacker.example/api/admin-auth/oidc/callback",
+          scopes: "openid email",
+        })
+      ).rejects.toMatchObject({ code: "OIDC_SETTINGS_INVALID" });
+    } finally {
+      restoreEnv("SITE_URL", savedSiteUrl);
+    }
+  });
+
   it("rejects stale revisions and restores environment configuration", async () => {
     await updateAdminOidcSettings({
       expectedRevision: 0,
@@ -188,9 +279,14 @@ describe("admin OIDC settings", () => {
       })
     ).rejects.toMatchObject({ code: "OIDC_SETTINGS_CONFLICT" });
 
-    const reset = await resetAdminOidcSettings();
+    await expect(resetAdminOidcSettings(0)).rejects.toMatchObject({
+      code: "OIDC_SETTINGS_CONFLICT",
+    });
+    const reset = await resetAdminOidcSettings(1);
     expect(reset.source).toBe("environment");
     expect(reset.settings.clientId).toBe("blog");
     expect((await resolveAdminOidcConfigState()).config?.clientId).toBe("blog");
+    expect((await resolveAdminAuthPublicConfig()).oidc.providerName).toBe("SSO");
+    expect(await resolveAdminEmailOtpEnabled()).toBe(false);
   });
 });

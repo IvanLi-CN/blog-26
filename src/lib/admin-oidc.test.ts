@@ -45,6 +45,7 @@ const originalEnv = {
   redirectUri: process.env.OIDC_REDIRECT_URI,
   adminEmail: process.env.OIDC_ADMIN_EMAIL,
   portalUrl: process.env.OIDC_PORTAL_URL,
+  providerName: process.env.OIDC_PROVIDER_NAME,
   otpEnabled: process.env.ADMIN_EMAIL_OTP_ENABLED,
   adminEmailEnv: process.env.ADMIN_EMAIL,
 };
@@ -176,6 +177,7 @@ describe("admin OIDC login", () => {
     process.env.OIDC_ADMIN_EMAIL = ADMIN_EMAIL;
     process.env.OIDC_PORTAL_URL = ISSUER;
     process.env.ADMIN_EMAIL = ADMIN_EMAIL;
+    delete process.env.OIDC_PROVIDER_NAME;
     delete process.env.ADMIN_EMAIL_OTP_ENABLED;
   });
 
@@ -256,6 +258,19 @@ describe("admin OIDC login", () => {
     expect(await db?.select().from(adminOidcIdentities).all()).toHaveLength(1);
   });
 
+  it("does not share one global start bucket without trusted proxy headers", async () => {
+    const savedTrust = process.env.TRUST_PROXY_FORWARD_HEADERS;
+    delete process.env.TRUST_PROXY_FORWARD_HEADERS;
+    try {
+      for (let index = 0; index < 31; index += 1) {
+        const login = await startLogin();
+        expect(login.state).toBeTruthy();
+      }
+    } finally {
+      restoreEnv("TRUST_PROXY_FORWARD_HEADERS", savedTrust);
+    }
+  });
+
   it("rejects a different subject using the administrator email", async () => {
     const firstLogin = await startLogin();
     const firstResponse = await completeLogin(firstLogin);
@@ -277,6 +292,52 @@ describe("admin OIDC login", () => {
     });
     expect(response.headers.get("location")).toBe("/admin/login?error=binding_conflict");
     expect(await db?.select().from(users).all()).toHaveLength(1);
+  });
+
+  it("rejects a subject bound under a different issuer", async () => {
+    const firstLogin = await startLogin();
+    await completeLogin(firstLogin);
+    if (!db) throw new Error("Database has not been initialised");
+    await db.update(adminOidcIdentities).set({ issuer: "https://other-idp.example" });
+
+    const login = await startLogin();
+    const response = await completeLogin({
+      ...login,
+      claims: {
+        iss: ISSUER,
+        sub: "admin-subject",
+        aud: "blog",
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nonce: login.nonce,
+        email: ADMIN_EMAIL,
+        email_verified: true,
+      },
+    });
+    expect(response.headers.get("location")).toBe("/admin/login?error=binding_conflict");
+  });
+
+  it("rejects a stale binding when the administrator email changes", async () => {
+    const firstLogin = await startLogin();
+    await completeLogin(firstLogin);
+    if (!db) throw new Error("Database has not been initialised");
+    await db.update(users).set({ email: "stale@example.com" });
+
+    const login = await startLogin();
+    const response = await completeLogin({
+      ...login,
+      claims: {
+        iss: ISSUER,
+        sub: "admin-subject",
+        aud: "blog",
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nonce: login.nonce,
+        email: ADMIN_EMAIL,
+        email_verified: true,
+      },
+    });
+    expect(response.headers.get("location")).toBe("/admin/login?error=binding_stale");
   });
 
   it("rejects missing email and invalid signatures", async () => {
