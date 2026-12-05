@@ -165,6 +165,12 @@ test.describe("Admin PAT management", () => {
     await expect(page).toHaveURL(/\/admin\/pats/);
     await page.waitForLoadState("networkidle");
 
+    await page.getByRole("button", { name: "新建访问令牌" }).click();
+    await page.getByPlaceholder("例如：CI、脚本、调试").fill(`Narrow ${Date.now()}`);
+    await page.getByRole("button", { name: "生成访问令牌" }).click();
+    await expect(page.getByRole("heading", { name: "访问令牌已生成" })).toBeVisible();
+    await page.getByRole("button", { name: "我已妥善保存" }).click();
+
     await expect(page.getByRole("table")).toBeHidden();
     await expect(page.getByRole("button", { name: "编辑权限" }).first()).toBeVisible();
     const overflows = await page.evaluate(
