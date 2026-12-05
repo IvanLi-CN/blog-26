@@ -29,9 +29,9 @@ export default function RelatedPostCard(props: Props) {
   const bodyClass =
     "flex min-h-0 flex-col justify-start gap-3 p-4 md:flex-1 md:gap-2 md:p-4 lg:p-4";
   const titleClass =
-    "line-clamp-2 shrink-0 text-base font-semibold leading-6 text-[color:var(--nature-text)] transition-colors duration-200 group-hover:text-[color:var(--nature-accent-strong)] md:text-[1.125rem] md:leading-6 lg:text-base lg:leading-6";
+    "content-typography-display line-clamp-2 shrink-0 text-base font-semibold leading-6 text-[color:var(--nature-text)] transition-colors duration-200 group-hover:text-[color:var(--nature-accent-strong)] md:text-[1.125rem] md:leading-6 lg:text-base lg:leading-6";
   const excerptClass =
-    "line-clamp-2 text-sm leading-6 text-[color:var(--nature-text-soft)] md:line-clamp-2 md:leading-5 lg:line-clamp-3 lg:leading-6";
+    "content-typography line-clamp-2 text-sm leading-6 text-[color:var(--nature-text-soft)] md:line-clamp-2 md:leading-5 lg:line-clamp-3 lg:leading-6";
   return (
     <article
       className={articleClass}

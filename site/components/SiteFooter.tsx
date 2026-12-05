@@ -24,7 +24,7 @@ export default function SiteFooter(_props: Record<string, unknown>) {
                 </div>
                 <div>
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <div className="font-heading text-xl font-semibold leading-tight tracking-[-0.04em]">
+                    <div className="font-heading footer-brand-name text-xl font-semibold leading-tight tracking-[-0.04em]">
                       {SITE.name}
                     </div>
                     <a

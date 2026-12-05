@@ -25,15 +25,15 @@
 
 ### REQ-MEMO-TYPO-002
 
-- The **Memo 卡片** MUST render its title at 20px/600 in the display serif and its excerpt or bounded Markdown preview at 16px/400 in the body sans with a 28px line height.
+- The **Memo 卡片** MUST render its title at 20px/600 and its excerpt or bounded Markdown preview at 16px/400 in the shared mainstream system sans stack (`--font-content`; `--font-content-display` is an alias) with a 28px line height.
 - Inputs: an optional title and optional excerpt/content.
 - Outputs: a titleless card renders its excerpt flush against the preceding metadata block; a Markdown preview uses the same Memo scale and is constrained by list height/masking rather than a second typographic scale; long titles wrap without clamping.
 
 ### REQ-MEMO-TYPO-003
 
-- The **Memo 阅读面** MUST use the card-anchored scale: page title and h1 20px, h2 18px, h3 16px, h4–h6 14px, all 600 in the display serif; body 16px with a 28px line height.
+- The **Memo 阅读面** MUST use the card-anchored scale: page title and h1 20px, h2 18px, h3 16px, h4–h6 14px, all 600 in the shared mainstream system sans stack; body 16px in the same stack with a 28px line height.
 - Inputs: Memo Markdown containing headings, paragraphs, lists, quotes, code, tables, images, and rules.
-- Outputs: heading spacing of 24/8, 20/6, 16/4, and 12/4–8/4; paragraphs 16px bottom spacing; lists 24px indent and 4px item gap; quotes use the rounded Nature panel; code uses the shared system mono stack; tables use 1px `--nature-line` cells with 8/12 padding.
+- Outputs: heading spacing of 24/8, 20/6, 16/4, and 12/4–8/4; paragraphs 16px bottom spacing; lists 24px indent and 4px item gap; quotes use the rounded Nature panel; code uses the shared code stack (`--font-code`, M PLUS 1 Code with system mono fallback); tables use 1px `--nature-line` cells with 8/12 padding.
 
 ### REQ-MEMO-TYPO-004
 
@@ -81,7 +81,7 @@
 
 ## Related ADRs
 
-None
+- [ADR 0055：内容排版使用浏览器字体，自托管字体只服务静态界面](../../adr/0055-content-uses-browser-fonts.md)
 
 ## Visual Evidence
 

@@ -47,9 +47,12 @@ colors:
       destructive: "oklch(59% 0.16 28)"
 typography:
   public:
-    body: "Noto Sans SC"
-    display: "Noto Serif SC"
-    fallback: "PingFang SC, Hiragino Sans GB, sans-serif"
+    chromeBody: "LXGW WenKai"
+    chromeDisplay: "Noto Sans SC"
+    contentBody: "-apple-system, BlinkMacSystemFont, PingFang SC, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Roboto, Noto Sans CJK SC, Noto Sans, Helvetica Neue, Arial, sans-serif"
+    contentDisplay: "same as contentBody; hierarchy from size and weight"
+    code: "M PLUS 1 Code Variable, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
+    fallback: "Noto Sans SC, Noto Serif SC, PingFang SC, Hiragino Sans GB, sans-serif"
   admin:
     body: "InterVariable, Inter, system-ui, sans-serif"
   rhythm:
@@ -137,13 +140,13 @@ components:
 
 # Typography
 
-公共站使用中文无衬线作为正文，中文衬线作为标题和内容气质的承载。标题可以有更强的文学感，但正文必须保持长时间阅读的清晰度。文章详情、Memos、标签列表和搜索结果都应优先保证可扫读。
+公共站分成两套字体边界。静态界面使用自托管的 LXGW WenKai（正文、导航、品牌）与 Noto Sans SC（站点标题），保持品牌排版稳定；Noto 字体作为回退与展示兜底。渲染内容（文章、Memo、剪藏、评论、搜索摘要和助手回答）使用读者浏览器侧字体：正文和标题都走 `--font-content` 主流系统无衬线栈，按平台优先 Apple 的 SF Pro / PingFang SC、Windows 的 Segoe UI / Microsoft YaHei、Android/Linux 的 Roboto / Noto Sans CJK；标题靠字号与字重区分，不再切换到 OS 专属衬线，以保证跨平台观感稳定。正文必须保持长时间阅读的清晰度；内容字形随读者系统变化是有意的取舍。
 
-Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px 中衬线 600，正文 16px 无衬线、1.75 行高，标题层级主要由间距承担。Memo 卡片、Memo 阅读面和 Memo WYSIWYG 共用这套尺度；文章、Playbook 与剪藏原文保持各自的阅读尺度。
+Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px 内容无衬线栈 600，正文 16px 内容无衬线栈、1.75 行高，标题层级主要由间距承担。Memo 卡片、Memo 阅读面和 Memo WYSIWYG 共用这套尺度；文章、Playbook 与剪藏原文保持各自的阅读尺度。
 
 后台使用 Inter 系统栈，保持清楚、直接、可重复操作。Soft UI 允许更柔和的体量和留白，但标题、表格、徽章、路径、日志和设置项仍以快速定位和比较为第一目标。
 
-代码、日志、路径、令牌和模型名称应使用等宽或明确的技术展示方式，并与普通说明文字区分。
+代码、日志、路径、令牌和模型名称使用自托管的 M PLUS 1 Code Variable（Fontsource），保持等宽与技术展示一致，并与普通说明文字区分。
 
 # Elevation
 

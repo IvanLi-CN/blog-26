@@ -4,8 +4,13 @@
   min-width: 0;
   max-width: 100%;
   color: var(--nature-text);
+  font-family: var(--font-content);
   line-height: 1.75;
   overflow-wrap: anywhere;
+}
+
+.conversation-markdown :is(pre, code) {
+  font-family: var(--font-code);
 }
 
 .conversation-markdown
@@ -51,7 +56,7 @@
 }
 
 .conversation-markdown :is(h1, h2, h3):not(.sr-only) {
-  font-family: var(--font-display), "Noto Serif SC", serif;
+  font-family: var(--font-content-display);
 }
 
 .conversation-markdown h1:not(.sr-only) {

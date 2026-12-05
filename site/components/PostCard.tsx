@@ -57,7 +57,7 @@ export default function PostCard(props: Props) {
               )}
             </span>
           </div>
-          <h2 className="nature-title font-heading text-xl font-bold leading-tight sm:text-2xl">
+          <h2 className="nature-title content-typography-display text-xl font-bold leading-tight sm:text-2xl">
             <a
               className="inline-block transition-all duration-300 hover:translate-x-1 hover:text-[color:var(--nature-accent-strong)]"
               href={toPublicSitePath(`/posts/${post.slug}`)}
@@ -68,7 +68,9 @@ export default function PostCard(props: Props) {
         </header>
 
         {post.excerpt && (
-          <p className="nature-muted mt-3 flex-grow text-lg leading-8">{post.excerpt}</p>
+          <p className="content-typography nature-muted mt-3 flex-grow text-lg leading-8">
+            {post.excerpt}
+          </p>
         )}
 
         {post.tags.length > 0 && (

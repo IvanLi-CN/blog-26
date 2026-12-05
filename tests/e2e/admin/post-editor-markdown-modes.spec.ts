@@ -109,7 +109,7 @@ async function dragSelectFrontmatterText(page: Page, selector: string) {
   expect(box).not.toBeNull();
   if (!box) return;
 
-  await page.mouse.move(box.x + 120, box.y + 18);
+  await page.mouse.move(box.x + 1, box.y + 18);
   await page.mouse.down();
   await page.mouse.move(box.x + 360, box.y + 18, { steps: 12 });
   await page.mouse.up();

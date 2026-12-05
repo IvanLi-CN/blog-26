@@ -13,7 +13,7 @@ export const mergeEditorTheme = EditorView.theme({
   },
   ".cm-scroller": {
     fontFamily:
-      "ui-monospace, SFMono-Regular, SF Mono, Menlo, Monaco, Consolas, Liberation Mono, monospace",
+      "var(--font-code), ui-monospace, SFMono-Regular, SF Mono, Menlo, Monaco, Consolas, Liberation Mono, monospace",
   },
   ".cm-content": {
     caretColor: "var(--foreground)",

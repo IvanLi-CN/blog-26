@@ -108,7 +108,9 @@ export default function TimelineCard(props: Props) {
                 {item.title && (
                   <h2
                     className={
-                      item.type === "memo" ? "memo-title" : "nature-title text-xl font-semibold"
+                      item.type === "memo"
+                        ? "memo-title"
+                        : "nature-title content-typography-display text-xl font-semibold"
                     }
                   >
                     <a
@@ -134,7 +136,7 @@ export default function TimelineCard(props: Props) {
                         ? item.title
                           ? "memo-excerpt"
                           : "memo-excerpt memo-excerpt--flush"
-                        : "nature-muted mt-3 text-base leading-7"
+                        : "content-typography nature-muted mt-3 text-base leading-7"
                     }
                   >
                     {preview}

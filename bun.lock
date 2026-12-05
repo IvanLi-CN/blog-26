@@ -22,6 +22,7 @@
         "@earendil-works/pi-durable": "1.0.2",
         "@fingerprintjs/fingerprintjs": "^5.2.0",
         "@fontsource-variable/inter": "^5.3.0",
+        "@fontsource-variable/m-plus-1-code": "^5.3.1",
         "@iconify-json/bxl": "^1.2.4",
         "@iconify-json/carbon": "^1.2.27",
         "@iconify-json/cib": "^1.2.3",
@@ -112,6 +113,7 @@
         "@commitlint/config-conventional": "^21.2.3",
         "@fontsource-variable/noto-sans-sc": "^5.3.1",
         "@fontsource-variable/noto-serif-sc": "^5.3.1",
+        "@fontsource/lxgw-wenkai": "^5.3.0",
         "@happy-dom/global-registrator": "^20.14.5",
         "@iconify-json/line-md": "^1.2.16",
         "@iconify-json/tabler": "^1.2.40",
@@ -533,9 +535,13 @@
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.0", "", {}, "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA=="],
 
+    "@fontsource-variable/m-plus-1-code": ["@fontsource-variable/m-plus-1-code@5.3.1", "", {}, "sha512-WhIN1kKikJ23wuqyiOq8kHoYzeKUtTOdYpP5gT5VJlcr/ueoOZZcAfTiKJyiaql+WPgfyaU3ttrSkROIubra2A=="],
+
     "@fontsource-variable/noto-sans-sc": ["@fontsource-variable/noto-sans-sc@5.3.1", "", {}, "sha512-UB96JJ17HyD5ehEU7Em0hDdh7fvTMB4B4Hzmq5c4QaNwwSLqTrdM2S+coySeBqCkXwh0DxqXT0b0wMrmzorFpQ=="],
 
     "@fontsource-variable/noto-serif-sc": ["@fontsource-variable/noto-serif-sc@5.3.1", "", {}, "sha512-aIHcBaL13QctVaJFeT6wqfgO9Rq/cNtD5g2ob4ze59fYPYwacGthnIrHBe83kDpMEB/k6VGtGc6fS99RImcoSQ=="],
+
+    "@fontsource/lxgw-wenkai": ["@fontsource/lxgw-wenkai@5.3.0", "", {}, "sha512-+U5AAOXeaB7o+3G0Qm7I7Djz2Jd1hqNY+kClOZH8bTunyyGa2WxY12LZftt2AqUsxlfxwdQpd75Js1HQIt4H4g=="],
 
     "@google/genai": ["@google/genai@2.21.0", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.5.4", "ws": "^8.18.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q=="],
 

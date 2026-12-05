@@ -128,7 +128,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                       className={
                         item.type === "memo"
                           ? "memo-title mt-3"
-                          : "nature-title mt-3 text-xl font-semibold"
+                          : "nature-title content-typography-display mt-3 text-xl font-semibold"
                       }
                     >
                       <a
@@ -152,7 +152,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                       className={
                         item.type === "memo"
                           ? "memo-excerpt"
-                          : "nature-muted mt-3 text-base leading-7"
+                          : "content-typography nature-muted mt-3 text-base leading-7"
                       }
                     >
                       {item.excerpt}

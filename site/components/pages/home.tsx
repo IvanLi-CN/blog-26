@@ -19,7 +19,7 @@ export default function homePage(data: Awaited<ReturnType<typeof loadhome>>) {
       <section className="nature-container px-2 py-7 sm:px-6 sm:py-8 md:py-12">
         <div className="nature-surface nature-mobile-structural nature-mobile-reading-surface px-4 py-6 text-center sm:px-8 sm:py-12">
           <span className="nature-kicker mx-auto mb-5">Nature Interface</span>
-          <h1 className="nature-title mx-auto max-w-4xl text-4xl font-bold sm:text-5xl md:text-6xl">
+          <h1 className="nature-title home-static-title mx-auto max-w-4xl text-4xl font-bold sm:text-5xl md:text-6xl">
             Ivan&apos;s <span className="text-[color:var(--nature-accent-strong)]">Blog</span>
             ，在流动的数字温室里安放想法。
           </h1>

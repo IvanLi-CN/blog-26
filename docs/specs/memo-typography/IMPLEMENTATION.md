@@ -12,7 +12,7 @@
 
 - Requirement coverage:
   - `REQ-MEMO-TYPO-001` / `REQ-MEMO-TYPO-005`: `src/styles/memo-typography.css`, `MarkdownRenderer` `variant="memo"`, and memo-only variant switches in `site/components/pages/memo.tsx`, `site/components/PublicMemoAuthoring.tsx`, `src/components/memos/ClippingDetail.tsx`, and `apps/admin/src/pages/preview.tsx`.
-  - `REQ-MEMO-TYPO-002`: `site/components/MemoCard.tsx`, the Console live card, the home timeline Memo entry, and the tag Memo entry use `.memo-title` / `.memo-excerpt`.
+  - `REQ-MEMO-TYPO-002`: `site/components/MemoCard.tsx`, the Console live card, the home timeline Memo entry, and the tag Memo entry use `.memo-title` / `.memo-excerpt`; both tokens resolve to the shared mainstream system sans stack (`--font-content`) from `src/styles/content-typography.css`, with `--font-content-display` as an alias.
   - `REQ-MEMO-TYPO-003`: `.memo-prose` element rules and the Memo detail page title.
   - `REQ-MEMO-TYPO-004`: Milkdown/Crepe typography overrides are scoped to the public Memo editor surfaces; editor controls and surface geometry remain Crepe's.
   - `REQ-MEMO-TYPO-006`: the scale is viewport-independent; no responsive override is emitted.
@@ -25,7 +25,7 @@
 
 ## Remaining Gaps
 
-- Author-preview Memo body inherits the Memo scale but its self-hosted public fonts are not loaded by the admin SPA; it falls back to the system serif/sans stack.
+- None. Content faces are browser-provided by design, so the admin preview and the public reading surface share the same font stacks without loading the public payload.
 
 ## Related Changes
 
