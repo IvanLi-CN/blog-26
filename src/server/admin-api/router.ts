@@ -1314,6 +1314,20 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       );
     }
 
+    const updatePatMatch = pathname.match(/^\/pats\/([^/]+)$/);
+    if (updatePatMatch) {
+      if (request.method !== "PATCH" && request.method !== "PUT") {
+        return methodNotAllowed(request.method, resHeaders);
+      }
+      const tokenId = decodeURIComponent(updatePatMatch[1]);
+      const body = (await parseJsonBody(request)) as Record<string, unknown>;
+      return json(
+        await caller.admin.personalAccessTokens.update({ tokenId, ...body } as never),
+        { status: 200 },
+        resHeaders
+      );
+    }
+
     if (pathname === "/llm/models") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       const source = (url.searchParams.get("source") || "upstream") as LlmModelSource;

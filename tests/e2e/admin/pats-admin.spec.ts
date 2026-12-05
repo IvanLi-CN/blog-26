@@ -76,6 +76,20 @@ test.describe("Admin PAT management", () => {
     await createTokenButton.click();
     await expect(page.getByRole("heading", { name: "创建新的访问令牌" })).toBeVisible();
 
+    const createDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: "创建新的访问令牌" }) });
+    const submitButton = createDialog.getByRole("button", { name: "生成访问令牌" });
+    await expect(submitButton).toBeVisible();
+    const [dialogBox, submitBox] = await Promise.all([
+      createDialog.boundingBox(),
+      submitButton.boundingBox(),
+    ]);
+    if (!dialogBox || !submitBox) {
+      throw new Error("Dialog geometry is unavailable");
+    }
+    expect(submitBox.y + submitBox.height).toBeLessThanOrEqual(dialogBox.y + dialogBox.height + 1);
+
     const label = `E2E 自动化 ${Date.now()}`;
     await page.getByPlaceholder("例如：CI、脚本、调试").fill(label);
     await page.getByRole("button", { name: "生成访问令牌" }).click();
@@ -108,6 +122,17 @@ test.describe("Admin PAT management", () => {
     await expect(createdRow).toBeVisible();
     await expect(tableRows).toHaveCount(initialCount + 1);
 
+    await createdRow.getByRole("button", { name: "编辑权限" }).click();
+    const editDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: "编辑访问令牌权限" }) });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole("checkbox", { name: "发布与归档" }).check();
+    await editDialog.getByRole("button", { name: "保存权限" }).click();
+
+    await expect(page.getByText("访问令牌权限已更新。")).toBeVisible();
+    await expect(createdRow.getByText("发布与归档")).toBeVisible();
+
     await createdRow.getByRole("button", { name: "删除" }).click();
 
     const deleteModal = page.getByRole("dialog", { name: "删除访问令牌" });
@@ -132,5 +157,19 @@ test.describe("Admin PAT management", () => {
 
     await page.keyboard.press("Escape");
     await expect(page.getByRole("heading", { name: "创建新的访问令牌" })).toBeHidden();
+  });
+
+  test("shows a token list instead of a table on narrow screens", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/pats");
+    await expect(page).toHaveURL(/\/admin\/pats/);
+    await page.waitForLoadState("networkidle");
+
+    await expect(page.getByRole("table")).toBeHidden();
+    await expect(page.getByRole("button", { name: "编辑权限" }).first()).toBeVisible();
+    const overflows = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(overflows).toBe(false);
   });
 });
