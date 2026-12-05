@@ -666,6 +666,7 @@ function ensureDemoCommentsResetListener() {
       user.quotaStatus = initialDemoQuotaStatuses.get(user.id) ?? user.quotaStatus;
     }
     resetDemoContentSyncState();
+    resetDemoPats();
   });
 }
 
@@ -689,6 +690,18 @@ let pats: PersonalAccessTokenListRow[] = [
   createPat("pat-1", "CI deploy token", now - 8 * 86_400_000, null),
   createPat("pat-2", "Local automation", now - 18 * 86_400_000, now - 2 * 86_400_000),
 ];
+
+const initialDemoPats: PersonalAccessTokenListRow[] = pats.map((row) => ({
+  token: { ...row.token, scopes: [...row.token.scopes] },
+  user: { ...row.user },
+}));
+
+function resetDemoPats() {
+  pats = initialDemoPats.map((row) => ({
+    token: { ...row.token, scopes: [...row.token.scopes] },
+    user: { ...row.user },
+  }));
+}
 
 function demoMetric(input: Partial<AdminUsageMetric> = {}): AdminUsageMetric {
   const metric: AdminUsageMetric = {
@@ -2570,9 +2583,22 @@ async function handleAdminRequest(
   }
   if (path.startsWith("/api/admin/jobs/runs/")) return json(jobRuns()[0]);
   if (path === "/api/admin/jobs/trigger") return json({ success: true, message: "任务已触发" });
-  if (path === "/api/admin/pats" && method === "GET") return json(pats);
+  if (path === "/api/admin/pats" && method === "GET") {
+    const includeRevoked = url.searchParams.get("includeRevoked") === "true";
+    return json(includeRevoked ? pats : pats.filter((row) => !row.token.revokedAt));
+  }
   if (path === "/api/admin/pats" && method === "POST") return json(createPatFromBody(body));
-  if (path.includes("/revoke")) return json({ success: true });
+  const revokePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)\/revoke$/);
+  if (revokePatMatch && method === "POST") {
+    const id = decodeURIComponent(revokePatMatch[1]);
+    const row = pats.find((entry) => entry.token.id === id);
+    if (!row) return json({ error: { code: "NOT_FOUND", message: "令牌不存在" } }, 404);
+    if (!row.token.revokedAt) {
+      row.token.revokedAt = Date.now();
+      row.token.updatedAt = Date.now();
+    }
+    return json({ success: true });
+  }
   const updatePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)$/);
   if (updatePatMatch && (method === "PATCH" || method === "PUT")) {
     const id = decodeURIComponent(updatePatMatch[1]);
