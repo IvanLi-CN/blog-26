@@ -9,6 +9,10 @@
   overflow-wrap: anywhere;
 }
 
+.conversation-markdown :is(pre, code) {
+  font-family: var(--font-code);
+}
+
 .conversation-markdown
   :where(
     p,

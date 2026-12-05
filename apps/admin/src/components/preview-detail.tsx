@@ -208,13 +208,13 @@ export function PreviewArticleShell({
       {contentType}
 
       <div className="space-y-3">
-        <h1 className="max-w-[18ch] text-balance text-3xl font-semibold tracking-[-0.03em] text-foreground sm:text-4xl">
+        <h1 className="content-typography-display max-w-[18ch] text-balance text-3xl font-semibold tracking-[-0.03em] text-foreground sm:text-4xl">
           {title}
         </h1>
         {description ? (
           <p
             data-testid="admin-preview-description"
-            className="max-w-[70ch] text-pretty text-base leading-7 text-muted-foreground sm:text-[1.02rem]"
+            className="content-typography max-w-[70ch] text-pretty text-base leading-7 text-muted-foreground sm:text-[1.02rem]"
           >
             {description}
           </p>

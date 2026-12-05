@@ -1,9 +1,9 @@
 /*
  * Content typography.
  *
- * Rendered content — posts, memos, clippings, comments, search snippets, and
- * assistant answers — uses the reader's own browser fonts. The self-hosted
- * Noto payload in `public-fonts.css` serves only the static site chrome.
+ * Rendered content prose and titles use the reader's own browser fonts; code
+ * uses `--font-code` (M PLUS 1 Code). The self-hosted Noto payload in
+ * `public-fonts.css` serves the static site chrome.
  *
  * Both content roles use the same mainstream system sans stack, ordered by
  * platform: SF Pro / PingFang SC on Apple, Segoe UI / Microsoft YaHei on
@@ -33,4 +33,8 @@
 
 .content-typography-display {
   font-family: var(--font-content-display);
+}
+
+.content-typography :is(pre, code) {
+  font-family: var(--font-code);
 }

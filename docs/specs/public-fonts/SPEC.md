@@ -5,7 +5,7 @@
 ## Context and Scope
 
 - Context: `site/layouts/BaseLayout.astro` 曾同步引入 Google Fonts 样式表，使所有公共页面的首绘依赖第三方 CSS。Google 域名不可达时，浏览器要等跨域请求失败后才继续渲染；同时该样式表只请求 400/500/700 三个字重，页面却使用 450–800 的多个字重。
-- Context: 自托管载荷只服务静态界面。静态界面的正文、导航和品牌使用 LXGW WenKai 的静态字符子集；站点标题使用 Noto Sans SC 分片；代码使用 M PLUS 1 Code；Noto Serif SC 保留为展示回退。渲染内容来自文章、Memo、剪藏、评论、搜索结果和助手回答，字符集不受站点控制；内容页不应为正文加载公共字体分片，因此内容使用读者浏览器字体。
+- Context: 自托管载荷服务静态界面与内容代码。静态界面的正文、导航和品牌使用 LXGW WenKai 的静态字符子集；站点标题使用 Noto Sans SC 分片；代码使用 M PLUS 1 Code；Noto Serif SC 保留为展示回退。渲染内容来自文章、Memo、剪藏、评论、搜索结果和助手回答，字符集不受站点控制；内容页不应为正文加载 Noto 分片，因此内容正文与标题使用读者浏览器字体；内容代码使用 M PLUS 1 Code。
 - In scope: 公共站、Console 页面和 Web Demo 的字体来源、字体族、分片覆盖、构建期生成、样式接入、回退行为、构建验证，以及 EdgeOne Makers 全量发布体积的接受边界。
 - Out of scope: 内容扫描式字体子集、第三方字体 CDN、繁体/日文/韩文/emoji 专用字体族、离线 PWA 字体预热、字体版权以外的媒体优化，以及 admin SPA 的 Inter UI 字体体系（管理端内容预览与编辑器代码面除外）。
 
@@ -33,14 +33,14 @@
   - `Noto Sans SC`：站点标题，以及静态界面的 CJK 回退。
   - `Noto Serif SC`：展示回退。
   - `M PLUS 1 Code`：代码块、行内代码和编辑器代码文本。
-- 渲染内容 MUST 使用浏览器侧字体栈（`--font-content` / `--font-content-display`），MUST NOT 依赖公共字体载荷。
+- 渲染内容的正文与标题 MUST 使用浏览器侧字体栈（`--font-content` / `--font-content-display`），MUST NOT 依赖公共字体载荷的 Noto 分片；代码文本按 REQ-FONT-013 使用 `--font-code`。
 - MUST NOT 引入上述角色之外的额外自托管字体族，除非另立需求并重新验收视觉与体积。
 
 ### REQ-FONT-003
 
 - `Noto Sans SC` 与 `Noto Serif SC` MUST 保留上游全部 `unicode-range` 分片，当前为每族 101 片、共 202 个 WOFF2。
 - 每个 Noto 分片 MUST 保留 `font-weight: 100 900`、`font-display: swap` 和原始 `unicode-range`。
-- `LXGW WenKai` 静态子集 MUST 覆盖可打印 ASCII 与公共静态路由中 computed family 为静态界面的字符，当前 1,006 个码点；MUST 提供 500/700 两个字重。
+- `LXGW WenKai` 静态子集 MUST 覆盖可打印 ASCII 与公共静态路由中 computed family 为静态界面的字符，当前 1,005 个码点；MUST 提供 500/700 两个字重。
 - `M PLUS 1 Code` MUST 使用本地 Fontsource 包的分片；代码字符 MUST 回退到 `monospace`。
 - 字体覆盖 MUST 包含简体中文、Latin、Latin Extended、Cyrillic、Vietnamese 及字体自带符号；日文、韩文、繁体生僻字和 emoji MAY 回退到系统字体。
 - Inputs: 本地 `@fontsource-variable/noto-sans-sc`、`@fontsource-variable/noto-serif-sc`、`@fontsource/lxgw-wenkai`、`@fontsource-variable/m-plus-1-code`。
@@ -86,7 +86,7 @@
 ### REQ-FONT-009
 
 - EdgeOne Makers 发布 MUST 按全量静态产物处理；实现 MUST NOT 假设文件级增量部署。
-- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 约 439 KiB（449 KB）/2 个文件，M PLUS 1 Code 分片约 2.6 MB/119 个文件。
+- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 439 KiB（449 KB）/2 个文件，M PLUS 1 Code 分片约 2.6 MB/119 个文件。
 - 该代价 MUST NOT 被静默消除为内容子集，从而牺牲动态内容覆盖。
 
 ### REQ-FONT-010
@@ -103,14 +103,14 @@
 ### REQ-FONT-012
 
 - 渲染内容面 MUST 使用浏览器侧字体：文章详情与列表卡片、Memo 卡片/详情/编辑器、剪藏原文与译文、评论正文、搜索结果摘要、助手 Markdown 和管理端内容预览。
-- 内容面 MUST NOT 因自身字符触发公共字体分片请求；静态界面文案仍 MAY 触发。
+- 内容正文与标题字符 MUST NOT 触发公共字体分片请求；内容代码 MAY 触发 M PLUS 1 Code 分片；静态界面文案仍 MAY 触发。
 - 内容标题 MUST 与正文使用同一主流系统无衬线栈，靠字号与字重区分。
 - Inputs: `src/styles/content-typography.css`、内容组件标记。
 - Outputs: 内容 computed `font-family` 落在 `--font-content` 或 `--font-content-display`。
 
 ### REQ-FONT-013
 
-- 静态界面的代码块、行内代码和编辑器代码文本 MUST 使用 `M PLUS 1 Code`。
+- 代码块、行内代码和编辑器代码文本 MUST 使用 `M PLUS 1 Code`。
 - Web Demo Inspector 的 UI 文案与代码/输入文本 MUST 使用系统 UI/等宽字体栈，MUST NOT 依赖公共字体载荷。
 - Inputs: `--font-code`、代码组件、Web Demo Inspector。
 - Outputs: 代码 computed family 包含 `M PLUS 1 Code` 与 `monospace`；Inspector 文案与代码 computed family 为系统栈。
@@ -169,7 +169,7 @@
 
 - Method: 浏览器 computed-style 检查。
 - covers: `REQ-FONT-013`.
-- Pass condition: 静态代码块、行内代码和编辑器代码 computed family 包含 `M PLUS 1 Code`；Web Demo Inspector 文案与代码为系统 UI/等宽栈。
+- Pass condition: 代码块、行内代码和编辑器代码 computed family 包含 `M PLUS 1 Code`；Web Demo Inspector 文案与代码为系统 UI/等宽栈。
 
 ## Related ADRs
 
