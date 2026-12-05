@@ -11,6 +11,11 @@
   --radius: 1.25rem;
 }
 
+.admin-editor-surface,
+.admin-editor-wysiwyg {
+  --crepe-font-code: var(--font-code);
+}
+
 :root,
 html[data-ui-theme="dark"] {
   color-scheme: dark;

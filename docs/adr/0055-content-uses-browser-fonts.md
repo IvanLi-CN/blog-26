@@ -1,6 +1,7 @@
-# ADR 0054：内容排版使用浏览器字体，自托管字体只服务静态界面
+# ADR 0055：内容排版使用浏览器字体，自托管字体只服务静态界面
 
 - Status: accepted
+- Supersedes: [ADR 0047](./0047-self-hosted-public-font-payload.md)
 
 ## 背景
 
@@ -13,6 +14,11 @@
 - 内容标题与正文使用同一系统无衬线栈，靠字号与字重区分；不使用 OS 专属衬线，避免 Songti SC 与 SimSun 的跨平台差异。
 - 代码使用自托管 M PLUS 1 Code Variable（Fontsource），覆盖代码块、内联代码、Memo 源码编辑器、助手代码块与管理端代码编辑器；`--font-code` 同时作为 Tailwind `--font-mono` 的来源。
 - 内容面覆盖：文章详情与列表卡片、Memo 卡片/详情/编辑器、剪藏原文与译文、评论正文、搜索结果摘要、助手 Markdown、管理端内容预览。
+
+## 保留的 ADR 0047 决定
+
+- Noto Sans SC / Noto Serif SC 仍由构建期从本地 Fontsource 包生成 202 个 unicode-range 分片；Noto payload 继续服务静态标题与回退。
+- EdgeOne Makers 继续按全量静态产物发布；不假设文件级增量上传。
 
 ## 考虑过的方案
 

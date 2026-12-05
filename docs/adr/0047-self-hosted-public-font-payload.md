@@ -1,6 +1,8 @@
 # ADR 0047：公共站点使用构建期自托管的完整字体分片
 
-- Status: accepted
+- Status: superseded by ADR-0055
+
+> ADR 0055 取代本 ADR 的字体族、内容字体与已提交子集决定；Noto payload 生成与 EdgeOne 全量上传策略仍然有效，并在 ADR 0055 中重述。
 
 ## 背景
 

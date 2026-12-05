@@ -108,7 +108,7 @@ test.describe("Console Memo Web Demo", () => {
         .poll(() => page.evaluate(() => Math.round(document.scrollingElement?.scrollTop ?? 0)))
         .toBe(listScrollTarget);
     }
-    const listScrollY = await page.evaluate(() => Math.round(window.scrollY));
+    const cardTopBefore = await card.evaluate((el) => el.getBoundingClientRect().top);
     await detailLink.click();
     await expect(page).toHaveURL(new RegExp(`/memos/${privateSlug}/?$`));
     await expect(page.getByTestId("public-memo-detail-controls")).toBeVisible();
@@ -123,8 +123,8 @@ test.describe("Console Memo Web Demo", () => {
     await expect(page.getByTestId("admin-live-memo-list-items")).toBeVisible();
     await expect
       .poll(async () => {
-        const restored = await page.evaluate(() => Math.round(window.scrollY));
-        return Math.abs(restored - listScrollY) <= 32;
+        const cardTop = await card.evaluate((el) => el.getBoundingClientRect().top);
+        return Math.abs(cardTop - cardTopBefore) <= 1;
       })
       .toBe(true);
 

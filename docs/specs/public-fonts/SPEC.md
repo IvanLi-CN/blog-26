@@ -86,7 +86,7 @@
 ### REQ-FONT-009
 
 - EdgeOne Makers 发布 MUST 按全量静态产物处理；实现 MUST NOT 假设文件级增量部署。
-- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 439 KiB（449 KB）/2 个文件，M PLUS 1 Code 分片约 2.6 MB/119 个文件。
+- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 439 KiB（449 KB）/2 个文件，M PLUS 1 Code 分片约 2.43 MB（2,378 KiB）/119 个文件。
 - 该代价 MUST NOT 被静默消除为内容子集，从而牺牲动态内容覆盖。
 
 ### REQ-FONT-010
@@ -174,7 +174,7 @@
 ## Related ADRs
 
 - [ADR 0047：公共站点使用构建期自托管的完整字体分片](../../adr/0047-self-hosted-public-font-payload.md)
-- [ADR 0054：内容排版使用浏览器字体，自托管字体只服务静态界面](../../adr/0054-content-uses-browser-fonts.md)
+- [ADR 0055：内容排版使用浏览器字体，自托管字体只服务静态界面](../../adr/0055-content-uses-browser-fonts.md)
 
 ## References
 

@@ -14,7 +14,6 @@
  */
 @import "../generated/public-fonts/fonts.css";
 /* Static chrome uses character-subset fonts generated from the site's static text. */
-@import "@fontsource-variable/m-plus-1-code/index.css";
 @import "../assets/fonts/lxgw-subset/lxgw-subset.css";
 
 :root {

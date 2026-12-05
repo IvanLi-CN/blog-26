@@ -81,7 +81,7 @@
 
 ## Related ADRs
 
-- [ADR 0054：内容排版使用浏览器字体，自托管字体只服务静态界面](../../adr/0054-content-uses-browser-fonts.md)
+- [ADR 0055：内容排版使用浏览器字体，自托管字体只服务静态界面](../../adr/0055-content-uses-browser-fonts.md)
 
 ## Visual Evidence
 
