@@ -2570,9 +2570,22 @@ async function handleAdminRequest(
   }
   if (path.startsWith("/api/admin/jobs/runs/")) return json(jobRuns()[0]);
   if (path === "/api/admin/jobs/trigger") return json({ success: true, message: "任务已触发" });
-  if (path === "/api/admin/pats" && method === "GET") return json(pats);
+  if (path === "/api/admin/pats" && method === "GET") {
+    const includeRevoked = url.searchParams.get("includeRevoked") === "true";
+    return json(includeRevoked ? pats : pats.filter((row) => !row.token.revokedAt));
+  }
   if (path === "/api/admin/pats" && method === "POST") return json(createPatFromBody(body));
-  if (path.includes("/revoke")) return json({ success: true });
+  const revokePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)\/revoke$/);
+  if (revokePatMatch && method === "POST") {
+    const id = decodeURIComponent(revokePatMatch[1]);
+    const row = pats.find((entry) => entry.token.id === id);
+    if (!row) return json({ error: { code: "NOT_FOUND", message: "令牌不存在" } }, 404);
+    if (!row.token.revokedAt) {
+      row.token.revokedAt = Date.now();
+      row.token.updatedAt = Date.now();
+    }
+    return json({ success: true });
+  }
   const updatePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)$/);
   if (updatePatMatch && (method === "PATCH" || method === "PUT")) {
     const id = decodeURIComponent(updatePatMatch[1]);

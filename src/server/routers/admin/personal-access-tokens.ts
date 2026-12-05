@@ -22,12 +22,14 @@ const createTokenInput = z.object({
   scopes: z.array(z.enum(ALL_TOOL_CAPABILITIES)).max(ALL_TOOL_CAPABILITIES.length).optional(),
 });
 
+const tokenIdInput = z.string().trim().min(1).max(256);
+
 const revokeTokenInput = z.object({
-  tokenId: z.string().uuid(),
+  tokenId: tokenIdInput,
 });
 
 const updateTokenInput = z.object({
-  tokenId: z.string().uuid(),
+  tokenId: tokenIdInput,
   label: z.string().trim().max(120).optional(),
   scopes: z.array(z.enum(ALL_TOOL_CAPABILITIES)).max(ALL_TOOL_CAPABILITIES.length),
 });
@@ -83,7 +85,7 @@ export const adminPersonalAccessTokensRouter = createTRPCRouter({
     if (!success) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "令牌不存在或已被撤销",
+        message: "令牌不存在",
       });
     }
 
