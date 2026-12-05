@@ -9,9 +9,9 @@
 ## 决定
 
 - 渲染内容使用读者浏览器侧字体栈：`--font-content` 与 `--font-content-display` 使用同一主流系统无衬线栈（Apple：SF Pro / PingFang SC；Windows：Segoe UI / Microsoft YaHei；Android/Linux：Roboto / Noto Sans CJK），定义在 `src/styles/content-typography.css`。
-- 静态界面使用 LXGW WenKai 的静态字符子集（`--font-body`，1,010 个码点，含完整可打印 ASCII；500/700 约 221KB/219KB）与现有 Noto Sans SC 载荷（`--font-display`，按 unicode-range 分片加载）。子集从构建后的公共静态页面按 computed font 收集，新增静态文案字符未覆盖时回退 Noto。
+- 静态界面使用 LXGW WenKai 的静态字符子集（`--font-body`，1,006 个码点，含完整可打印 ASCII；500/700 约 220/218 KiB（合计约 439 KiB / 449 KB））与现有 Noto Sans SC 载荷（`--font-display`，按 unicode-range 分片加载）。子集从构建后的公共静态页面按 computed font 收集，新增静态文案字符未覆盖时回退 Noto。
 - 内容标题与正文使用同一系统无衬线栈，靠字号与字重区分；不使用 OS 专属衬线，避免 Songti SC 与 SimSun 的跨平台差异。
-- 代码使用自托管 M PLUS U Variable（Fontsource），覆盖代码块、内联代码、Memo 源码编辑器、助手代码块与管理端代码编辑器；`--font-code` 同时作为 Tailwind `--font-mono` 的来源。
+- 代码使用自托管 M PLUS 1 Code Variable（Fontsource），覆盖代码块、内联代码、Memo 源码编辑器、助手代码块与管理端代码编辑器；`--font-code` 同时作为 Tailwind `--font-mono` 的来源。
 - 内容面覆盖：文章详情与列表卡片、Memo 卡片/详情/编辑器、剪藏原文与译文、评论正文、搜索结果摘要、助手 Markdown、管理端内容预览。
 
 ## 考虑过的方案

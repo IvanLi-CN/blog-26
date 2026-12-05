@@ -5,8 +5,8 @@
  * `src/generated/public-fonts/fonts.css`; this file only wires them into the
  * public stylesheet cascade.
  *
- * The faces preserve the upstream package's full character coverage, so
- * future posts, memos, clippings, and UI copy render without a new font build.
+ * The faces serve static chrome. Rendered content uses the reader's browser
+ * stack; static UI copy outside the committed LXGW subset falls back to Noto.
  *
  * The public typography contract in DESIGN.md names these families for static
  * chrome. Rendered content uses the reader's browser stack from
@@ -14,7 +14,7 @@
  */
 @import "../generated/public-fonts/fonts.css";
 /* Static chrome uses character-subset fonts generated from the site's static text. */
-@import "@fontsource-variable/m-plus-u/index.css";
+@import "@fontsource-variable/m-plus-1-code/index.css";
 @import "../assets/fonts/lxgw-subset/lxgw-subset.css";
 
 :root {
@@ -23,7 +23,7 @@
   /* The only bare `var(--font-heading)` consumers are the two `/chat` titles;
    * keep the generic serif tail so those headings degrade to a serif face when
    * the payload is blocked, as REQ-FONT-007 requires. */
-  --font-heading: var(--font-display), serif;
+  --font-heading: var(--font-display), "Noto Serif SC", serif;
 }
 
 .nature-brand-name {

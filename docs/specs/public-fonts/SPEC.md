@@ -5,13 +5,13 @@
 ## Context and Scope
 
 - Context: `site/layouts/BaseLayout.astro` 曾同步引入 Google Fonts 样式表，使所有公共页面的首绘依赖第三方 CSS。Google 域名不可达时，浏览器要等跨域请求失败后才继续渲染；同时该样式表只请求 400/500/700 三个字重，页面却使用 450–800 的多个字重。
-- Context: 自托管载荷只服务静态界面。静态界面的正文、导航和品牌使用 LXGW WenKai 的静态字符子集；站点标题使用 Noto Sans SC 分片；代码使用 M PLUS U；Noto Serif SC 保留为展示回退。渲染内容来自文章、Memo、剪藏、评论、搜索结果和助手回答，字符集不受站点控制；内容页不应为正文加载公共字体分片，因此内容使用读者浏览器字体。
+- Context: 自托管载荷只服务静态界面。静态界面的正文、导航和品牌使用 LXGW WenKai 的静态字符子集；站点标题使用 Noto Sans SC 分片；代码使用 M PLUS 1 Code；Noto Serif SC 保留为展示回退。渲染内容来自文章、Memo、剪藏、评论、搜索结果和助手回答，字符集不受站点控制；内容页不应为正文加载公共字体分片，因此内容使用读者浏览器字体。
 - In scope: 公共站、Console 页面和 Web Demo 的字体来源、字体族、分片覆盖、构建期生成、样式接入、回退行为、构建验证，以及 EdgeOne Makers 全量发布体积的接受边界。
-- Out of scope: 内容扫描式字体子集、第三方字体 CDN、繁体/日文/韩文/emoji 专用字体族、离线 PWA 字体预热、字体版权以外的媒体优化，以及 admin SPA 的字体体系。
+- Out of scope: 内容扫描式字体子集、第三方字体 CDN、繁体/日文/韩文/emoji 专用字体族、离线 PWA 字体预热、字体版权以外的媒体优化，以及 admin SPA 的 Inter UI 字体体系（管理端内容预览与编辑器代码面除外）。
 
 ## Terms and Interfaces
 
-- `公共字体载荷`：随公共构建产物发布的本地 WOFF2 字体分片与对应 `@font-face` 声明，包含 Noto 生成分片、LXGW WenKai 静态子集和 M PLUS U 分片。它不依赖运行时第三方字体服务。
+- `公共字体载荷`：随公共构建产物发布的本地 WOFF2 字体分片与对应 `@font-face` 声明，包含 Noto 生成分片、LXGW WenKai 静态子集和 M PLUS 1 Code 分片。它不依赖运行时第三方字体服务。
 - `字体分片`：由 `unicode-range` 限定的字体子文件。浏览器只下载当前页面文字命中的分片，而不是整族字体。
 - `静态界面字体子集`：LXGW WenKai 的受控子集，覆盖可打印 ASCII 与公共静态路由中 computed family 为静态界面的字符；它不是内容扫描子集，也不是按文章正文动态生成的子集。
 - `全量静态产物部署`：EdgeOne Makers 每次发布上传完整构建产物；它不提供文件级增量上传。
@@ -32,7 +32,7 @@
   - `LXGW WenKai`：静态界面的正文、导航和品牌文字。
   - `Noto Sans SC`：站点标题，以及静态界面的 CJK 回退。
   - `Noto Serif SC`：展示回退。
-  - `M PLUS U`：代码块、行内代码和编辑器代码文本。
+  - `M PLUS 1 Code`：代码块、行内代码和编辑器代码文本。
 - 渲染内容 MUST 使用浏览器侧字体栈（`--font-content` / `--font-content-display`），MUST NOT 依赖公共字体载荷。
 - MUST NOT 引入上述角色之外的额外自托管字体族，除非另立需求并重新验收视觉与体积。
 
@@ -40,27 +40,27 @@
 
 - `Noto Sans SC` 与 `Noto Serif SC` MUST 保留上游全部 `unicode-range` 分片，当前为每族 101 片、共 202 个 WOFF2。
 - 每个 Noto 分片 MUST 保留 `font-weight: 100 900`、`font-display: swap` 和原始 `unicode-range`。
-- `LXGW WenKai` 静态子集 MUST 覆盖可打印 ASCII 与公共静态路由中 computed family 为静态界面的字符，当前 1,010 个码点；MUST 提供 500/700 两个字重。
-- `M PLUS U` MUST 使用本地 Fontsource 包的分片；代码字符 MUST 回退到 `monospace`。
+- `LXGW WenKai` 静态子集 MUST 覆盖可打印 ASCII 与公共静态路由中 computed family 为静态界面的字符，当前 1,006 个码点；MUST 提供 500/700 两个字重。
+- `M PLUS 1 Code` MUST 使用本地 Fontsource 包的分片；代码字符 MUST 回退到 `monospace`。
 - 字体覆盖 MUST 包含简体中文、Latin、Latin Extended、Cyrillic、Vietnamese 及字体自带符号；日文、韩文、繁体生僻字和 emoji MAY 回退到系统字体。
-- Inputs: 本地 `@fontsource-variable/noto-sans-sc`、`@fontsource-variable/noto-serif-sc`、`@fontsource/lxgw-wenkai`、`@fontsource-variable/m-plus-u`。
-- Outputs: 与源包 `unicode.json` 逐片一致的 Noto 分片、受控的 LXGW 子集和 M PLUS U 分片。
+- Inputs: 本地 `@fontsource-variable/noto-sans-sc`、`@fontsource-variable/noto-serif-sc`、`@fontsource/lxgw-wenkai`、`@fontsource-variable/m-plus-1-code`。
+- Outputs: 与源包 `unicode.json` 逐片一致的 Noto 分片、受控的 LXGW 子集和 M PLUS 1 Code 分片。
 
 ### REQ-FONT-004
 
 - Noto 字体 MUST 在构建期从已安装的本地 npm 依赖生成，MUST NOT 扫描文章、Memo 或 UI 字符来生成内容相关子集。
-- LXGW 静态子集 MAY 作为受控静态资产提交；其生成 MUST 只扫描公共静态路由，MUST NOT 扫描渲染内容。M PLUS U MUST 从本地 Fontsource 包接入。
+- LXGW 静态子集 MAY 作为受控静态资产提交；其生成 MUST 只扫描公共静态路由，MUST NOT 扫描渲染内容。M PLUS 1 Code MUST 从本地 Fontsource 包接入。
 - 字体生成 MUST NOT 依赖运行时外部服务；构建完成后，字体文件 MUST 位于发布产物的同源路径。
-- Noto 生成目录 MUST 为可重建的构建输入，不提交 Noto 分片二进制；LXGW 子集与 M PLUS U 依赖 MUST 随构建锁定版本。
+- Noto 生成目录 MUST 为可重建的构建输入，不提交 Noto 分片二进制；LXGW 子集与 M PLUS 1 Code 依赖 MUST 随构建锁定版本。
 - Inputs: 固定版本的字体包、构建脚本。
-- Outputs: `src/generated/public-fonts/*.woff2` 与 `fonts.css`；`src/assets/fonts/lxgw-subset/*`；Fontsource 的 M PLUS U 分片。
+- Outputs: `src/generated/public-fonts/*.woff2` 与 `fonts.css`；`src/assets/fonts/lxgw-subset/*`；Fontsource 的 M PLUS 1 Code 分片。
 
 ### REQ-FONT-005
 
 - `site:build`、`console:build` 和 Web Demo 构建 MUST 在 Astro 构建前生成公共字体。
-- 构建 MUST 在发布前执行 `verify:public-fonts`，逐片核对 Noto 字体族、`unicode-range`、`font-display`、可变字重轴和文件存在性；LXGW 子集和 M PLUS U MUST 在构建解析阶段存在，缺失 MUST 使构建失败。
+- 构建 MUST 在发布前执行 `verify:public-fonts`，逐片核对 Noto 字体族、`unicode-range`、`font-display`、可变字重轴和文件存在性；LXGW 子集和 M PLUS 1 Code MUST 在构建解析阶段存在，缺失 MUST 使构建失败。
 - 后端运行时产物 MUST NOT 携带仅构建使用的字体源文件；静态产物必须包含发布所需的字体文件。
-- 字体许可文本 MUST 随公共产物发布（Noto OFL、LXGW OFL、M PLUS U OFL）。
+- 字体许可文本 MUST 随公共产物发布（Noto OFL、LXGW OFL、M PLUS 1 Code OFL）。
 
 ### REQ-FONT-006
 
@@ -80,13 +80,13 @@
 ### REQ-FONT-008
 
 - 公共样式 MUST 定义 `--font-body`、`--font-display`、`--font-heading`、`--font-code`，并 MUST 定义内容字体 token `--font-content`、`--font-content-display`。
-- 静态界面正文、导航和品牌 MUST 使用 `LXGW WenKai`；站点标题 MUST 使用 `Noto Sans SC`；代码 MUST 使用 `M PLUS U`；渲染内容 MUST 使用内容字体 token。
+- 静态界面正文、导航和品牌 MUST 使用 `LXGW WenKai`；站点标题 MUST 使用 `Noto Sans SC`；代码 MUST 使用 `M PLUS 1 Code`；渲染内容 MUST 使用内容字体 token。
 - 视觉验收 MUST 记录静态界面与内容面的 computed `font-family`、字重和行高，并保留可比证据。
 
 ### REQ-FONT-009
 
 - EdgeOne Makers 发布 MUST 按全量静态产物处理；实现 MUST NOT 假设文件级增量部署。
-- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 449 KB/2 个文件，M PLUS U 分片约 2.9 MB/120 个文件。
+- 每次发布额外上传的字体体积和文件数 MUST 被记录并纳入发布预期；当前 Noto 分片约 10.5 MB/202 个文件，LXGW 子集约 约 439 KiB（449 KB）/2 个文件，M PLUS 1 Code 分片约 2.6 MB/119 个文件。
 - 该代价 MUST NOT 被静默消除为内容子集，从而牺牲动态内容覆盖。
 
 ### REQ-FONT-010
@@ -110,10 +110,10 @@
 
 ### REQ-FONT-013
 
-- 静态界面的代码块、行内代码和编辑器代码文本 MUST 使用 `M PLUS U`。
+- 静态界面的代码块、行内代码和编辑器代码文本 MUST 使用 `M PLUS 1 Code`。
 - Web Demo Inspector 的 UI 文案与代码/输入文本 MUST 使用系统 UI/等宽字体栈，MUST NOT 依赖公共字体载荷。
 - Inputs: `--font-code`、代码组件、Web Demo Inspector。
-- Outputs: 代码 computed family 包含 `M PLUS U` 与 `monospace`；Inspector 文案与代码 computed family 为系统栈。
+- Outputs: 代码 computed family 包含 `M PLUS 1 Code` 与 `monospace`；Inspector 文案与代码 computed family 为系统栈。
 
 ## Verification
 
@@ -125,9 +125,9 @@
 
 ### VER-FONT-002
 
-- Method: `bun run public:fonts` 后执行 `bun run verify:public-fonts`；`bun run site:build` 解析 LXGW 与 M PLUS U 资产。
+- Method: `bun run public:fonts` 后执行 `bun run verify:public-fonts`；`bun run site:build` 解析 LXGW 与 M PLUS 1 Code 资产。
 - covers: `REQ-FONT-002`, `REQ-FONT-003`, `REQ-FONT-004`, `REQ-FONT-005`, `REQ-FONT-011`.
-- Pass condition: Noto 两个字体族、各 101 片、共 202 条 `@font-face`；每片 `unicode-range` 与源包逐字一致；LXGW 500/700 子集与 M PLUS U 分片存在于构建产物；Noto、LXGW 与 M PLUS U 许可文本存在。
+- Pass condition: Noto 两个字体族、各 101 片、共 202 条 `@font-face`；每片 `unicode-range` 与源包逐字一致；LXGW 500/700 子集与 M PLUS 1 Code 分片存在于构建产物；Noto、LXGW 与 M PLUS 1 Code 许可文本存在。
 
 ### VER-FONT-003
 
@@ -151,7 +151,7 @@
 
 - Method: 产物体积与 EdgeOne 发布记录。
 - covers: `REQ-FONT-009`.
-- Pass condition: 记录 Noto、LXGW 与 M PLUS U 的新增体积、文件数和 ZIP 变化；发布流程不声称增量上传，也不因体积变化失败。
+- Pass condition: 记录 Noto、LXGW 与 M PLUS 1 Code 的新增体积、文件数和 ZIP 变化；发布流程不声称增量上传，也不因体积变化失败。
 
 ### VER-FONT-007
 
@@ -169,7 +169,7 @@
 
 - Method: 浏览器 computed-style 检查。
 - covers: `REQ-FONT-013`.
-- Pass condition: 静态代码块、行内代码和编辑器代码 computed family 包含 `M PLUS U`；Web Demo Inspector 文案与代码为系统 UI/等宽栈。
+- Pass condition: 静态代码块、行内代码和编辑器代码 computed family 包含 `M PLUS 1 Code`；Web Demo Inspector 文案与代码为系统 UI/等宽栈。
 
 ## Related ADRs
 

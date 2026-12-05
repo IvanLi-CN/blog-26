@@ -51,7 +51,7 @@ typography:
     chromeDisplay: "Noto Sans SC"
     contentBody: "-apple-system, BlinkMacSystemFont, PingFang SC, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Roboto, Noto Sans CJK SC, Noto Sans, Helvetica Neue, Arial, sans-serif"
     contentDisplay: "same as contentBody; hierarchy from size and weight"
-    code: "M PLUS U Variable, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
+    code: "M PLUS 1 Code Variable, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
     fallback: "Noto Sans SC, Noto Serif SC, PingFang SC, Hiragino Sans GB, sans-serif"
   admin:
     body: "InterVariable, Inter, system-ui, sans-serif"
@@ -146,7 +146,7 @@ Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px
 
 后台使用 Inter 系统栈，保持清楚、直接、可重复操作。Soft UI 允许更柔和的体量和留白，但标题、表格、徽章、路径、日志和设置项仍以快速定位和比较为第一目标。
 
-代码、日志、路径、令牌和模型名称使用自托管的 M PLUS U Variable（Fontsource），保持等宽与技术展示一致，并与普通说明文字区分。
+代码、日志、路径、令牌和模型名称使用自托管的 M PLUS 1 Code Variable（Fontsource），保持等宽与技术展示一致，并与普通说明文字区分。
 
 # Elevation
 

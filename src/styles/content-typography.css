@@ -13,13 +13,13 @@
 :root {
   --font-content:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI",
-    "Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Noto Sans CJK SC", "Noto Sans SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Noto Sans CJK SC",
     "Noto Sans", "Helvetica Neue", Arial, system-ui, sans-serif, "Apple Color Emoji",
     "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-content-display: var(--font-content);
   --font-code:
-    "M PLUS U Variable", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "M PLUS 1 Code Variable", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
   --font-mono: var(--font-code);
 }
 

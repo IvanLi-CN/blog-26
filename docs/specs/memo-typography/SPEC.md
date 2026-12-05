@@ -33,7 +33,7 @@
 
 - The **Memo 阅读面** MUST use the card-anchored scale: page title and h1 20px, h2 18px, h3 16px, h4–h6 14px, all 600 in the shared mainstream system sans stack; body 16px in the same stack with a 28px line height.
 - Inputs: Memo Markdown containing headings, paragraphs, lists, quotes, code, tables, images, and rules.
-- Outputs: heading spacing of 24/8, 20/6, 16/4, and 12/4–8/4; paragraphs 16px bottom spacing; lists 24px indent and 4px item gap; quotes use the rounded Nature panel; code uses the shared system mono stack; tables use 1px `--nature-line` cells with 8/12 padding.
+- Outputs: heading spacing of 24/8, 20/6, 16/4, and 12/4–8/4; paragraphs 16px bottom spacing; lists 24px indent and 4px item gap; quotes use the rounded Nature panel; code uses the shared code stack (`--font-code`, M PLUS 1 Code with system mono fallback); tables use 1px `--nature-line` cells with 8/12 padding.
 
 ### REQ-MEMO-TYPO-004
 
