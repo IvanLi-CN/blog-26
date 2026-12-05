@@ -45,6 +45,7 @@ export type { PlaybookSourceProgress };
 
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
+import type { AdminOidcSettingsPayload, AdminOidcSettingsUpdateInput } from "./admin-oidc-settings";
 import type { LlmModelOption, LlmModelSource } from "./llm-models";
 import type { PlaybookObjectKind } from "./playbook/authoring";
 import type { PublicMediaCollection } from "./public-media";
@@ -1262,6 +1263,17 @@ export const adminApi = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
+  getAdminOidcSettings: () => adminRequest<AdminOidcSettingsPayload>("/api/admin/oidc-settings"),
+  updateAdminOidcSettings: (input: AdminOidcSettingsUpdateInput) =>
+    adminRequest<AdminOidcSettingsPayload>("/api/admin/oidc-settings", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  resetAdminOidcSettings: (expectedRevision: number) =>
+    adminRequest<AdminOidcSettingsPayload>(
+      `/api/admin/oidc-settings?expectedRevision=${encodeURIComponent(String(expectedRevision))}`,
+      { method: "DELETE" }
+    ),
   getSiteFeatureSettings: () => adminRequest<AdminSiteFeatureSettings>("/api/admin/site-features"),
   updateSiteFeatureSettings: (input: {
     expectedRevision: number;

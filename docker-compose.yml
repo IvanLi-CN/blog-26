@@ -58,13 +58,42 @@ services:
       
       # 管理员配置
       - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - LLM_SETTINGS_MASTER_KEY=${LLM_SETTINGS_MASTER_KEY}
+      - PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL:-}
+      - PUBLIC_MEDIA_IMAGOR_BASE_URL=${PUBLIC_MEDIA_IMAGOR_BASE_URL:-}
+      - PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL=${PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL:-}
+      - PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET=${PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET:-}
+
+      # Admin OIDC (empty by default; unconfigured disables OIDC and keeps email OTP)
+      # The Authelia profile supplies HTTPS values via .env; see
+      # docs/runbooks/oidc-authelia-deployment.md
+      - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
+      - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
+      - OIDC_REDIRECT_URI=${OIDC_REDIRECT_URI:-}
+      - OIDC_SCOPES=${OIDC_SCOPES:-openid profile email}
+      - OIDC_ADMIN_EMAIL=${OIDC_ADMIN_EMAIL:-}
+      - OIDC_PORTAL_URL=${OIDC_PORTAL_URL:-}
+      - OIDC_PROVIDER_NAME=${OIDC_PROVIDER_NAME:-}
+      - ADMIN_OIDC_SETTINGS_MASTER_KEY=${ADMIN_OIDC_SETTINGS_MASTER_KEY:-}
+      - ADMIN_EMAIL_OTP_ENABLED=${ADMIN_EMAIL_OTP_ENABLED:-}
+      - PUBLIC_SITE_URL=${PUBLIC_SITE_URL:-}
+      - TRUST_PROXY_FORWARD_HEADERS=${TRUST_PROXY_FORWARD_HEADERS:-}
+      - COOKIE_SECURE=${COOKIE_SECURE:-}
+      # Caddy internal CA for the Authelia profile; Bun ignores the missing file when the profile is off.
+      - NODE_EXTRA_CA_CERTS=/etc/ssl/caddy-local/caddy-root.crt
       
       # 验证码配置
       - PUBLIC_LUOSIMAO_SITE_KEY=${PUBLIC_LUOSIMAO_SITE_KEY}
       - LUOSIMAO_SECRET_KEY=${LUOSIMAO_SECRET_KEY}
+    extra_hosts:
+      # In-container OIDC discovery reaches auth.example.com through host port 8443
+      - "auth.example.com:host-gateway"
     volumes:
       # 数据持久化（固定挂载到 docker-data/）
       - ./docker-data:/app/data
+      # Read-only public CA; IdP secrets are outside the blog container reach
+      - ./authelia-runtime/public:/etc/ssl/caddy-local:ro
       # 任务运行日志（明确绑定到宿主机目录）
       - ./docker-data/job-logs:/app/data/job-logs
       # 数据库迁移文件
@@ -91,5 +120,41 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # Optional Authelia OIDC example identity provider.
+  # Off by default; enable with `docker compose --profile authelia up`.
+  # Deployment guide: docs/runbooks/oidc-authelia-deployment.md
+  authelia:
+    image: authelia/authelia:4.39.28
+    profiles: ["authelia"]
+    environment:
+      TZ: ${TZ:-UTC}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      # Configuration template is read-only at /authelia; runtime data is at /config.
+      X_AUTHELIA_CONFIG: /authelia/configuration.yml
+      # Enables the {{ secret "..." }} template filter.
+      X_AUTHELIA_CONFIG_FILTERS: template
+    volumes:
+      - ./deploy/authelia/configuration.yml:/authelia/configuration.yml:ro
+      - ./authelia-runtime/data:/config
+    # Do not publish 9091; only Caddy on the Compose network may reach it.
+    # Do not override the image built-in healthcheck.
+    restart: unless-stopped
+
+  # Local TLS termination and reverse proxy.
+  # Host 8443 -> container 443; Caddy proxies auth.example.com and blog.example.com.
+  authelia-proxy:
+    image: caddy:2.10.2-alpine
+    profiles: ["authelia"]
+    ports:
+      - "8443:443"
+    volumes:
+      - ./deploy/authelia/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./authelia-runtime/caddy:/data
+      - ./authelia-runtime/caddy-config:/config
+    depends_on:
+      - authelia
+    restart: unless-stopped
 volumes:
   redis_data:

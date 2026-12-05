@@ -26,6 +26,14 @@ import {
   listAdminUsers,
   resetAdminUserQuota,
 } from "@/server/services/admin-ai-usage";
+import {
+  AdminOidcSettingsConfigError,
+  AdminOidcSettingsConflictError,
+  AdminOidcSettingsInputError,
+  getAdminOidcSettingsPayload,
+  resetAdminOidcSettings,
+  updateAdminOidcSettings,
+} from "@/server/services/admin-oidc-settings";
 import { getAdminLlmModelCatalog } from "@/server/services/llm-model-catalog";
 import {
   getAdminLlmSettingsPayload,
@@ -353,6 +361,87 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         );
       if (request.method === "PUT")
         return json(await saveSearchPolicy(await request.json()), { status: 200 }, resHeaders);
+      return methodNotAllowed(request.method, resHeaders);
+    }
+
+    if (pathname === "/oidc-settings") {
+      if (request.method === "GET") {
+        return json(
+          await getAdminOidcSettingsPayload(),
+          { status: 200, headers: { "cache-control": "no-store" } },
+          resHeaders
+        );
+      }
+      if (request.method === "PUT") {
+        try {
+          return json(
+            await updateAdminOidcSettings(await parseJsonBody(request)),
+            { status: 200 },
+            resHeaders
+          );
+        } catch (error) {
+          if (error instanceof ZodError) {
+            return json(
+              { error: { code: "BAD_REQUEST", message: "OIDC 配置格式不正确" } },
+              { status: 400 },
+              resHeaders
+            );
+          }
+          if (error instanceof AdminOidcSettingsInputError) {
+            return json(
+              { error: { code: error.code, message: error.message } },
+              { status: error.status },
+              resHeaders
+            );
+          }
+          if (error instanceof AdminOidcSettingsConflictError) {
+            return json(
+              { error: { code: error.code, message: error.message } },
+              { status: error.status },
+              resHeaders
+            );
+          }
+          if (error instanceof AdminOidcSettingsConfigError) {
+            return json(
+              { error: { code: error.code, message: error.message } },
+              { status: error.status },
+              resHeaders
+            );
+          }
+          throw error;
+        }
+      }
+      if (request.method === "DELETE") {
+        const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? "0");
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+          return json(
+            {
+              error: {
+                code: "BAD_REQUEST",
+                message: "expectedRevision must be a non-negative integer",
+              },
+            },
+            { status: 400 },
+            resHeaders
+          );
+        }
+        try {
+          return json(
+            await resetAdminOidcSettings(expectedRevision),
+            { status: 200, headers: { "cache-control": "no-store" } },
+            resHeaders
+          );
+        } catch (error) {
+          if (error instanceof AdminOidcSettingsConflictError) {
+            return json(
+              { error: { code: error.code, message: error.message } },
+              { status: error.status },
+              resHeaders
+            );
+          }
+          throw error;
+        }
+      }
       return methodNotAllowed(request.method, resHeaders);
     }
 

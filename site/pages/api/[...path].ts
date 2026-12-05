@@ -122,6 +122,11 @@ export async function ALL({ request, params }: { request: Request; params: { pat
     return handleAdminApiRequest(runtimeRequest, path.replace(/^\/admin/, "") || "/");
   }
 
+  if (path === "/admin-auth" || path.startsWith("/admin-auth/")) {
+    const { handleAdminOidcRequest } = await import("@/server/admin-oidc-api");
+    return handleAdminOidcRequest(runtimeRequest, path.replace(/^\/admin-auth/, "") || "/");
+  }
+
   const filesMatch = path.match(/^\/files\/([^/]+)\/?(.*)$/);
   if (filesMatch) {
     if (request.method !== "OPTIONS") {

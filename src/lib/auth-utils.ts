@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
+import { resolveAdminEmailOtpEnabled } from "@/server/services/admin-oidc-settings";
 import { resolveUserByPersonalAccessToken } from "@/server/services/personal-access-tokens";
 import {
   allowAdminSessionInProduction,
@@ -7,7 +8,7 @@ import {
   getSsoEmailHeaderName,
 } from "./admin-config";
 import { db, initializeDB } from "./db";
-import { users } from "./schema";
+import { adminOidcIdentities, users } from "./schema";
 import { SESSION_COOKIE_NAME, updateSessionActivity, validateSession } from "./session";
 
 export interface AuthResult {
@@ -169,6 +170,22 @@ export async function extractAuthFromRequest(request: Request): Promise<AuthResu
           process.env.NODE_ENV === "production" ? "显式允许的 production preview" : "开发/测试环境"
         }中根据邮箱识别管理员用户`
       );
+    }
+  }
+
+  // OIDC login also creates a normal session in production; bound sessions or an explicit break-glass OTP may elevate it.
+  if (!isAdmin && user && userSource === "cookie" && db) {
+    const adminEmail = getAdminEmail();
+    if (adminEmail && user.email.toLowerCase() === adminEmail.toLowerCase()) {
+      const binding = await db
+        .select({ id: adminOidcIdentities.id })
+        .from(adminOidcIdentities)
+        .where(eq(adminOidcIdentities.adminUserId, user.id))
+        .get();
+      if (binding || (await resolveAdminEmailOtpEnabled())) {
+        isAdmin = true;
+        console.log("✅ [AUTH-UTILS] bound or break-glass session recognized as administrator");
+      }
     }
   }
 

@@ -86,6 +86,9 @@ Memo 剪藏会先保存作者内容，再异步生成摘要和译文。管理端
 
 产品发布使用[手动产品发版](./docs/runbooks/manual-version-release.md)。一个 release identity 同时覆盖静态前台和完整功能 Docker 镜像，通过受保护的只修改 `VERSION` 的 PR 准备，然后发布为 GitHub Release 和 GHCR 镜像。
 
+管理员 OIDC 登录与可选的 Authelia Compose 示例见[管理员 OIDC 登录需求](./docs/oidc-admin-login-design.md)。
+可运行示例与生产替换说明见[管理员 OIDC 登录：Authelia 示例部署](./docs/runbooks/oidc-authelia-deployment.md)。
+
 ## 仓库结构
 
 - `site/`：Astro 公开站点和公开安装面。
