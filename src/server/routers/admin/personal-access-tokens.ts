@@ -5,6 +5,7 @@ import {
   listPersonalAccessTokens,
   type PersonalAccessTokenWithUser,
   revokePersonalAccessTokenById,
+  updatePersonalAccessToken,
 } from "@/server/services/personal-access-tokens";
 import { ALL_TOOL_CAPABILITIES, parseStoredPatScopes } from "@/server/tools/capabilities";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
@@ -23,6 +24,12 @@ const createTokenInput = z.object({
 
 const revokeTokenInput = z.object({
   tokenId: z.string().uuid(),
+});
+
+const updateTokenInput = z.object({
+  tokenId: z.string().uuid(),
+  label: z.string().trim().max(120).optional(),
+  scopes: z.array(z.enum(ALL_TOOL_CAPABILITIES)).max(ALL_TOOL_CAPABILITIES.length),
 });
 
 function sanitizeTokenPayload(tokenWithUser: PersonalAccessTokenWithUser) {
@@ -81,5 +88,23 @@ export const adminPersonalAccessTokensRouter = createTRPCRouter({
     }
 
     return { success: true };
+  }),
+
+  update: adminProcedure.input(updateTokenInput).mutation(async ({ input }) => {
+    const record = await updatePersonalAccessToken({
+      tokenId: input.tokenId,
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      scopes: input.scopes,
+    });
+
+    if (!record) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "令牌不存在或已被撤销",
+      });
+    }
+
+    const { tokenHash: _tokenHash, scopes, ...safeRecord } = record;
+    return { record: { ...safeRecord, scopes: parseStoredPatScopes(scopes) } };
   }),
 });

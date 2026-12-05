@@ -2552,6 +2552,21 @@ async function handleAdminRequest(
   if (path === "/api/admin/pats" && method === "GET") return json(pats);
   if (path === "/api/admin/pats" && method === "POST") return json(createPatFromBody(body));
   if (path.includes("/revoke")) return json({ success: true });
+  const updatePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)$/);
+  if (updatePatMatch && (method === "PATCH" || method === "PUT")) {
+    const id = decodeURIComponent(updatePatMatch[1]);
+    const row = pats.find((entry) => entry.token.id === id);
+    if (!row) return json({ message: "令牌不存在" }, 404);
+    if (typeof body.label === "string") row.token.label = body.label.trim() || null;
+    if (Array.isArray(body.scopes)) {
+      row.token.scopes = body.scopes.filter(
+        (scope): scope is PersonalAccessTokenListRow["token"]["scopes"][number] =>
+          typeof scope === "string"
+      );
+    }
+    row.token.updatedAt = Date.now();
+    return json({ record: row.token });
+  }
   if (path === "/api/admin/tags/overview")
     return json({
       groups: tagGroups,
