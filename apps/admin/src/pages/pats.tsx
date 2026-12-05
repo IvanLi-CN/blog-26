@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { PersonalAccessTokenScope } from "@/lib/admin-api-client";
+import type { PersonalAccessTokenListRow, PersonalAccessTokenScope } from "@/lib/admin-api-client";
 import { adminApi } from "@/lib/admin-api-client";
 import {
   Alert,
@@ -62,7 +62,8 @@ const DEFAULT_SCOPES: PersonalAccessTokenScope[] = ["content.read"];
 export function PatsPage() {
   const queryClient = useQueryClient();
   const [includeRevoked, setIncludeRevoked] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingTokenId, setEditingTokenId] = useState<string | null>(null);
   const [scopes, setScopes] = useState<PersonalAccessTokenScope[]>(DEFAULT_SCOPES);
   const [label, setLabel] = useState("");
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
@@ -78,10 +79,26 @@ export function PatsPage() {
     mutationFn: () => adminApi.createPersonalAccessToken(label.trim() || undefined, scopes),
     onSuccess: (data) => {
       setIssuedToken(data.token);
-      setCreateOpen(false);
+      setDialogOpen(false);
+      setEditingTokenId(null);
       setLabel("");
       setScopes(DEFAULT_SCOPES);
       setNotice("访问令牌已生成。\n请立刻复制并妥善保管。\n它不会再次完整显示。");
+      queryClient.invalidateQueries({ queryKey: ["admin-pats"] });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () => {
+      if (!editingTokenId) throw new Error("缺少令牌 ID");
+      return adminApi.updatePersonalAccessToken(editingTokenId, label.trim(), scopes);
+    },
+    onSuccess: () => {
+      setDialogOpen(false);
+      setEditingTokenId(null);
+      setLabel("");
+      setScopes(DEFAULT_SCOPES);
+      setNotice("访问令牌权限已更新。");
       queryClient.invalidateQueries({ queryKey: ["admin-pats"] });
     },
   });
@@ -98,18 +115,46 @@ export function PatsPage() {
     await revokeMutation.mutateAsync(tokenId);
   }
 
+  function openCreateDialog() {
+    setEditingTokenId(null);
+    setLabel("");
+    setScopes(DEFAULT_SCOPES);
+    setDialogOpen(true);
+  }
+
+  function openEditDialog(token: PersonalAccessTokenListRow["token"]) {
+    setEditingTokenId(token.id);
+    setLabel(token.label ?? "");
+    setScopes(token.scopes);
+    setDialogOpen(true);
+  }
+
+  function handleSave() {
+    if (editingTokenId) {
+      updateMutation.mutate();
+      return;
+    }
+    createMutation.mutate();
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="个人访问令牌"
-        description="为当前管理员生成和撤销 PAT。"
+        description="为当前管理员生成、编辑权限和撤销 PAT。"
         actions={
-          <>
-            <Button variant="outline" onClick={() => setIncludeRevoked((current) => !current)}>
+          <div className="grid w-full gap-2 sm:flex sm:w-auto">
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setIncludeRevoked((current) => !current)}
+            >
               {includeRevoked ? "隐藏已撤销" : "显示已撤销"}
             </Button>
-            <Button onClick={() => setCreateOpen(true)}>新建访问令牌</Button>
-          </>
+            <Button className="w-full sm:w-auto" onClick={openCreateDialog}>
+              新建访问令牌
+            </Button>
+          </div>
         }
       />
 
@@ -117,6 +162,9 @@ export function PatsPage() {
       {patsQuery.error ? <Alert tone="danger">{getErrorMessage(patsQuery.error)}</Alert> : null}
       {createMutation.error ? (
         <Alert tone="danger">{getErrorMessage(createMutation.error)}</Alert>
+      ) : null}
+      {updateMutation.error ? (
+        <Alert tone="danger">{getErrorMessage(updateMutation.error)}</Alert>
       ) : null}
       {revokeMutation.error ? (
         <Alert tone="danger">{getErrorMessage(revokeMutation.error)}</Alert>
@@ -135,13 +183,25 @@ export function PatsPage() {
         </Card>
       ) : null}
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="pr-8 text-xl font-semibold">创建新的访问令牌</DialogTitle>
-            <CardDescription>标签只是为了区分用途，不会影响权限。</CardDescription>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditingTokenId(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[min(88vh,760px)] min-h-0 flex-col">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="pr-8 text-xl font-semibold">
+              {editingTokenId ? "编辑访问令牌权限" : "创建新的访问令牌"}
+            </DialogTitle>
+            <CardDescription>
+              {editingTokenId
+                ? "修改标签或权限范围；令牌本身不变。"
+                : "标签只是为了区分用途，不会影响权限。"}
+            </CardDescription>
           </DialogHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto admin-scrollbar">
             <div>
               <FieldLabel>标签（可选）</FieldLabel>
               <Input
@@ -161,19 +221,21 @@ export function PatsPage() {
                     key={option.value}
                     className="flex items-start gap-3 rounded-md border border-border/64 px-3 py-2"
                   >
-                    <Checkbox
-                      checked={scopes.includes(option.value)}
-                      onCheckedChange={(checked) =>
-                        setScopes((current) =>
-                          checked
-                            ? [...new Set([...current, option.value])]
-                            : current.filter((scope) => scope !== option.value)
-                        )
-                      }
-                      aria-label={option.label}
-                    />
-                    <span className="space-y-0.5 text-sm">
-                      <span className="block font-medium">{option.label}</span>
+                    <div className="flex h-[38px] shrink-0 items-center">
+                      <Checkbox
+                        checked={scopes.includes(option.value)}
+                        onCheckedChange={(checked) =>
+                          setScopes((current) =>
+                            checked
+                              ? [...new Set([...current, option.value])]
+                              : current.filter((scope) => scope !== option.value)
+                          )
+                        }
+                        aria-label={option.label}
+                      />
+                    </div>
+                    <span className="min-w-0 flex-1 space-y-0.5 text-sm">
+                      <span className="block truncate font-medium">{option.label}</span>
                       <span className="block text-xs text-muted-foreground">
                         {option.description}
                       </span>
@@ -183,12 +245,15 @@ export function PatsPage() {
               </div>
             </div>
           </CardContent>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+          <DialogFooter className="shrink-0 border-t border-border/60">
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>
               取消
             </Button>
-            <Button onClick={() => createMutation.mutate()} disabled={createMutation.isPending}>
-              生成访问令牌
+            <Button
+              onClick={handleSave}
+              disabled={createMutation.isPending || updateMutation.isPending}
+            >
+              {editingTokenId ? "保存权限" : "生成访问令牌"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -199,64 +264,133 @@ export function PatsPage() {
           <CardTitle>当前令牌</CardTitle>
           <CardDescription>默认只显示未撤销令牌。</CardDescription>
         </CardHeader>
-        <CardContent className="overflow-x-auto admin-scrollbar">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>标签</TableHead>
-                <TableHead>用户</TableHead>
-                <TableHead>范围</TableHead>
-                <TableHead>创建时间</TableHead>
-                <TableHead>最近使用</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(patsQuery.data ?? []).map((row) => (
-                <TableRow key={row.token.id}>
-                  <TableCell>{row.token.label || "（未命名）"}</TableCell>
-                  <TableCell>
-                    <div className="font-medium">{row.user.name || row.user.email}</div>
-                    <div className="text-xs text-muted-foreground">{row.user.email}</div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {row.token.scopes.length ? (
-                        row.token.scopes.map((scope) => (
-                          <Badge key={scope} tone="muted">
-                            {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope}
-                          </Badge>
-                        ))
-                      ) : (
-                        <span className="text-xs text-muted-foreground">无</span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatDateTime(row.token.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatDateTime(row.token.lastUsedAt)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
-                      {row.token.revokedAt ? (
-                        <span className="text-xs text-muted-foreground">已撤销</span>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => setRevokeTarget(row.token.id)}
-                        >
-                          删除
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
+        <CardContent className="p-0">
+          <div className="hidden overflow-x-auto admin-scrollbar p-6 md:block lg:p-5">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>标签</TableHead>
+                  <TableHead>用户</TableHead>
+                  <TableHead>范围</TableHead>
+                  <TableHead>创建时间</TableHead>
+                  <TableHead>最近使用</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {(patsQuery.data ?? []).map((row) => (
+                  <TableRow key={row.token.id}>
+                    <TableCell>{row.token.label || "（未命名）"}</TableCell>
+                    <TableCell>
+                      <div className="font-medium">{row.user.name || row.user.email}</div>
+                      <div className="text-xs text-muted-foreground">{row.user.email}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {row.token.scopes.length ? (
+                          row.token.scopes.map((scope) => (
+                            <Badge key={scope} tone="muted">
+                              {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ??
+                                scope}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-xs text-muted-foreground">无</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatDateTime(row.token.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatDateTime(row.token.lastUsedAt)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        {row.token.revokedAt ? (
+                          <span className="text-xs text-muted-foreground">已撤销</span>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openEditDialog(row.token)}
+                            >
+                              编辑权限
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => setRevokeTarget(row.token.id)}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="space-y-3 p-4 md:hidden">
+            {(patsQuery.data ?? []).map((row) => (
+              <div
+                key={row.token.id}
+                className="rounded-2xl border border-border/58 bg-card/72 p-4"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium">
+                    {row.token.label || "（未命名）"}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {row.user.name || row.user.email}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">{row.user.email}</div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1">
+                  {row.token.scopes.length ? (
+                    row.token.scopes.map((scope) => (
+                      <Badge key={scope} tone="muted">
+                        {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-xs text-muted-foreground">无</span>
+                  )}
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <dt className="text-muted-foreground">创建时间</dt>
+                    <dd className="mt-0.5">{formatDateTime(row.token.createdAt)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">最近使用</dt>
+                    <dd className="mt-0.5">{formatDateTime(row.token.lastUsedAt)}</dd>
+                  </div>
+                </dl>
+                <div className="mt-4 flex justify-end gap-2">
+                  {row.token.revokedAt ? (
+                    <span className="text-xs text-muted-foreground">已撤销</span>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => openEditDialog(row.token)}>
+                        编辑权限
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => setRevokeTarget(row.token.id)}
+                      >
+                        删除
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
       <ConfirmDialog

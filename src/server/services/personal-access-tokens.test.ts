@@ -121,4 +121,42 @@ describe("personal access token scopes", () => {
       })
     ).rejects.toThrow();
   });
+
+  test("the admin API updates scopes and label without rotating the token", async () => {
+    const caller = adminPersonalAccessTokensRouter.createCaller({
+      req: new Request("http://localhost/api/trpc"),
+      resHeaders: new Headers(),
+      user: { id: "admin-1", nickname: "Admin", email: "admin@example.com" },
+      isAdmin: true,
+      clientAddress: "127.0.0.1",
+    } satisfies Context);
+
+    const created = await caller.create({
+      label: "before",
+      scopes: ["content.read"],
+    });
+
+    const updated = await caller.update({
+      tokenId: created.record.id,
+      label: "after",
+      scopes: ["content.read", "content.publish"],
+    });
+
+    expect(updated.record.label).toBe("after");
+    expect(updated.record.scopes).toEqual(["content.read", "content.publish"]);
+
+    const resolved = await resolveUserByPersonalAccessToken(created.token);
+    expect(parseStoredPatScopes(resolved?.token.scopes)).toEqual([
+      "content.read",
+      "content.publish",
+    ]);
+
+    await expect(
+      caller.update({
+        tokenId: "00000000-0000-4000-8000-000000000000",
+        label: "missing",
+        scopes: ["content.read"],
+      })
+    ).rejects.toThrow("令牌不存在");
+  });
 });

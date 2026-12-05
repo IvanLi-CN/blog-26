@@ -41,30 +41,6 @@ Content writes are owned by the shared tool catalog and the content library; see
 - The session ID is never an authentication credential; there is no initialize-only fallback.
 - OAuth discovery and authorization endpoints are intentionally not implemented.
 
-Client configuration for Claude Code / Cursor:
-
-```json
-{
-  "mcpServers": {
-    "blog": {
-      "type": "http",
-      "url": "https://blog.ivanli.cc/mcp",
-      "headers": {
-        "Authorization": "Bearer blog-pat-..."
-      }
-    }
-  }
-}
-```
-
-Codex CLI uses TOML:
-
-```toml
-[mcp_servers.blog]
-url = "https://blog.ivanli.cc/mcp"
-http_headers = { Authorization = "Bearer blog-pat-..." }
-```
-
 ## Sessions
 
 - The first request must call `initialize` with a valid PAT and without `Mcp-Session-Id`.

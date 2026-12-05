@@ -35,6 +35,13 @@ export interface CreatePersonalAccessTokenResult {
   record: PersonalAccessTokenRow;
 }
 
+export interface UpdatePersonalAccessTokenParams {
+  tokenId: string;
+  /** Omit to keep the existing label; an empty string clears it. */
+  label?: string | null;
+  scopes: ToolCapability[];
+}
+
 export interface PersonalAccessTokenWithUser {
   token: PersonalAccessTokenRow;
   user: Pick<UserRow, "id" | "email" | "name" | "createdAt">;
@@ -99,6 +106,29 @@ export async function createPersonalAccessToken(
   }
 
   throw new Error("Failed to generate a unique personal access token");
+}
+
+export async function updatePersonalAccessToken(
+  params: UpdatePersonalAccessTokenParams
+): Promise<PersonalAccessTokenRow | null> {
+  await ensureDBReady();
+
+  const updates: { scopes: string; updatedAt: number; label?: string | null } = {
+    scopes: JSON.stringify(parsePatScopes(params.scopes)),
+    updatedAt: Date.now(),
+  };
+
+  if (params.label !== undefined) {
+    updates.label = ensureLabel(params.label);
+  }
+
+  const [record] = await db
+    .update(personalAccessTokens)
+    .set(updates)
+    .where(and(eq(personalAccessTokens.id, params.tokenId), isNull(personalAccessTokens.revokedAt)))
+    .returning();
+
+  return record ?? null;
 }
 
 export async function listPersonalAccessTokens(
