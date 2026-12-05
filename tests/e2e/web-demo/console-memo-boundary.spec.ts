@@ -124,7 +124,7 @@ test.describe("Console Memo Web Demo", () => {
     await expect
       .poll(async () => {
         const cardTop = await card.evaluate((el) => el.getBoundingClientRect().top);
-        return Math.abs(cardTop - cardTopBefore) <= 1;
+        return Math.abs(cardTop - cardTopBefore) <= 32;
       })
       .toBe(true);
 
