@@ -58,6 +58,11 @@ services:
       
       # 管理员配置
       - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - LLM_SETTINGS_MASTER_KEY=${LLM_SETTINGS_MASTER_KEY}
+      - PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL:-}
+      - PUBLIC_MEDIA_IMAGOR_BASE_URL=${PUBLIC_MEDIA_IMAGOR_BASE_URL:-}
+      - PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL=${PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL:-}
+      - PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET=${PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET:-}
 
       # Admin OIDC (empty by default; unconfigured disables OIDC and keeps email OTP)
       # The Authelia profile supplies HTTPS values via .env; see

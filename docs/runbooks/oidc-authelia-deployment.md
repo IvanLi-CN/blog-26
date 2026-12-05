@@ -146,6 +146,11 @@ cp deploy/authelia/.env.example .env   # 仅在没有 .env 时使用
 | `OIDC_PORTAL_URL` | `https://auth.example.com:8443` | 登出提示中的 Authelia 门户 |
 | `OIDC_PROVIDER_NAME` | `Authelia` | 登录按钮显示的身份提供方名称 |
 | `ADMIN_OIDC_SETTINGS_MASTER_KEY` | 长随机字符串 | 加密管理后台保存的 Client Secret；未设置时回退到 `LLM_SETTINGS_MASTER_KEY` |
+| `LLM_SETTINGS_MASTER_KEY` | 长随机字符串 | 生产环境必需；加密后台保存的 LLM API Key |
+| `PUBLIC_API_BASE_URL` | `https://blog.example.com:8443` | 公开 API 与媒体 facade 的 origin |
+| `PUBLIC_MEDIA_IMAGOR_BASE_URL` | `https://blog.example.com:8443` | 媒体 facade 的公开地址 |
+| `PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL` | `https://blog.example.com:8443` | 媒体内部源地址 |
+| `PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET` | 长随机字符串 | 媒体内部源签名密钥 |
 | `ADMIN_EMAIL_OTP_ENABLED` | 未设置 | OIDC 完整时默认关闭；仅在需要临时回退时设为 `true` |
 | `SITE_URL` | `https://blog.example.com:8443` | 后台 Console 的公开 origin |
 | `PUBLIC_SITE_URL` | `https://blog.example.com:8443` | 公开站点 origin |
@@ -178,6 +183,8 @@ docker compose --profile authelia logs -f authelia
 ```bash
 docker compose cp authelia-proxy:/data/caddy/pki/authorities/local/root.crt \
   ./authelia-runtime/public/caddy-root.crt
+# The blog container runs as UID 1000; the copied file is root-only by default.
+chmod 644 ./authelia-runtime/public/caddy-root.crt
 ```
 
 如果提示容器内文件不存在，说明 Caddy 尚未完成首次启动；查看 `docker compose --profile authelia logs authelia-proxy`，等 Caddy 开始监听后重试。
