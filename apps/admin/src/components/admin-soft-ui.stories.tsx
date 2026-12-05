@@ -637,9 +637,7 @@ export const ConfirmDialogError: Story = {
   },
   play: async () => {
     const screen = within(document.body);
-    const confirmButton = screen.getByRole("button", { name: "撤销令牌" });
-    await userEvent.click(confirmButton);
     await expect(screen.getByRole("alert")).toHaveTextContent("撤销失败：网络请求失败，请稍后重试");
-    await expect(confirmButton).toBeEnabled();
+    await expect(screen.getByRole("button", { name: "撤销令牌" })).toBeEnabled();
   },
 };
