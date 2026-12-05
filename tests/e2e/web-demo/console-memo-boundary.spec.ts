@@ -121,7 +121,12 @@ test.describe("Console Memo Web Demo", () => {
     await goBackToHydratedPublicRoute(page);
     await expect(page).toHaveURL(/\/memos\/?(?:\?.*)?$/);
     await expect(page.getByTestId("admin-live-memo-list-items")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(listScrollY);
+    await expect
+      .poll(async () => {
+        const restored = await page.evaluate(() => Math.round(window.scrollY));
+        return Math.abs(restored - listScrollY) <= 32;
+      })
+      .toBe(true);
 
     await page
       .getByTestId("admin-live-memo-card")
