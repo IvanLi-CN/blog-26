@@ -185,15 +185,15 @@
   outline: none;
 }
 
-.runtime-freshness-cell--within-4-hours {
+.runtime-freshness-cell--within-30-minutes {
   background: rgb(var(--runtime-accent-rgb, 102, 214, 163));
 }
 
-.runtime-freshness-cell--4-to-12-hours {
+.runtime-freshness-cell--within-6-hours {
   background: rgb(var(--runtime-warm-rgb, 236, 181, 87));
 }
 
-.runtime-freshness-cell--12-to-24-hours {
+.runtime-freshness-cell--within-24-hours {
   background: rgb(var(--runtime-freshness-late-rgb, 238, 126, 92));
 }
 

@@ -587,9 +587,9 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await expect(freshnessLinks.first()).toHaveRole("link");
     await expect(freshnessLinks.first()).toHaveAttribute("href", "/projects/octo-rill/");
     const freshnessLabels = [
-      "最近成功刷新：4 小时内",
-      "最近成功刷新：4–12 小时前",
-      "最近成功刷新：12–24 小时前",
+      "最近成功刷新：30 分钟内",
+      "最近成功刷新：30 分钟–6 小时前",
+      "最近成功刷新：6–24 小时前",
       "最近成功刷新：超过 24 小时",
       "从未成功刷新",
     ];
