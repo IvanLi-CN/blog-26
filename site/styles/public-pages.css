@@ -1071,15 +1071,15 @@ html[data-ui-theme="light"] .project-runtime-panel--octo-rill {
   background: rgb(var(--runtime-secondary-rgb));
 }
 
-.runtime-freshness-cell--within-4-hours {
+.runtime-freshness-cell--within-30-minutes {
   background: rgb(var(--runtime-accent-rgb));
 }
 
-.runtime-freshness-cell--4-to-12-hours {
+.runtime-freshness-cell--within-6-hours {
   background: rgb(var(--runtime-warm-rgb));
 }
 
-.runtime-freshness-cell--12-to-24-hours {
+.runtime-freshness-cell--within-24-hours {
   background: rgb(var(--runtime-freshness-late-rgb));
 }
 
