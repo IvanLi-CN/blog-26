@@ -1468,6 +1468,14 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ label, ...(scopes ? { scopes } : {}) }),
     }),
+  updatePersonalAccessToken: (tokenId: string, label: string, scopes: PersonalAccessTokenScope[]) =>
+    adminRequest<{ record: PersonalAccessTokenListRow["token"] }>(
+      `/api/admin/pats/${encodeURIComponent(tokenId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ label, scopes }),
+      }
+    ),
   revokePersonalAccessToken: (tokenId: string) =>
     adminRequest<{ success: boolean }>(`/api/admin/pats/${encodeURIComponent(tokenId)}/revoke`, {
       method: "POST",
