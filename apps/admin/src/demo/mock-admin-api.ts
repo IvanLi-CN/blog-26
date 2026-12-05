@@ -666,6 +666,7 @@ function ensureDemoCommentsResetListener() {
       user.quotaStatus = initialDemoQuotaStatuses.get(user.id) ?? user.quotaStatus;
     }
     resetDemoContentSyncState();
+    resetDemoPats();
   });
 }
 
@@ -689,6 +690,18 @@ let pats: PersonalAccessTokenListRow[] = [
   createPat("pat-1", "CI deploy token", now - 8 * 86_400_000, null),
   createPat("pat-2", "Local automation", now - 18 * 86_400_000, now - 2 * 86_400_000),
 ];
+
+const initialDemoPats: PersonalAccessTokenListRow[] = pats.map((row) => ({
+  token: { ...row.token, scopes: [...row.token.scopes] },
+  user: { ...row.user },
+}));
+
+function resetDemoPats() {
+  pats = initialDemoPats.map((row) => ({
+    token: { ...row.token, scopes: [...row.token.scopes] },
+    user: { ...row.user },
+  }));
+}
 
 function demoMetric(input: Partial<AdminUsageMetric> = {}): AdminUsageMetric {
   const metric: AdminUsageMetric = {

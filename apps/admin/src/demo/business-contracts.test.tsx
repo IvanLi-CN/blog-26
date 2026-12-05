@@ -4,6 +4,7 @@ import { cleanup, render, within } from "@testing-library/react";
 import type {
   AdminAiUsageOverview,
   AdminUsersResponse,
+  PersonalAccessTokenListRow,
   UnifiedContentSyncStatus,
 } from "@/lib/admin-api-client";
 import { cancelWebDemoRequests, dispatchWebDemoAction } from "@/lib/web-demo-runtime";
@@ -153,5 +154,41 @@ describe("Web Demo business contracts without Chromium", () => {
     expect(historyAfter.runs.length).toBe(historyBefore.runs.length);
     expect(historyBefore.runs[0].triggeredBy).toBe("scheduler");
     expect(historyAfter.runs[0]).toMatchObject({ triggeredBy: "manual", status: "partial" });
+  });
+
+  test("PAT list filters revoked rows and revoke is idempotent", async () => {
+    const active = (await (await api("pats")).json()) as PersonalAccessTokenListRow[];
+    expect(active.map((row) => row.token.id)).toEqual(["pat-1"]);
+
+    const all = (await (
+      await api("pats?includeRevoked=true")
+    ).json()) as PersonalAccessTokenListRow[];
+    expect(all.map((row) => row.token.id).sort()).toEqual(["pat-1", "pat-2"]);
+
+    const first = await api("pats/pat-1/revoke", { method: "POST" });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ success: true });
+    const afterFirst = (await (
+      await api("pats?includeRevoked=true")
+    ).json()) as PersonalAccessTokenListRow[];
+    const revokedAt = afterFirst.find((row) => row.token.id === "pat-1")?.token.revokedAt;
+    expect(revokedAt).not.toBeNull();
+
+    const second = await api("pats/pat-1/revoke", { method: "POST" });
+    expect(second.status).toBe(200);
+    const afterSecond = (await (
+      await api("pats?includeRevoked=true")
+    ).json()) as PersonalAccessTokenListRow[];
+    expect(afterSecond.find((row) => row.token.id === "pat-1")?.token.revokedAt).toBe(revokedAt);
+    expect((await (await api("pats")).json()) as PersonalAccessTokenListRow[]).toHaveLength(0);
+
+    const missing = await api("pats/missing-token/revoke", { method: "POST" });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: { code: "NOT_FOUND" } });
+
+    dispatchWebDemoAction("reset-state", "Reset test state");
+    const reset = (await (await api("pats")).json()) as PersonalAccessTokenListRow[];
+    expect(reset.map((row) => row.token.id)).toEqual(["pat-1"]);
+    expect(reset[0]?.token.revokedAt).toBeNull();
   });
 });
