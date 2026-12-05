@@ -57,6 +57,9 @@ export type WebDemoScene =
   | "assistant-expired"
   | "assistant-failure"
   | "assistant-reconnecting"
+  | "admin-login-oidc"
+  | "admin-login-otp"
+  | "admin-oidc-settings"
   | "admin-dashboard"
   | "admin-editor"
   | "admin-sync-unindexed"
@@ -227,6 +230,9 @@ const scenes = [
   "assistant-expired",
   "assistant-failure",
   "assistant-reconnecting",
+  "admin-login-oidc",
+  "admin-login-otp",
+  "admin-oidc-settings",
   "admin-dashboard",
   "admin-editor",
   "admin-sync-unindexed",
@@ -374,6 +380,9 @@ export function getDefaultWebDemoSceneState(pathname = ""): WebDemoSceneState {
   }
   if (pathname.startsWith("/share"))
     return { ...defaultSceneState, scene: "system-share-confirmation" };
+  if (pathname.startsWith("/admin/oidc-settings"))
+    return { ...defaultSceneState, scene: "admin-oidc-settings" };
+  if (isAdminLoginPath(pathname)) return { ...defaultSceneState, scene: "admin-login-oidc" };
   if (pathname.startsWith("/admin")) return { ...defaultSceneState, scene: "admin-dashboard" };
   if (pathname.startsWith("/playbook/topics/"))
     return { ...defaultSceneState, scene: "playbook-topic" };
@@ -389,6 +398,15 @@ export function isClippingWebDemoPath(pathname: string) {
   return pathname.replace(/\/$/, "").endsWith(`/memos/${WEB_DEMO_CLIPPING_SLUG}`);
 }
 
+function isAdminLoginPath(pathname: string) {
+  return (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/admin/login" ||
+    pathname.startsWith("/admin/login/")
+  );
+}
+
 export function getDefaultWebDemoEnvironment(pathname = "", app: WebDemoApp = "public") {
   // The console artifact also renders its product routes as the administrator:
   // the memo data and the share API both default to the admin identity there, so a
@@ -400,7 +418,11 @@ export function getDefaultWebDemoEnvironment(pathname = "", app: WebDemoApp = "p
       document.documentElement.dataset.consoleWebDemoBuild === "true");
   return {
     ...defaultEnvironment,
-    persona: pathname.startsWith("/admin") || consoleDemo ? "admin" : "guest",
+    persona: isAdminLoginPath(pathname)
+      ? "guest"
+      : pathname.startsWith("/admin") || consoleDemo
+        ? "admin"
+        : "guest",
   } satisfies WebDemoEnvironment;
 }
 
@@ -441,6 +463,16 @@ export function normalizeWebDemoSceneState(
   )
     scene = "admin-dashboard";
   if (app === "public" && scene.startsWith("admin-")) scene = fallback.scene;
+  if (isAdminLoginPath(pathname)) {
+    if (!scene.startsWith("admin-login-")) scene = fallback.scene;
+  } else if (scene.startsWith("admin-login-")) {
+    scene = fallback.scene;
+  }
+  if (pathname.startsWith("/admin/oidc-settings")) {
+    if (scene !== "admin-oidc-settings") scene = fallback.scene;
+  } else if (scene === "admin-oidc-settings") {
+    scene = fallback.scene;
+  }
   if (!pathname.startsWith("/projects/mains-aegis") && scene.startsWith("mains-aegis-")) {
     scene = fallback.scene;
   }
@@ -630,6 +662,8 @@ export type WebDemoSurfaceId =
   | "assistant"
   | "search"
   | "playbook"
+  | "admin-login"
+  | "admin-oidc-settings"
   | "admin"
   | "home";
 
@@ -695,6 +729,18 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
     description: "主题索引与固定版本主题详情。",
   },
   {
+    id: "admin-login",
+    label: "页面 · 管理员登录",
+    path: { console: "/admin/login" },
+    description: "管理员 OIDC 登录与邮箱验证码回退。",
+  },
+  {
+    id: "admin-oidc-settings",
+    label: "页面 · OIDC 设置",
+    path: { console: "/admin/oidc-settings" },
+    description: "OIDC Provider 配置、状态与密钥回退。",
+  },
+  {
     id: "admin",
     label: "页面 · 控制台",
     path: { console: "/admin" },
@@ -716,6 +762,8 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
 export function getWebDemoScenePersona(scene: WebDemoScene): WebDemoPersona | null {
   if (scene === "system-share-auth-required") return "guest";
   if (scene === "system-share-guest") return "guest";
+  if (scene === "admin-login-oidc" || scene === "admin-login-otp") return "guest";
+  if (scene === "admin-oidc-settings") return "admin";
   // The share flow's remaining presets are authored for the admin form. Without
   // this, choosing one after a visitor preset keeps `persona=guest` and renders
   // the login gate under a label that promises the confirmation form.
@@ -757,6 +805,8 @@ export function getWebDemoSurfaceId(pathname: string): WebDemoSurfaceId {
   if (pathname.startsWith("/chat")) return "assistant";
   if (pathname.startsWith("/search")) return "search";
   if (pathname.startsWith("/playbook")) return "playbook";
+  if (pathname.startsWith("/admin/oidc-settings")) return "admin-oidc-settings";
+  if (isAdminLoginPath(pathname)) return "admin-login";
   if (pathname.startsWith("/admin")) return "admin";
   return "home";
 }
@@ -772,6 +822,8 @@ export function getWebDemoSurface(id: WebDemoSurfaceId): WebDemoSurface | undefi
  */
 export function getWebDemoSurfaceScene(surface: WebDemoSurface): WebDemoScene | null {
   if (surface.id === "share") return "system-share-confirmation";
+  if (surface.id === "admin-login") return "admin-login-oidc";
+  if (surface.id === "admin-oidc-settings") return "admin-oidc-settings";
   return null;
 }
 
@@ -783,6 +835,29 @@ export function getWebDemoSurfacePath(
 }
 
 export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDemoSceneOption[] {
+  if (pathname.startsWith("/admin/oidc-settings")) {
+    return [
+      {
+        value: "admin-oidc-settings",
+        label: "OIDC 配置 · 已启用",
+        description: "数据库或环境变量中的 Provider 配置与密钥状态。",
+      },
+    ];
+  }
+  if (isAdminLoginPath(pathname)) {
+    return [
+      {
+        value: "admin-login-oidc",
+        label: "登录 · OIDC 已启用",
+        description: "显示 Authelia 登录入口，邮箱验证码关闭。",
+      },
+      {
+        value: "admin-login-otp",
+        label: "登录 · OIDC 未启用",
+        description: "关闭 OIDC，显示邮箱验证码登录。",
+      },
+    ];
+  }
   if (pathname.startsWith("/share")) {
     return [
       {

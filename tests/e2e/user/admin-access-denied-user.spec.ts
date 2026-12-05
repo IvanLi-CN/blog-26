@@ -30,16 +30,11 @@ test.describe("Admin access denied (user)", () => {
     await page.waitForFunction(() => window.location.pathname === "/admin/tags");
   });
 
-  test("non-admin user sees 404 page on removed admin login route", async ({ page }) => {
+  test("non-admin user sees the admin login page", async ({ page }) => {
     const response = await openPage(page, "/admin/login");
-    expect(response?.status()).toBe(404);
+    expect(response?.status()).toBe(200);
 
-    await expect(page.getByRole("heading", { name: "Admin login removed" })).toBeVisible({
-      timeout: 60_000,
-    });
-    await expect(
-      page.getByText("This deployment no longer serves a standalone admin login page.")
-    ).toBeVisible({
+    await expect(page.getByRole("heading", { name: "管理员登录" })).toBeVisible({
       timeout: 60_000,
     });
     await page.waitForFunction(() => window.location.pathname === "/admin/login");

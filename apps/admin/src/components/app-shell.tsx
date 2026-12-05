@@ -10,11 +10,13 @@ import {
   KeyRound,
   LayoutDashboard,
   Link2,
+  LogOut,
   Menu,
   MessageSquareMore,
   RefreshCcw,
   ScanSearch,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Tags,
   Users,
@@ -35,6 +37,7 @@ import {
 } from "react";
 import WebDemoInspector from "@/components/WebDemoInspector";
 import { adminApi } from "@/lib/admin-api-client";
+import { trpcVanilla } from "@/lib/trpc";
 import { productVersionLabel, productVersionUrl } from "@/lib/version-info";
 import { WEB_DEMO_ROUTE_EVENT } from "@/lib/web-demo-runtime";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -115,6 +118,7 @@ const navSections = [
       { to: "/ai-usage", label: "AI 用量", icon: BarChart3 },
       { to: "/pats", label: "访问令牌", icon: KeyRound },
       { to: "/github-binding", label: "GitHub 身份", icon: Link2 },
+      { to: "/oidc-settings", label: "OIDC 设置", icon: ShieldCheck },
       { to: "/llm-settings", label: "LLM 设置", icon: BrainCircuit },
       { to: "/site-features", label: "站点功能", icon: SlidersHorizontal },
     ],
@@ -247,11 +251,27 @@ function SessionPanel({
   sessionLoading: boolean;
   coveredByFloatingFooter: boolean;
 }) {
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const sessionQuery = useQuery({
     queryKey: ["admin-session"],
     queryFn: adminApi.session,
     staleTime: 30_000,
   });
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      await trpcVanilla.auth.logout.mutate();
+      window.location.assign("/admin/login");
+    } catch (error) {
+      setLogoutError(
+        error instanceof Error && error.message ? error.message : "退出登录失败，请重试"
+      );
+      setLoggingOut(false);
+    }
+  }
 
   return (
     <section
@@ -282,6 +302,23 @@ function SessionPanel({
           </a>
         </Button>
       </div>
+      {logoutError ? (
+        <div className="mt-2">
+          <Alert tone="danger">{logoutError}</Alert>
+        </div>
+      ) : null}
+      {!isAdminWebDemoBuild ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 w-full justify-start text-muted-foreground"
+          onClick={handleLogout}
+          disabled={loggingOut}
+        >
+          <LogOut className="size-4" />
+          {loggingOut ? "退出中..." : "退出登录"}
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -543,6 +580,22 @@ export function AppShell() {
         : undefined,
     [sidebarFloatingFooterHeight]
   );
+  const webDemoInspector =
+    isAdminWebDemoBuild && !isAdminWebDemoE2eFixtureBuild ? <WebDemoInspector app="admin" /> : null;
+
+  if (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/admin/login" ||
+    pathname.startsWith("/admin/login/")
+  ) {
+    return (
+      <>
+        <Outlet />
+        {webDemoInspector}
+      </>
+    );
+  }
 
   return (
     <AppShellSidebarContext.Provider value={sidebarContext}>
@@ -670,9 +723,7 @@ export function AppShell() {
           </DialogContent>
         </Dialog>
       </div>
-      {isAdminWebDemoBuild && !isAdminWebDemoE2eFixtureBuild ? (
-        <WebDemoInspector app="admin" />
-      ) : null}
+      {webDemoInspector}
     </AppShellSidebarContext.Provider>
   );
 }

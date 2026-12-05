@@ -1,0 +1,29 @@
+# Local development example: Caddy issues certificates for both domains from
+# its internal CA. Compose maps host port 8443 to container port 443; browse:
+#   https://auth.example.com:8443
+#   https://blog.example.com:8443
+#
+# For production, use real certificates and ensure the reverse proxy forwards
+# Host, X-Forwarded-Proto, and X-Forwarded-Host.
+
+auth.example.com {
+	tls internal
+
+	reverse_proxy authelia:9091 {
+		# Authelia derives the issuer from X-Forwarded-Proto + X-Forwarded-Host.
+		# Keep :8443 or the issuer will not match OIDC_ISSUER_URL.
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto {http.request.scheme}
+		header_up X-Forwarded-Host {http.request.hostport}
+	}
+}
+
+blog.example.com {
+	tls internal
+
+	reverse_proxy blog:25090 {
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto {http.request.scheme}
+		header_up X-Forwarded-Host {http.request.hostport}
+	}
+}

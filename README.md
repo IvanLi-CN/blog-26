@@ -103,6 +103,9 @@ Memo clipping saves authored content before asynchronous summary and translation
 
 Product releases use [Manual Product Release](./docs/runbooks/manual-version-release.md). One release identity covers the static frontend and full-feature Docker image, prepared through a protected `VERSION`-only PR and published as a GitHub Release and GHCR image.
 
+Administrator OIDC login and the optional Authelia Compose example are specified in [Admin OIDC login design](./docs/oidc-admin-login-design.md).
+The runnable example and production deltas are documented in [Admin OIDC login with Authelia](./docs/runbooks/oidc-authelia-deployment.md).
+
 ## Repository layout
 
 - `site/`: Astro public site and public install surface.

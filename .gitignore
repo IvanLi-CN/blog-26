@@ -41,6 +41,7 @@ yarn-error.log*
 # env files
 !/.env.development
 .env*
+!deploy/authelia/.env.example
 
 # vercel
 .vercel
@@ -57,6 +58,7 @@ sqlite.db-journal
 *.db
 *.db.backup
 docker-data/
+authelia-runtime/
 data/
 # This source directory defines Astro's public Memo pagination routes.
 !site/pages/memos/data/
