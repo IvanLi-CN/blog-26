@@ -7,6 +7,56 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Include the shared drawer's responsive utility classes. */
 @source "../../../src/components/ui/bottom-sheet.tsx";
 
+/*
+ * Registered so surface tokens interpolate on a theme switch. See the switch
+ * rules at the end of this file.
+ */
+@property --background { syntax: "<color>"; inherits: true; initial-value: oklch(97% 0.014 88); }
+@property --card { syntax: "<color>"; inherits: true; initial-value: oklch(99% 0.008 88); }
+@property --popover { syntax: "<color>"; inherits: true; initial-value: oklch(99% 0.01 88); }
+@property --primary { syntax: "<color>"; inherits: true; initial-value: oklch(64% 0.12 224); }
+@property --secondary { syntax: "<color>"; inherits: true; initial-value: oklch(70% 0.09 154); }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: oklch(94% 0.018 88); }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: oklch(91% 0.035 224); }
+@property --destructive { syntax: "<color>"; inherits: true; initial-value: oklch(59% 0.16 28); }
+@property --success { syntax: "<color>"; inherits: true; initial-value: oklch(58% 0.125 154); }
+@property --warning { syntax: "<color>"; inherits: true; initial-value: oklch(63% 0.13 84); }
+@property --border { syntax: "<color>"; inherits: true; initial-value: oklch(88% 0.018 88); }
+@property --input { syntax: "<color>"; inherits: true; initial-value: oklch(91% 0.018 88); }
+@property --input-surface { syntax: "<color>"; inherits: true; initial-value: oklch(94% 0.018 88); }
+@property --ring { syntax: "<color>"; inherits: true; initial-value: oklch(64% 0.12 224); }
+@property --scrim { syntax: "<color>"; inherits: true; initial-value: oklch(38% 0.026 252); }
+@property --code-surface { syntax: "<color>"; inherits: true; initial-value: oklch(93% 0.018 88); }
+@property --shadow-soft { syntax: "<color>"; inherits: true; initial-value: oklch(57% 0.04 252 / 0.16); }
+@property --shadow-strong { syntax: "<color>"; inherits: true; initial-value: oklch(45% 0.05 252 / 0.22); }
+@property --shadow-inset { syntax: "<color>"; inherits: true; initial-value: oklch(58% 0.035 252 / 0.1); }
+@property --editor-surface-top { syntax: "<color>"; inherits: true; initial-value: oklch(99% 0.008 88); }
+@property --editor-surface-bottom { syntax: "<color>"; inherits: true; initial-value: oklch(94% 0.018 88); }
+@property --editor-code-bg { syntax: "<color>"; inherits: true; initial-value: oklch(93% 0.018 88); }
+@property --editor-inline-code-bg { syntax: "<color>"; inherits: true; initial-value: oklch(90% 0.02 88); }
+@property --editor-blockquote-bg { syntax: "<color>"; inherits: true; initial-value: oklch(90% 0.02 88); }
+@property --foreground { syntax: "<color>"; inherits: true; initial-value: oklch(29% 0.026 252); }
+@property --card-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(29% 0.026 252); }
+@property --popover-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(29% 0.026 252); }
+@property --muted-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(49% 0.026 252); }
+@property --primary-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(98% 0.008 88); }
+@property --secondary-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(26% 0.03 154); }
+@property --accent-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(31% 0.04 224); }
+@property --destructive-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(98% 0.008 88); }
+@property --editor-heading { syntax: "<color>"; inherits: true; initial-value: oklch(29% 0.026 252); }
+@property --editor-text-soft { syntax: "<color>"; inherits: true; initial-value: oklch(42% 0.026 252); }
+@property --editor-link { syntax: "<color>"; inherits: true; initial-value: oklch(55% 0.13 224); }
+@property --editor-inline-code { syntax: "<color>"; inherits: true; initial-value: oklch(48% 0.13 54); }
+@property --editor-code-foreground { syntax: "<color>"; inherits: true; initial-value: oklch(32% 0.026 252); }
+@property --editor-code-comment { syntax: "<color>"; inherits: true; initial-value: oklch(56% 0.024 252); }
+@property --editor-code-keyword { syntax: "<color>"; inherits: true; initial-value: oklch(52% 0.14 28); }
+@property --editor-code-string { syntax: "<color>"; inherits: true; initial-value: oklch(45% 0.12 224); }
+@property --editor-code-number { syntax: "<color>"; inherits: true; initial-value: oklch(50% 0.12 224); }
+@property --editor-code-function { syntax: "<color>"; inherits: true; initial-value: oklch(52% 0.11 295); }
+@property --editor-code-variable { syntax: "<color>"; inherits: true; initial-value: oklch(45% 0.13 154); }
+@property --editor-code-literal { syntax: "<color>"; inherits: true; initial-value: oklch(50% 0.14 54); }
+@property --editor-code-meta { syntax: "<color>"; inherits: true; initial-value: oklch(50% 0.11 244); }
+
 :root {
   --radius: 1.25rem;
 }
@@ -840,4 +890,48 @@ html[data-ui-theme="light"] {
 html[data-web-demo-motion="reduce"] .admin-button,
 html[data-web-demo-motion="reduce"] .admin-sidebar-resize-handle::before {
   transition-duration: 0.01ms !important;
+}
+
+
+/*
+ * Theme switch animation. Every token that differs between the two palettes
+ * interpolates on `html` over `--theme-switch-duration`. Matches the public
+ * switch in `src/styles/globals.css`.
+ *
+ * A registered property only interpolates where it is declared: splitting the
+ * list across `html` and `body` left the inherited half with a transition that
+ * never advanced, so the ink landed a second late and re-ran the components'
+ * colour transitions after the switch class was gone.
+ */
+html {
+  --theme-switch-duration: 320ms;
+  --theme-switch-ease: cubic-bezier(0.45, 0, 0.55, 1);
+}
+
+html.theme-switching {
+  transition-property:
+    --background, --card, --popover,
+    --primary, --secondary, --muted,
+    --accent, --destructive, --success,
+    --warning, --border, --input,
+    --input-surface, --ring, --scrim,
+    --code-surface, --shadow-soft, --shadow-strong,
+    --shadow-inset, --editor-surface-top, --editor-surface-bottom,
+    --editor-code-bg, --editor-inline-code-bg, --editor-blockquote-bg,
+    --foreground, --card-foreground, --popover-foreground,
+    --muted-foreground, --primary-foreground, --secondary-foreground,
+    --accent-foreground, --destructive-foreground, --editor-heading,
+    --editor-text-soft, --editor-link, --editor-inline-code,
+    --editor-code-foreground, --editor-code-comment, --editor-code-keyword,
+    --editor-code-string, --editor-code-number, --editor-code-function,
+    --editor-code-variable, --editor-code-literal, --editor-code-meta;
+  transition-duration: var(--theme-switch-duration);
+  transition-timing-function: var(--theme-switch-ease);
+}
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }

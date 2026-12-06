@@ -8,6 +8,71 @@
   themes: all;
 }
 
+/*
+ * Theme switch animation.
+ *
+ * Colours only interpolate when the property has a registered type, so every
+ * token that changes between themes is declared here. `inherits: true` lets a
+ * single declaration on `html` drive the whole tree; without it each element
+ * would need its own transition.
+ *
+ * Every token shares one clock over `--theme-switch-duration`. Ink cross-fades
+ * with the surfaces rather than holding and flipping at the midpoint: a
+ * registered property whose transition carries a delay never advances its
+ * clock, so the hold left the ink at the old value until an unrelated style
+ * recalc landed a second later.
+ *
+ * `--nature-shadow` and `--nature-shadow-strong` are the exception: they are
+ * composite values and `<shadow>` is not a registerable syntax component, so
+ * they step at the start of the switch instead of blending.
+ */
+@property --nature-bg { syntax: "<color>"; inherits: true; initial-value: #edf4ef; }
+@property --nature-bg-deep { syntax: "<color>"; inherits: true; initial-value: #d6e4db; }
+@property --nature-surface { syntax: "<color>"; inherits: true; initial-value: rgba(252, 253, 251, 0.78); }
+@property --nature-surface-strong { syntax: "<color>"; inherits: true; initial-value: rgba(255, 255, 255, 0.88); }
+@property --nature-surface-muted { syntax: "<color>"; inherits: true; initial-value: rgba(244, 248, 244, 0.7); }
+@property --nature-surface-inset { syntax: "<color>"; inherits: true; initial-value: rgba(232, 239, 233, 0.72); }
+@property --nature-line { syntax: "<color>"; inherits: true; initial-value: rgba(84, 114, 96, 0.14); }
+@property --nature-line-strong { syntax: "<color>"; inherits: true; initial-value: rgba(84, 114, 96, 0.22); }
+@property --nature-accent { syntax: "<color>"; inherits: true; initial-value: #7ca98b; }
+@property --nature-accent-soft { syntax: "<color>"; inherits: true; initial-value: rgba(78, 126, 96, 0.14); }
+@property --nature-secondary { syntax: "<color>"; inherits: true; initial-value: #84a7b5; }
+@property --nature-secondary-soft { syntax: "<color>"; inherits: true; initial-value: rgba(132, 167, 181, 0.18); }
+@property --nature-accent-rgb { syntax: "<number>#"; inherits: true; initial-value: 124, 169, 139; }
+@property --nature-bg-rgb { syntax: "<number>#"; inherits: true; initial-value: 237, 244, 239; }
+@property --nature-border-rgb { syntax: "<number>#"; inherits: true; initial-value: 84, 114, 96; }
+@property --nature-danger-rgb { syntax: "<number>#"; inherits: true; initial-value: 179, 92, 98; }
+@property --nature-highlight-rgb { syntax: "<number>#"; inherits: true; initial-value: 255, 255, 255; }
+@property --nature-mist-rgb { syntax: "<number>#"; inherits: true; initial-value: 244, 248, 244; }
+@property --nature-overlay-rgb { syntax: "<number>#"; inherits: true; initial-value: 16, 34, 26; }
+@property --nature-secondary-rgb { syntax: "<number>#"; inherits: true; initial-value: 132, 167, 181; }
+@property --nature-shadow-rgb { syntax: "<number>#"; inherits: true; initial-value: 74, 98, 86; }
+@property --nature-surface-rgb { syntax: "<number>#"; inherits: true; initial-value: 252, 253, 251; }
+@property --nature-surface-alt-rgb { syntax: "<number>#"; inherits: true; initial-value: 236, 242, 237; }
+@property --nature-text { syntax: "<color>"; inherits: true; initial-value: #24352d; }
+@property --nature-text-soft { syntax: "<color>"; inherits: true; initial-value: rgba(36, 53, 45, 0.68); }
+@property --nature-text-faint { syntax: "<color>"; inherits: true; initial-value: rgba(36, 53, 45, 0.48); }
+@property --nature-accent-strong { syntax: "<color>"; inherits: true; initial-value: #4e7e60; }
+@property --nature-action-primary-fg { syntax: "<color>"; inherits: true; initial-value: #f7fff8; }
+@property --nature-success { syntax: "<color>"; inherits: true; initial-value: #3f8f68; }
+@property --nature-warning { syntax: "<color>"; inherits: true; initial-value: #b17d45; }
+@property --nature-danger { syntax: "<color>"; inherits: true; initial-value: #b35c62; }
+@property --nature-code-foreground { syntax: "<color>"; inherits: true; initial-value: #24352d; }
+@property --nature-code-comment { syntax: "<color>"; inherits: true; initial-value: #70847a; }
+@property --nature-code-keyword { syntax: "<color>"; inherits: true; initial-value: #665dd2; }
+@property --nature-code-string { syntax: "<color>"; inherits: true; initial-value: #2d8a5d; }
+@property --nature-code-number { syntax: "<color>"; inherits: true; initial-value: #a16434; }
+@property --nature-code-function { syntax: "<color>"; inherits: true; initial-value: #2f6fb3; }
+@property --nature-code-variable { syntax: "<color>"; inherits: true; initial-value: #aa4a72; }
+@property --nature-code-literal { syntax: "<color>"; inherits: true; initial-value: #207d75; }
+@property --nature-code-meta { syntax: "<color>"; inherits: true; initial-value: #8b55c2; }
+@property --nature-action-primary-bg { syntax: "<color>"; inherits: true; initial-value: #477956; }
+@property --nature-action-primary-bg-hover { syntax: "<color>"; inherits: true; initial-value: #477956; }
+@property --nature-action-primary-gradient-start { syntax: "<color>"; inherits: true; initial-value: #4e7e60; }
+@property --nature-action-primary-gradient-end { syntax: "<color>"; inherits: true; initial-value: #294e3a; }
+@property --nature-timeline-node-highlight-alpha { syntax: "<number>"; inherits: true; initial-value: 0.46; }
+@property --nature-timeline-node-inset-highlight-alpha { syntax: "<number>"; inherits: true; initial-value: 0.22; }
+
 :root {
   --nature-bg: #edf4ef;
   --nature-bg-rgb: 237, 244, 239;
@@ -44,6 +109,8 @@
   --nature-success: #3f8f68;
   --nature-warning: #b17d45;
   --nature-danger: #b35c62;
+  --nature-danger-rgb: 179, 92, 98;
+  --nature-shadow-rgb: 95, 122, 108;
   --nature-code-foreground: #24352d;
   --nature-code-comment: #70847a;
   --nature-code-keyword: #665dd2;
@@ -65,6 +132,8 @@
   --nature-content-width: min(1280px, calc(100% - 3rem));
   --nature-reading-width: min(920px, calc(100% - 3rem));
   --nature-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --theme-switch-duration: 360ms;
+  --theme-switch-ease: cubic-bezier(0.45, 0, 0.55, 1);
 }
 
 html[data-ui-theme="dark"] {
@@ -103,6 +172,8 @@ html[data-ui-theme="dark"] {
   --nature-success: #78d4a2;
   --nature-warning: #e8bc75;
   --nature-danger: #f1939a;
+  --nature-danger-rgb: 241, 147, 154;
+  --nature-shadow-rgb: 0, 0, 0;
   --nature-code-foreground: #e9f1eb;
   --nature-code-comment: #8ca79a;
   --nature-code-keyword: #aab6ff;
@@ -129,6 +200,98 @@ html[data-ui-theme="dark"] {
 html {
   scrollbar-gutter: auto;
   background: var(--nature-bg);
+  /*
+   * The native scrollbar is painted from `currentColor` (see the daisyUI base
+   * rule `scrollbar-color: color-mix(in oklch, currentColor 35%, #0000)`), and
+   * `currentColor` on `html` had no declaration of its own, so the scrollbar
+   * tracked a different colour than the page ink and visibly lagged behind it.
+   */
+  color: var(--nature-text);
+}
+
+/*
+ * The switch class is added before the theme attributes change and removed once
+ * the longest transition has finished (see `src/lib/theme.ts`). Keeping the
+ * transition on the class rather than on `html` means a page load, a system
+ * preference change, or a ClientRouter swap never animates.
+ *
+ * Every token that differs between the two palettes belongs here, apart from the
+ * two composite shadows noted above: a registered property only interpolates
+ * where it is declared, so splitting the list across `html` and `body` left the
+ * inherited half with a transition that never ran.
+ */
+html.theme-switching {
+  transition-property:
+    --nature-bg, --nature-bg-deep, --nature-surface,
+    --nature-surface-strong, --nature-surface-muted, --nature-surface-inset,
+    --nature-line, --nature-line-strong, --nature-accent,
+    --nature-accent-soft, --nature-secondary, --nature-secondary-soft,
+    --nature-accent-rgb, --nature-bg-rgb, --nature-border-rgb,
+    --nature-danger-rgb, --nature-highlight-rgb, --nature-mist-rgb,
+    --nature-overlay-rgb, --nature-secondary-rgb, --nature-shadow-rgb,
+    --nature-surface-rgb, --nature-surface-alt-rgb,
+    --nature-action-primary-bg, --nature-action-primary-bg-hover,
+    --nature-action-primary-gradient-start, --nature-action-primary-gradient-end,
+    --nature-timeline-node-highlight-alpha,
+    --nature-timeline-node-inset-highlight-alpha,
+    --nature-text, --nature-text-soft, --nature-text-faint,
+    --nature-accent-strong, --nature-action-primary-fg, --nature-success,
+    --nature-warning, --nature-danger, --nature-code-foreground,
+    --nature-code-comment, --nature-code-keyword, --nature-code-string,
+    --nature-code-number, --nature-code-function, --nature-code-variable,
+    --nature-code-literal, --nature-code-meta;
+  transition-duration: var(--theme-switch-duration);
+  transition-timing-function: var(--theme-switch-ease);
+}
+
+/*
+ * Components own colour transitions too (borders, shadows, gradients). Left
+ * alone, a card finishes its own fade before the tokens do and the page reads
+ * as several unrelated switches. One clock is what makes it a single switch.
+ */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+
+/*
+ * Softens the frame while the palette crosses. Ink and surface meet in the
+ * middle of the window, so for a moment the text and the page behind it are
+ * both mid-grey (about 1.2:1) and every glyph would visibly dissolve and come
+ * back. Blurring through the crossing hides that instead of exposing it, which
+ * is what the reference project's soften animation is for.
+ *
+ * Keyed on its own class, not on `theme-switching`: a second switch inside the
+ * window keeps `theme-switching` on, and re-adding a class that is already
+ * there does not restart its animation, so the blur would keep the first
+ * switch's timeline and end before the second crossing. `src/lib/theme.ts`
+ * toggles this class off and on for every switch instead, which restarts only
+ * the blur — the token transition stays put and retargets from its current
+ * values.
+ *
+ * Applied to the content layer rather than the app shell: `filter` creates a
+ * containing block, and the fixed ambient layer is a sibling of this layer, so
+ * blurring the shell re-anchored that layer to the shell and doubled its height
+ * mid-switch (720px viewport to 1400px document), rescaling the whole ambient
+ * gradient. The floating overlays (assistant launcher, command box, Web Demo
+ * inspector) sit outside the shell and are unaffected either way.
+ */
+html.theme-softening .nature-content-layer {
+  animation: theme-switch-soften var(--theme-switch-duration) ease-in-out;
+}
+
+@keyframes theme-switch-soften {
+  0% {
+    filter: blur(0);
+  }
+  40% {
+    filter: blur(4px);
+  }
+  100% {
+    filter: blur(0);
+  }
 }
 
 body {

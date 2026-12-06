@@ -195,7 +195,6 @@ const resolvedImage =
           d.classList.toggle("dark", resolvedTheme === "dark");
           d.style.colorScheme = resolvedTheme;
           syncThemeColor(doc);
-          window.requestAnimationFrame(() => syncThemeColor(doc));
 
           if (theme !== normalizedTheme) {
             localStorage.setItem("theme", normalizedTheme);
