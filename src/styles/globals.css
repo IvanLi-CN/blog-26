@@ -16,10 +16,15 @@
  * single declaration on `html` drive the whole tree; without it each element
  * would need its own transition.
  *
- * Surface tokens carry the page from one palette to the other over
- * `--theme-switch-duration`. Ink tokens do not interpolate: dark ink on a
- * half-switched surface drops below 3:1, so ink holds its old value and flips
- * once at the midpoint, where both palettes are equally distant from it.
+ * Every token shares one clock over `--theme-switch-duration`. Ink cross-fades
+ * with the surfaces rather than holding and flipping at the midpoint: a
+ * registered property whose transition carries a delay never advances its
+ * clock, so the hold left the ink at the old value until an unrelated style
+ * recalc landed a second later.
+ *
+ * `--nature-shadow` and `--nature-shadow-strong` are the exception: they are
+ * composite values and `<shadow>` is not a registerable syntax component, so
+ * they step at the start of the switch instead of blending.
  */
 @property --nature-bg { syntax: "<color>"; inherits: true; initial-value: #edf4ef; }
 @property --nature-bg-deep { syntax: "<color>"; inherits: true; initial-value: #d6e4db; }
@@ -210,9 +215,10 @@ html {
  * transition on the class rather than on `html` means a page load, a system
  * preference change, or a ClientRouter swap never animates.
  *
- * Every token that differs between the two palettes belongs here: a registered
- * property only interpolates where it is declared, so splitting the list across
- * `html` and `body` left the inherited half with a transition that never ran.
+ * Every token that differs between the two palettes belongs here, apart from the
+ * two composite shadows noted above: a registered property only interpolates
+ * where it is declared, so splitting the list across `html` and `body` left the
+ * inherited half with a transition that never ran.
  */
 html.theme-switching {
   transition-property:

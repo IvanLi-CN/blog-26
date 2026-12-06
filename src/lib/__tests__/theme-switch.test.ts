@@ -41,7 +41,11 @@ function installBrowser({ reducedMotion = false } = {}) {
 }
 
 beforeEach(() => installBrowser());
-afterEach(() => Object.assign(globals, original));
+afterEach(() => {
+  // A failed test must not leave the rest of the file on fake timers.
+  jest.useRealTimers();
+  Object.assign(globals, original);
+});
 
 describe("theme switch", () => {
   it("marks the document while a switch is in flight and clears it afterwards", () => {
@@ -56,7 +60,32 @@ describe("theme switch", () => {
     // minimum window.
     jest.advanceTimersByTime(500);
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
-    jest.useRealTimers();
+  });
+
+  it("keeps the class for the window the stylesheet declares", () => {
+    jest.useFakeTimers();
+    document.documentElement.setAttribute("data-ui-theme", "light");
+
+    // happy-dom reports no transition, which makes the CSS-derived window and
+    // the fallback numerically identical. Hand the switch the multi-value
+    // durations a real stylesheet reports so the read itself is pinned.
+    const computed = browser.getComputedStyle.bind(browser);
+    browser.getComputedStyle = ((element: Element) =>
+      element === document.documentElement
+        ? { transitionDuration: "0.2s, 0.8s", transitionDelay: "0s, 0.1s" }
+        : computed(element)) as typeof browser.getComputedStyle;
+
+    setThemePreference("dark");
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
+
+    // The longest pair is 0.8s + 0.1s, so the 60ms settle margin has not run out.
+    jest.advanceTimersByTime(800);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
+
+    jest.advanceTimersByTime(200);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+
+    browser.getComputedStyle = computed;
   });
 
   it("keeps the stored preference and the instant path in sync", () => {

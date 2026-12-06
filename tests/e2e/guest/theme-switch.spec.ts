@@ -116,10 +116,12 @@ test.describe("theme switch", () => {
 
     expect(changed.length).toBeGreaterThan(30);
     expect(animated.length).toBeGreaterThan(0);
-    // `syntax: "<shadow>"` is not interpolable in every engine, so the shadow
-    // tokens step instead of blending. Everything else must be scheduled.
+    // The two composite shadows cannot be registered (`<shadow>` is not a
+    // registerable syntax component), so they step. Every other token —
+    // including `--nature-shadow-rgb` — must be scheduled.
     const notScheduled = changed.filter(
-      (name) => !name.startsWith("--nature-shadow") && !animated.includes(name)
+      (name) =>
+        name !== "--nature-shadow" && name !== "--nature-shadow-strong" && !animated.includes(name)
     );
     expect(notScheduled).toEqual([]);
   });
@@ -132,19 +134,18 @@ test.describe("theme switch", () => {
     // The settle timer republishes the chrome colour once the palette lands, so
     // wait for the switch to end before comparing it with the final token.
     await expect(page.locator("html")).not.toHaveClass(new RegExp(SWITCH_CLASS));
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const meta = document.querySelector('meta[name="theme-color"]');
-            const background = getComputedStyle(document.documentElement)
-              .getPropertyValue("--nature-bg")
-              .trim();
-            return meta?.getAttribute("content") === background;
-          }),
-        { timeout: 15_000 }
-      )
-      .toBe(true);
+    // One frame past the settle and both reads describe the same palette, so a
+    // single comparison is deterministic here; polling only masks a stuck meta.
+    const pair = await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      const meta = document.querySelector('meta[name="theme-color"]');
+      return {
+        content: meta?.getAttribute("content") ?? null,
+        token: getComputedStyle(document.documentElement).getPropertyValue("--nature-bg").trim(),
+      };
+    });
+    expect(pair.token).toBe("rgb(15, 22, 19)");
+    expect(pair.content).toBe(pair.token);
   });
 
   test("keeps the native scrollbar in step with the page ink", async ({ page }) => {
@@ -164,50 +165,94 @@ test.describe("theme switch", () => {
     const light = await read();
     await clickDark(page);
     await expect(page.locator("html")).not.toHaveClass(new RegExp(SWITCH_CLASS));
-    await page.waitForTimeout(300);
     const dark = await read();
 
     expect(light.theme).toBe("light");
     expect(dark.theme).toBe("dark");
-    // The scrollbar is painted from `currentColor`. Before `html` carried an ink
-    // of its own it kept one colour across both themes and visibly moved out of
-    // step with the page, which read as the scrollbar flickering.
+    // The scrollbar is painted from `currentColor`, so its value must equal what
+    // the daisyUI base rule derives from the page ink. Comparing only the two
+    // themes would also pass if some other rule set `scrollbar-color` directly
+    // and the scrollbar had stopped tracking the ink again.
+    const derived = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.color = getComputedStyle(document.documentElement).color;
+      probe.style.scrollbarColor = "color-mix(in oklch, currentColor 35%, #0000)";
+      document.body.append(probe);
+      const value = getComputedStyle(probe).scrollbarColor;
+      probe.remove();
+      return value;
+    });
     expect(dark.ink).not.toBe(light.ink);
-    expect(dark.scrollbar).not.toBe(light.scrollbar);
+    expect(dark.scrollbar).toBe(derived);
   });
 
-  test("leaves no colour transition running once the switch settles", async ({ page }) => {
+  test("keeps the whole palette on the switch clock", async ({ page }) => {
     await gotoLight(page);
 
-    await clickDark(page);
-    await expect(page.locator("html")).not.toHaveClass(new RegExp(SWITCH_CLASS));
+    // A late style recalc used to leave the ink at its old value until after the
+    // class was gone, which both dragged the token transition past the switch and
+    // made the components chase it with their own fades. Recording every
+    // `transitionstart` across the whole window is what makes that observable;
+    // sampling two instants can miss it.
+    const result = await page.evaluate(async () => {
+      let duringTokens = 0;
+      const lateTokens: string[] = [];
+      const lateComponentColours: string[] = [];
+      const paletteColour = /^(color|background-color|border-.+-color|box-shadow)$/;
+      const onStart = (event: TransitionEvent) => {
+        const name = event.propertyName;
+        const inSwitch = document.documentElement.classList.contains("theme-switching");
+        if (name.startsWith("--nature-")) {
+          if (inSwitch) duringTokens += 1;
+          else lateTokens.push(name);
+          return;
+        }
+        // `scrollbar-color` is excluded: it is transparent on these elements and
+        // `transition: all` restarts it even when the theme is changed without
+        // this mechanism at all.
+        if (!inSwitch && paletteColour.test(name)) lateComponentColours.push(name);
+      };
+      document.addEventListener("transitionstart", onStart, true);
+      document.querySelector<HTMLButtonElement>('button[data-theme-option="dark"]')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      document.removeEventListener("transitionstart", onStart, true);
+      return { duringTokens, lateTokens, lateComponentColours };
+    });
 
-    const running = () =>
-      page.evaluate(
-        () =>
-          document.getAnimations().filter((animation) => {
-            const property = (animation as CSSTransition).transitionProperty;
-            return typeof property === "string" && property.length > 0;
-          }).length
-      );
-
-    // The tokens settle with the class, and the components' own colour
-    // transitions have nothing left to chase. A late style recalc used to
-    // restart them a second later, so the page kept repainting well after it
-    // looked finished; hold the window open and require it stays quiet.
-    await expect.poll(running).toBe(0);
-    await page.waitForTimeout(1200);
-    expect(await running()).toBe(0);
+    await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
+    // The tokens animate, inside the window...
+    expect(result.duringTokens).toBeGreaterThan(30);
+    // ...none of them starts late...
+    expect(result.lateTokens).toEqual([]);
+    // ...and the components have nothing left to chase.
+    expect(result.lateComponentColours).toEqual([]);
   });
 
   test("does not animate under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await gotoLight(page);
 
-    await clickDark(page);
+    // A Playwright round-trip after the click can land after a 420ms switch has
+    // already finished, so polling `toHaveClass` would let a regression that
+    // ignores the preference pass. Record the class from inside the page instead.
+    const switched = await page.evaluate(async () => {
+      let seen = false;
+      const observer = new MutationObserver(() => {
+        if (document.documentElement.classList.contains("theme-switching")) seen = true;
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+      document.querySelector<HTMLButtonElement>('button[data-theme-option="dark"]')?.click();
+      const duringCall = document.documentElement.classList.contains("theme-switching");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      observer.disconnect();
+      return seen || duringCall;
+    });
 
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
-    await expect(page.locator("html")).not.toHaveClass(new RegExp(SWITCH_CLASS));
+    expect(switched).toBe(false);
   });
 
   test("does not animate a system preference change", async ({ page }) => {
@@ -218,9 +263,21 @@ test.describe("theme switch", () => {
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "light");
     await waitForThemeToggle(page);
 
+    // Same race as the reduced-motion test: record the class in the page so the
+    // observation cannot be outrun by the protocol round-trip.
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      delete root.dataset.themeSwitchSeen;
+      new MutationObserver(() => {
+        if (root.classList.contains("theme-switching")) root.dataset.themeSwitchSeen = "1";
+      }).observe(root, { attributes: true, attributeFilter: ["class"] });
+    });
     await page.emulateMedia({ colorScheme: "dark" });
 
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
-    await expect(page.locator("html")).not.toHaveClass(new RegExp(SWITCH_CLASS));
+    await page.waitForTimeout(600);
+    expect(
+      await page.evaluate(() => document.documentElement.dataset.themeSwitchSeen ?? null)
+    ).toBeNull();
   });
 });
