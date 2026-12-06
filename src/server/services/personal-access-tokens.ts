@@ -178,7 +178,17 @@ export async function revokePersonalAccessTokenById(tokenId: string): Promise<bo
     .set({ revokedAt: now, updatedAt: now })
     .where(and(eq(personalAccessTokens.id, tokenId), isNull(personalAccessTokens.revokedAt)));
 
-  return result.changes > 0;
+  if (result.changes > 0) {
+    return true;
+  }
+
+  const existing = await db
+    .select({ id: personalAccessTokens.id })
+    .from(personalAccessTokens)
+    .where(eq(personalAccessTokens.id, tokenId))
+    .get();
+
+  return Boolean(existing);
 }
 
 export interface ResolvedPersonalAccessToken {
