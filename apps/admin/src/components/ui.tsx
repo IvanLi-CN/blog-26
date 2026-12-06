@@ -793,7 +793,7 @@ export function ConfirmDialog({
             </DialogDescription>
           ) : null}
         </DialogHeader>
-        {error ? (
+        {error && !localPending ? (
           <div className="admin-scrollbar min-h-0 shrink overflow-y-auto px-6 pt-4">
             <Alert tone="danger">{error}</Alert>
           </div>

@@ -143,6 +143,9 @@ test.describe("Admin PAT management", () => {
     await page.route("**/api/admin/pats/*/revoke", async (route) => {
       revokeAttempts += 1;
       if (revokeAttempts === 1) {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        setTimeout(resolve, 500);
+        await promise;
         await route.fulfill({
           status: 500,
           contentType: "application/json",
@@ -156,6 +159,13 @@ test.describe("Admin PAT management", () => {
     });
 
     await deleteModal.getByRole("button", { name: "撤销令牌" }).click();
+
+    const pendingConfirm = deleteModal.getByRole("button", { name: "正在撤销" });
+    await expect(pendingConfirm).toBeDisabled();
+    await expect(deleteModal.getByRole("button", { name: "取消" })).toBeDisabled();
+    await expect(deleteModal.getByRole("button", { name: "关闭" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(deleteModal).toBeVisible();
 
     const revokeAlert = deleteModal.getByRole("alert");
     await expect(revokeAlert).toBeVisible();
@@ -171,6 +181,9 @@ test.describe("Admin PAT management", () => {
     await expect(deleteModal).toBeVisible();
 
     await deleteModal.getByRole("button", { name: "撤销令牌" }).click();
+
+    // Retry clears the previous failure before the new attempt settles.
+    await expect(deleteModal.getByRole("alert")).toHaveCount(0);
 
     await expect(page.getByText("访问令牌已撤销。")).toBeVisible();
     await expect(page.locator("table tbody tr", { hasText: label })).toHaveCount(0);

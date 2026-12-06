@@ -2422,6 +2422,7 @@ export function EditorFileBrowser({
             confirmPendingLabel="删除中..."
             onConfirm={async () => {
               if (!deleteDialog) return;
+              setDeleteError(null);
               setOperationPending(true);
               try {
                 await onDeleteEntries(deleteDialog.entries);
