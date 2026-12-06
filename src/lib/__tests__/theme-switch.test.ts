@@ -103,6 +103,23 @@ describe("theme switch", () => {
     setThemePreference("dark");
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
   });
+
+  it("does not cut a running switch when the selection resolves to the same theme", () => {
+    jest.useFakeTimers();
+    document.documentElement.setAttribute("data-ui-theme", "light");
+
+    setThemePreference("dark");
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
+
+    // `data-ui-theme` is already "dark", so this call resolves to a theme change
+    // of nothing. Ending the switch here would snap the palette and the soften
+    // blur to their end values in one frame.
+    setThemePreference("dark");
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
+
+    jest.advanceTimersByTime(500);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+  });
 });
 
 describe("reduced motion", () => {

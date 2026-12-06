@@ -181,7 +181,13 @@ export function setThemePreference(
     resolvedTheme = applyThemeToDocument(normalizedTheme, { syncColor: false });
     scheduleSwitchSettle();
   } else {
-    endThemeSwitch();
+    // Only tear the class down when no switch is running. A re-selection that
+    // resolves to the theme already applied has nothing to change, and ending
+    // the switch there cuts the running transition and its soften animation
+    // mid-window — the pop this mechanism exists to remove. The settle timer
+    // doubles as the in-flight flag; with none pending this still clears a
+    // class left behind by an interrupted switch.
+    if (switchSettleTimer === null) endThemeSwitch();
     resolvedTheme = applyThemeToDocument(normalizedTheme);
   }
 
