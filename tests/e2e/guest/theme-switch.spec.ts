@@ -148,6 +148,53 @@ test.describe("theme switch", () => {
     expect(pair.content).toBe(pair.token);
   });
 
+  test("softens the content layer while the palette crosses", async ({ page }) => {
+    await gotoLight(page);
+
+    // Ink and surface meet mid-window, so the text and the page behind it are
+    // both mid-grey (about 1.2:1) for a moment. The blur is what keeps that from
+    // reading as dissolving glyphs, so it has to be present while they cross.
+    const result = await page.evaluate(async () => {
+      const requireElement = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`Missing ${selector}`);
+        return element;
+      };
+      const layer = requireElement(".nature-content-layer");
+      const ambient = requireElement(".nature-ambient");
+      const ambientBefore = JSON.stringify(ambient.getBoundingClientRect());
+
+      const root = document.documentElement;
+      root.classList.add("theme-switching");
+      void root.offsetWidth;
+      root.setAttribute("data-ui-theme", "dark");
+
+      // Hold every animation at the crossing so the sampled frame is the one
+      // that matters, not whichever frame the machine happens to reach.
+      for (const animation of document.getAnimations()) {
+        animation.pause();
+        const timing = animation.effect?.getComputedTiming();
+        animation.currentTime = Number(timing?.delay ?? 0) + Number(timing?.duration ?? 360) * 0.4;
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+
+      const during = getComputedStyle(layer).filter;
+      const ambientDuring = JSON.stringify(ambient.getBoundingClientRect());
+      root.classList.remove("theme-switching");
+      return {
+        during,
+        after: getComputedStyle(layer).filter,
+        geometryStable: ambientDuring === ambientBefore,
+      };
+    });
+
+    expect(result.during).toContain("blur");
+    expect(result.after).toBe("none");
+    // `filter` creates a containing block; the fixed ambient layer must not be
+    // re-anchored to the blurred element, which would rescale the background.
+    expect(result.geometryStable).toBe(true);
+  });
+
   test("keeps the native scrollbar in step with the page ink", async ({ page }) => {
     await gotoLight(page);
 

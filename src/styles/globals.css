@@ -256,6 +256,36 @@ html.theme-switching *::after {
   transition-delay: 0s !important;
 }
 
+/*
+ * Softens the frame while the palette crosses. Ink and surface meet in the
+ * middle of the window, so for a moment the text and the page behind it are
+ * both mid-grey (about 1.2:1) and every glyph would visibly dissolve and come
+ * back. Blurring through the crossing hides that instead of exposing it, which
+ * is what the reference project's soften animation is for.
+ *
+ * Applied to the content layer rather than the app shell: `filter` creates a
+ * containing block, and the fixed ambient layer is a sibling of this layer, so
+ * blurring the shell re-anchored that layer to the shell and doubled its height
+ * mid-switch (720px viewport to 1400px document), rescaling the whole ambient
+ * gradient. The floating overlays (assistant launcher, command box, Web Demo
+ * inspector) sit outside the shell and are unaffected either way.
+ */
+html.theme-switching .nature-content-layer {
+  animation: theme-switch-soften var(--theme-switch-duration) ease-in-out;
+}
+
+@keyframes theme-switch-soften {
+  0% {
+    filter: blur(0);
+  }
+  40% {
+    filter: blur(4px);
+  }
+  100% {
+    filter: blur(0);
+  }
+}
+
 body {
   margin: 0;
   min-height: 100vh;
