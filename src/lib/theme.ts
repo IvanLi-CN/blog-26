@@ -2,6 +2,15 @@ import { UI, type UiResolvedTheme, type UiThemeSelection } from "@/config/site";
 
 export const UI_THEME_PREFERENCE_EVENT = "ui:theme-preference-change";
 
+export type ThemeSwitchOptions = {
+  /** Set false for initial paints and stored-preference re-applies. */
+  animate?: boolean;
+};
+
+const THEME_SWITCH_CLASS = "theme-switching";
+const THEME_SWITCH_FALLBACK_MS = 360;
+const THEME_SWITCH_SETTLE_MS = 60;
+
 export function normalizeThemeSelection(
   selectedTheme: UiThemeSelection | string
 ): UiThemeSelection {
@@ -37,10 +46,33 @@ export function isDarkTheme(theme: UiThemeSelection | UiResolvedTheme | string):
   return normalizeThemeSelection(theme) === "dark";
 }
 
-export function applyThemeToDocument(selectedTheme: UiThemeSelection | string): UiResolvedTheme {
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+export function resolveSelectedTheme(selectedTheme: UiThemeSelection | string): UiResolvedTheme {
+  return resolveThemeName(selectedTheme, window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
+/**
+ * Publishes the resolved page background to the browser chrome. During a
+ * transition the token carries an intermediate colour, so callers defer this
+ * until the switch settles.
+ */
+export function syncThemeColor() {
+  // Mid-switch the token holds an intermediate colour; the settle timer
+  // republishes once the palette has landed.
+  if (document.documentElement.classList.contains(THEME_SWITCH_CLASS)) return;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  const backgroundColor = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue("--nature-bg")
+    .trim();
+  if (themeColor && backgroundColor) themeColor.setAttribute("content", backgroundColor);
+}
+
+export function applyThemeToDocument(
+  selectedTheme: UiThemeSelection | string,
+  options: { syncColor?: boolean } = {}
+): UiResolvedTheme {
   const normalizedTheme = normalizeThemeSelection(selectedTheme);
-  const resolvedTheme = resolveThemeName(normalizedTheme, prefersDark);
+  const resolvedTheme = resolveSelectedTheme(normalizedTheme);
 
   const root = document.documentElement;
   root.setAttribute("data-ui-theme", resolvedTheme);
@@ -48,17 +80,114 @@ export function applyThemeToDocument(selectedTheme: UiThemeSelection | string): 
   root.setAttribute("data-theme", resolvedTheme);
   root.classList.toggle("dark", isDarkTheme(resolvedTheme));
   root.style.colorScheme = resolvedTheme;
-  const themeColor = document.querySelector('meta[name="theme-color"]');
-  const backgroundColor = window.getComputedStyle(root).getPropertyValue("--nature-bg").trim();
-  if (themeColor && backgroundColor) themeColor.setAttribute("content", backgroundColor);
+  if (options.syncColor !== false) syncThemeColor();
 
   return resolvedTheme;
 }
 
-export function setThemePreference(selectedTheme: UiThemeSelection | string) {
+/** Timer handle, or null when no switch is in flight. */
+let switchSettleTimer: number | null = null;
+
+function prefersReducedMotion(): boolean {
+  if (document.documentElement.dataset.webDemoMotion === "reduce") return true;
+  if (typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * A switch animates only when it changes the resolved theme. First paint, a
+ * stored-preference re-apply, and a reduced-motion request stay instant.
+ */
+export function shouldAnimateThemeSwitch(nextResolvedTheme: UiResolvedTheme): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.documentElement.getAttribute("data-ui-theme") === nextResolvedTheme) return false;
+  return !prefersReducedMotion();
+}
+
+function parseCssTime(value: string): number {
+  const amount = Number.parseFloat(value);
+  if (!Number.isFinite(amount)) return 0;
+  return value.trim().endsWith("ms") ? amount : amount * 1000;
+}
+
+function longestTransitionMs(element: Element): number {
+  const style = window.getComputedStyle(element);
+  const durations = style.transitionDuration.split(",");
+  const delays = style.transitionDelay.split(",");
+  if (durations[0] === "") return 0;
+  let longest = 0;
+  for (const [index, duration] of durations.entries()) {
+    const delay = delays[index % delays.length] ?? "0s";
+    longest = Math.max(longest, parseCssTime(duration) + parseCssTime(delay));
+  }
+  return longest;
+}
+
+/**
+ * When the switch is over: surfaces animate on `html`, ink flips on `body`, so
+ * the class must outlive whichever finishes later. Read from CSS rather than
+ * duplicated here, so retuning the durations needs no JS change.
+ */
+function themeSwitchDurationMs(): number {
+  // Every switch token is declared on `html`, so it alone carries the switch.
+  // Read from CSS rather than duplicated here, so retuning the duration needs
+  // no JS change.
+  return longestTransitionMs(document.documentElement) || THEME_SWITCH_FALLBACK_MS;
+}
+
+function clearSwitchTimer() {
+  if (switchSettleTimer !== null) {
+    window.clearTimeout(switchSettleTimer);
+    switchSettleTimer = null;
+  }
+}
+
+function endThemeSwitch() {
+  clearSwitchTimer();
+  document.documentElement.classList.remove(THEME_SWITCH_CLASS);
+}
+
+function beginThemeSwitch() {
+  const root = document.documentElement;
+  clearSwitchTimer();
+  // The class must be in effect before the theme attributes change; otherwise
+  // the new token values commit on the same frame as the transition declaration
+  // and there is nothing to interpolate from.
+  root.classList.add(THEME_SWITCH_CLASS);
+  void root.offsetWidth;
+}
+
+function scheduleSwitchSettle() {
+  const durationMs = themeSwitchDurationMs();
+  switchSettleTimer = window.setTimeout(() => {
+    switchSettleTimer = null;
+    document.documentElement.classList.remove(THEME_SWITCH_CLASS);
+    // Colours have settled, so the browser chrome colour can be read.
+    syncThemeColor();
+  }, durationMs + THEME_SWITCH_SETTLE_MS);
+}
+
+export function setThemePreference(
+  selectedTheme: UiThemeSelection | string,
+  options: ThemeSwitchOptions = {}
+) {
   const normalizedTheme = normalizeThemeSelection(selectedTheme);
   localStorage.setItem("theme", normalizedTheme);
-  const resolvedTheme = applyThemeToDocument(normalizedTheme);
+
+  const nextResolvedTheme = resolveSelectedTheme(normalizedTheme);
+  const animate = options.animate !== false && shouldAnimateThemeSwitch(nextResolvedTheme);
+
+  let resolvedTheme = nextResolvedTheme;
+  if (animate) {
+    beginThemeSwitch();
+    // The chrome colour waits for the settled background.
+    resolvedTheme = applyThemeToDocument(normalizedTheme, { syncColor: false });
+    scheduleSwitchSettle();
+  } else {
+    endThemeSwitch();
+    resolvedTheme = applyThemeToDocument(normalizedTheme);
+  }
+
   window.dispatchEvent(
     new CustomEvent<{ theme: UiThemeSelection; resolvedTheme: UiResolvedTheme }>(
       UI_THEME_PREFERENCE_EVENT,

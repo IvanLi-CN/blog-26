@@ -1352,7 +1352,8 @@ export function setWebDemoState(state: WebDemoState) {
 export function initializeWebDemoEnvironment(app: WebDemoApp) {
   const runtimeState = getWebDemoRuntimeState(window.location, app);
   writeSessionEnvironment(runtimeState.environment);
-  setThemePreference(runtimeState.environment.theme);
+  // Boot restores a stored preference; there is no switch to show.
+  setThemePreference(runtimeState.environment.theme, { animate: false });
   document.documentElement.dataset.webDemoPersona = runtimeState.environment.persona;
   document.documentElement.dataset.webDemoConnection = runtimeState.environment.connection;
   document.documentElement.dataset.webDemoDelay = runtimeState.environment.delay;
