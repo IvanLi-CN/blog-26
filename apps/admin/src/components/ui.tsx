@@ -34,6 +34,8 @@ import {
   type TdHTMLAttributes,
   type TextareaHTMLAttributes,
   type ThHTMLAttributes,
+  useEffect,
+  useState,
 } from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 import { cn } from "@/lib/utils";
@@ -641,13 +643,18 @@ export function DialogContent({
   className,
   children,
   showClose = true,
+  portalContainer,
   ...props
-}: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  showClose?: boolean;
+  portalContainer?: HTMLElement | null;
+}) {
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal container={portalContainer}>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out" />
       <DialogPrimitive.Content
         aria-modal={true}
+        data-visual-evidence-target
         className={cn(
           "fixed left-1/2 top-1/2 z-50 grid max-h-[min(88vh,760px)] w-[min(calc(100vw-2rem),34rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-3xl border border-border/60 bg-card text-card-foreground shadow-2xl shadow-shadow-strong outline-none lg:rounded-[1rem]",
           className
@@ -736,6 +743,7 @@ export function ConfirmDialog({
   confirmPending = false,
   confirmPendingLabel,
   returnFocusRef,
+  portalContainer,
   onConfirm,
 }: {
   open: boolean;
@@ -749,41 +757,70 @@ export function ConfirmDialog({
   confirmPending?: boolean;
   confirmPendingLabel?: string;
   returnFocusRef?: { current: HTMLElement | null };
+  portalContainer?: HTMLElement | null;
   onConfirm: () => void | Promise<void>;
 }) {
+  const [localPending, setLocalPending] = useState(false);
+  const busy = confirmPending || localPending;
+
+  useEffect(() => {
+    if (!open) setLocalPending(false);
+  }, [open]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        className="flex max-h-[min(88vh,760px)] min-h-0 flex-col"
+        showClose={!busy}
+        portalContainer={portalContainer}
+        onEscapeKeyDown={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (busy) event.preventDefault();
+        }}
         onCloseAutoFocus={(event) => {
           if (!returnFocusRef?.current) return;
           event.preventDefault();
           returnFocusRef.current.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle className="pr-8 text-xl font-semibold">{title}</DialogTitle>
           {description ? (
             <DialogDescription className="text-sm leading-6 text-muted-foreground">
               {description}
             </DialogDescription>
           ) : null}
-          {error ? <div className="mt-3">{error}</div> : null}
         </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={confirmPending}>
+        {error && !localPending ? (
+          <div className="admin-scrollbar min-h-0 shrink overflow-y-auto px-6 pt-4">
+            <Alert tone="danger">{error}</Alert>
+          </div>
+        ) : null}
+        <DialogFooter className="shrink-0">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             {cancelLabel}
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
-            disabled={confirmPending}
-            aria-busy={confirmPending ? "true" : undefined}
+            disabled={busy}
+            aria-busy={busy ? "true" : undefined}
             onClick={async () => {
-              await onConfirm();
-              onOpenChange(false);
+              if (busy) return;
+              setLocalPending(true);
+              try {
+                await onConfirm();
+                onOpenChange(false);
+              } catch {
+                // The caller owns the in-dialog error surface; keep it open for retry.
+              } finally {
+                setLocalPending(false);
+              }
             }}
           >
-            {confirmPending ? <Spinner /> : null}
-            {confirmPending ? (confirmPendingLabel ?? confirmLabel) : confirmLabel}
+            {busy ? <Spinner /> : null}
+            {busy ? (confirmPendingLabel ?? "处理中…") : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

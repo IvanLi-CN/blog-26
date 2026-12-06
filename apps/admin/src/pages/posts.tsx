@@ -88,6 +88,11 @@ export function PostsPage() {
     await batchMutation.mutateAsync({ ids: selectedIds, action });
   }
 
+  function openBatchAction(action: "publish" | "unpublish" | "delete") {
+    batchMutation.reset();
+    setBatchAction(action);
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -115,9 +120,6 @@ export function PostsPage() {
 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {postsQuery.error ? <Alert tone="danger">{getErrorMessage(postsQuery.error)}</Alert> : null}
-      {batchMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(batchMutation.error)}</Alert>
-      ) : null}
       {vectorizeMutation.error ? (
         <Alert tone="danger">{getErrorMessage(vectorizeMutation.error)}</Alert>
       ) : null}
@@ -157,21 +159,21 @@ export function PostsPage() {
                 <Button
                   variant="secondary"
                   disabled={!selectedIds.length || batchMutation.isPending}
-                  onClick={() => setBatchAction("publish")}
+                  onClick={() => openBatchAction("publish")}
                 >
                   发布
                 </Button>
                 <Button
                   variant="outline"
                   disabled={!selectedIds.length || batchMutation.isPending}
-                  onClick={() => setBatchAction("unpublish")}
+                  onClick={() => openBatchAction("unpublish")}
                 >
                   撤回
                 </Button>
                 <Button
                   variant="destructive"
                   disabled={!selectedIds.length || batchMutation.isPending}
-                  onClick={() => setBatchAction("delete")}
+                  onClick={() => openBatchAction("delete")}
                 >
                   删除
                 </Button>
@@ -333,7 +335,10 @@ export function PostsPage() {
         description={`将对 ${selectedIds.length} 篇文章执行 ${
           batchAction === "publish" ? "发布" : batchAction === "unpublish" ? "撤回" : "删除"
         }。此操作会立即提交到后台。`}
+        error={batchMutation.error ? getErrorMessage(batchMutation.error) : undefined}
         confirmLabel={batchAction === "delete" ? "删除" : "确认执行"}
+        confirmPending={batchMutation.isPending}
+        confirmPendingLabel="正在处理"
         onConfirm={async () => {
           if (!batchAction) return;
           await applyBatch(batchAction);

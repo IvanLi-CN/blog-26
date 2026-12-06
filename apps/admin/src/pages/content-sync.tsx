@@ -801,7 +801,10 @@ export function ContentSyncPage() {
                     coolingDown ||
                     (repoCounts["to-push"] ?? 0) === 0
                   }
-                  onClick={() => setPushConfirmOpen(true)}
+                  onClick={() => {
+                    repoAction.reset();
+                    setPushConfirmOpen(true);
+                  }}
                   data-testid="content-repo-push-all"
                 >
                   <Upload className="size-4" />
@@ -910,7 +913,7 @@ export function ContentSyncPage() {
                   : (repoAction.data.message ?? `未开始：${repoAction.data.status}`)}
               </Alert>
             ) : null}
-            {repoAction.error ? (
+            {repoAction.error && !(pushConfirmOpen && repoAction.variables === "push") ? (
               <Alert tone="danger">{getErrorMessage(repoAction.error)}</Alert>
             ) : null}
             {(cancelRepo.error || retryRepo.error) && (
@@ -946,12 +949,12 @@ export function ContentSyncPage() {
         onOpenChange={setPushConfirmOpen}
         title="推送全部内容"
         description={`将按仓库路径稳定顺序分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；每个包含实际待推送内容的批次形成一个提交，提交数取决于待推送项落在哪些批次。当前有 ${repoCounts["to-push"] ?? 0} 项待推送。远端 ref 更新后不可回滚。`}
+        error={repoAction.error ? getErrorMessage(repoAction.error) : undefined}
         confirmLabel="开始推送"
         confirmPending={repoAction.isPending}
         confirmPendingLabel="开始中"
         onConfirm={async () => {
-          // The dialog closes only after this resolves; failures surface on the page alert.
-          await repoAction.mutateAsync("push").catch(() => undefined);
+          await repoAction.mutateAsync("push");
         }}
       />
       {repo.progressError ? (

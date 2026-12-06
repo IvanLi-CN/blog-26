@@ -139,9 +139,6 @@ export function GithubBindingPage() {
           <span className="ml-2 text-xs opacity-80">可重新发起绑定。</span>
         </Alert>
       ) : null}
-      {unbindMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(unbindMutation.error)}</Alert>
-      ) : null}
       {bindMutation.error ? (
         <Alert tone="danger">{getErrorMessage(bindMutation.error)}</Alert>
       ) : null}
@@ -229,7 +226,10 @@ export function GithubBindingPage() {
                 ref={unbindTriggerRef}
                 className="w-full sm:w-auto"
                 variant="destructive"
-                onClick={() => setShowUnbindConfirm(true)}
+                onClick={() => {
+                  unbindMutation.reset();
+                  setShowUnbindConfirm(true);
+                }}
                 disabled={unbindMutation.isPending || bindMutation.isPending}
               >
                 {unbindMutation.isPending ? <Spinner /> : <Unlink className="size-4" />}
@@ -259,8 +259,10 @@ export function GithubBindingPage() {
         destructive
         title="解绑 GitHub 身份"
         description="解绑只影响后续新评论；已经发表的管理员评论会保留公开状态和管理员标记。"
+        error={unbindMutation.error ? getErrorMessage(unbindMutation.error) : undefined}
         confirmLabel="确认解绑"
         confirmPending={unbindMutation.isPending}
+        confirmPendingLabel="正在解绑"
         returnFocusRef={unbindTriggerRef}
         onConfirm={async () => {
           await unbindMutation.mutateAsync();

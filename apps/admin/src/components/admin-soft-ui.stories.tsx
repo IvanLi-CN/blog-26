@@ -265,7 +265,7 @@ function PrimitiveGallery() {
               <Button variant="secondary">辅助操作</Button>
               <Button variant="outline">边界操作</Button>
               <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
-                删除
+                撤销
               </Button>
             </div>
           </div>
@@ -323,9 +323,9 @@ function PrimitiveGallery() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         destructive
-        title="删除访问令牌"
-        description="此令牌会立即撤销，依赖它的脚本或服务将无法继续访问。"
-        confirmLabel="删除令牌"
+        title="撤销访问令牌"
+        description="此令牌会立即失效，依赖它的脚本或服务将无法继续访问。"
+        confirmLabel="撤销令牌"
         onConfirm={() => undefined}
       />
     </div>
@@ -541,9 +541,9 @@ export const Primitives: Story = {
     ).toBeLessThanOrEqual(1);
     expect(stateCheckbox.getBoundingClientRect().height).toBe(20);
     expect(overviewTab.getBoundingClientRect().height).toBe(28);
-    await userEvent.click(canvas.getByRole("button", { name: "删除" }));
+    await userEvent.click(canvas.getByRole("button", { name: "撤销" }));
     await expect(
-      within(document.body).getByRole("dialog", { name: "删除访问令牌" })
+      within(document.body).getByRole("dialog", { name: "撤销访问令牌" })
     ).toBeInTheDocument();
   },
 };
@@ -608,4 +608,36 @@ export const DialogState: Story = {
       </DialogContent>
     </Dialog>
   ),
+};
+
+export const ConfirmDialogError: Story = {
+  parameters: { adminFullscreen: true },
+  render: () => {
+    const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+    return (
+      <div
+        ref={setSurface}
+        data-visual-evidence-surface
+        className="relative h-[800px] w-[1280px] overflow-hidden bg-background p-6 text-foreground [transform:translateZ(0)]"
+      >
+        <ConfirmDialog
+          open
+          onOpenChange={() => undefined}
+          portalContainer={surface}
+          destructive
+          title="撤销访问令牌"
+          description="此令牌会立即失效，依赖它的脚本或服务将无法继续访问。"
+          error="撤销失败：网络请求失败，请稍后重试"
+          confirmLabel="撤销令牌"
+          confirmPendingLabel="正在撤销"
+          onConfirm={() => Promise.reject(new Error("mock revoke failure"))}
+        />
+      </div>
+    );
+  },
+  play: async () => {
+    const screen = within(document.body);
+    await expect(screen.getByRole("alert")).toHaveTextContent("撤销失败：网络请求失败，请稍后重试");
+    await expect(screen.getByRole("button", { name: "撤销令牌" })).toBeEnabled();
+  },
 };

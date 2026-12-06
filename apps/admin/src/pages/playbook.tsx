@@ -366,12 +366,14 @@ function PlaybookResourceDialog({
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!target) return;
     setPath(target.resource?.relativePath ?? (target.prefix ? `${target.prefix}/` : ""));
     setText(target.resource?.text ?? "");
     setDeleteOpen(false);
+    setDeleteError(null);
   }, [target]);
 
   if (!target) return null;
@@ -406,6 +408,7 @@ function PlaybookResourceDialog({
 
   const remove = async () => {
     if (!target.resource) return;
+    setDeleteError(null);
     setPending(true);
     try {
       await adminApi.deletePlaybookResource(target.object.kind, target.object.slug, {
@@ -418,7 +421,8 @@ function PlaybookResourceDialog({
       setDeleteOpen(false);
       onClose();
     } catch (error) {
-      showAdminToast("danger", getErrorMessage(error));
+      setDeleteError(getErrorMessage(error));
+      throw error;
     } finally {
       setPending(false);
     }
@@ -475,7 +479,10 @@ function PlaybookResourceDialog({
                   variant="destructive"
                   size="sm"
                   disabled={pending}
-                  onClick={() => setDeleteOpen(true)}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteOpen(true);
+                  }}
                 >
                   <Trash2 className="size-4" />
                   删除
@@ -497,9 +504,12 @@ function PlaybookResourceDialog({
         onOpenChange={setDeleteOpen}
         title="删除文件"
         description={`将从草稿中移除 ${target.resource?.relativePath ?? ""}。`}
+        error={deleteError ?? undefined}
         destructive
         confirmLabel="删除"
-        onConfirm={() => void remove()}
+        confirmPending={pending}
+        confirmPendingLabel="删除中..."
+        onConfirm={remove}
       />
     </>
   );

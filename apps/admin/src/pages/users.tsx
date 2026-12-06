@@ -216,9 +216,7 @@ export function UsersPage() {
         }}
         title="恢复单用户额度"
         error={
-          resetMutation.error ? (
-            <Alert tone="danger">恢复额度失败：{getErrorMessage(resetMutation.error)}</Alert>
-          ) : undefined
+          resetMutation.error ? `恢复额度失败：${getErrorMessage(resetMutation.error)}` : undefined
         }
         description={
           resetTarget
