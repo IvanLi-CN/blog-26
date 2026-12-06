@@ -263,6 +263,14 @@ html.theme-switching *::after {
  * back. Blurring through the crossing hides that instead of exposing it, which
  * is what the reference project's soften animation is for.
  *
+ * Keyed on its own class, not on `theme-switching`: a second switch inside the
+ * window keeps `theme-switching` on, and re-adding a class that is already
+ * there does not restart its animation, so the blur would keep the first
+ * switch's timeline and end before the second crossing. `src/lib/theme.ts`
+ * toggles this class off and on for every switch instead, which restarts only
+ * the blur — the token transition stays put and retargets from its current
+ * values.
+ *
  * Applied to the content layer rather than the app shell: `filter` creates a
  * containing block, and the fixed ambient layer is a sibling of this layer, so
  * blurring the shell re-anchored that layer to the shell and doubled its height
@@ -270,7 +278,7 @@ html.theme-switching *::after {
  * gradient. The floating overlays (assistant launcher, command box, Web Demo
  * inspector) sit outside the shell and are unaffected either way.
  */
-html.theme-switching .nature-content-layer {
+html.theme-softening .nature-content-layer {
   animation: theme-switch-soften var(--theme-switch-duration) ease-in-out;
 }
 

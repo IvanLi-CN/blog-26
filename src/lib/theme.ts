@@ -8,6 +8,7 @@ export type ThemeSwitchOptions = {
 };
 
 const THEME_SWITCH_CLASS = "theme-switching";
+const THEME_SOFTEN_CLASS = "theme-softening";
 const THEME_SWITCH_FALLBACK_MS = 360;
 const THEME_SWITCH_SETTLE_MS = 60;
 
@@ -141,7 +142,7 @@ function clearSwitchTimer() {
 
 function endThemeSwitch() {
   clearSwitchTimer();
-  document.documentElement.classList.remove(THEME_SWITCH_CLASS);
+  document.documentElement.classList.remove(THEME_SWITCH_CLASS, THEME_SOFTEN_CLASS);
 }
 
 function beginThemeSwitch() {
@@ -151,6 +152,15 @@ function beginThemeSwitch() {
   // the new token values commit on the same frame as the transition declaration
   // and there is nothing to interpolate from.
   root.classList.add(THEME_SWITCH_CLASS);
+  // The soften animation restarts once per switch. A class that is already
+  // present cannot restart its animation, so a second switch inside the window
+  // would keep the first timeline and end the blur before the second crossing.
+  // Toggling this class alone leaves `theme-switching` in place, so the token
+  // transition retargets from its current values instead of snapping to the
+  // previous target and back.
+  root.classList.remove(THEME_SOFTEN_CLASS);
+  void root.offsetWidth;
+  root.classList.add(THEME_SOFTEN_CLASS);
   void root.offsetWidth;
 }
 
@@ -158,7 +168,7 @@ function scheduleSwitchSettle() {
   const durationMs = themeSwitchDurationMs();
   switchSettleTimer = window.setTimeout(() => {
     switchSettleTimer = null;
-    document.documentElement.classList.remove(THEME_SWITCH_CLASS);
+    document.documentElement.classList.remove(THEME_SWITCH_CLASS, THEME_SOFTEN_CLASS);
     // Colours have settled, so the browser chrome colour can be read.
     syncThemeColor();
   }, durationMs + THEME_SWITCH_SETTLE_MS);

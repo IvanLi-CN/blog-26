@@ -165,7 +165,9 @@ test.describe("theme switch", () => {
       const ambientBefore = JSON.stringify(ambient.getBoundingClientRect());
 
       const root = document.documentElement;
-      root.classList.add("theme-switching");
+      // Both halves of the lifecycle by hand: the transition list rides on
+      // `theme-switching`, the soften animation on `theme-softening`.
+      root.classList.add("theme-switching", "theme-softening");
       void root.offsetWidth;
       root.setAttribute("data-ui-theme", "dark");
 
@@ -180,7 +182,7 @@ test.describe("theme switch", () => {
 
       const during = getComputedStyle(layer).filter;
       const ambientDuring = JSON.stringify(ambient.getBoundingClientRect());
-      root.classList.remove("theme-switching");
+      root.classList.remove("theme-switching", "theme-softening");
       return {
         during,
         after: getComputedStyle(layer).filter,
@@ -188,11 +190,46 @@ test.describe("theme switch", () => {
       };
     });
 
-    expect(result.during).toContain("blur");
+    // Assert the radius, not the substring: `blur(0)` and a peak moved to either
+    // end of the window both contain "blur" while leaving the crossing exposed.
+    const radius = Number(result.during.match(/blur\(([\d.]+)px\)/)?.[1] ?? 0);
+    expect(radius).toBeGreaterThan(3);
     expect(result.after).toBe("none");
     // `filter` creates a containing block; the fixed ambient layer must not be
     // re-anchored to the blurred element, which would rescale the background.
     expect(result.geometryStable).toBe(true);
+  });
+
+  test("restarts the soften animation for a switch inside the window", async ({ page }) => {
+    await gotoLight(page);
+
+    // A second switch inside the window keeps `theme-switching` on. A class that
+    // is already present cannot restart its animation, so the blur would still
+    // be on the first switch's timeline and would end before the second
+    // crossing. Measure the animation clock instead of trusting the class.
+    const result = await page.evaluate(async () => {
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const soften = () =>
+        document
+          .getAnimations()
+          .find((animation) => animation.animationName === "theme-switch-soften");
+      const click = (theme: string) =>
+        document.querySelector<HTMLButtonElement>(`button[data-theme-option="${theme}"]`)?.click();
+
+      click("dark");
+      await wait(180);
+      const duringFirst = Number(soften()?.currentTime ?? -1);
+
+      click("light");
+      await wait(40);
+      const duringSecond = Number(soften()?.currentTime ?? -1);
+      return { duringFirst, duringSecond };
+    });
+
+    expect(result.duringFirst).toBeGreaterThan(100);
+    // Restarted, so the clock is seconds into the new switch, not ~220ms into
+    // the first one.
+    expect(result.duringSecond).toBeLessThan(120);
   });
 
   test("keeps the native scrollbar in step with the page ink", async ({ page }) => {
@@ -282,24 +319,36 @@ test.describe("theme switch", () => {
     // A Playwright round-trip after the click can land after a 420ms switch has
     // already finished, so polling `toHaveClass` would let a regression that
     // ignores the preference pass. Record the class from inside the page instead.
-    const switched = await page.evaluate(async () => {
-      let seen = false;
+    const observed = await page.evaluate(async () => {
+      let switched = false;
+      const tokens: string[] = [];
       const observer = new MutationObserver(() => {
-        if (document.documentElement.classList.contains("theme-switching")) seen = true;
+        if (document.documentElement.classList.contains("theme-switching")) switched = true;
       });
       observer.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ["class"],
       });
+      // The class is only a proxy for "did not animate". Watching the palette
+      // tokens catches a stylesheet that declared the transition list on plain
+      // `html`, which would interpolate with no class ever added.
+      const onStart = (event: TransitionEvent) => {
+        if (event.propertyName.startsWith("--nature-")) tokens.push(event.propertyName);
+      };
+      document.addEventListener("transitionstart", onStart, true);
+
       document.querySelector<HTMLButtonElement>('button[data-theme-option="dark"]')?.click();
       const duringCall = document.documentElement.classList.contains("theme-switching");
       await new Promise((resolve) => setTimeout(resolve, 600));
+
       observer.disconnect();
-      return seen || duringCall;
+      document.removeEventListener("transitionstart", onStart, true);
+      return { switched: switched || duringCall, tokens };
     });
 
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
-    expect(switched).toBe(false);
+    expect(observed.switched).toBe(false);
+    expect(observed.tokens).toEqual([]);
   });
 
   test("does not animate a system preference change", async ({ page }) => {
@@ -310,21 +359,38 @@ test.describe("theme switch", () => {
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "light");
     await waitForThemeToggle(page);
 
-    // Same race as the reduced-motion test: record the class in the page so the
-    // observation cannot be outrun by the protocol round-trip.
+    // Same race as the reduced-motion test: record the class, and the palette
+    // token transitions, from inside the page so the observation cannot be
+    // outrun by the protocol round-trip. The tokens catch interpolation that
+    // never went through the class.
     await page.evaluate(() => {
       const root = document.documentElement;
       delete root.dataset.themeSwitchSeen;
+      (window as unknown as { __tokenStarts: string[] }).__tokenStarts = [];
       new MutationObserver(() => {
         if (root.classList.contains("theme-switching")) root.dataset.themeSwitchSeen = "1";
       }).observe(root, { attributes: true, attributeFilter: ["class"] });
+      document.addEventListener(
+        "transitionstart",
+        (event) => {
+          if (event.propertyName.startsWith("--nature-")) {
+            (window as unknown as { __tokenStarts: string[] }).__tokenStarts.push(
+              event.propertyName
+            );
+          }
+        },
+        true
+      );
     });
     await page.emulateMedia({ colorScheme: "dark" });
 
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
     await page.waitForTimeout(600);
-    expect(
-      await page.evaluate(() => document.documentElement.dataset.themeSwitchSeen ?? null)
-    ).toBeNull();
+    const systemChange = await page.evaluate(() => ({
+      seen: document.documentElement.dataset.themeSwitchSeen ?? null,
+      tokens: (window as unknown as { __tokenStarts: string[] }).__tokenStarts,
+    }));
+    expect(systemChange.seen).toBeNull();
+    expect(systemChange.tokens).toEqual([]);
   });
 });

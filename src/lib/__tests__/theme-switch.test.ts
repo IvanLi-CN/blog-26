@@ -66,24 +66,39 @@ describe("theme switch", () => {
     jest.useFakeTimers();
     document.documentElement.setAttribute("data-ui-theme", "light");
 
+    const themeColor = document.createElement("meta");
+    themeColor.setAttribute("name", "theme-color");
+    document.head.append(themeColor);
+
     // happy-dom reports no transition, which makes the CSS-derived window and
     // the fallback numerically identical. Hand the switch the multi-value
-    // durations a real stylesheet reports so the read itself is pinned.
+    // durations a real stylesheet reports so the read itself is pinned. The stub
+    // also answers `--nature-bg`, because the settle callback republishes the
+    // chrome colour through it and a partial object would throw there instead.
     const computed = browser.getComputedStyle.bind(browser);
     browser.getComputedStyle = ((element: Element) =>
       element === document.documentElement
-        ? { transitionDuration: "0.2s, 0.8s", transitionDelay: "0s, 0.1s" }
+        ? {
+            transitionDuration: "0.2s, 0.8s",
+            transitionDelay: "0s, 0.1s",
+            getPropertyValue: (property: string) =>
+              property === "--nature-bg" ? "rgb(15, 22, 19)" : "",
+          }
         : computed(element)) as typeof browser.getComputedStyle;
 
     setThemePreference("dark");
     expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
 
-    // The longest pair is 0.8s + 0.1s, so the 60ms settle margin has not run out.
-    jest.advanceTimersByTime(800);
+    // The longest pair is 0.8s + 0.1s, so the window is 900ms plus the 60ms
+    // margin. Checking past 860ms is what pins the delay term: an
+    // implementation that ignored `transitionDelay` would have cleared at 860.
+    jest.advanceTimersByTime(900);
     expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
 
     jest.advanceTimersByTime(200);
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+    // The settle republishes the chrome colour once the palette has landed.
+    expect(themeColor.getAttribute("content")).toBe("rgb(15, 22, 19)");
 
     browser.getComputedStyle = computed;
   });
@@ -120,6 +135,19 @@ describe("theme switch", () => {
     jest.advanceTimersByTime(500);
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
   });
+
+  it("keeps both switch classes on while a switch is in flight", () => {
+    jest.useFakeTimers();
+    document.documentElement.setAttribute("data-ui-theme", "light");
+
+    setThemePreference("dark");
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(true);
+    expect(document.documentElement.classList.contains("theme-softening")).toBe(true);
+
+    jest.advanceTimersByTime(500);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+    expect(document.documentElement.classList.contains("theme-softening")).toBe(false);
+  });
 });
 
 describe("reduced motion", () => {
@@ -131,6 +159,7 @@ describe("reduced motion", () => {
 
     expect(document.documentElement.getAttribute("data-ui-theme")).toBe("dark");
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+    expect(document.documentElement.classList.contains("theme-softening")).toBe(false);
   });
 
   it("honours the Web Demo motion override on the document", () => {
@@ -140,5 +169,6 @@ describe("reduced motion", () => {
     setThemePreference("dark");
 
     expect(document.documentElement.classList.contains("theme-switching")).toBe(false);
+    expect(document.documentElement.classList.contains("theme-softening")).toBe(false);
   });
 });
