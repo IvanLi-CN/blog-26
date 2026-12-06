@@ -124,14 +124,11 @@ function longestTransitionMs(element: Element): number {
 }
 
 /**
- * When the switch is over: surfaces animate on `html`, ink flips on `body`, so
- * the class must outlive whichever finishes later. Read from CSS rather than
- * duplicated here, so retuning the durations needs no JS change.
+ * When the switch is over. Every switch token is declared on `html` and carries
+ * the same duration, so `html` alone decides when the class can go. Read from
+ * CSS rather than duplicated here, so retuning the duration needs no JS change.
  */
 function themeSwitchDurationMs(): number {
-  // Every switch token is declared on `html`, so it alone carries the switch.
-  // Read from CSS rather than duplicated here, so retuning the duration needs
-  // no JS change.
   return longestTransitionMs(document.documentElement) || THEME_SWITCH_FALLBACK_MS;
 }
 
