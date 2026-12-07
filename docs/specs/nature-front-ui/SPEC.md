@@ -10,6 +10,7 @@
 - [ADR 0002: Mobile Public Header Scroll Model](../../adr/0002-mobile-public-header-scroll.md)
 - [ADR 0003: Public Mobile Content Stream](../../adr/0003-public-mobile-content-stream.md)
 - [ADR 0011: Shared Ambient Leaf Atlas](../../adr/0011-shared-ambient-leaf-atlas.md)
+- [ADR 0056: Theme Switch Interpolation and Softening](../../adr/0056-theme-switch-interpolation-and-softening.md)
 
 ## 1. Background
 
@@ -38,6 +39,11 @@ We need a frontend-owned design system that keeps routes and content behavior st
 - The public frontend uses `light`, `dark`, and `system` only.
 - The root document stores the resolved public theme in `data-ui-theme`.
 - Legacy `data-theme` stays synchronized to `light` or `dark` only for un-migrated surfaces that still expect it.
+- A user-initiated switch interpolates, on one shared duration (`--theme-switch-duration`, `360ms`), every token that differs between the two palettes and can carry a registered type, declared once on `html` under a `theme-switching` class. The class is added before the theme attributes change and removed after the longest declared transition duration plus `60ms`. A token whose value cannot carry a registered type (`--nature-shadow`, `--nature-shadow-strong`) steps at the start of the switch instead of blending.
+- The theme runtime adds `theme-switching` only for a user-initiated switch. Which changes do not animate, and how reduced motion behaves, are the global interaction rule in [UX.md](../../../UX.md) (主题与外观切换).
+- While the palette crosses, the content layer runs the `theme-switch-soften` animation from the `theme-softening` class for the same duration as the switch: `blur(0)` to `blur(4px)` at `40%` and back. The class is re-applied on every switch and targets `.nature-content-layer`, not `.nature-app-shell`, so the fixed ambient layer keeps its viewport geometry.
+- The native scrollbar tracks the page ink: `html` declares its own ink color so the daisyUI `scrollbar-color: color-mix(in oklch, currentColor 35%, #0000)` rule follows the palette instead of an unrelated `currentColor`.
+- `meta[name="theme-color"]` is republished once the switch settles, never with an intermediate token value.
 
 ### 4.2 Public styling boundary
 

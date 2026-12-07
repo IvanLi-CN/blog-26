@@ -118,6 +118,13 @@ components:
     - empty state
     - spinner
     - editor surface
+motion:
+  themeSwitch:
+    publicDuration: "360ms"
+    adminDuration: "320ms"
+    sharedEase: "cubic-bezier(0.45, 0, 0.55, 1)"
+    softenBlur: "4px"
+    softenPeakAt: "40%"
 ---
 
 # Overview
@@ -155,6 +162,18 @@ Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px
 后台以柔和 surface、浅阴影、清楚间距和状态层级建立结构。阴影必须柔和、低噪声，用于可操作区域、弹层和编辑器 surface；禁止硬黑边框、粗边框、硬投影和只为装饰存在的强位移动效。
 
 动效必须克制。公共站可以有低频 ambient motion；后台只在加载、保存、测试、同步和状态变更时使用必要反馈。减少动态偏好的处理见 [UX.md](UX.md#可访问性)。
+
+# Motion
+
+动效质感服务于“一次切换读起来就是一次变化”。主题切换把两个调色板之间变化、可登记为可插值类型的 token 放在同一条时间轴上插值，公共站与后台各自声明 `--theme-switch-duration` 与 `--theme-switch-ease`，时长取值不同（公共站 `360ms`、后台 `320ms`）。
+
+文字颜色与承载面颜色一起移动，两者因此会在中段相遇于接近的明度。这一阶段用柔化遮盖，而不是让字形轮廓溶解再复原：公共站的内容层在切换中 `filter: blur()` 从 `0` 到 `40%` 处的 `4px` 再回到 `0`，时长与切换相同；峰值略早于中点，让遮盖在对比度最低处到来之前到位。
+
+柔化只作用在内容层，不作用在 app shell，固定的环境背景层因此在切换中保持视口几何。柔化每次切换重新开始。
+
+复合 shadow 在切换开始时直接换值，不参与渐变。原生滚动条跟随页面墨色，不单独取色。
+
+切换的实现决定与取舍见 [ADR 0056](docs/adr/0056-theme-switch-interpolation-and-softening.md)。
 
 # Components
 
