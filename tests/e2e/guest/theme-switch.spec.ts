@@ -273,16 +273,17 @@ test.describe("theme switch", () => {
   test("keeps the whole palette on the switch clock", async ({ page }) => {
     await gotoLight(page);
 
-    // A late style recalc used to leave the ink at its old value until after the
-    // class was gone, which both dragged the token transition past the switch and
-    // made the components chase it with their own fades. Recording every
-    // `transitionstart` across the whole window is what makes that observable;
-    // sampling two instants can miss it.
+    // Two properties this mechanism owns, both independent of how loaded the
+    // machine is. The reset must keep components from running their own colour
+    // fades while the tokens animate, and the palette must already be final when
+    // the class is removed. The earlier defect left the ink at its old value
+    // until a recalc landed about a second after the class was gone; it does not
+    // show up as a late transition event, so it is checked by value.
     const result = await page.evaluate(async () => {
-      let duringTokens = 0;
-      const lateTokens: string[] = [];
-      const lateComponentColours: string[] = [];
       const paletteColour = /^(color|background-color|border-.+-color|box-shadow)$/;
+      let duringTokens = 0;
+      let duringComponentColours = 0;
+      const lateTokens: string[] = [];
       const onStart = (event: TransitionEvent) => {
         const name = event.propertyName;
         const inSwitch = document.documentElement.classList.contains("theme-switching");
@@ -294,22 +295,38 @@ test.describe("theme switch", () => {
         // `scrollbar-color` is excluded: it is transparent on these elements and
         // `transition: all` restarts it even when the theme is changed without
         // this mechanism at all.
-        if (!inSwitch && paletteColour.test(name)) lateComponentColours.push(name);
+        if (inSwitch && paletteColour.test(name)) duringComponentColours += 1;
       };
       document.addEventListener("transitionstart", onStart, true);
+
       document.querySelector<HTMLButtonElement>('button[data-theme-option="dark"]')?.click();
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await new Promise<void>((resolve) => {
+        const check = () => {
+          if (!document.documentElement.classList.contains("theme-switching")) resolve();
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+      const settled = getComputedStyle(document.documentElement);
+      const atRemoval = {
+        background: settled.getPropertyValue("--nature-bg").trim(),
+        ink: settled.getPropertyValue("--nature-text").trim(),
+      };
+      await new Promise((resolve) => setTimeout(resolve, 300));
       document.removeEventListener("transitionstart", onStart, true);
-      return { duringTokens, lateTokens, lateComponentColours };
+      return { duringTokens, duringComponentColours, lateTokens, atRemoval };
     });
 
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
-    // The tokens animate, inside the window...
+    // The palette animates, inside the window...
     expect(result.duringTokens).toBeGreaterThan(30);
-    // ...none of them starts late...
+    // ...and nothing runs a second colour fade alongside it.
+    expect(result.duringComponentColours).toBe(0);
+    // The tokens are already final the moment the class goes: an ink that lands
+    // after the switch is the defect this guards.
+    expect(result.atRemoval.background).toBe("rgb(15, 22, 19)");
+    expect(result.atRemoval.ink).toBe("rgb(233, 241, 235)");
     expect(result.lateTokens).toEqual([]);
-    // ...and the components have nothing left to chase.
-    expect(result.lateComponentColours).toEqual([]);
   });
 
   test("does not animate under reduced motion", async ({ page }) => {
