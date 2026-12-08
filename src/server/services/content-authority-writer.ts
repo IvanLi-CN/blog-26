@@ -17,6 +17,11 @@ import {
   sha256Hex,
 } from "@/lib/content-repo/canonical";
 import { db } from "@/lib/db";
+import {
+  buildMemoExcerpt,
+  extractTextSummary,
+  MEMO_EXCERPT_MAX_LENGTH,
+} from "@/lib/markdown-utils";
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
 import { contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
@@ -88,12 +93,8 @@ function storedTags(raw: string | null | undefined): string[] {
   }
 }
 
-export function authoredExcerpt(body: string, maxLength = 200): string {
-  return body
-    .replace(/[#*`>[\]]/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, maxLength);
+export function authoredExcerpt(body: string, maxLength = MEMO_EXCERPT_MAX_LENGTH): string {
+  return extractTextSummary(body, maxLength);
 }
 
 export function toContentRecord(row: ContentRow): ContentRecord {
@@ -243,7 +244,9 @@ export async function saveAuthoredContent(
     asTimestamp(frontmatter.updateDate) ?? input.updateDate ?? existing?.updateDate ?? null;
   const author = asString(frontmatter.author) ?? input.author ?? existing?.author ?? null;
   const image = asString(frontmatter.image) ?? input.image ?? existing?.image ?? null;
-  const excerpt = input.excerpt ?? authoredExcerpt(authoredBody);
+  const excerpt =
+    input.excerpt ??
+    (input.kind === "memo" ? buildMemoExcerpt(authoredBody, title) : authoredExcerpt(authoredBody));
   const createdVia =
     existing?.createdVia ?? input.createdVia ?? asString(frontmatter.createdVia) ?? null;
   const dataSource = existing?.dataSource ?? input.dataSource ?? "database";
@@ -285,7 +288,7 @@ export async function saveAuthoredContent(
         .set({
           body: projection.content,
           title: projection.title ?? "",
-          excerpt: authoredExcerpt(projection.content),
+          excerpt: buildMemoExcerpt(projection.content, projection.title ?? title),
         })
         .where(eq(posts.id, id))
         .run();

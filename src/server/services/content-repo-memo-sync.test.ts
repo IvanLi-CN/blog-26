@@ -156,6 +156,7 @@ describe("content repository memos", () => {
     expect(outcome.status).toBe("pulled");
     const row = db.select().from(posts).where(eq(posts.id, "memo-a")).get();
     expect(row?.body).toBe("remote body");
+    expect(row?.excerpt).toBe("remote body");
     const baseline = db
       .select()
       .from(contentRepoBaselines)
@@ -187,6 +188,8 @@ describe("content repository memos", () => {
     const row = db.select().from(posts).where(eq(posts.id, "memo-a")).get();
     expect(row?.body).toContain("local2");
     expect(row?.body).toContain("remote5");
+    expect(row?.excerpt).toContain("local2");
+    expect(row?.excerpt).toContain("remote5");
   });
 
   test("a merge cannot adopt a remote slug that another content owns", async () => {

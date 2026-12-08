@@ -4,6 +4,7 @@
  * 处理 memos 表记录与 ContentItem 接口之间的转换
  */
 
+import { buildMemoExcerpt } from "../markdown-utils";
 import type { Post as PostRow } from "../schema";
 import type { ContentItem } from "./types";
 import { extractMemoTitle } from "./utils";
@@ -16,14 +17,15 @@ export function memoToContentItem(memo: PostRow): ContentItem {
   const tags = memo.tags ? JSON.parse(memo.tags) : [];
   const metadata = memo.metadata ? JSON.parse(memo.metadata) : {};
   const attachments = Array.isArray(metadata.attachments) ? metadata.attachments : [];
+  const title = memo.title?.trim() || extractMemoTitle({}, memo.body);
 
   return {
     // ContentItem 核心字段
     id: memo.id,
     type: "memo" as const,
     slug: memo.slug || generateSlugFromId(memo.id),
-    title: memo.title?.trim() || extractMemoTitle({}, memo.body),
-    excerpt: memo.excerpt || generateExcerptFromContent(memo.body),
+    title,
+    excerpt: memo.excerpt || generateExcerptFromContent(memo.body, title),
     contentHash: memo.contentHash,
     lastModified: memo.lastModified || memo.updateDate || memo.publishDate,
     source: memo.source || memo.dataSource || "local",
@@ -106,19 +108,8 @@ function generateSlugFromId(id: string): string {
 /**
  * 从内容中生成摘要
  */
-function generateExcerptFromContent(content: string): string {
-  // 移除 Markdown 标记
-  const plainText = content
-    .replace(/^#+\s+/gm, "") // 移除标题标记
-    .replace(/\*\*(.*?)\*\*/g, "$1") // 移除粗体标记
-    .replace(/\*(.*?)\*/g, "$1") // 移除斜体标记
-    .replace(/`(.*?)`/g, "$1") // 移除代码标记
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // 移除链接，保留文本
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "") // 移除图片
-    .trim();
-
-  // 取前150个字符
-  return plainText.length > 150 ? `${plainText.substring(0, 150)}...` : plainText;
+function generateExcerptFromContent(content: string, title?: string | null): string {
+  return buildMemoExcerpt(content, title);
 }
 
 /**

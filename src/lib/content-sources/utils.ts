@@ -13,6 +13,7 @@ import {
   type ContentPathMappings,
   inferContentTypeFromConfiguredPaths,
 } from "@/lib/content-path-mappings";
+import { buildMemoExcerpt, extractTextSummary } from "@/lib/markdown-utils";
 import { recognizeMemoClipping } from "@/lib/memo-clipping";
 import { isMemoContentPath } from "@/lib/memo-paths";
 import { parseContentTags } from "@/lib/tag-parser";
@@ -99,7 +100,11 @@ export function createContentItemFromParsed(
     type: contentType,
     slug,
     title,
-    excerpt: (frontmatter.excerpt as string) || extractExcerpt(cleanedContent || body),
+    excerpt:
+      (frontmatter.excerpt as string) ||
+      (contentType === "memo"
+        ? buildMemoExcerpt(cleanedContent || body, title)
+        : extractTextSummary(cleanedContent || body, 200)),
     contentHash,
     lastModified: Date.now(), // 这里应该从文件系统获取，子类会覆盖
     source,
@@ -532,38 +537,6 @@ export function mergeFrontmatterAndInlineTags(
   // 合并并去重
   const allTags = [...frontmatterTags, ...inlineTags];
   return [...new Set(allTags)];
-}
-
-/**
- * 提取摘要
- * @param body 正文内容
- * @param maxLength 最大长度
- */
-function extractExcerpt(body: string, maxLength: number = 200): string {
-  // 移除 Markdown 语法
-  const plainText = body
-    .replace(/#{1,6}\s+/g, "") // 移除标题标记
-    .replace(/\*\*(.*?)\*\*/g, "$1") // 移除粗体标记
-    .replace(/\*(.*?)\*/g, "$1") // 移除斜体标记
-    .replace(/`(.*?)`/g, "$1") // 移除行内代码标记
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // 移除链接，保留文本
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "") // 移除图片
-    .replace(/\n+/g, " ") // 将换行符替换为空格
-    .trim();
-
-  if (plainText.length <= maxLength) {
-    return plainText;
-  }
-
-  // 在单词边界截断
-  const truncated = plainText.substring(0, maxLength);
-  const lastSpaceIndex = truncated.lastIndexOf(" ");
-
-  if (lastSpaceIndex > maxLength * 0.8) {
-    return `${truncated.substring(0, lastSpaceIndex)}...`;
-  }
-
-  return `${truncated}...`;
 }
 
 // ============================================================================

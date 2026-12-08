@@ -46,6 +46,11 @@ import {
 } from "@/lib/content-repo/state";
 import { slugAvailableTo } from "@/lib/content-slug";
 import { db } from "@/lib/db";
+import {
+  buildMemoExcerpt,
+  extractTextSummary,
+  MEMO_EXCERPT_MAX_LENGTH,
+} from "@/lib/markdown-utils";
 import { inferPublicMediaMimeType } from "@/lib/public-media";
 import {
   contentRepoBaselines,
@@ -1006,6 +1011,10 @@ async function runPullTask(
         const updated = {
           slug: update.slug,
           title: update.title,
+          excerpt:
+            row.type === "memo"
+              ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+              : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
           body: update.body,
           draft: update.draft,
           public: update.public,
@@ -1528,7 +1537,10 @@ export async function acceptRemoteNew(
           type: item.kind,
           slug: update.slug,
           title: update.title,
-          excerpt: update.body.slice(0, 200),
+          excerpt:
+            item.kind === "memo"
+              ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+              : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
           body: update.body,
           publishDate: update.publishDate,
           updateDate: update.updateDate,
@@ -1834,6 +1846,10 @@ async function runMergeTask(
       const updated = {
         slug: update.slug,
         title: update.title,
+        excerpt:
+          row.type === "memo"
+            ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+            : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
         body: update.body,
         draft: update.draft,
         public: update.public,

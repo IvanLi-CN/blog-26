@@ -1,3 +1,4 @@
+import { extractTextExcerpt } from "../../src/lib/markdown-utils";
 import { GALLERY_BAR_IMAGE, GALLERY_LINE_IMAGE } from "./memo-gallery-images";
 
 export type MemoListWebDemoFixture = {
@@ -601,5 +602,42 @@ $$`,
 - [范围](#user-content-scope)
 - [风险](#user-content-risk)`,
     tags: ["迁移", "导航"],
+  },
+  // Case: clipping projection keeps a leading target URL, a rule, and a bold
+  // summary label; the card excerpt must stay plain text.
+  {
+    title: "示例剪藏：屏幕共享增强",
+    excerpt: extractTextExcerpt(
+      `<https://example.com/article>
+
+---
+
+**Agent 摘要**
+
+主旨：示例文章介绍屏幕共享增强工具。
+
+关键观点：提供缩放画面、指针高亮和点击波纹；无需插件，兼容常见会议软件。`,
+      180
+    ),
+    content: `<https://example.com/article>
+
+---
+
+**Agent 摘要**
+
+主旨：示例文章介绍屏幕共享增强工具。
+
+关键观点：提供缩放画面、指针高亮和点击波纹；无需插件，兼容常见会议软件。`,
+    tags: ["剪藏", "工具"],
+  },
+  // Case: clipping with a Markdown link whose label is the URL itself.
+  {
+    title: null,
+    excerpt: extractTextExcerpt(
+      `工具入口 [https://example.com/](https://example.com/keys) 备用：<https://api.example.com/> https://docs.example.com/profile`,
+      180
+    ),
+    content: `工具入口 [https://example.com/](https://example.com/keys) 备用：<https://api.example.com/> https://docs.example.com/profile`,
+    tags: ["剪藏", "工具"],
   },
 ];
