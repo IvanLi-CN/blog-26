@@ -1,4 +1,4 @@
-import { extractTextExcerpt } from "@/lib/markdown-utils";
+import { extractTextExcerpt } from "../../src/lib/markdown-utils";
 import { GALLERY_BAR_IMAGE, GALLERY_LINE_IMAGE } from "./memo-gallery-images";
 
 export type MemoListWebDemoFixture = {

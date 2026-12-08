@@ -1,4 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MEMO_LIST_WEB_DEMO_FIXTURES } from "../../../site/lib/memo-list-web-demo-fixtures";
+
+const FIXTURE_PAGE_COUNT = MEMO_LIST_WEB_DEMO_FIXTURES.length + 1;
 
 async function ready(page: Page) {
   await page.waitForFunction(
@@ -18,13 +21,17 @@ test.describe("Public memo stream Web Demo controls", () => {
       waitUntil: "domcontentloaded",
     });
     await ready(page);
-    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 32");
+    await expect(page.getByTestId("memo-list-demo-status")).toContainText(
+      `已加载 ${FIXTURE_PAGE_COUNT}`
+    );
     await openInspector(page);
 
     await page.getByRole("radio", { name: "空数据", exact: true }).click();
     await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 0");
     await page.getByRole("radio", { name: "标准", exact: true }).click();
-    await expect(page.getByTestId("memo-list-demo-status")).toContainText("已加载 32");
+    await expect(page.getByTestId("memo-list-demo-status")).toContainText(
+      `已加载 ${FIXTURE_PAGE_COUNT}`
+    );
   });
 
   test("upgrades the stream into admin authoring without a reload", async ({ page }) => {
