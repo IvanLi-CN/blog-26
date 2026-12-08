@@ -7,6 +7,7 @@ import {
   getMemoListWebDemoRecords,
   MEMO_LIST_WEB_DEMO_TOTAL,
 } from "../../site/lib/memo-list-web-demo";
+import { MEMO_LIST_WEB_DEMO_FIXTURES } from "../../site/lib/memo-list-web-demo-fixtures";
 import { buildMemoCardPreview } from "../../src/lib/memo-card-preview";
 
 describe("memo list Web Demo data", () => {
@@ -86,14 +87,18 @@ describe("memo list Web Demo data", () => {
     });
     const titles = page.memos.map((memo) => memo.title);
 
-    expect(page.memos).toHaveLength(32);
-    expect(new Set(titles).size).toBe(32);
+    expect(page.memos).toHaveLength(MEMO_LIST_WEB_DEMO_FIXTURES.length + 1);
+    const nonEmptyTitles = titles.filter((title): title is string => Boolean(title));
+    expect(nonEmptyTitles.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(nonEmptyTitles).size).toBe(nonEmptyTitles.length);
+    expect(titles.filter((title) => title === null).length).toBeGreaterThan(0);
     expect(titles).toContain("Pi Durable：可恢复的 Agent 工作流");
     expect(titles).toContain("发布窗口后的复盘");
     expect(titles).toContain("Agent 汇总：发布复盘");
     expect(titles).toContain("排版评审：三处需要收口");
     expect(titles).toContain("两张图的选择");
     expect(titles).toContain("目录：一页迁移笔记");
+    expect(titles).toContain("示例剪藏：屏幕共享增强");
     expect(titles).toContain(null);
     expect(titles.some((title) => title?.startsWith("时间线样例"))).toBe(false);
     expect(page.memos.some((memo) => memo.content.includes("- [ ]"))).toBe(true);

@@ -9,7 +9,11 @@ import { MemoTypeBadge } from "@/components/memos/MemoTypeBadge";
 import { QuickMemoEditModal } from "@/components/memos/QuickMemoEditModal";
 import { type QuickMemoData, QuickMemoEditor } from "@/components/memos/QuickMemoEditor";
 import Icon from "@/components/ui/Icon";
-import { extractTextSummary, stripMatchingLeadingTitleHeading } from "@/lib/markdown-utils";
+import {
+  buildMemoExcerpt,
+  MEMO_EXCERPT_MAX_LENGTH,
+  stripMatchingLeadingTitleHeading,
+} from "@/lib/markdown-utils";
 import type { ClippingReading } from "@/lib/memo-clipping";
 import { getMemoPresentation } from "@/lib/memo-presentation";
 import { normalizePublicErrorCode, publicErrorMessage } from "@/lib/public-error-presets";
@@ -71,7 +75,7 @@ class PublicRequestError extends Error {
 function withMemoExcerpt(memo: PublicMemoRecord): PublicMemoRecord {
   return {
     ...memo,
-    excerpt: memo.excerpt ?? extractTextSummary(memo.content),
+    excerpt: memo.excerpt ?? buildMemoExcerpt(memo.content, memo.title, MEMO_EXCERPT_MAX_LENGTH),
   };
 }
 
@@ -701,7 +705,7 @@ export function PublicMemoComposerIsland({
         const updatedMemo = withMemoExcerpt({
           ...editingMemo,
           ...updated,
-          excerpt: extractTextSummary(updated.content),
+          excerpt: buildMemoExcerpt(updated.content, updated.title, MEMO_EXCERPT_MAX_LENGTH),
         });
         listMutationVersion.current += 1;
         setEditingMemo(updatedMemo);

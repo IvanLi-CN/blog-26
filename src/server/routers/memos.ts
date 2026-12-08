@@ -21,6 +21,11 @@ import { z } from "zod";
 import { buildEmbeddingInput, hashEmbeddingInput } from "@/lib/ai/embeddings";
 import { EmbeddingsRepository } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
+import {
+  buildMemoExcerpt,
+  extractTextExcerpt,
+  MEMO_EXCERPT_MAX_LENGTH,
+} from "@/lib/markdown-utils";
 import { recognizeMemoClipping } from "@/lib/memo-clipping";
 import { buildMemoAssetPath, buildMemoRelativePath, getMemoRootPath } from "@/lib/memo-paths";
 import {
@@ -894,7 +899,11 @@ export const memosRouter = router({
               id: memo.id,
               slug: memo.slug,
               title,
-              excerpt: memo.excerpt,
+              excerpt: clipping
+                ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
+                : memo.excerpt
+                  ? extractTextExcerpt(memo.excerpt, MEMO_EXCERPT_MAX_LENGTH)
+                  : null,
               content: rewritePublicContentMediaUrls(
                 clipping?.content ?? memo.body,
                 publicMediaContext
@@ -1055,7 +1064,11 @@ export const memosRouter = router({
           id: memo.id,
           slug: memo.slug,
           title,
-          excerpt: memo.excerpt,
+          excerpt: clipping
+            ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
+            : memo.excerpt
+              ? extractTextExcerpt(memo.excerpt, MEMO_EXCERPT_MAX_LENGTH)
+              : null,
           content: rewritePublicContentMediaUrls(
             clipping?.content ?? memo.body,
             publicMediaContext
@@ -1422,7 +1435,10 @@ export const memosRouter = router({
               contentId: createdId,
             }),
             title: typeof frontmatter.title === "string" ? frontmatter.title : "",
-            excerpt: generateExcerptFromContent(normalizedContent),
+            excerpt: generateExcerptFromContent(
+              normalizedContent,
+              typeof frontmatter.title === "string" ? frontmatter.title : null
+            ),
             contentHash: calculateSimpleHash(normalizedContent),
             lastModified: now,
             source,
@@ -1630,7 +1646,7 @@ export const memosRouter = router({
 
         const updateData = {
           title: resolvedTitle,
-          excerpt: generateExcerptFromContent(normalized.content),
+          excerpt: generateExcerptFromContent(normalized.content, resolvedTitle),
           body: normalized.content,
           public: isPublic,
           tags: JSON.stringify(tags),
@@ -1909,17 +1925,8 @@ export function extractTitleFromContent(content: string): string {
   return "无标题 Memo";
 }
 
-export function generateExcerptFromContent(content: string): string {
-  const plainText = normalizeEscapedMilkdownMarkdown(content)
-    .replace(/^#+\s+/gm, "")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/\*(.*?)\*/g, "$1")
-    .replace(/`(.*?)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "")
-    .trim();
-
-  return plainText.length > 150 ? `${plainText.substring(0, 150)}...` : plainText;
+export function generateExcerptFromContent(content: string, title?: string | null): string {
+  return buildMemoExcerpt(normalizeEscapedMilkdownMarkdown(content), title);
 }
 
 function calculateSimpleHash(content: string): string {

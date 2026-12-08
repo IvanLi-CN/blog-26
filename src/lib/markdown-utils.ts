@@ -122,47 +122,121 @@ export function smartTruncateMarkdown(
   return result;
 }
 
+function cleanMarkdownText(content: string, preserveCode = false): string {
+  const codeBlocks: string[] = [];
+  const withCodePlaceholders = content
+    .replace(/\r\n?/g, "\n")
+    // 保留代码块时先替换为占位符，避免后续行内规则改写代码内容
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_match, code: string) => {
+      if (!preserveCode) return "\n\n";
+      const index = codeBlocks.push(code.trim()) - 1;
+      return `\n\n@@CODE${index}@@\n\n`;
+    })
+    .replace(/~~~[^\n]*\n([\s\S]*?)~~~/g, (_match, code: string) => {
+      if (!preserveCode) return "\n\n";
+      const index = codeBlocks.push(code.trim()) - 1;
+      return `\n\n@@CODE${index}@@\n\n`;
+    });
+
+  const text = withCodePlaceholders
+    // 移除 HTML 注释
+    .replace(/<!--[\s\S]*?-->/g, "")
+    // 移除脚注与链接引用定义
+    .replace(/^ {0,3}\[\^[^\]]+\]:.*$/gm, "")
+    .replace(/^ {0,3}\[[^\]]+\]:\s*\S+.*$/gm, "")
+    // 移除分隔线
+    .replace(/^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/gm, "")
+    // 移除图片（必须先于链接）
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "")
+    // 自动链接保留 URL 文本
+    .replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>?/g, "$1")
+    // 行内链接与引用式链接保留文本
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
+    // 移除脚注引用与剩余 HTML 标签
+    .replace(/\[\^[^\]]+\]/g, "")
+    // 保留 HTML 换行
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    // 移除标题标记
+    .replace(/^ {0,3}#{1,6}\s+/gm, "")
+    // 移除引用标记
+    .replace(/^ {0,3}>\s?/gm, "")
+    // 移除列表标记与任务复选框
+    .replace(/^ {0,3}[-*+]\s+(?:\[[ xX]\]\s*)?/gm, "")
+    .replace(/^ {0,3}\d+[.)]\s+/gm, "")
+    // 移除强调、删除线与行内代码标记
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    // 只处理词边界上的下划线强调，避免改写 snake_case 和 URL
+    .replace(/(^|[^\p{L}\p{N}_])_([^_\n]+)_(?=$|[^\p{L}\p{N}_])/gmu, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    // 还原 Markdown 转义字符
+    .replace(/\\([\\`*_{}[\]()#+\-.!>])/g, "$1")
+    // 移除多余的空白
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return text.replace(/@@CODE(\d+)@@/g, (_match, index: string) => codeBlocks[Number(index)] ?? "");
+}
+
+function truncateExcerpt(text: string, maxLength: number, preserveLineBreaks: boolean): string {
+  if (text.length <= maxLength) return text;
+  if (maxLength <= 3) return text.slice(0, maxLength);
+  const slice = text.slice(0, maxLength - 3);
+  if (!preserveLineBreaks) {
+    return `${slice.replace(/\s+\S*$/, "")}...`;
+  }
+  const lastBreak = slice.lastIndexOf("\n");
+  if (lastBreak >= slice.length * 0.5) return `${slice.slice(0, lastBreak).trimEnd()}...`;
+  const lastSpace = slice.lastIndexOf(" ");
+  if (lastSpace >= slice.length * 0.8) return `${slice.slice(0, lastSpace).trimEnd()}...`;
+  return `${slice.trimEnd()}...`;
+}
+
 /**
- * 提取 Markdown 内容的纯文本摘要
- * @param content - Markdown 内容
- * @param maxLength - 最大长度
- * @returns 纯文本摘要
+ * 提取 Markdown 内容的单行纯文本摘要，适合 meta description、RSS 等场景。
  */
 export function extractTextSummary(content: string, maxLength: number = 150): string {
   if (!content?.trim()) return "";
+  const text = cleanMarkdownText(content).replace(/\s+/g, " ").trim();
+  return truncateExcerpt(text, maxLength, false);
+}
 
-  // 移除 Markdown 语法
-  let text = content
-    // 移除标题标记
-    .replace(/^#{1,6}\s+/gm, "")
-    // 移除粗体和斜体
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\*([^*]+)\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/_([^_]+)_/g, "$1")
-    // 移除链接，保留文本
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    // 移除图片
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "")
-    // 移除代码块
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/`([^`]+)`/g, "$1")
-    // 移除引用标记
-    .replace(/^>\s+/gm, "")
-    // 移除列表标记
-    .replace(/^[-*+]\s+/gm, "")
-    .replace(/^\d+\.\s+/gm, "")
-    // 移除多余的空白
-    .replace(/\n\s*\n/g, "\n")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * 提取保留段落换行的纯文本摘要，适合 Memo 卡片等阅读面。
+ */
+export function extractTextExcerpt(content: string, maxLength: number = 150): string {
+  if (!content?.trim()) return "";
+  const text = cleanMarkdownText(content, true);
+  return truncateExcerpt(text, maxLength, true);
+}
 
-  // 截断到指定长度
-  if (text.length > maxLength) {
-    text = `${text.substring(0, maxLength).replace(/\s+\S*$/, "")}...`;
-  }
+export const MEMO_EXCERPT_MAX_LENGTH = 200;
 
-  return text;
+/**
+ * Memo 卡片摘要：保留段落换行，并去掉与卡片标题重复的首个标题。
+ */
+export function buildMemoExcerpt(
+  content: string,
+  title?: string | null,
+  maxLength: number = MEMO_EXCERPT_MAX_LENGTH
+): string {
+  return extractTextExcerpt(stripMatchingLeadingTitleHeading(content, title), maxLength);
+}
+
+/**
+ * 标题回退：优先单行摘要，纯代码内容再退回保留代码的单行文本。
+ */
+export function deriveContentTitle(content: string, maxLength = 80): string {
+  return (
+    extractTextSummary(content, maxLength) ||
+    extractTextExcerpt(content, maxLength).replace(/\s+/g, " ").trim()
+  );
 }
 
 /**

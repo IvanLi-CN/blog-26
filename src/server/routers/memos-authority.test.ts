@@ -70,7 +70,7 @@ afterAll(async () => {
 
 test("creating a clipping memo writes the row and never replays a local scan", async () => {
   const created = await caller().create({
-    content: "https://sqrin.app/\n\n#剪藏",
+    content: "https://example.com/article/\n\n#剪藏",
     tags: ["剪藏"],
     isPublic: false,
     attachments: [],
@@ -81,7 +81,7 @@ test("creating a clipping memo writes the row and never replays a local scan", a
   expect(row?.type).toBe("memo");
   expect(row?.source).toBe("database");
   expect(JSON.parse(row?.metadata ?? "{}").authoredClipping).toBe(true);
-  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("https://sqrin.app/\n\n#剪藏");
+  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("https://example.com/article/\n\n#剪藏");
   expect("clipping" in created).toBe(true);
   expect(
     db.select().from(memoClippings).where(eq(memoClippings.memoId, created.id)).get()
@@ -91,6 +91,78 @@ test("creating a clipping memo writes the row and never replays a local scan", a
   // not inserted yet; a successful publish must leave no sync task behind.
   expect(db.select().from(contentTasks).all()).toHaveLength(0);
   expect(await markdownFilesUnderMediaRoot()).toEqual([]);
+});
+
+test("clipping excerpts are plain text even when the stored row is polluted", async () => {
+  const submissionId = randomUUID();
+  const leaseToken = randomUUID();
+  await db.insert(systemShareSubmissions).values({
+    submissionId,
+    memoId: null,
+    memoSlug: null,
+    classification: "clipping",
+    state: "committing",
+    leaseToken,
+    leaseExpiresAt: Date.now() + 60_000,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+
+  const created = await caller().create({
+    content: [
+      "<https://example.com/article/>",
+      "",
+      "---",
+      "",
+      "**Agent 摘要**",
+      "",
+      "主旨：示例摘要。",
+      "",
+      "#剪藏",
+    ].join("\n"),
+    tags: ["剪藏"],
+    isPublic: false,
+    attachments: [],
+    systemShare: {
+      source: "system-share",
+      submissionId,
+      leaseToken,
+      targetUrl: "https://example.com/article/",
+    },
+  });
+  const stored = db.select().from(posts).where(eq(posts.id, created.id)).get();
+  expect(stored?.excerpt).toBe("https://example.com/article/\n\nAgent 摘要\n\n主旨：示例摘要。");
+
+  // Rows written before the excerpt fix still carry raw Markdown artifacts.
+  await db
+    .update(posts)
+    .set({ excerpt: "<https://example.com/article/\n\n---\n\nAgent 摘要\n\n主旨：示例摘要。" })
+    .where(eq(posts.id, created.id));
+
+  const list = await caller().list({ publicOnly: false, limit: 10, direction: "older" });
+  const memo = list.memos.find((item) => item.id === created.id);
+  expect(memo?.excerpt).toBe("https://example.com/article/\n\nAgent 摘要\n\n主旨：示例摘要。");
+
+  const detail = await caller().bySlug({ slug: created.slug });
+  expect(detail.excerpt).toBe("https://example.com/article/\n\nAgent 摘要\n\n主旨：示例摘要。");
+});
+
+test("non-clipping stored excerpts are sanitized on read", async () => {
+  const created = await caller().create({
+    content: "# 标题\n\n正文。",
+    tags: [],
+    isPublic: false,
+    attachments: [],
+  });
+
+  await db
+    .update(posts)
+    .set({ excerpt: "<https://example.com/article\n\n---\n\nAgent 摘要\n\n正文。" })
+    .where(eq(posts.id, created.id));
+
+  const list = await caller().list({ publicOnly: false, limit: 10, direction: "older" });
+  const memo = list.memos.find((item) => item.id === created.id);
+  expect(memo?.excerpt).toBe("https://example.com/article\n\nAgent 摘要\n\n正文。");
 });
 
 test("system-share publish keeps the deterministic memo id under database authority", async () => {
@@ -109,7 +181,7 @@ test("system-share publish keeps the deterministic memo id under database author
   });
 
   const created = await caller().create({
-    content: "https://sqrin.app/\n\n#剪藏",
+    content: "https://example.com/article/\n\n#剪藏",
     tags: ["剪藏"],
     isPublic: false,
     attachments: [],
@@ -117,7 +189,7 @@ test("system-share publish keeps the deterministic memo id under database author
       source: "system-share",
       submissionId,
       leaseToken,
-      targetUrl: "https://sqrin.app/",
+      targetUrl: "https://example.com/article/",
     },
   });
 
@@ -150,7 +222,7 @@ test("system-share publish refuses a lease that is no longer committing", async 
 
   await expect(
     caller().create({
-      content: "https://sqrin.app/",
+      content: "https://example.com/article/",
       tags: [],
       isPublic: false,
       attachments: [],
@@ -158,7 +230,7 @@ test("system-share publish refuses a lease that is no longer committing", async 
         source: "system-share",
         submissionId,
         leaseToken,
-        targetUrl: "https://sqrin.app/",
+        targetUrl: "https://example.com/article/",
       },
     })
   ).rejects.toMatchObject({ code: "CONFLICT" });
@@ -192,7 +264,7 @@ test("updating and deleting a memo under database authority touch only the row",
 });
 test("an edit keeps the original author while a clipping delete keeps a tombstone", async () => {
   const created = await caller().create({
-    content: "https://sqrin.app/\n\n#剪藏",
+    content: "https://example.com/article/\n\n#剪藏",
     tags: ["剪藏"],
     isPublic: false,
     attachments: [],
@@ -201,7 +273,7 @@ test("an edit keeps the original author while a clipping delete keeps a tombston
 
   await caller().update({
     id: created.id,
-    content: "https://sqrin.app/\n\n改过的备注\n\n#剪藏",
+    content: "https://example.com/article/\n\n改过的备注\n\n#剪藏",
     tags: ["剪藏"],
     isPublic: false,
     attachments: [],

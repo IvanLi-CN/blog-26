@@ -1,5 +1,5 @@
 import Icon from "@/components/ui/Icon";
-import { extractTextSummary } from "@/lib/markdown-utils";
+import { buildMemoExcerpt, extractTextSummary } from "@/lib/markdown-utils";
 import { getMemoPresentation } from "@/lib/memo-presentation";
 import { getPublicMediaCardFallbackUrl, type PublicMediaCollection } from "@/lib/public-media";
 import { formatAbsoluteDate } from "../lib/format";
@@ -35,7 +35,11 @@ export default function TimelineCard(props: Props) {
   const href = toPublicSitePath(
     item.type === "memo" ? `/memos/${item.slug}` : `/posts/${item.slug}`
   );
-  const preview = item.excerpt || extractTextSummary(item.content || "", 180);
+  const preview =
+    item.excerpt ||
+    (item.type === "memo"
+      ? buildMemoExcerpt(item.content || "", item.title, 180)
+      : extractTextSummary(item.content || "", 180));
   const imageSrc = appendPublicAssetVersion(
     item.media?.cover?.variants.card ??
       item.media?.primary?.variants.card ??

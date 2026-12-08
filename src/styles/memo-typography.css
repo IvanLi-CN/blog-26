@@ -48,6 +48,7 @@
   font-size: var(--memo-body-size);
   font-weight: 400;
   line-height: var(--memo-body-line-height);
+  white-space: pre-line;
 }
 
 .memo-excerpt--flush {

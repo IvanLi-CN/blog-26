@@ -1,4 +1,4 @@
-import { extractTextSummary } from "@/lib/markdown-utils";
+import { buildMemoExcerpt, extractTextSummary } from "@/lib/markdown-utils";
 import type { PlaybookEdition } from "@/lib/playbook/types";
 import { calculateReadingTime } from "@/lib/reading-time";
 import type { PublicSnapshot } from "@/public-site/snapshot";
@@ -7,12 +7,21 @@ export function postPreview<T extends PublicSnapshot["posts"][number]>(post: T) 
   return { ...post, readingMinutes: calculateReadingTime(post.body || ""), body: "" };
 }
 
-export function timelinePreviews<T extends { excerpt: string | null; content: string | null }>(
-  items: T[]
-) {
+export function timelinePreviews<
+  T extends {
+    excerpt: string | null;
+    content: string | null;
+    title?: string | null;
+    type?: "post" | "memo";
+  },
+>(items: T[]) {
   return items.map((item) => ({
     ...item,
-    excerpt: item.excerpt || extractTextSummary(item.content || "", 180),
+    excerpt:
+      item.excerpt ||
+      (item.type === "memo"
+        ? buildMemoExcerpt(item.content || "", item.title, 180)
+        : extractTextSummary(item.content || "", 180)),
     content: null,
   }));
 }

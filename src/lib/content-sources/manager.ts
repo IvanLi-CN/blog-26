@@ -17,6 +17,7 @@ import { nanoid } from "nanoid";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
 import { claimSlug } from "@/lib/content-slug";
+import { buildMemoExcerpt, MEMO_EXCERPT_MAX_LENGTH } from "@/lib/markdown-utils";
 import { notifyClippingChange } from "@/server/clipping/runtime";
 import { projectClippingMemo } from "@/server/clipping/store";
 import { db, initializeDB } from "../db";
@@ -771,7 +772,9 @@ export class ContentSourceManager {
                   slug: nextSlug,
                   type: change.item.type,
                   title: readingTitle,
-                  excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",
+                  excerpt: clipping
+                    ? buildMemoExcerpt(readingBody, readingTitle, MEMO_EXCERPT_MAX_LENGTH)
+                    : change.item.excerpt || "",
                   body: readingBody,
                   publishDate: change.item.publishDate,
                   updateDate: change.item.updateDate,
@@ -795,7 +798,9 @@ export class ContentSourceManager {
                     slug: nextSlug,
                     type: change.item.type,
                     title: readingTitle,
-                    excerpt: clipping ? readingBody.slice(0, 200) : change.item.excerpt || "",
+                    excerpt: clipping
+                      ? buildMemoExcerpt(readingBody, readingTitle, MEMO_EXCERPT_MAX_LENGTH)
+                      : change.item.excerpt || "",
                     body: readingBody,
                     publishDate: change.item.publishDate,
                     updateDate: change.item.updateDate || Date.now(),

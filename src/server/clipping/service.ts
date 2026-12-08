@@ -5,6 +5,7 @@ import type { AiUsageContext } from "@/lib/ai-usage";
 import type { AssistantJobExecution, FrontendPrincipal } from "@/lib/assistant-contracts";
 import { extractMemoTitle } from "@/lib/content-sources/utils";
 import { db } from "@/lib/db";
+import { buildMemoExcerpt } from "@/lib/markdown-utils";
 import { recognizeMemoClipping } from "@/lib/memo-clipping";
 import { publicErrorMessage } from "@/lib/public-error-presets";
 import { frontendUsers, memoClippings, memoClippingVersions, posts } from "@/lib/schema";
@@ -141,7 +142,7 @@ async function saveIndex(manifest: ClippingManifest, projection: Projection) {
       .set({
         body: projection.content,
         title: projection.title ?? "",
-        excerpt: projection.content.replace(/[#*`>[\]]/g, "").slice(0, 200),
+        excerpt: buildMemoExcerpt(projection.content, projection.title),
       })
       .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")));
   }

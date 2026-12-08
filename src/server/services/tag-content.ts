@@ -12,7 +12,7 @@ import {
   parseMarkdownContent,
 } from "@/lib/content-sources/utils";
 import { db, initializeDB } from "@/lib/db";
-import { extractTextSummary } from "@/lib/markdown-utils";
+import { buildMemoExcerpt, extractTextExcerpt, extractTextSummary } from "@/lib/markdown-utils";
 import {
   buildLegacyPublicMediaUrl,
   isLocalPublicMediaDataSource,
@@ -249,8 +249,10 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
             slug: row.slug,
             title,
             excerpt: clipping
-              ? extractTextSummary(clipping.content, 140)
-              : row.excerpt || extractTextSummary(parsed.cleanedContent || row.body, 140),
+              ? buildMemoExcerpt(clipping.content, title, 140)
+              : row.excerpt
+                ? extractTextExcerpt(row.excerpt, 140)
+                : buildMemoExcerpt(parsed.cleanedContent || row.body, title, 140),
             content: rewritePublicContentMediaUrls(
               clipping?.content ?? row.body,
               publicMediaContext

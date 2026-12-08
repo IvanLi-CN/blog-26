@@ -11,6 +11,7 @@ import { and, asc, desc, eq, isNull, like, type SQL } from "drizzle-orm";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { claimSlug, SlugConflictError } from "@/lib/content-slug";
 import { db, initializeDB } from "@/lib/db";
+import { deriveContentTitle } from "@/lib/markdown-utils";
 import { type Post, posts } from "@/lib/schema";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isClippingRowPublic, withClippingVisibilityLock } from "@/server/clipping/projection";
@@ -324,7 +325,7 @@ export async function createContent(
   await ensureDatabase();
   const body = input.body.trim();
   if (!body) throw new ContentToolError("VALIDATION", "Content body is required");
-  const title = input.title?.trim() || authoredExcerpt(body, 80) || input.kind;
+  const title = input.title?.trim() || deriveContentTitle(body) || input.kind;
   const publishDate = resolvePublishDate(input.publishDate);
   const provisionalId = `${randomUUID()}.md`;
   let slug: string;
@@ -394,7 +395,6 @@ export async function createContent(
       },
       body,
       title,
-      excerpt: authoredExcerpt(body),
       publishDate,
       draft: true,
       public: false,
@@ -516,7 +516,6 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
       body,
       row,
       title: input.title ?? row.title,
-      excerpt: authoredExcerpt(body),
       draft: row.draft,
       public: row.public,
       tags: input.tags ?? parseTags(row.tags),
