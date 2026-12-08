@@ -33,6 +33,8 @@ async function seedPost(
     public: boolean;
     tags: string | null;
     contentHash: string;
+    source: string;
+    dataSource: string | null;
   }> = {}
 ): Promise<void> {
   if (!db) {
@@ -54,7 +56,8 @@ async function seedPost(
     author: "tester",
     image: null,
     metadata: null,
-    dataSource: "local",
+    dataSource: overrides.dataSource ?? "local",
+    source: overrides.source ?? "local",
     contentHash: overrides.contentHash ?? randomUUID(),
     updateDate: now,
   });
@@ -259,5 +262,34 @@ describe("tag-service", () => {
       if (originalRoot === undefined) delete process.env.LOCAL_CONTENT_BASE_PATH;
       else process.env.LOCAL_CONTENT_BASE_PATH = originalRoot;
     }
+  });
+
+  it("derives database memo excerpts from the body and preserves local stored code", async () => {
+    await seedPost({
+      slug: "database-excerpt",
+      type: "memo",
+      title: "标题",
+      excerpt: "<https://example.com/\n\n---\n\n旧摘要",
+      body: "# 标题\n\n正文。",
+      tags: JSON.stringify(["DatabaseExcerpt"]),
+      source: "database",
+      dataSource: "database",
+    });
+    await seedPost({
+      slug: "local-excerpt",
+      type: "memo",
+      title: "标题",
+      excerpt: "标题\n\nconst x = a*b*c;",
+      body: "# 标题\n\n正文。",
+      tags: JSON.stringify(["LocalExcerpt"]),
+      source: "local",
+      dataSource: "local",
+    });
+
+    const content = await readEligibleContent();
+    const databaseMemo = content.memos.find((memo) => memo.slug === "database-excerpt");
+    const localMemo = content.memos.find((memo) => memo.slug === "local-excerpt");
+    expect(databaseMemo?.excerpt).toBe("正文。");
+    expect(localMemo?.excerpt).toBe("const x = a*b*c;");
   });
 });

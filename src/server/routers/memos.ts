@@ -23,7 +23,7 @@ import { EmbeddingsRepository } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import {
   buildMemoExcerpt,
-  extractTextExcerpt,
+  buildStoredMemoExcerpt,
   MEMO_EXCERPT_MAX_LENGTH,
 } from "@/lib/markdown-utils";
 import { recognizeMemoClipping } from "@/lib/memo-clipping";
@@ -894,16 +894,17 @@ export const memosRouter = router({
               slug: memo.slug,
               filePath: memo.filePath || memo.id,
             };
+            const excerpt = clipping
+              ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
+              : memo.source === "local" && memo.dataSource !== "database" && memo.excerpt
+                ? buildStoredMemoExcerpt(memo.excerpt, title, MEMO_EXCERPT_MAX_LENGTH)
+                : buildMemoExcerpt(memo.body, title, MEMO_EXCERPT_MAX_LENGTH);
 
             return {
               id: memo.id,
               slug: memo.slug,
               title,
-              excerpt: clipping
-                ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
-                : memo.excerpt
-                  ? extractTextExcerpt(memo.excerpt, MEMO_EXCERPT_MAX_LENGTH)
-                  : null,
+              excerpt: excerpt || null,
               content: rewritePublicContentMediaUrls(
                 clipping?.content ?? memo.body,
                 publicMediaContext
@@ -1059,16 +1060,17 @@ export const memosRouter = router({
         )
           throw new TRPCError({ code: "NOT_FOUND", message: "Memo 不存在" });
         const title = clipping ? clipping.title : await resolvePublicMemoTitle(memo);
+        const excerpt = clipping
+          ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
+          : memo.source === "local" && memo.dataSource !== "database" && memo.excerpt
+            ? buildStoredMemoExcerpt(memo.excerpt, title, MEMO_EXCERPT_MAX_LENGTH)
+            : buildMemoExcerpt(memo.body, title, MEMO_EXCERPT_MAX_LENGTH);
 
         const base = {
           id: memo.id,
           slug: memo.slug,
           title,
-          excerpt: clipping
-            ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
-            : memo.excerpt
-              ? extractTextExcerpt(memo.excerpt, MEMO_EXCERPT_MAX_LENGTH)
-              : null,
+          excerpt: excerpt || null,
           content: rewritePublicContentMediaUrls(
             clipping?.content ?? memo.body,
             publicMediaContext

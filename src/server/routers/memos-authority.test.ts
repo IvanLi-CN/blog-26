@@ -147,7 +147,7 @@ test("clipping excerpts are plain text even when the stored row is polluted", as
   expect(detail.excerpt).toBe("https://example.com/article/\n\nAgent 摘要\n\n主旨：示例摘要。");
 });
 
-test("non-clipping stored excerpts are sanitized on read", async () => {
+test("database memo excerpts are derived from the body, ignoring polluted stored text", async () => {
   const created = await caller().create({
     content: "# 标题\n\n正文。",
     tags: [],
@@ -162,7 +162,35 @@ test("non-clipping stored excerpts are sanitized on read", async () => {
 
   const list = await caller().list({ publicOnly: false, limit: 10, direction: "older" });
   const memo = list.memos.find((item) => item.id === created.id);
-  expect(memo?.excerpt).toBe("https://example.com/article\n\nAgent 摘要\n\n正文。");
+  expect(memo?.excerpt).toBe("正文。");
+
+  const detail = await caller().bySlug({ slug: created.slug });
+  expect(detail.excerpt).toBe("正文。");
+});
+
+test("local stored excerpts keep code text and strip a plain leading title", async () => {
+  const created = await caller().create({
+    content: "# 标题\n\n正文。",
+    tags: [],
+    isPublic: false,
+    attachments: [],
+  });
+
+  await db
+    .update(posts)
+    .set({
+      source: "local",
+      dataSource: "local",
+      excerpt: "标题\n\nconst x = a*b*c;",
+    })
+    .where(eq(posts.id, created.id));
+
+  const list = await caller().list({ publicOnly: false, limit: 10, direction: "older" });
+  const memo = list.memos.find((item) => item.id === created.id);
+  expect(memo?.excerpt).toBe("const x = a*b*c;");
+
+  const detail = await caller().bySlug({ slug: created.slug });
+  expect(detail.excerpt).toBe("const x = a*b*c;");
 });
 
 test("system-share publish keeps the deterministic memo id under database authority", async () => {

@@ -1,4 +1,9 @@
-import { buildMemoExcerpt, extractTextSummary } from "@/lib/markdown-utils";
+import {
+  buildMemoExcerpt,
+  buildStoredMemoExcerpt,
+  extractTextSummary,
+  MEMO_EXCERPT_MAX_LENGTH,
+} from "@/lib/markdown-utils";
 import type { PlaybookEdition } from "@/lib/playbook/types";
 import { calculateReadingTime } from "@/lib/reading-time";
 import type { PublicSnapshot } from "@/public-site/snapshot";
@@ -18,10 +23,11 @@ export function timelinePreviews<
   return items.map((item) => ({
     ...item,
     excerpt:
-      item.excerpt ||
-      (item.type === "memo"
-        ? buildMemoExcerpt(item.content || "", item.title, 180)
-        : extractTextSummary(item.content || "", 180)),
+      item.type === "memo"
+        ? item.excerpt
+          ? buildStoredMemoExcerpt(item.excerpt, item.title, MEMO_EXCERPT_MAX_LENGTH)
+          : buildMemoExcerpt(item.content || "", item.title, MEMO_EXCERPT_MAX_LENGTH)
+        : item.excerpt || extractTextSummary(item.content || "", 180),
     content: null,
   }));
 }

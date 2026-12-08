@@ -60,6 +60,16 @@ export function stripMatchingLeadingTitleHeading(
     return lines.slice(start).join(newline);
   }
 
+  // 旧数据可能只留下标题文本而没有 Markdown 标记；
+  // 首行与卡片标题一致时同样视为重复标题。
+  if (normalizeHeadingLabel(currentLine) === normalizedTitle) {
+    let start = cursor + 1;
+    while (start < lines.length && lines[start]?.trim() === "") {
+      start += 1;
+    }
+    return lines.slice(start).join(newline);
+  }
+
   return content;
 }
 
@@ -124,6 +134,7 @@ export function smartTruncateMarkdown(
 
 function cleanMarkdownText(content: string, preserveCode = false): string {
   const codeBlocks: string[] = [];
+  const inlineCode: string[] = [];
   const withCodePlaceholders = content
     .replace(/\r\n?/g, "\n")
     // 保留代码块时先替换为占位符，避免后续行内规则改写代码内容
@@ -136,6 +147,11 @@ function cleanMarkdownText(content: string, preserveCode = false): string {
       if (!preserveCode) return "\n\n";
       const index = codeBlocks.push(code.trim()) - 1;
       return `\n\n@@CODE${index}@@\n\n`;
+    })
+    // 行内代码先占位，避免 HTML 标签和链接规则删除代码里的尖括号
+    .replace(/`([^`]+)`/g, (_match, code: string) => {
+      const index = inlineCode.push(code) - 1;
+      return `@@INLINE${index}@@`;
     });
 
   const text = withCodePlaceholders
@@ -148,8 +164,8 @@ function cleanMarkdownText(content: string, preserveCode = false): string {
     .replace(/^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/gm, "")
     // 移除图片（必须先于链接）
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "")
-    // 自动链接保留 URL 文本
-    .replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>?/g, "$1")
+    // 自动链接保留 URL / 邮箱 / 其它 scheme 文本
+    .replace(/<((?:[a-zA-Z][a-zA-Z0-9+.-]*:)[^>\s]+|[^<>\s@]+@[^<>\s@]+)>?/g, "$1")
     // 行内链接与引用式链接保留文本
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
@@ -157,7 +173,8 @@ function cleanMarkdownText(content: string, preserveCode = false): string {
     .replace(/\[\^[^\]]+\]/g, "")
     // 保留 HTML 换行
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    // 只移除真正的标签，且不跨行匹配，避免把 “< 2.0” 之类的正文当成标签
+    .replace(/<\/?[a-zA-Z][^>\n]*>/g, " ")
     // 移除标题标记
     .replace(/^ {0,3}#{1,6}\s+/gm, "")
     // 移除引用标记
@@ -165,14 +182,13 @@ function cleanMarkdownText(content: string, preserveCode = false): string {
     // 移除列表标记与任务复选框
     .replace(/^ {0,3}[-*+]\s+(?:\[[ xX]\]\s*)?/gm, "")
     .replace(/^ {0,3}\d+[.)]\s+/gm, "")
-    // 移除强调、删除线与行内代码标记
+    // 移除强调与删除线；行内代码已占位
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/__([^_]+)__/g, "$1")
     .replace(/~~([^~]+)~~/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")
     // 只处理词边界上的下划线强调，避免改写 snake_case 和 URL
     .replace(/(^|[^\p{L}\p{N}_])_([^_\n]+)_(?=$|[^\p{L}\p{N}_])/gmu, "$1$2")
-    .replace(/`([^`]+)`/g, "$1")
     // 还原 Markdown 转义字符
     .replace(/\\([\\`*_{}[\]()#+\-.!>])/g, "$1")
     // 移除多余的空白
@@ -181,7 +197,14 @@ function cleanMarkdownText(content: string, preserveCode = false): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return text.replace(/@@CODE(\d+)@@/g, (_match, index: string) => codeBlocks[Number(index)] ?? "");
+  const withInlineCode = text.replace(
+    /@@INLINE(\d+)@@/g,
+    (_match, index: string) => inlineCode[Number(index)] ?? ""
+  );
+  return withInlineCode.replace(
+    /@@CODE(\d+)@@/g,
+    (_match, index: string) => codeBlocks[Number(index)] ?? ""
+  );
 }
 
 function truncateExcerpt(text: string, maxLength: number, preserveLineBreaks: boolean): string {
@@ -230,13 +253,27 @@ export function buildMemoExcerpt(
 }
 
 /**
+ * 已经清洗过的 Memo 摘要：只做首行标题去重和纯文本截断，不重新解析 Markdown。
+ */
+export function buildStoredMemoExcerpt(
+  excerpt: string,
+  title?: string | null,
+  maxLength: number = MEMO_EXCERPT_MAX_LENGTH
+): string {
+  if (!excerpt?.trim()) return "";
+  return truncateExcerpt(stripMatchingLeadingTitleHeading(excerpt, title), maxLength, true);
+}
+
+/**
  * 标题回退：优先单行摘要，纯代码内容再退回保留代码的单行文本。
  */
 export function deriveContentTitle(content: string, maxLength = 80): string {
   return (
     extractTextSummary(content, maxLength) ||
     extractTextExcerpt(content, maxLength).replace(/\s+/g, " ").trim()
-  );
+  )
+    .replace(/\.{3}$/u, "")
+    .trim();
 }
 
 /**

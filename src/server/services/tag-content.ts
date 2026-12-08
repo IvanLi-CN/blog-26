@@ -12,7 +12,7 @@ import {
   parseMarkdownContent,
 } from "@/lib/content-sources/utils";
 import { db, initializeDB } from "@/lib/db";
-import { buildMemoExcerpt, extractTextExcerpt, extractTextSummary } from "@/lib/markdown-utils";
+import { buildMemoExcerpt, buildStoredMemoExcerpt, extractTextSummary } from "@/lib/markdown-utils";
 import {
   buildLegacyPublicMediaUrl,
   isLocalPublicMediaDataSource,
@@ -244,14 +244,15 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
             filePath,
           };
           const title = clipping ? clipping.title : await resolvePublicMemoTitle(row);
+          const isLocalMemo = row.source === "local" && row.dataSource !== "database";
           return {
             id: row.id,
             slug: row.slug,
             title,
             excerpt: clipping
               ? buildMemoExcerpt(clipping.content, title, 140)
-              : row.excerpt
-                ? extractTextExcerpt(row.excerpt, 140)
+              : isLocalMemo && row.excerpt
+                ? buildStoredMemoExcerpt(row.excerpt, title, 140)
                 : buildMemoExcerpt(parsed.cleanedContent || row.body, title, 140),
             content: rewritePublicContentMediaUrls(
               clipping?.content ?? row.body,

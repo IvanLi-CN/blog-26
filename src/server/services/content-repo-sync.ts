@@ -1011,6 +1011,10 @@ async function runPullTask(
         const updated = {
           slug: update.slug,
           title: update.title,
+          excerpt:
+            row.type === "memo"
+              ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+              : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
           body: update.body,
           draft: update.draft,
           public: update.public,
@@ -1842,6 +1846,10 @@ async function runMergeTask(
       const updated = {
         slug: update.slug,
         title: update.title,
+        excerpt:
+          row.type === "memo"
+            ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+            : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
         body: update.body,
         draft: update.draft,
         public: update.public,
