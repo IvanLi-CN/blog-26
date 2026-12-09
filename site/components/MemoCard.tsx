@@ -1,4 +1,5 @@
 import Icon from "@/components/ui/Icon";
+import { toMemoTitleText } from "@/lib/markdown-utils";
 import { getMemoPresentation } from "@/lib/memo-presentation";
 import { buildTagHref } from "@/lib/tag-href";
 import type { PublicMemoRecord } from "@/public-site/snapshot";
@@ -39,10 +40,11 @@ export default function MemoCard({
 }) {
   const displayDate = memo.publishedAt ?? memo.createdAt;
   const presentation = getMemoPresentation(memo);
-  const showMobileDetailLink = !memo.title;
+  const titleText = toMemoTitleText(memo.title);
+  const showMobileDetailLink = !titleText;
   const hasRichPreview = richPreview && hasMemoCardRichPreview(memo.preview, memo.title);
   const detailLabel =
-    memo.title || `无标题${presentation.label} · ${formatAbsoluteDate(displayDate)}`;
+    titleText || `无标题${presentation.label} · ${formatAbsoluteDate(displayDate)}`;
 
   return (
     <article
@@ -88,20 +90,20 @@ export default function MemoCard({
             <time dateTime={displayDate}>{formatAbsoluteDate(displayDate)}</time>
           </div>
 
-          {memo.title ? (
+          {titleText ? (
             <h2 className="memo-title">
               <a
                 href={toPublicSitePath(`/memos/${memo.slug}`)}
                 data-astro-prefetch={disablePrefetch ? "false" : undefined}
                 className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
               >
-                {memo.title}
+                {titleText}
               </a>
             </h2>
           ) : null}
 
           {!hasRichPreview && memo.excerpt ? (
-            <p className={memo.title ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
+            <p className={titleText ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
               {memo.excerpt}
             </p>
           ) : null}
