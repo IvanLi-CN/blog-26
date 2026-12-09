@@ -6,9 +6,9 @@
     .label { font-size: 22px; }
     .small { font-size: 16px; fill: rgba(36, 53, 45, .68); }
     .small-tight { font-size: 15px; fill: rgba(36, 53, 45, .68); }
-    .tiny { font-size: 14px; fill: rgba(36, 53, 45, .48); }
+    .tiny { font-size: 14px; fill: rgba(36, 53, 45, .68); }
     .note { font-size: 16px; color: #b35c62; fill: #b35c62; }
-    .group-label { font-size: 17px; fill: rgba(36, 53, 45, .55); letter-spacing: .08em; }
+    .group-label { font-size: 17px; fill: rgba(36, 53, 45, .68); letter-spacing: .08em; }
     .box { fill: rgba(255, 255, 255, .30); stroke: #4e7e60; stroke-width: 1.7; }
     .box.active { fill: rgba(78, 126, 96, .10); }
     .box.standby { fill: rgba(132, 167, 181, .09); stroke: #84a7b5; }

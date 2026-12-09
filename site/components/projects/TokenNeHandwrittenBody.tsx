@@ -1,4 +1,5 @@
 import "./project-handwritten.css";
+import { toPublicSitePath } from "../../lib/runtime-urls";
 
 /**
  * The visible Token ne body. Section ids must stay aligned with the headings in
@@ -90,16 +91,17 @@ export default function TokenNeHandwrittenBody() {
           <span className="hand-num">03</span>
           <h2>架构：一条请求怎么走</h2>
         </div>
-        <p className="hand-diagram-hint">左右滑动查看完整架构图</p>
         <div className="hand-diagram-scroll">
           <picture>
             <source
-              media="(max-width: 640px)"
-              srcSet="/projects/diagrams/token-ne-handwritten-mobile-light.svg?v=1"
+              media="(max-width: 639px)"
+              srcSet={toPublicSitePath(
+                "/projects/diagrams/token-ne-handwritten-mobile-light.svg?v=1"
+              )}
             />
             <img
               className="hand-diagram hand-diagram-light"
-              src="/projects/diagrams/token-ne-handwritten-light.svg?v=1"
+              src={toPublicSitePath("/projects/diagrams/token-ne-handwritten-light.svg?v=1")}
               alt="Token ne 手绘架构"
               width={1000}
               height={570}
@@ -109,12 +111,14 @@ export default function TokenNeHandwrittenBody() {
           </picture>
           <picture>
             <source
-              media="(max-width: 640px)"
-              srcSet="/projects/diagrams/token-ne-handwritten-mobile-dark.svg?v=1"
+              media="(max-width: 639px)"
+              srcSet={toPublicSitePath(
+                "/projects/diagrams/token-ne-handwritten-mobile-dark.svg?v=1"
+              )}
             />
             <img
               className="hand-diagram hand-diagram-dark"
-              src="/projects/diagrams/token-ne-handwritten-dark.svg?v=1"
+              src={toPublicSitePath("/projects/diagrams/token-ne-handwritten-dark.svg?v=1")}
               alt="Token ne 手绘架构"
               width={1000}
               height={570}

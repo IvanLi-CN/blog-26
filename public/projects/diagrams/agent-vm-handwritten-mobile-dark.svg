@@ -5,9 +5,9 @@
     text { font-family: "Kaiti SC", "Noteworthy", "Xingkai SC", "LXGW WenKai", Arial, sans-serif; font-weight: 400; color: #e9f1eb; -webkit-text-stroke: 0.3px currentColor; fill: #e9f1eb; }
     .label { font-size: 18px; }
     .small { font-size: 14px; fill: rgba(233, 241, 235, .72); }
-    .tiny { font-size: 12px; fill: rgba(233, 241, 235, .46); }
+    .tiny { font-size: 12px; fill: rgba(233, 241, 235, .62); }
     .note { font-size: 13px; color: #f1939a; fill: #f1939a; }
-    .group-label { font-size: 13px; fill: rgba(233, 241, 235, .55); letter-spacing: .08em; }
+    .group-label { font-size: 13px; fill: rgba(233, 241, 235, .72); letter-spacing: .08em; }
     .box { fill: rgba(255, 255, 255, .04); stroke: #b3f2cd; stroke-width: 1.7; }
     .box.active { fill: rgba(136, 193, 160, .10); }
     .box.standby { fill: rgba(131, 179, 198, .08); stroke: #83b3c6; }
@@ -39,7 +39,7 @@
 
     <rect x="20" y="160" width="360" height="64" rx="9" class="box"/>
     <path d="M200 224V280" class="wire" marker-end="url(#arrow-primary)"/>
-    <path d="M220 224V355" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M371 224H386V385H380" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="6" y="250" width="388" height="170" rx="12" class="group"/>
     <rect x="20" y="280" width="360" height="60" rx="9" class="box active"/>
@@ -47,12 +47,12 @@
 
     <rect x="20" y="450" width="170" height="70" rx="9" class="box"/>
     <rect x="210" y="450" width="170" height="70" rx="9" class="box"/>
-    <path d="M100 340V450" class="wire" marker-end="url(#arrow-primary)"/>
-    <path d="M300 415V450" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M105 420V450" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M295 420V450" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="20" y="550" width="170" height="70" rx="9" class="box"/>
     <rect x="210" y="550" width="170" height="70" rx="9" class="box"/>
-    <path d="M105 550V420" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M105 550V530H200V415" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M190 585H210" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="20" y="650" width="360" height="50" rx="9" class="box"/>
@@ -78,8 +78,6 @@
 
   <text x="200" y="381" text-anchor="middle" class="label">绿色槽位 · standby</text>
   <text x="200" y="401" text-anchor="middle" class="small">同一 release 合同 · 验证后接流量</text>
-  <text x="228" y="330" class="tiny">standby</text>
-
   <text x="105" y="476" text-anchor="middle" class="label">Incus</text>
   <text x="105" y="496" text-anchor="middle" class="small">系统容器 · 共享内核</text>
   <text x="105" y="512" text-anchor="middle" class="small">不依赖 /dev/kvm</text>
@@ -98,7 +96,7 @@
   <text x="200" y="676" text-anchor="middle" class="label">Prometheus</text>
   <text x="200" y="696" text-anchor="middle" class="small">Grafana 历史时序</text>
 
-  <text x="112" y="500" class="tiny">部署 / 切换</text>
+  <text x="112" y="545" class="tiny">部署 / 切换</text>
 
   <text x="20" y="760" class="note">Caddy / rqlite / Incus / Deployd 是共享控制环境，</text>
   <text x="20" y="778" class="note">不属于蓝绿产品槽位。</text>

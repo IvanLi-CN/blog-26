@@ -80,7 +80,7 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
           </header>
           <div className="project-detail-layout">
             <section className="project-detail-main">
-              {project.slug !== "agent-vm" && <ProjectSocialPreview project={project} />}
+              <ProjectSocialPreview project={project} />
               {HandwrittenBody ? (
                 <HandwrittenBody />
               ) : detailBody.kind === "mdx" ? (

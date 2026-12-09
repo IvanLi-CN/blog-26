@@ -4,6 +4,7 @@
   --hand-faint: var(--nature-text-faint);
   --hand-accent: var(--nature-accent-strong);
   --hand-blue: var(--nature-secondary);
+  --hand-blue-text: var(--hand-blue);
   --hand-red: var(--nature-danger);
   --hand-green: var(--nature-accent-strong);
   --hand-pencil: var(--nature-text-faint);
@@ -29,6 +30,11 @@
 
 html[data-ui-theme="dark"] .project-handwritten {
   box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.22);
+}
+
+html[data-ui-theme="light"] .project-handwritten {
+  --hand-blue-text: #3f6475;
+  --hand-pencil: rgba(36, 53, 45, 0.68);
 }
 
 /* Light surfaces make the thin kai strokes read lighter; add a hairline to match dark-theme weight. */
@@ -105,7 +111,7 @@ html[data-ui-theme="light"] .project-handwritten :is(p, li, h2, h3, span, strong
   font-family: var(--hand);
   font-size: 22px;
   line-height: 1.5;
-  color: var(--hand-blue);
+  color: var(--hand-blue-text);
 }
 
 .project-handwritten .hand-section {
@@ -164,7 +170,7 @@ html[data-ui-theme="light"] .project-handwritten :is(p, li, h2, h3, span, strong
   border-radius: 2px;
   font-family: var(--font-code, "M PLUS 1 Code", "SFMono-Regular", Menlo, monospace);
   font-size: 0.84em;
-  color: var(--hand-blue);
+  color: var(--hand-blue-text);
   background: rgba(var(--nature-border-rgb), 0.08);
 }
 
@@ -283,7 +289,7 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   margin: 14px 0 16px;
   font-family: var(--hand-latin);
   font-size: 14.5px;
-  color: var(--hand-blue);
+  color: var(--hand-blue-text);
 }
 
 .project-handwritten .hand-sequence span {
@@ -303,7 +309,7 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   border: 1px solid rgba(var(--nature-border-rgb), 0.28);
   border-radius: 50%;
   background: rgba(var(--nature-accent-rgb), 0.06);
-  color: var(--hand-blue);
+  color: var(--hand-blue-text);
   font-family: var(--hand-latin);
   font-size: 11px;
   line-height: 20px;
@@ -428,14 +434,6 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   color: var(--hand-soft);
 }
 
-.project-handwritten .hand-diagram-hint {
-  display: none;
-  margin: 0 0 4px;
-  font-family: var(--hand-latin);
-  font-size: 12px;
-  color: var(--hand-pencil);
-}
-
 @media (max-width: 900px) {
   .project-handwritten {
     padding: 38px 24px 34px 56px;
@@ -461,7 +459,7 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .project-detail-page {
     width: 100%;
     max-width: none;
@@ -496,14 +494,11 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
 
   .project-handwritten .hand-diagram {
     min-width: 0;
+    aspect-ratio: 400 / 800;
   }
 
   .project-handwritten .hand-diagram-scroll {
     overflow: visible;
-  }
-
-  .project-handwritten .hand-diagram-hint {
-    display: none;
   }
 }
 

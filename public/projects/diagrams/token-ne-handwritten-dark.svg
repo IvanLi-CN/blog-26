@@ -5,7 +5,7 @@
     text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #e9f1eb; -webkit-text-stroke: 0.3px currentColor; fill: #e9f1eb; }
     .label { font-size: 22px; }
     .small { font-size: 16px; fill: rgba(233,241,235,.72); }
-    .tiny { font-size: 14.5px; fill: rgba(233,241,235,.46); }
+    .tiny { font-size: 14.5px; fill: rgba(233,241,235,.62); }
     .note { font-size: 16px; color: #f1939a; fill: #f1939a; }
     .group-label { font-size: 17px; fill: rgba(233,241,235,.72); letter-spacing: .08em; }
     .box { fill: rgba(255,255,255,.04); stroke: #b3f2cd; stroke-width: 1.7; }
@@ -114,6 +114,6 @@
   <text x="565" y="142" class="tiny">加权</text>
   <text x="825" y="142" class="tiny">调用</text>
   <text x="820" y="222" class="tiny">出站</text>
-  <text x="610" y="280" class="tiny">配置 / 部署 ↓</text>
-  <text x="610" y="306" class="tiny">usage batch ↑</text>
+  <text x="610" y="280" class="tiny">配置 / 部署 ↑</text>
+  <text x="610" y="306" class="tiny">usage batch ↓</text>
 </svg>

@@ -5,7 +5,7 @@
     text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #e9f1eb; -webkit-text-stroke: 0.3px currentColor; fill: #e9f1eb; }
     .label { font-size: 18px; }
     .small { font-size: 14px; fill: rgba(233,241,235,.72); }
-    .tiny { font-size: 12px; fill: rgba(233,241,235,.46); }
+    .tiny { font-size: 12px; fill: rgba(233,241,235,.62); }
     .note { font-size: 13px; color: #f1939a; fill: #f1939a; }
     .group-label { font-size: 13px; fill: rgba(233,241,235,.72); letter-spacing: .08em; }
     .box { fill: rgba(255,255,255,.04); stroke: #b3f2cd; stroke-width: 1.7; }
@@ -101,8 +101,8 @@
   <text x="208" y="284" class="tiny">加权</text>
   <text x="142" y="392" class="tiny">调用</text>
   <text x="254" y="444" class="tiny">出站</text>
-  <text x="14" y="600" class="tiny" transform="rotate(-90 14 600)">usage ↑</text>
-  <text x="14" y="430" class="tiny" transform="rotate(-90 14 430)">配置 / 部署 ↓</text>
+  <text x="14" y="600" class="tiny" transform="rotate(-90 14 600)">usage batch</text>
+  <text x="14" y="430" class="tiny" transform="rotate(-90 14 430)">配置 / 部署</text>
 
   <text x="20" y="780" class="note">控制面不可用时，核心继续按配置快照服务；</text>
   <text x="20" y="794" class="note">用量先写本地 spool，恢复后重放。</text>

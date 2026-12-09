@@ -648,6 +648,50 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.locator(".project-handwritten .hand-section")).toHaveCount(5);
   });
 
+  test("mobile handwritten diagrams fit and Agent VM keeps its content", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+
+    for (const slug of ["token-ne", "agent-vm"]) {
+      await gotoWithTheme(page, `/projects/${slug}/`, "light");
+      const image = page.locator(".project-handwritten .hand-diagram-light");
+      await expect(image).toBeVisible();
+      const currentSrc = await image.evaluate(
+        (element) => (element as HTMLImageElement).currentSrc
+      );
+      expect(currentSrc).toContain(`${slug}-handwritten-mobile-light.svg`);
+      const scroll = page.locator(".project-handwritten .hand-diagram-scroll");
+      const [scrollWidth, clientWidth] = await scroll.evaluate((element) => [
+        element.scrollWidth,
+        element.clientWidth,
+      ]);
+      expect(scrollWidth).toBe(clientWidth);
+      await expect(page.locator(".project-handwritten .hand-diagram-hint")).toHaveCount(0);
+    }
+
+    await gotoWithTheme(page, "/projects/agent-vm/", "light");
+    await expect(page.getByRole("heading", { name: /租约是一等公民/ })).toBeVisible();
+    await expect(page.locator(".project-handwritten .hand-diagram-light")).toHaveAttribute(
+      "alt",
+      "Agent VM 手绘架构"
+    );
+    await expect(page.locator(".project-handwritten .hand-section")).toHaveCount(5);
+  });
+
+  test("post cards fill the single-column list at 671px", async ({ page }) => {
+    await page.setViewportSize({ width: 671, height: 900 });
+    await gotoWithTheme(page, "/posts/", "light");
+
+    const card = page.locator("[data-testid=post-card]").first();
+    const row = card.locator("xpath=..");
+    const cardBox = await card.boundingBox();
+    const rowBox = await row.boundingBox();
+
+    expect(cardBox).not.toBeNull();
+    expect(rowBox).not.toBeNull();
+    expect(cardBox?.width).toBe(rowBox?.width);
+    expect(cardBox?.x).toBe(rowBox?.x);
+  });
+
   test("project TOC fits six entries without an internal scrollbar", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 620 });
     await gotoWithTheme(page, "/projects/flux-purr", "light");
@@ -1227,7 +1271,7 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["20, 44, 40", "18, 38, 58", "18, 43, 43"]);
+      .toEqual(["16, 35, 52", "18, 38, 58", "18, 43, 43"]);
     const narrowTokenNeValue = cards.tokenNe.locator("[data-runtime-value]").first();
     await expect(narrowTokenNeValue).toHaveText("793.76K");
     await expect(narrowTokenNeValue).toHaveAttribute("data-runtime-value-truncated", "true");
