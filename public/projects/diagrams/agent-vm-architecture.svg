@@ -23,10 +23,7 @@
   <rect x="60" y="275" width="160" height="70" rx="14" class="box"/>
   <text x="140" y="302" text-anchor="middle" class="label">管理员浏览器</text>
   <text x="140" y="324" text-anchor="middle" class="tiny">OIDC + 安全 Cookie</text>
-  <path d="M220 210h35" class="wire"/>
-  <path d="M220 310h35" class="wire"/>
-  <path d="M255 210v100" class="wire"/>
-  <path d="M255 260h30" class="wire"/>
+  <path d="M245 260h40" class="wire"/>
 
   <rect x="285" y="220" width="170" height="80" rx="14" class="box"/>
   <text x="370" y="248" text-anchor="middle" class="label">项目专用 Caddy</text>
@@ -58,7 +55,6 @@
   <text x="1167" y="190" text-anchor="middle" class="label">rqlite</text>
   <text x="1167" y="212" text-anchor="middle" class="tiny">租约 · generation</text>
   <text x="1167" y="232" text-anchor="middle" class="tiny">journal · 审计</text>
-  <path d="M1060 205h35" class="wire-blue"/>
   <path d="M680 120v-20h487v40" class="wire-blue"/>
   <text x="900" y="92" class="tiny">共享状态：租约 / generation / journal / 审计</text>
 
