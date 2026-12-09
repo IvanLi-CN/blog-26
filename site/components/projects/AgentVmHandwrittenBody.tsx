@@ -7,17 +7,6 @@ import "./agent-vm-handwritten.css";
 export default function AgentVmHandwrittenBody() {
   return (
     <article className="content-typography project-mdx-content agent-vm-handwritten">
-      <svg className="hand-clip" viewBox="0 0 40 90" aria-hidden="true">
-        <path
-          d="M20 6c-8 0-14 6-14 14v56c0 6 5 11 11 11s11-5 11-11V24c0-4-3-7-7-7s-7 3-7 7v48"
-          fill="none"
-          stroke="#8d8779"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-      </svg>
-      <div className="hand-tape" aria-hidden="true" />
-
       <header>
         <p className="hand-kicker">Engineering note · 读项目页整理</p>
         <p className="hand-title">
@@ -30,16 +19,16 @@ export default function AgentVmHandwrittenBody() {
           aria-hidden="true"
         >
           <path
+            className="underline-red"
             d="M2 8c54-4 108 2 162-1s108-3 162 1 70-1 92 0"
             fill="none"
-            stroke="#b5463b"
             strokeWidth="2.2"
             strokeLinecap="round"
           />
           <path
+            className="underline-blue"
             d="M18 11c58-2 116 1 174-1s116-1 174 1"
             fill="none"
-            stroke="rgba(45,95,138,.35)"
             strokeWidth="1.2"
             strokeLinecap="round"
           />
@@ -112,8 +101,17 @@ export default function AgentVmHandwrittenBody() {
         <p className="hand-diagram-hint">左右滑动查看完整架构图</p>
         <div className="hand-diagram-scroll">
           <img
-            className="hand-diagram"
-            src="/projects/diagrams/agent-vm-handwritten.svg"
+            className="hand-diagram hand-diagram-light"
+            src="/projects/diagrams/agent-vm-handwritten-light.svg"
+            alt="Agent VM 手绘架构"
+            width={1000}
+            height={570}
+            loading="lazy"
+            decoding="async"
+          />
+          <img
+            className="hand-diagram hand-diagram-dark"
+            src="/projects/diagrams/agent-vm-handwritten-dark.svg"
             alt="Agent VM 手绘架构"
             width={1000}
             height={570}
@@ -215,11 +213,19 @@ export default function AgentVmHandwrittenBody() {
         <span>摘自 /projects/agent-vm/ · 2026.12.09</span>
         <span className="hand-signature">手记 01 · 完</span>
         <svg className="hand-paw" viewBox="0 0 32 32" aria-hidden="true">
-          <ellipse cx="16" cy="21" rx="7" ry="6" fill="none" stroke="#6f6a5f" strokeWidth="1.4" />
-          <circle cx="8" cy="12" r="2.2" fill="none" stroke="#6f6a5f" strokeWidth="1.2" />
-          <circle cx="13" cy="8" r="2.2" fill="none" stroke="#6f6a5f" strokeWidth="1.2" />
-          <circle cx="19" cy="8" r="2.2" fill="none" stroke="#6f6a5f" strokeWidth="1.2" />
-          <circle cx="24" cy="12" r="2.2" fill="none" stroke="#6f6a5f" strokeWidth="1.2" />
+          <ellipse
+            cx="16"
+            cy="21"
+            rx="7"
+            ry="6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+          />
+          <circle cx="8" cy="12" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="13" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="19" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="24" cy="12" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         </svg>
       </footer>
     </article>

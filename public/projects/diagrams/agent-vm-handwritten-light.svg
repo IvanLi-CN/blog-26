@@ -1,21 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 570" role="img" aria-labelledby="agent-vm-handwritten-title agent-vm-handwritten-desc">
-  <title id="agent-vm-handwritten-title">Agent VM 手绘架构</title>
-  <desc id="agent-vm-handwritten-desc">Agent 客户端和管理员浏览器经过项目专用 Caddy 进入活动槽位；蓝绿两个完整 Go/Gin 服务共享 rqlite；Deployd 在槽位外协调部署事务与只读指标。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="agent-vm-handwritten-light-title agent-vm-handwritten-light-desc">
+  <title id="agent-vm-handwritten-light-title">Agent VM 手绘架构</title>
+  <desc id="agent-vm-handwritten-light-desc">Agent 客户端和管理员浏览器经过项目专用 Caddy 进入活动槽位；蓝绿两个完整 Go/Gin 服务共享 rqlite；Deployd 在槽位外协调部署事务与只读指标。</desc>
   <style>
-    text { font-family: "Xingkai SC", "Kaiti SC", "LXGW WenKai", "Bradley Hand", cursive; fill: #20293a; }
+    text { font-family: "Xingkai SC", "Kaiti SC", "LXGW WenKai", "Bradley Hand", cursive; fill: #24352d; }
     .label { font-size: 22px; }
-    .small { font-size: 16px; fill: #6f6a5f; }
-    .small-tight { font-size: 15px; fill: #6f6a5f; }
-    .tiny { font-size: 14px; fill: #6f6a5f; }
-    .note { font-size: 16px; fill: #b5463b; }
-    .group-label { font-size: 17px; fill: #6f6a5f; letter-spacing: .08em; }
-    .box { fill: rgba(255, 255, 255, .26); stroke: #2d5f8a; stroke-width: 1.7; }
-    .box.active { fill: rgba(45, 95, 138, .09); }
-    .box.standby { fill: rgba(63, 107, 82, .08); stroke: #3f6b52; }
-    .wire { fill: none; stroke: #2d5f8a; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .small { font-size: 16px; fill: rgba(36, 53, 45, .68); }
+    .small-tight { font-size: 15px; fill: rgba(36, 53, 45, .68); }
+    .tiny { font-size: 14px; fill: rgba(36, 53, 45, .48); }
+    .note { font-size: 16px; fill: #b35c62; }
+    .group-label { font-size: 17px; fill: rgba(36, 53, 45, .55); letter-spacing: .08em; }
+    .box { fill: rgba(255, 255, 255, .30); stroke: #4e7e60; stroke-width: 1.7; }
+    .box.active { fill: rgba(78, 126, 96, .10); }
+    .box.standby { fill: rgba(132, 167, 181, .09); stroke: #84a7b5; }
+    .wire { fill: none; stroke: #4e7e60; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .wire-dash { stroke-dasharray: 6 5; }
-    .wire-green { stroke: #3f6b52; }
-    .group { fill: none; stroke: rgba(45, 95, 138, .34); stroke-width: 1.2; stroke-dasharray: 5 5; }
+    .wire-blue { stroke: #84a7b5; }
+    .group { fill: none; stroke: rgba(84, 114, 96, .28); stroke-width: 1.2; stroke-dasharray: 5 5; }
     .sketch { filter: url(#rough); }
   </style>
   <defs>
@@ -23,11 +23,11 @@
       <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="11" result="noise"/>
       <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
     </filter>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M1 1L9 5L1 9" fill="none" stroke="#2d5f8a" stroke-width="1.8" stroke-linecap="round"/>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#4e7e60" stroke-width="1.8" stroke-linecap="round"/>
     </marker>
-    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M1 1L9 5L1 9" fill="none" stroke="#3f6b52" stroke-width="1.8" stroke-linecap="round"/>
+    <marker id="arrow-secondary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#84a7b5" stroke-width="1.8" stroke-linecap="round"/>
     </marker>
   </defs>
 
@@ -35,31 +35,31 @@
     <rect x="20" y="90" width="190" height="220" rx="10" class="group"/>
     <rect x="40" y="120" width="150" height="70" rx="9" class="box"/>
     <rect x="40" y="220" width="150" height="70" rx="9" class="box"/>
-    <path d="M210 210H280" class="wire" marker-end="url(#arrow-blue)"/>
+    <path d="M210 210H280" class="wire" marker-end="url(#arrow-primary)"/>
 
     <rect x="280" y="170" width="150" height="80" rx="9" class="box"/>
-    <path d="M430 200H460V152H490" class="wire" marker-end="url(#arrow-blue)"/>
-    <path d="M430 220H460V268H490" class="wire wire-dash wire-green" marker-end="url(#arrow-green)"/>
+    <path d="M430 200H460V152H490" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M430 220H460V268H490" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="470" y="80" width="300" height="260" rx="12" class="group"/>
     <rect x="490" y="105" width="260" height="95" rx="9" class="box active"/>
     <rect x="490" y="220" width="260" height="95" rx="9" class="box standby"/>
 
     <rect x="800" y="105" width="150" height="95" rx="9" class="box"/>
-    <path d="M750 152H800" class="wire" marker-end="url(#arrow-blue)"/>
-    <path d="M750 268H875V200" class="wire wire-dash wire-green" marker-end="url(#arrow-green)"/>
+    <path d="M750 152H800" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M750 268H875V200" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="800" y="20" width="150" height="65" rx="9" class="box"/>
-    <path d="M620 80V10H875V20" class="wire wire-dash" marker-end="url(#arrow-blue)"/>
+    <path d="M620 80V10H875V20" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
 
     <rect x="490" y="400" width="260" height="80" rx="9" class="box"/>
-    <path d="M620 400V315" class="wire wire-dash wire-green" marker-end="url(#arrow-green)"/>
+    <path d="M620 400V315" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="800" y="400" width="150" height="75" rx="9" class="box"/>
-    <path d="M750 440H800" class="wire" marker-end="url(#arrow-blue)"/>
+    <path d="M750 440H800" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
 
     <rect x="800" y="500" width="150" height="55" rx="9" class="box"/>
-    <path d="M750 460H780V527H800" class="wire wire-dash" marker-end="url(#arrow-blue)"/>
+    <path d="M750 460H780V527H800" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
   </g>
 
   <text x="30" y="82" class="group-label">客户端</text>
