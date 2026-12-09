@@ -64,10 +64,10 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   z-index: 1;
 }
 
-.agent-vm-handwritten .hand-title {
+.agent-vm-handwritten.project-mdx-content .hand-title {
   margin: 6px 0 0;
   font-family: var(--hand);
-  font-size: 52px;
+  font-size: 56px;
   line-height: 0.95;
   font-weight: 400;
   letter-spacing: -0.02em;
@@ -95,10 +95,10 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   opacity: 0.38;
 }
 
-.agent-vm-handwritten .hand-subtitle {
+.agent-vm-handwritten.project-mdx-content .hand-subtitle {
   margin: 0 0 12px;
   font-family: var(--hand);
-  font-size: 21px;
+  font-size: 22px;
   line-height: 1.5;
   color: var(--hand-blue);
 }
@@ -117,7 +117,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
 
 .agent-vm-handwritten .hand-num {
   font-family: var(--hand-latin);
-  font-size: 24px;
+  font-size: 26px;
   line-height: 1;
   color: var(--hand-red);
   transform: rotate(-5deg);
@@ -126,7 +126,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
 .agent-vm-handwritten.project-mdx-content h2 {
   margin: 0;
   font-family: var(--hand);
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 400;
   line-height: 1.3;
   color: var(--hand-ink);
@@ -139,7 +139,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
 .agent-vm-handwritten.project-mdx-content p {
   margin: 0 0 12px;
   font-family: var(--hand-body);
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.9;
   color: var(--hand-ink);
 }
@@ -169,7 +169,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   gap: 6px 18px;
   margin-top: 12px;
   font-family: var(--hand-latin);
-  font-size: 13px;
+  font-size: 14px;
   color: var(--hand-pencil);
 }
 
@@ -191,7 +191,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   position: relative;
   padding-left: 24px;
   font-family: var(--hand-body);
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.9;
   color: var(--hand-ink);
 }
@@ -222,7 +222,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
 .agent-vm-handwritten .hand-sticky h3 {
   margin: 0 0 5px;
   font-family: var(--hand);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 400;
   color: var(--hand-red);
 }
@@ -230,7 +230,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
 .agent-vm-handwritten .hand-sticky p {
   margin: 0;
   font-family: var(--hand-body);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.7;
   color: var(--hand-soft);
 }
@@ -259,10 +259,10 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   display: block;
 }
 
-.agent-vm-handwritten .hand-caption {
+.agent-vm-handwritten.project-mdx-content .hand-caption {
   margin: 4px 0 0;
   font-family: var(--hand-body);
-  font-size: 14.5px;
+  font-size: 15.5px;
   line-height: 1.8;
   color: var(--hand-soft);
 }
@@ -273,7 +273,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   gap: 0;
   margin: 14px 0 16px;
   font-family: var(--hand-latin);
-  font-size: 13.5px;
+  font-size: 14.5px;
   color: var(--hand-blue);
 }
 
@@ -296,7 +296,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   background: rgba(var(--nature-accent-rgb), 0.06);
   color: var(--hand-blue);
   font-family: var(--hand-latin);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 20px;
   text-align: center;
 }
@@ -326,7 +326,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   margin-bottom: 4px;
   padding-left: 20px;
   font-family: var(--hand-body);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.9;
   color: var(--hand-ink);
 }
@@ -338,12 +338,12 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-red-note {
+.agent-vm-handwritten.project-mdx-content .hand-red-note {
   margin: 14px 0 0;
   padding-left: 12px;
   border-left: 3px solid rgba(var(--nature-danger-rgb), 0.35);
   font-family: var(--hand);
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.7;
   color: var(--hand-red);
   transform: rotate(-0.5deg);
@@ -381,7 +381,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   position: relative;
   padding-left: 22px;
   font-family: var(--hand-body);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.9;
   color: var(--hand-ink);
 }
@@ -405,16 +405,16 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
 
 .agent-vm-handwritten .hand-cost-note p {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.8;
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten .hand-security {
+.agent-vm-handwritten.project-mdx-content .hand-security {
   margin-top: 20px;
   padding-top: 12px;
   border-top: 1px solid var(--nature-line);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.85;
   color: var(--hand-soft);
 }
@@ -423,7 +423,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   display: none;
   margin: 0 0 4px;
   font-family: var(--hand-latin);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--hand-pencil);
 }
 
@@ -436,8 +436,8 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
     left: 36px;
   }
 
-  .agent-vm-handwritten .hand-title {
-    font-size: 42px;
+  .agent-vm-handwritten.project-mdx-content .hand-title {
+    font-size: 46px;
   }
 
   .agent-vm-handwritten .hand-sticky {
@@ -461,8 +461,8 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
     left: 28px;
   }
 
-  .agent-vm-handwritten .hand-title {
-    font-size: 36px;
+  .agent-vm-handwritten.project-mdx-content .hand-title {
+    font-size: 40px;
   }
 
   .agent-vm-handwritten .hand-diagram {
