@@ -94,24 +94,36 @@ export default function AgentVmHandwrittenBody() {
         </div>
         <p className="hand-diagram-hint">左右滑动查看完整架构图</p>
         <div className="hand-diagram-scroll">
-          <img
-            className="hand-diagram hand-diagram-light"
-            src="/projects/diagrams/agent-vm-handwritten-light.svg?v=5"
-            alt="Agent VM 手绘架构"
-            width={1000}
-            height={570}
-            loading="lazy"
-            decoding="async"
-          />
-          <img
-            className="hand-diagram hand-diagram-dark"
-            src="/projects/diagrams/agent-vm-handwritten-dark.svg?v=5"
-            alt="Agent VM 手绘架构"
-            width={1000}
-            height={570}
-            loading="lazy"
-            decoding="async"
-          />
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcSet="/projects/diagrams/agent-vm-handwritten-mobile-light.svg?v=1"
+            />
+            <img
+              className="hand-diagram hand-diagram-light"
+              src="/projects/diagrams/agent-vm-handwritten-light.svg?v=5"
+              alt="Agent VM 手绘架构"
+              width={1000}
+              height={570}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcSet="/projects/diagrams/agent-vm-handwritten-mobile-dark.svg?v=1"
+            />
+            <img
+              className="hand-diagram hand-diagram-dark"
+              src="/projects/diagrams/agent-vm-handwritten-dark.svg?v=5"
+              alt="Agent VM 手绘架构"
+              width={1000}
+              height={570}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
         </div>
         <p className="hand-caption">
           Agent 客户端和管理员浏览器经过项目专用 Caddy 进入活动槽位；蓝绿两个完整 Go/Gin 服务共享

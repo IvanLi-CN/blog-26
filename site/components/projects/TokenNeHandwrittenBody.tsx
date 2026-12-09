@@ -92,24 +92,36 @@ export default function TokenNeHandwrittenBody() {
         </div>
         <p className="hand-diagram-hint">左右滑动查看完整架构图</p>
         <div className="hand-diagram-scroll">
-          <img
-            className="hand-diagram hand-diagram-light"
-            src="/projects/diagrams/token-ne-handwritten-light.svg?v=1"
-            alt="Token ne 手绘架构"
-            width={1000}
-            height={570}
-            loading="lazy"
-            decoding="async"
-          />
-          <img
-            className="hand-diagram hand-diagram-dark"
-            src="/projects/diagrams/token-ne-handwritten-dark.svg?v=1"
-            alt="Token ne 手绘架构"
-            width={1000}
-            height={570}
-            loading="lazy"
-            decoding="async"
-          />
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcSet="/projects/diagrams/token-ne-handwritten-mobile-light.svg?v=1"
+            />
+            <img
+              className="hand-diagram hand-diagram-light"
+              src="/projects/diagrams/token-ne-handwritten-light.svg?v=1"
+              alt="Token ne 手绘架构"
+              width={1000}
+              height={570}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcSet="/projects/diagrams/token-ne-handwritten-mobile-dark.svg?v=1"
+            />
+            <img
+              className="hand-diagram hand-diagram-dark"
+              src="/projects/diagrams/token-ne-handwritten-dark.svg?v=1"
+              alt="Token ne 手绘架构"
+              width={1000}
+              height={570}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
         </div>
         <p className="hand-caption">
           外部 TLS 反向代理进入 Caddy；<span className="hand-mono">/v1/*</span> 按权重转发到版本化
