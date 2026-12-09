@@ -29,7 +29,7 @@ import {
 } from "../lib/memo-pagination";
 import { toPublicApiUrl, toPublicSitePath } from "../lib/runtime-urls";
 import type { MemoCardRecord } from "./MemoCard";
-import MemoCardRichPreview, { hasMemoCardRichPreview } from "./MemoCardRichPreview";
+import MemoCardRichPreview, { hasMemoCardLinkPreview } from "./MemoCardRichPreview";
 import { MEMO_PAGE_SIZE } from "./MemoPagination";
 import MemoTimeline from "./MemoTimeline";
 import VirtualizedMemoList from "./VirtualizedMemoList";
@@ -254,7 +254,7 @@ function PublicMemoCard({
 }) {
   const presentation = getMemoPresentation(memo);
   const titleText = toMemoTitleText(memo.title);
-  const hasRichPreview = hasMemoCardRichPreview(memo.content, memo.title);
+  const hasLinkPreview = hasMemoCardLinkPreview(memo.content, memo.title);
   return (
     <article
       className="nature-timeline-item nature-mobile-reading-row"
@@ -288,7 +288,7 @@ function PublicMemoCard({
             </span>
           </div>
           {titleText ? <h2 className="memo-title">{titleText}</h2> : null}
-          {hasRichPreview ? (
+          {hasLinkPreview ? (
             <MemoCardRichPreview
               content={memo.content}
               title={memo.title}

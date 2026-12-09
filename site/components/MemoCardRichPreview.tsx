@@ -28,6 +28,17 @@ export function hasMemoCardRichPreview(
   return preview.length > 0 && RICH_CONTENT_PATTERN.test(preview);
 }
 
+const LINK_CONTENT_PATTERN =
+  /\[[^\]\n]+\]\([^)\n]+\)|\[[^\]\n]+\]\[[^\]\n]*\]|\bhttps?:\/\/[^\s<]+|\bwww\.[^\s<]+|\bmailto:[^\s<]+/m;
+
+export function hasMemoCardLinkPreview(
+  content: string | null | undefined,
+  title: string | null | undefined
+) {
+  if (!content?.trim()) return false;
+  return LINK_CONTENT_PATTERN.test(cardPreviewContent(content, title));
+}
+
 export default function MemoCardRichPreview({
   content,
   title,
