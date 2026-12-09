@@ -628,7 +628,7 @@ test.describe("Nature frontend public coverage", () => {
     await expect(tokenNeCard.locator(".projects-poster-heading")).toHaveCSS("display", "flex");
   });
 
-  test("MDX detail keeps sidebar entry order and omits generic fallback cards", async ({
+  test("handwritten detail keeps sidebar entry order and omits generic fallback cards", async ({
     page,
   }) => {
     await gotoWithTheme(page, "/projects/token-ne", "light");
@@ -643,7 +643,7 @@ test.describe("Nature frontend public coverage", () => {
     ).toHaveAccessibleName("开源仓库");
     await expect(page.getByRole("heading", { name: "项目概览" })).toHaveCount(0);
     await expect(page.locator(".project-toc a")).toHaveCount(5);
-    await expect(page.locator(".project-mdx-section")).toHaveCount(5);
+    await expect(page.locator(".project-handwritten .hand-section")).toHaveCount(5);
   });
 
   test("project TOC fits six entries without an internal scrollbar", async ({ page }) => {

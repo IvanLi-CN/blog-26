@@ -7,6 +7,7 @@ import AgentVmHandwrittenBody from "../projects/AgentVmHandwrittenBody";
 import ProjectExternalLinks from "../projects/ProjectExternalLinks";
 import ProjectPoster from "../projects/ProjectPoster";
 import ProjectSocialPreview from "../projects/ProjectSocialPreview";
+import TokenNeHandwrittenBody from "../projects/TokenNeHandwrittenBody";
 import TagBadge from "../TagBadge";
 export default function projectPage(data: Awaited<ReturnType<typeof loadproject>>) {
   const {
@@ -19,6 +20,13 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
     heroSummary,
     structuredData,
   } = data;
+  const HandwrittenBody =
+    project.slug === "agent-vm"
+      ? AgentVmHandwrittenBody
+      : project.slug === "token-ne"
+        ? TokenNeHandwrittenBody
+        : null;
+  const isHandwrittenProject = HandwrittenBody !== null;
   return (
     <>
       <script
@@ -73,8 +81,8 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
           <div className="project-detail-layout">
             <section className="project-detail-main">
               {project.slug !== "agent-vm" && <ProjectSocialPreview project={project} />}
-              {project.slug === "agent-vm" ? (
-                <AgentVmHandwrittenBody />
+              {HandwrittenBody ? (
+                <HandwrittenBody />
               ) : detailBody.kind === "mdx" ? (
                 <article className="content-typography project-mdx-content">
                   <div className="nature-prose">
@@ -156,7 +164,7 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
               </section>
               {detailBody.kind === "mdx" && detailBody.body.toc.length > 0 && (
                 <nav
-                  className={`nature-panel project-toc px-4 py-5 sm:px-5${project.slug === "agent-vm" ? " project-toc-handwritten" : ""}`}
+                  className={`nature-panel project-toc px-4 py-5 sm:px-5${isHandwrittenProject ? " project-toc-handwritten" : ""}`}
                   aria-label="本页内容导航"
                 >
                   <h2 className="font-heading text-xl font-semibold text-[color:var(--nature-text)]">

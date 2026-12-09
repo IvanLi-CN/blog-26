@@ -1,4 +1,4 @@
-import "./agent-vm-handwritten.css";
+import "./project-handwritten.css";
 
 /**
  * The visible Agent VM body. Section ids must stay aligned with the headings in
@@ -6,7 +6,7 @@ import "./agent-vm-handwritten.css";
  */
 export default function AgentVmHandwrittenBody() {
   return (
-    <article className="content-typography project-mdx-content agent-vm-handwritten">
+    <article className="content-typography project-mdx-content project-handwritten">
       <header>
         <p className="hand-title">
           Agent VM<span className="dot">.</span>

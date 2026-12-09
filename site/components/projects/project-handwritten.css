@@ -1,4 +1,4 @@
-.agent-vm-handwritten {
+.project-handwritten {
   --hand-ink: var(--nature-text);
   --hand-soft: var(--nature-text-soft);
   --hand-faint: var(--nature-text-faint);
@@ -27,21 +27,21 @@
   overflow: hidden;
 }
 
-html[data-ui-theme="dark"] .agent-vm-handwritten {
+html[data-ui-theme="dark"] .project-handwritten {
   box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.22);
 }
 
 /* Light surfaces make the thin kai strokes read lighter; add a hairline to match dark-theme weight. */
-html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, strong, .hand-stamp) {
+html[data-ui-theme="light"] .project-handwritten :is(p, li, h2, h3, span, strong, .hand-stamp) {
   -webkit-text-stroke: 0.2px currentColor;
 }
 
-.agent-vm-handwritten.project-mdx-content {
+.project-handwritten.project-mdx-content {
   font-family: var(--hand-body);
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten::before {
+.project-handwritten::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -52,7 +52,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
 }
 
-.agent-vm-handwritten::after {
+.project-handwritten::after {
   content: "";
   position: absolute;
   top: 0;
@@ -64,12 +64,12 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   box-shadow: 3px 0 0 rgba(var(--nature-danger-rgb), 0.04);
 }
 
-.agent-vm-handwritten > * {
+.project-handwritten > * {
   position: relative;
   z-index: 1;
 }
 
-.agent-vm-handwritten.project-mdx-content .hand-title {
+.project-handwritten.project-mdx-content .hand-title {
   margin: 6px 0 0;
   font-family: var(--hand);
   font-size: 56px;
@@ -79,11 +79,11 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten .hand-title .dot {
+.project-handwritten .hand-title .dot {
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-underline {
+.project-handwritten .hand-underline {
   display: block;
   width: 300px;
   max-width: 82%;
@@ -91,16 +91,16 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   margin: 2px 0 6px;
 }
 
-.agent-vm-handwritten .hand-underline .underline-red {
+.project-handwritten .hand-underline .underline-red {
   stroke: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-underline .underline-blue {
+.project-handwritten .hand-underline .underline-blue {
   stroke: var(--hand-blue);
   opacity: 0.38;
 }
 
-.agent-vm-handwritten.project-mdx-content .hand-subtitle {
+.project-handwritten.project-mdx-content .hand-subtitle {
   margin: 0 0 12px;
   font-family: var(--hand);
   font-size: 22px;
@@ -108,19 +108,19 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-blue);
 }
 
-.agent-vm-handwritten .hand-section {
+.project-handwritten .hand-section {
   margin-top: 34px;
   scroll-margin-top: calc(var(--public-header-visible-height, 4.5rem) + 1rem);
 }
 
-.agent-vm-handwritten .hand-section-head {
+.project-handwritten .hand-section-head {
   display: flex;
   align-items: baseline;
   gap: 12px;
   margin-bottom: 8px;
 }
 
-.agent-vm-handwritten .hand-num {
+.project-handwritten .hand-num {
   font-family: var(--hand-latin);
   font-size: 26px;
   line-height: 1;
@@ -128,7 +128,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   transform: rotate(-5deg);
 }
 
-.agent-vm-handwritten.project-mdx-content h2 {
+.project-handwritten.project-mdx-content h2 {
   margin: 0;
   font-family: var(--hand);
   font-size: 30px;
@@ -137,11 +137,11 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten.project-mdx-content h2 .accent {
+.project-handwritten.project-mdx-content h2 .accent {
   color: var(--hand-accent);
 }
 
-.agent-vm-handwritten.project-mdx-content p {
+.project-handwritten.project-mdx-content p {
   margin: 0 0 12px;
   font-family: var(--hand-body);
   font-size: 18px;
@@ -149,17 +149,17 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten.project-mdx-content strong {
+.project-handwritten.project-mdx-content strong {
   font-weight: 400;
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-highlight {
+.project-handwritten .hand-highlight {
   background: linear-gradient(transparent 56%, rgba(var(--nature-accent-rgb), 0.2) 56%);
   padding: 0 2px;
 }
 
-.agent-vm-handwritten .hand-mono {
+.project-handwritten .hand-mono {
   padding: 0 4px;
   border-radius: 2px;
   font-family: var(--font-code, "M PLUS 1 Code", "SFMono-Regular", Menlo, monospace);
@@ -168,7 +168,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   background: rgba(var(--nature-border-rgb), 0.08);
 }
 
-.agent-vm-handwritten .hand-facts {
+.project-handwritten .hand-facts {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
@@ -178,12 +178,12 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-pencil);
 }
 
-.agent-vm-handwritten .hand-facts span {
+.project-handwritten .hand-facts span {
   padding-bottom: 2px;
   border-bottom: 1px dashed rgba(var(--nature-border-rgb), 0.24);
 }
 
-.agent-vm-handwritten .hand-principles {
+.project-handwritten .hand-principles {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0;
@@ -192,7 +192,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   list-style: none;
 }
 
-.agent-vm-handwritten .hand-principles li {
+.project-handwritten .hand-principles li {
   position: relative;
   padding-left: 24px;
   font-family: var(--hand-body);
@@ -201,7 +201,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten .hand-principles li::before {
+.project-handwritten .hand-principles li::before {
   content: "✓";
   position: absolute;
   left: 0;
@@ -212,7 +212,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   transform: rotate(-7deg);
 }
 
-.agent-vm-handwritten .hand-sticky {
+.project-handwritten .hand-sticky {
   float: right;
   width: 190px;
   margin: 4px 0 14px 18px;
@@ -224,7 +224,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   transform: rotate(-1.1deg);
 }
 
-.agent-vm-handwritten .hand-sticky h3 {
+.project-handwritten .hand-sticky h3 {
   margin: 0 0 5px;
   font-family: var(--hand);
   font-size: 19px;
@@ -232,7 +232,7 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-sticky p {
+.project-handwritten .hand-sticky p {
   margin: 0;
   font-family: var(--hand-body);
   font-size: 15px;
@@ -240,31 +240,31 @@ html[data-ui-theme="light"] .agent-vm-handwritten :is(p, li, h2, h3, span, stron
   color: var(--hand-soft);
 }
 
-.agent-vm-handwritten .hand-diagram-scroll {
+.project-handwritten .hand-diagram-scroll {
   margin: 12px 0 4px;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-.agent-vm-handwritten .hand-diagram {
+.project-handwritten .hand-diagram {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.agent-vm-handwritten .hand-diagram-dark {
+.project-handwritten .hand-diagram-dark {
   display: none;
 }
 
-html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-light {
+html[data-ui-theme="dark"] .project-handwritten .hand-diagram-light {
   display: none;
 }
 
-html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
+html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   display: block;
 }
 
-.agent-vm-handwritten.project-mdx-content .hand-caption {
+.project-handwritten.project-mdx-content .hand-caption {
   margin: 4px 0 0;
   font-family: var(--hand-body);
   font-size: 15.5px;
@@ -272,7 +272,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-soft);
 }
 
-.agent-vm-handwritten .hand-sequence {
+.project-handwritten .hand-sequence {
   counter-reset: step;
   display: grid;
   gap: 0;
@@ -282,13 +282,13 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-blue);
 }
 
-.agent-vm-handwritten .hand-sequence span {
+.project-handwritten .hand-sequence span {
   position: relative;
   padding: 3px 0 3px 36px;
   line-height: 1.65;
 }
 
-.agent-vm-handwritten .hand-sequence span::before {
+.project-handwritten .hand-sequence span::before {
   counter-increment: step;
   content: counter(step, decimal-leading-zero);
   position: absolute;
@@ -306,7 +306,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   text-align: center;
 }
 
-.agent-vm-handwritten .hand-sequence span::after {
+.project-handwritten .hand-sequence span::after {
   content: "";
   position: absolute;
   left: 11px;
@@ -316,17 +316,17 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   background: rgba(var(--nature-border-rgb), 0.2);
 }
 
-.agent-vm-handwritten .hand-sequence span:last-child::after {
+.project-handwritten .hand-sequence span:last-child::after {
   display: none;
 }
 
-.agent-vm-handwritten .hand-failures {
+.project-handwritten .hand-failures {
   list-style: none;
   margin: 6px 0 0;
   padding: 0;
 }
 
-.agent-vm-handwritten .hand-failures li {
+.project-handwritten .hand-failures li {
   position: relative;
   margin-bottom: 4px;
   padding-left: 20px;
@@ -336,14 +336,14 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten .hand-failures li::before {
+.project-handwritten .hand-failures li::before {
   content: "—";
   position: absolute;
   left: 0;
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten.project-mdx-content .hand-red-note {
+.project-handwritten.project-mdx-content .hand-red-note {
   margin: 14px 0 0;
   padding-left: 12px;
   border-left: 3px solid rgba(var(--nature-danger-rgb), 0.35);
@@ -354,7 +354,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   transform: rotate(-0.5deg);
 }
 
-.agent-vm-handwritten .hand-stamp {
+.project-handwritten .hand-stamp {
   display: inline-block;
   margin: 16px 0 0 6px;
   padding: 7px 11px;
@@ -369,20 +369,20 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   transform: rotate(-8deg);
 }
 
-.agent-vm-handwritten .hand-boundary-grid {
+.project-handwritten .hand-boundary-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 24px;
   align-items: start;
 }
 
-.agent-vm-handwritten .hand-no-list {
+.project-handwritten .hand-no-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.agent-vm-handwritten .hand-no-list li {
+.project-handwritten .hand-no-list li {
   position: relative;
   padding-left: 22px;
   font-family: var(--hand-body);
@@ -391,7 +391,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten .hand-no-list li::before {
+.project-handwritten .hand-no-list li::before {
   content: "×";
   position: absolute;
   left: 0;
@@ -400,7 +400,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-red);
 }
 
-.agent-vm-handwritten .hand-cost-note {
+.project-handwritten .hand-cost-note {
   padding: 14px 16px;
   border: 1px dashed rgba(var(--nature-danger-rgb), 0.3);
   border-radius: var(--nature-radius-sm);
@@ -408,14 +408,14 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   transform: rotate(0.3deg);
 }
 
-.agent-vm-handwritten .hand-cost-note p {
+.project-handwritten .hand-cost-note p {
   margin: 0;
   font-size: 16px;
   line-height: 1.8;
   color: var(--hand-ink);
 }
 
-.agent-vm-handwritten.project-mdx-content .hand-security {
+.project-handwritten.project-mdx-content .hand-security {
   margin-top: 20px;
   padding-top: 12px;
   border-top: 1px solid var(--nature-line);
@@ -424,7 +424,7 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-soft);
 }
 
-.agent-vm-handwritten .hand-diagram-hint {
+.project-handwritten .hand-diagram-hint {
   display: none;
   margin: 0 0 4px;
   font-family: var(--hand-latin);
@@ -433,48 +433,56 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
 }
 
 @media (max-width: 900px) {
-  .agent-vm-handwritten {
+  .project-handwritten {
     padding: 38px 24px 34px 56px;
   }
 
-  .agent-vm-handwritten::after {
+  .project-handwritten::after {
     left: 36px;
   }
 
-  .agent-vm-handwritten.project-mdx-content .hand-title {
+  .project-handwritten.project-mdx-content .hand-title {
     font-size: 46px;
   }
 
-  .agent-vm-handwritten .hand-sticky {
+  .project-handwritten .hand-sticky {
     float: none;
     width: auto;
     margin: 12px 0 14px;
     transform: none;
   }
 
-  .agent-vm-handwritten .hand-boundary-grid {
+  .project-handwritten .hand-boundary-grid {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
-  .agent-vm-handwritten {
+  .project-handwritten {
     padding: 30px 16px 28px 44px;
   }
 
-  .agent-vm-handwritten::after {
+  .project-handwritten::after {
     left: 28px;
   }
 
-  .agent-vm-handwritten.project-mdx-content .hand-title {
+  .project-handwritten.project-mdx-content .hand-title {
     font-size: 40px;
   }
 
-  .agent-vm-handwritten .hand-diagram {
+  .project-handwritten .hand-num {
+    font-size: 22px;
+  }
+
+  .project-handwritten.project-mdx-content h2 {
+    font-size: 24px;
+  }
+
+  .project-handwritten .hand-diagram {
     min-width: 620px;
   }
 
-  .agent-vm-handwritten .hand-diagram-hint {
+  .project-handwritten .hand-diagram-hint {
     display: block;
   }
 }
