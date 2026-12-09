@@ -95,10 +95,12 @@ export function treeBlobs(sha: string): Record<string, string | null> {
 }
 
 export function changedBlobs(base: string, head: string): Record<string, string | null> {
-  gitOutput(["merge-base", "--is-ancestor", shaSchema.parse(base), shaSchema.parse(head)]);
-  const tree = treeBlobs(head);
+  const baseSha = shaSchema.parse(base);
+  const headSha = shaSchema.parse(head);
+  const mergeBase = gitOutput(["merge-base", baseSha, headSha]).trim();
+  const tree = treeBlobs(headSha);
   return Object.fromEntries(
-    gitOutput(["diff", "--no-renames", "--name-only", "-z", base, head])
+    gitOutput(["diff", "--no-renames", "--name-only", "-z", mergeBase, headSha])
       .split("\0")
       .filter(Boolean)
       .map((path) => [path, tree[path] ?? null])
