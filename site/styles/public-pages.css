@@ -1,3 +1,7 @@
+html {
+  scrollbar-gutter: stable both-edges;
+}
+
 @media (max-width: 639px) {
   .post-list-entry {
     gap: 1rem;
