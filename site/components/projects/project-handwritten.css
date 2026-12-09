@@ -462,8 +462,16 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
 }
 
 @media (max-width: 640px) {
+  .project-detail-page {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+  }
+
   .project-handwritten {
     padding: 12px 8px 24px 12px;
+    border-inline: 0;
+    border-radius: 0;
   }
 
   .project-handwritten::after {
