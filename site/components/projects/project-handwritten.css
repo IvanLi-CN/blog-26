@@ -463,11 +463,11 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
 
 @media (max-width: 640px) {
   .project-handwritten {
-    padding: 24px 12px 24px 24px;
+    padding: 12px 8px 24px 12px;
   }
 
   .project-handwritten::after {
-    left: 16px;
+    left: 8px;
   }
 
   .project-handwritten.project-mdx-content .hand-title {
@@ -480,6 +480,10 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
 
   .project-handwritten.project-mdx-content h2 {
     font-size: 24px;
+  }
+
+  .project-handwritten .hand-sticky {
+    padding: 10px 10px 9px;
   }
 
   .project-handwritten .hand-diagram {
