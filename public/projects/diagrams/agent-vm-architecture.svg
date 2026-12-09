@@ -47,7 +47,7 @@
   <rect x="900" y="160" width="160" height="90" rx="14" class="box"/>
   <text x="980" y="190" text-anchor="middle" class="label">Incus</text>
   <text x="980" y="212" text-anchor="middle" class="tiny">嵌套系统容器</text>
-  <text x="980" y="232" text-anchor="middle" class="tiny">无 KVM / /dev/kvm</text>
+  <text x="980" y="232" text-anchor="middle" class="tiny">不依赖 KVM / /dev/kvm</text>
   <path d="M840 205h60" class="wire"/>
   <path d="M840 305h140v-55" class="wire-gold"/>
 
