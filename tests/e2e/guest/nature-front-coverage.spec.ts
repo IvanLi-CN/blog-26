@@ -642,8 +642,8 @@ test.describe("Nature frontend public coverage", () => {
       page.locator(".project-detail-sidebar .project-external-links a").nth(1)
     ).toHaveAccessibleName("开源仓库");
     await expect(page.getByRole("heading", { name: "项目概览" })).toHaveCount(0);
-    await expect(page.locator(".project-toc a")).toHaveCount(3);
-    await expect(page.locator(".project-mdx-section")).toHaveCount(3);
+    await expect(page.locator(".project-toc a")).toHaveCount(5);
+    await expect(page.locator(".project-mdx-section")).toHaveCount(5);
   });
 
   test("project TOC fits six entries without an internal scrollbar", async ({ page }) => {

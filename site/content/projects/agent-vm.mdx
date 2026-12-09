@@ -4,7 +4,11 @@ detailSummary: >-
   Agent VM 为 Agent 会话提供低成本、受租约约束的 Linux 工作环境。它把一次性客户端、受保护控制服务、嵌套 Incus 系统容器、镜像管理和蓝绿部署合同组合成一个可恢复的产品单元：用户获取、连接、同步并释放会话，维护者通过管理台观察容量、VM、镜像与操作记录，部署人员在 drain 和事务边界内完成安装、切换、回滚与恢复。
 ---
 
-import { ProjectCallout, ProjectFacts } from "../../../src/components/project-content-blocks";
+import {
+  ProjectCallout,
+  ProjectFacts,
+  ProjectFigure,
+} from "../../../src/components/project-content-blocks";
 
 <section className="project-mdx-section">
 
@@ -20,24 +24,62 @@ Agent 会话需要一个可连接、可同步、结束后能回收的工作环�
 
 <section className="project-mdx-section">
 
-## 设计取舍：租约与单一控制权威
+## 设计理念：租约是一等公民
 
-会话归属、租约、generation、容量准入和 operation journal 是管理依据。所有生命周期与恢复决定由单一控制权威负责：客户端不直接访问 Incus、控制端数据库或调度器，管理台也不建立第二套生命周期权威。
+Agent VM 把工作环境当成有生命周期的资源，而不是一台长期存在的机器。每次会话都有租约、generation、容量准入和 operation journal；客户端获取、续租、释放，维护者观察容量、定位会话、管理镜像并执行有审计的维护动作。
 
-控制面按蓝绿槽位部署。每个槽位是一个完整的 Go/Gin 服务，包含静态 Web、浏览器 API、OIDC 回调、Token 校验、生命周期、调度和 native worker；两个槽位共享项目专用 rqlite，切换时不结束运行中的容器和有效租约。Caddy 只做 TLS 与固定路径转发，槽位外的 Deployd 通过受保护的本机 UDS 协调部署事务，并向 Prometheus 暴露只读指标。
+由此形成几条稳定原则：单一控制权威；控制面与执行面分离；蓝绿以完整服务为单位；状态不确定时 fail closed；普通 Linux 主机即可承载，不要求 KVM；管理台不把任意 Incus 资源包装成浏览器对象。
 
-<ProjectCallout title="为什么是系统容器">
-  系统容器让普通 Linux 主机也能承载 Agent 工作环境，不必先准备 KVM 与嵌套虚拟化。租约和审计把资源回收、维护动作和故障恢复变成可追踪的产品行为，而不是依赖人工记忆。
+<ProjectCallout title="为什么不是通用 Incus 面板">
+  通用面板会把宿主机、网络、存储和任意容器都暴露给浏览器。Agent VM 只管理自己拥有的会话资源，所有生命周期与恢复决定由同一控制权威负责，客户端和管理台都不建立第二套权威。
 </ProjectCallout>
 
 </section>
 
 <section className="project-mdx-section">
 
-## 系统结构与实现重点
+## 系统架构
 
-管理台用 React、TypeScript、Vite 和 shadcn/ui 构建，首版包含概览、VM、镜像、操作与审计、系统五个页面，支持简体中文和英文。后端以 Go/Gin、`database/sql` 和 rqlite 维护租约、generation、预留、operation journal 与审计；镜像管理锁定来源、完整性和适用性，部署侧用蓝绿事务、systemd 和 Caddy 完成安装、切换、回滚与恢复。
+<ProjectFigure src="/projects/diagrams/agent-vm-architecture.svg" alt="Agent VM 蓝绿架构图" caption="Agent 客户端和管理员浏览器经过项目专用 Caddy 进入活动槽位；蓝绿两个完整 Go/Gin 服务共享 rqlite，Deployd 在槽位外协调部署事务与只读指标。" />
 
-仓库同时提供独立的静态 Demo：它复用五个管理页面，但只运行内存模型，可以切换正常、容量/数据故障、冲突/未知结果和空场景，模拟身份、网络和数据设置通过可分享的查询参数表达。Demo 变更不会调用真实 `/api/v1`，刷新即重置，是审查和文档表面，不是生产管理部署。
+Agent 客户端和管理员浏览器都经过项目专用 Caddy。Caddy 只做 TLS、固定路径转发和 active 槽位选择；它不实现身份、资源授权或请求重放。
+
+每个蓝绿槽位是一个完整的 Go/Gin 服务，包含静态 Web、浏览器 API、OIDC 回调、Token 校验、Agent API、生命周期、调度和 native worker。两个槽位共享项目专用 rqlite；rqlite 保存会话、租约、generation、预留、operation journal、Token 摘要、状态能力和审计。
+
+槽位外还有 Deployd：它通过受保护的本机 UDS 协调部署事务，使用独立部署 SQLite 保存事务阶段和证据，并向 Prometheus 提供只读 `/metrics`。Caddy、rqlite、Incus 和 Deployd 是共享控制环境依赖，不属于蓝绿产品槽位。
+
+管理台用 React、TypeScript、Vite 和 shadcn/ui 构建，首版包含概览、VM、镜像、操作与审计、系统五个页面；静态资源嵌入 Go 二进制，与控制服务共享版本、安装包和回滚单元。Demo 是独立静态构建，只运行内存模型，不调用真实 `/api/v1`。
+
+</section>
+
+<section className="project-mdx-section">
+
+## 生命周期与故障恢复
+
+每个写操作以 `(operation_id, request_digest, issuer, subject, session_id, generation)` 识别；同一 operation ID 的相同请求幂等，冲突请求拒绝。需要同时更新资源、引用、resource version 和 journal 的路径在一个 rqlite 事务内完成，关键状态读取使用 linearizable consistency。
+
+蓝绿切换依次执行 stage、standby validation、controller handoff、traffic enable、原子替换 active、旧槽位 drain、quiescence 和 finalize。readiness、状态能力、主权、排空或 worker 证据不确定时，Deployd 保持 fail closed，不猜测成功。
+
+首次部署从 legacy SQLite 迁移到 rqlite：进入 state-write fence，drain 并拒绝新的 durable mutation，等待在途请求和 native worker 收敛，生成一致快照并验证 schema/capability/行数/摘要，再以 rqlite 事务导入。迁移失败时保持围栏，不做双写或猜测同步。
+
+- 槽位不健康：不把新请求切到该槽位；活动槽位失败时返回可识别错误，不盲目切换或重放。
+- rqlite 不可用：拒绝依赖持久状态的登录、Token、写入、准入和清理，不主动终止已有有效容器。
+- Incus 或 native worker 结果不明：保留 journal、预留和资源绑定，阻止受影响资源的冲突操作，核实后恢复。
+
+<ProjectCallout title="失败不重放">
+  网络超时不等于 native effect 未发生。系统保留 pending journal、预留和审计，等待证据后再恢复，而不是用新的 operation ID 重放。
+</ProjectCallout>
+
+</section>
+
+<section className="project-mdx-section">
+
+## 边界与取舍
+
+Agent VM 不提供宿主机/PVE 管理、Web terminal、通用网络或存储管理、自动镜像构建、自动控制面部署或持久化数据保证；它管理的是 Agent VM 自己拥有的资源。
+
+安全边界上，Caddy 作为独立非 root UID 运行；Go 服务以 root 使用现有 Incus 权限，因此必须限制请求大小、方法、路径和静态资源清单，严格执行 OIDC、Cookie、CSRF、Origin、Token、scope、管理员 allowlist、generation 和原因校验，并用 systemd 限制文件系统、执行权限和网络。
+
+代价是单节点 rqlite 不提供数据库冗余，共享依赖故障可能中断服务；蓝绿承诺覆盖完整 Agent VM 服务，但不覆盖 Caddy、rqlite、Incus 和 Deployd 的高可用。当前检出已提供管理台静态壳、认证门面、公开状态入口和管理界面，生产部署与完整端到端 readiness 继续以各自合同为准。
 
 </section>

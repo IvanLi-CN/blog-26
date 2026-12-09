@@ -4,7 +4,11 @@ detailSummary: >-
   Token ne 是面向 AI 编程代理的自部署 LLM 网关与用量观测工作台。它在 OpenAI 兼容请求路径上记录模型、输入/输出/缓存 Token、延迟与单次成本，把分散在客户端、上游响应和订阅套餐里的支出重新归因到具体请求与会话，并提供实时、统计、请求、Upstreams 与系统管理页面。
 ---
 
-import { ProjectCallout, ProjectFacts } from "../../../src/components/project-content-blocks";
+import {
+  ProjectCallout,
+  ProjectFacts,
+  ProjectFigure,
+} from "../../../src/components/project-content-blocks";
 
 <section className="project-mdx-section">
 
@@ -20,24 +24,58 @@ Token ne 把计量放在 LLM 网关层。Agent 流量经过本地代理，网关
 
 <section className="project-mdx-section">
 
-## 设计取舍：数据面与控制面分离
+## 设计理念：网关是计量的唯一事实入口
 
-转发核心用 Rust 承担字节级控制：请求体快照、上游候选选择、提交前重试、SSE 增量扫描、用量提取和提交后透传都在同一条状态机里完成。Go 控制面负责管理 API、PostgreSQL 事实、Docker 与 Caddy 编排、会话亲和和 Prometheus 指标；PostgreSQL 存业务事实，Prometheus 只存指标，Caddy 管入口，Docker 管进程。
+Token ne 的核心判断是：Agent 的真实支出只能由真正转发请求的网关证明。客户端日志会缺失、重复或随版本变化，订阅账单又无法拆到单次任务；把计量放在网关层，才能把模型、Token、延迟和成本绑定到同一个请求身份。
 
-这条边界让重试和流式行为保持可预测：提交前可以重试，提交后只透传；配置以完整快照下发，控制面短暂不可用时核心仍能按快照服务。代价是数据面和控制面不能共用一套“统一语言”，但换来了对字节、超时和内存更精确的控制。
+由此形成几条稳定原则：数据面与控制面分离；提交前可重试、提交后只透传；版本是部署单元、实例是流量单元；配置是快照而不是数据库连接；PostgreSQL 保存业务事实，Prometheus 只保存指标；控制面重启后按期望状态对账，核心在控制面不可用时继续用快照服务。
 
-<ProjectCallout title="为什么把计量放在网关">
-  Agent 日志可能缺失、重复或格式变化，订阅账单又无法拆到单次任务。只有请求真正经过的网关能同时看到模型、Token、延迟和上游成本，并把它们绑定到同一个请求身份。
+<ProjectCallout title="为什么不是日志分析">
+  日志分析只能看到客户端愿意写下的内容。网关能看到每一次真实上游调用、流式响应和最终计费事实，因此更适合作为跨客户端、跨上游的统一计量边界。
 </ProjectCallout>
 
 </section>
 
 <section className="project-mdx-section">
 
-## 系统结构与实现重点
+## 系统架构
 
-请求从外部 TLS 反向代理进入项目内的 Caddy，`/v1/*` 按权重转发到版本化的 Rust 核心池，管理 API 和静态站点由 Go 控制面提供。核心池把批量用量事件写回控制面，PostgreSQL 保存上游、下游 Key、核心版本/实例/部署、会话亲和与用量事实；可选出站代理由 Xray 单例转换，Prometheus 抓取控制面指标，Grafana 负责历史时序。
+<ProjectFigure src="/projects/diagrams/token-ne-architecture.svg" alt="Token ne 系统架构图" caption="外部 TLS 反向代理进入 Caddy；/v1/* 转发到版本化 Rust 核心池，/api/* 与静态站点由 Go 控制面提供；PostgreSQL 保存业务事实，Prometheus 与 Grafana 负责指标和时序。" />
 
-管理台用 React、Vite、Tailwind CSS、Radix 和 Recharts 构建，覆盖实时、统计、请求、Upstreams、Downstream Keys 与系统页面。当前仓库处于第一期实现引导：协议、架构、OpenAPI 与验收标准已经固定，但还没有正式发布；默认不保留 prompt/response 正文，也不做多租户、上游 OAuth 账号池或多节点高可用。
+请求从外部 TLS 反向代理进入项目内的 Caddy。`/v1/*` 按权重转发到版本化的 Rust 核心池；`/api/*`、静态站点和健康检查由 Go 控制面提供。核心容器不发布端口，只加入内部网络，Caddy 通过容器 DNS 名访问它们。
+
+Rust 核心负责认证、模型映射、上游候选选择、会话亲和、出站代理选择、提交前重试、SSE 扫描、用量提取、排水和本地 spool。Go 控制面负责管理 API、Web、OIDC、用量摄入、PostgreSQL、Docker 与 Caddy 协调、Xray 对账、计划任务和 Prometheus 指标。
+
+PostgreSQL 保存上游、下游 Key、模型、核心版本/实例/部署、会话亲和、用量事实和审计；核心实例各自挂载独立状态目录，只保存加密配置缓存和用量 spool，不保存请求/响应正文、请求头或密钥明文。Caddy 管理 API 只通过 Unix socket 暴露；Docker socket 通过 socket proxy 收敛；可选出站代理由 Xray 单例提供 SOCKS5h。
+
+<ProjectCallout title="控制面不可用会怎样">
+  核心继续按配置快照服务，用量先写本地 spool，恢复后重放。控制面故障不会自动放大成数据面故障，但管理、部署和新的配置变更会暂停。
+</ProjectCallout>
+
+</section>
+
+<section className="project-mdx-section">
+
+## 关键链路：从请求到用量
+
+非流式请求先读取有界请求体并建立一次性快照（上限 32 MiB），完成认证、模型改写和候选选择后转发上游。响应在 1 MiB 缓冲上限内检查错误；提交前失败可以切换候选重试，提交后只记录终态并透传。
+
+流式请求逐段解析 SSE：在首个语义增量之前，错误事件可以触发丢弃缓冲和切换候选；一旦提交，后续上游断开、空闲超时或客户端断开都只记录终态，不再尝试其他上游。核心在旁路提取 usage，不阻塞已提交的响应写出。
+
+请求终态后，核心把用量事件批量上报给 Go 控制面的 `/internal/v1/usage/batch`；控制面写入 PostgreSQL 并生成 Prometheus 指标。控制面不可用时事件留在本地 spool，恢复后重放；spool 未清零的实例不会被自动销毁。
+
+核心按版本和实例管理：控制面登记版本、创建实例、等待健康与配置一致，再通过 Caddy 权重切换流量；旧实例在在途请求归零后停止，spool 清零后才进入自动回收。部署状态写入数据库，控制面重启后继续对账。
+
+</section>
+
+<section className="project-mdx-section">
+
+## 边界与取舍
+
+这套结构把数据面和控制面拆成两种语言和两套部署单元，代价是更多组件和更复杂的发布；换来的是对字节、超时、流式和内存的更精确控制，以及控制面故障时不牺牲数据面。
+
+第一期明确不保留 prompt/response 正文，不做多租户、多节点高可用、上游 OAuth 账号池或 Anthropic 协议；上游密钥和 OIDC client secret 使用 AES-256-GCM，下游 Key 只存 SHA-256，管理面支持本地密码和可选 OIDC。Docker socket 仍然是高权限边界，控制面被攻破等价于宿主机风险，这是当前显式接受的取舍。
+
+当前仓库处于第一期实现引导：协议、架构、OpenAPI 与验收标准已经固定，但还没有正式发布。
 
 </section>

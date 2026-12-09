@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">Token ne 架构</title>
+  <desc id="desc">外部 TLS 反向代理进入 Caddy；Rust 核心池处理 /v1 请求并写入本地用量 spool；Go 控制面管理配置、Docker、Caddy 与 PostgreSQL；Prometheus 抓取指标。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="m0 0 10 5-10 5z" class="arrow"/></marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="m0 0 10 5-10 5z" class="arrow-blue"/></marker>
+    <marker id="arrow-gold" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="m0 0 10 5-10 5z" class="arrow-gold"/></marker>
+    <style>
+      .bg{fill:#fbfdfb}.box{fill:#f4faf6;stroke:#477b68;stroke-width:2}.data{fill:#edf7f4;stroke:#3f7f6c;stroke-width:2}.control{fill:#eef4ff;stroke:#4d6f9f;stroke-width:2}.warm{fill:#fff8e8;stroke:#ae8344;stroke-width:2}.group{fill:none;stroke:#b9cec3;stroke-width:2;stroke-dasharray:7 7}.label{font:600 20px -apple-system,BlinkMacSystemFont,"Noto Sans SC",sans-serif;fill:#18352b}.small{font:15px -apple-system,BlinkMacSystemFont,"Noto Sans SC",sans-serif;fill:#466057}.tiny{font:13px -apple-system,BlinkMacSystemFont,"Noto Sans SC",sans-serif;fill:#5a7268}.group-label{font:600 16px -apple-system,BlinkMacSystemFont,"Noto Sans SC",sans-serif;fill:#477b68}.wire{fill:none;stroke:#477b68;stroke-width:3;marker-end:url(#arrow)}.wire-blue{fill:none;stroke:#4d6f9f;stroke-width:2.5;marker-end:url(#arrow-blue)}.wire-gold{fill:none;stroke:#ae8344;stroke-width:2.5;stroke-dasharray:8 7;marker-end:url(#arrow-gold)}.arrow{fill:#477b68}.arrow-blue{fill:#4d6f9f}.arrow-gold{fill:#ae8344}
+      @media (prefers-color-scheme:dark){.bg{fill:#14211d}.box{fill:#1d3029;stroke:#78b99e}.data{fill:#1b2f29;stroke:#78b99e}.control{fill:#202d43;stroke:#8eaddb}.warm{fill:#342c1d;stroke:#d2ad68}.group{stroke:#536e62}.label{fill:#edf7f1}.small{fill:#b7cec2}.tiny{fill:#9db5a8}.group-label{fill:#78b99e}.wire{stroke:#78b99e}.wire-blue{stroke:#8eaddb}.wire-gold{stroke:#d2ad68}.arrow{fill:#78b99e}.arrow-blue{fill:#8eaddb}.arrow-gold{fill:#d2ad68}}
+    </style>
+  </defs>
+  <rect width="1280" height="640" rx="26" class="bg"/>
+  <text x="40" y="48" class="label">Token ne 架构</text>
+  <text x="40" y="76" class="small">数据面只经过 Caddy 与 Rust 核心；控制面、状态与观测独立。</text>
+
+  <rect x="35" y="105" width="1210" height="230" rx="18" class="group"/>
+  <text x="55" y="133" class="group-label">数据面</text>
+  <rect x="60" y="165" width="190" height="70" rx="14" class="box"/>
+  <text x="155" y="194" text-anchor="middle" class="label">外部 TLS 反向代理</text>
+  <text x="155" y="216" text-anchor="middle" class="tiny">宿主或受控内网</text>
+  <rect x="290" y="165" width="150" height="70" rx="14" class="box"/>
+  <text x="365" y="194" text-anchor="middle" class="label">Caddy :80</text>
+  <text x="365" y="216" text-anchor="middle" class="tiny">加权转发</text>
+  <rect x="480" y="145" width="300" height="110" rx="14" class="data"/>
+  <text x="630" y="175" text-anchor="middle" class="label">Rust 核心池</text>
+  <text x="630" y="199" text-anchor="middle" class="tiny">v1 / v2 实例 · 加权流量</text>
+  <text x="630" y="221" text-anchor="middle" class="tiny">SSE · 提交前重试 · 用量提取</text>
+  <text x="630" y="243" text-anchor="middle" class="tiny">认证 · 模型映射 · 上游候选</text>
+  <rect x="820" y="165" width="190" height="70" rx="14" class="box"/>
+  <text x="915" y="194" text-anchor="middle" class="label">OpenAI 兼容上游</text>
+  <text x="915" y="216" text-anchor="middle" class="tiny">上游候选与重试预算</text>
+  <rect x="820" y="262" width="190" height="52" rx="14" class="warm"/>
+  <text x="915" y="285" text-anchor="middle" class="label">Xray（可选）</text>
+  <text x="915" y="305" text-anchor="middle" class="tiny">SOCKS5h · 第三方代理协议</text>
+  <path d="M250 200h36" class="wire"/>
+  <path d="M440 200h36" class="wire"/>
+  <path d="M780 200h36" class="wire"/>
+  <path d="M780 252l36 24" class="wire-gold"/>
+  <path d="M915 262v-23" class="wire-gold"/>
+  <text x="1040" y="190" class="small">核心实例独立状态目录</text>
+  <text x="1040" y="214" class="tiny">加密配置缓存 + 用量 spool</text>
+  <text x="1040" y="236" class="tiny">不含正文、请求头或密钥明文</text>
+
+  <rect x="35" y="365" width="1210" height="245" rx="18" class="group"/>
+  <text x="55" y="393" class="group-label">控制面</text>
+  <rect x="60" y="420" width="280" height="110" rx="14" class="control"/>
+  <text x="200" y="450" text-anchor="middle" class="label">Go 控制面</text>
+  <text x="200" y="474" text-anchor="middle" class="tiny">管理 API · Web · OIDC</text>
+  <text x="200" y="496" text-anchor="middle" class="tiny">Docker / Caddy 协调</text>
+  <text x="200" y="518" text-anchor="middle" class="tiny">用量摄入 · 计划任务</text>
+  <rect x="380" y="420" width="220" height="110" rx="14" class="box"/>
+  <text x="490" y="450" text-anchor="middle" class="label">PostgreSQL 19</text>
+  <text x="490" y="474" text-anchor="middle" class="tiny">上游 · 下游 Key</text>
+  <text x="490" y="496" text-anchor="middle" class="tiny">核心版本 / 实例 / 部署</text>
+  <text x="490" y="518" text-anchor="middle" class="tiny">用量事实 · 审计</text>
+  <rect x="640" y="420" width="200" height="110" rx="14" class="box"/>
+  <text x="740" y="450" text-anchor="middle" class="label">Prometheus</text>
+  <text x="740" y="474" text-anchor="middle" class="tiny">抓取控制面指标</text>
+  <text x="740" y="496" text-anchor="middle" class="tiny">不存业务事实</text>
+  <rect x="880" y="420" width="180" height="110" rx="14" class="box"/>
+  <text x="970" y="450" text-anchor="middle" class="label">Grafana</text>
+  <text x="970" y="474" text-anchor="middle" class="tiny">历史时序与告警</text>
+  <text x="970" y="496" text-anchor="middle" class="tiny">不直连 PostgreSQL</text>
+  <path d="M340 475h36" class="wire-blue"/>
+  <path d="M600 475h36" class="wire-blue"/>
+  <path d="M840 475h36" class="wire-blue"/>
+  <path d="M365 235v120l-165 65" class="wire-gold"/>
+  <text x="210" y="365" class="tiny">管理 API / 静态站点</text>
+  <path d="M630 255v100l-330 65" class="wire-gold"/>
+  <text x="420" y="365" class="tiny">用量 spool → 批量上报</text>
+  <text x="1080" y="450" class="small">Docker socket proxy</text>
+  <text x="1080" y="474" class="tiny">收敛 Docker API</text>
+  <text x="1080" y="496" class="tiny">Caddy admin UDS</text>
+
+  <text x="40" y="630" class="tiny">控制面不可用时，核心继续按配置快照服务；用量先写本地 spool，恢复后重放。</text>
+</svg>
