@@ -13,6 +13,7 @@ import {
   buildMemoExcerpt,
   MEMO_EXCERPT_MAX_LENGTH,
   stripMatchingLeadingTitleHeading,
+  toMemoTitleText,
 } from "@/lib/markdown-utils";
 import type { ClippingReading } from "@/lib/memo-clipping";
 import { getMemoPresentation } from "@/lib/memo-presentation";
@@ -28,6 +29,7 @@ import {
 } from "../lib/memo-pagination";
 import { toPublicApiUrl, toPublicSitePath } from "../lib/runtime-urls";
 import type { MemoCardRecord } from "./MemoCard";
+import MemoCardRichPreview, { hasMemoCardRichPreview } from "./MemoCardRichPreview";
 import { MEMO_PAGE_SIZE } from "./MemoPagination";
 import MemoTimeline from "./MemoTimeline";
 import VirtualizedMemoList from "./VirtualizedMemoList";
@@ -251,6 +253,8 @@ function PublicMemoCard({
   onEdit: (memo: PublicMemoRecord) => void;
 }) {
   const presentation = getMemoPresentation(memo);
+  const titleText = toMemoTitleText(memo.title);
+  const hasRichPreview = hasMemoCardRichPreview(memo.content, memo.title);
   return (
     <article
       className="nature-timeline-item nature-mobile-reading-row"
@@ -283,9 +287,16 @@ function PublicMemoCard({
               {memo.isPublic ? "Public" : "Draft / Private"}
             </span>
           </div>
-          {memo.title?.trim() ? <h2 className="memo-title">{memo.title}</h2> : null}
-          {memo.excerpt ? (
-            <p className={memo.title?.trim() ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
+          {titleText ? <h2 className="memo-title">{titleText}</h2> : null}
+          {hasRichPreview ? (
+            <MemoCardRichPreview
+              content={memo.content}
+              title={memo.title}
+              articlePath={memo.filePath}
+              memoSlug={memo.slug}
+            />
+          ) : memo.excerpt ? (
+            <p className={titleText ? "memo-excerpt" : "memo-excerpt memo-excerpt--flush"}>
               {memo.excerpt}
             </p>
           ) : null}

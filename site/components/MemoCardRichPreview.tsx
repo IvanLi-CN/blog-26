@@ -4,7 +4,7 @@ import { buildMemoCardPreview } from "@/lib/memo-card-preview";
 import type { PublicMediaContext } from "@/lib/public-media";
 
 const RICH_CONTENT_PATTERN =
-  /(^|\n)\s*(?:#{1,6}\s|```|~~~|\$\$|!\[|<table\b|<details\b|<dl\b|\|.+\||>\s|[-*+]\s+\[[ xX]\])|\*\*[^*]+\*\*/m;
+  /(^|\n)\s*(?:#{1,6}\s|```|~~~|\$\$|!\[|<table\b|<details\b|<dl\b|\|.+\||>\s|[-*+]\s+\[[ xX]\])|\*\*[^*]+\*\*|\[[^\]\n]+\]\([^)\n]+\)|\bhttps?:\/\/[^\s<]+|\bwww\.[^\s<]+/m;
 
 function stripFootnotePreviewMarkup(content: string) {
   return content

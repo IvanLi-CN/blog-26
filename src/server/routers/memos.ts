@@ -25,6 +25,7 @@ import {
   buildMemoExcerpt,
   buildStoredMemoExcerpt,
   MEMO_EXCERPT_MAX_LENGTH,
+  toMemoTitleText,
 } from "@/lib/markdown-utils";
 import { recognizeMemoClipping } from "@/lib/memo-clipping";
 import { buildMemoAssetPath, buildMemoRelativePath, getMemoRootPath } from "@/lib/memo-paths";
@@ -1913,14 +1914,18 @@ export const memosRouter = router({
 export function extractTitleFromContent(content: string): string {
   const normalizedContent = normalizeEscapedMilkdownMarkdown(content);
   const h1Match = normalizedContent.match(/^#\s+(.+)$/m);
-  if (h1Match) return h1Match[1].trim();
+  if (h1Match) {
+    const headingTitle = toMemoTitleText(h1Match[1]);
+    if (headingTitle) return headingTitle;
+  }
 
-  // Fallback: first non-empty line's text as-is (no concatenation)
+  // Fallback: first non-empty line's readable text (no concatenation)
   const lines = normalizedContent.split("\n");
   for (const raw of lines) {
     const line = raw.trim();
     if (line.length > 0) {
-      return line.substring(0, 50);
+      const title = toMemoTitleText(line).substring(0, 50);
+      if (title) return title;
     }
   }
 

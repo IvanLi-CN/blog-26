@@ -4,6 +4,7 @@ import {
   buildStoredMemoExcerpt,
   extractTextSummary,
   MEMO_EXCERPT_MAX_LENGTH,
+  toMemoTitleText,
 } from "@/lib/markdown-utils";
 import { getMemoPresentation } from "@/lib/memo-presentation";
 import { getPublicMediaCardFallbackUrl, type PublicMediaCollection } from "@/lib/public-media";
@@ -37,6 +38,7 @@ export default function TimelineCard(props: Props) {
     item.type === "memo"
       ? getMemoPresentation(item)
       : { kind: "post", label: "文章", icon: "tabler:article", tags: item.tags };
+  const titleText = item.type === "memo" ? toMemoTitleText(item.title) : item.title;
   const href = toPublicSitePath(
     item.type === "memo" ? `/memos/${item.slug}` : `/posts/${item.slug}`
   );
@@ -115,7 +117,7 @@ export default function TimelineCard(props: Props) {
                 </a>
               )}
               <div className="min-w-0 flex-1">
-                {item.title && (
+                {titleText && (
                   <h2
                     className={
                       item.type === "memo"
@@ -127,11 +129,11 @@ export default function TimelineCard(props: Props) {
                       href={href}
                       className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
                     >
-                      {item.title}
+                      {titleText}
                     </a>
                   </h2>
                 )}
-                {!item.title && item.type === "memo" && (
+                {!titleText && item.type === "memo" && (
                   <a
                     href={href}
                     className="nature-link-inline mt-3 inline-flex min-h-10 items-center px-2 text-sm"

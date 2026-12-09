@@ -10,6 +10,7 @@ import { posts } from "@/lib/schema";
 import type { TRPCContext } from "@/server/context";
 import {
   buildSafeMemoResponse,
+  extractTitleFromContent,
   type MemoRow,
   memosRouter,
   normalizeEscapedMilkdownMarkdown,
@@ -207,5 +208,17 @@ describe("memos router archive visibility", () => {
     const adminView = await caller(true).bySlug({ slug: "archived-memo" });
     expect(adminView.slug).toBe("archived-memo");
     expect(adminView.isPublic).toBe(true);
+  });
+});
+
+describe("extractTitleFromContent", () => {
+  it("derives a plain title from a Markdown link line", () => {
+    expect(
+      extractTitleFromContent("[https://example.com/](https://example.com/keys)\n\nBody")
+    ).toBe("https://example.com/");
+  });
+
+  it("keeps a plain title", () => {
+    expect(extractTitleFromContent("周末复盘\n\nBody")).toBe("周末复盘");
   });
 });
