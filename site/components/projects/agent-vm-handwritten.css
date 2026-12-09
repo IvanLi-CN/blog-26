@@ -64,14 +64,6 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   z-index: 1;
 }
 
-.agent-vm-handwritten .hand-kicker {
-  font-family: var(--hand-latin);
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  color: var(--hand-pencil);
-  text-transform: uppercase;
-}
-
 .agent-vm-handwritten .hand-title {
   margin: 6px 0 0;
   font-family: var(--hand);
@@ -109,17 +101,6 @@ html[data-ui-theme="dark"] .agent-vm-handwritten {
   font-size: 21px;
   line-height: 1.5;
   color: var(--hand-blue);
-}
-
-.agent-vm-handwritten .hand-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  padding-top: 10px;
-  border-top: 1px solid var(--nature-line);
-  font-family: var(--hand-latin);
-  font-size: 13px;
-  color: var(--hand-pencil);
 }
 
 .agent-vm-handwritten .hand-section {
@@ -438,33 +419,6 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   color: var(--hand-soft);
 }
 
-.agent-vm-handwritten .hand-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 40px;
-  padding-top: 12px;
-  border-top: 1px solid var(--nature-line);
-  font-family: var(--hand-latin);
-  font-size: 12px;
-  color: var(--hand-pencil);
-}
-
-.agent-vm-handwritten .hand-signature {
-  font-family: var(--hand);
-  font-size: 18px;
-  color: var(--hand-blue);
-  transform: rotate(-2deg);
-}
-
-.agent-vm-handwritten .hand-paw {
-  width: 22px;
-  height: 22px;
-  color: var(--hand-pencil);
-  opacity: 0.45;
-}
-
 .agent-vm-handwritten .hand-diagram-hint {
   display: none;
   margin: 0 0 4px;
@@ -518,4 +472,12 @@ html[data-ui-theme="dark"] .agent-vm-handwritten .hand-diagram-dark {
   .agent-vm-handwritten .hand-diagram-hint {
     display: block;
   }
+}
+
+.project-toc-handwritten ol {
+  font-family: var(--font-display);
+}
+
+.project-toc-handwritten a {
+  font-family: inherit;
 }

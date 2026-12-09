@@ -8,7 +8,6 @@ export default function AgentVmHandwrittenBody() {
   return (
     <article className="content-typography project-mdx-content agent-vm-handwritten">
       <header>
-        <p className="hand-kicker">Engineering note · 读项目页整理</p>
         <p className="hand-title">
           Agent VM<span className="dot">.</span>
         </p>
@@ -34,11 +33,6 @@ export default function AgentVmHandwrittenBody() {
           />
         </svg>
         <p className="hand-subtitle">租约、蓝绿，以及“不确定就 fail closed”</p>
-        <div className="hand-meta">
-          <span>读自 /projects/agent-vm/</span>
-          <span>2026.12.09</span>
-          <span>手记 NO. 01</span>
-        </div>
       </header>
 
       <section className="hand-section" id="为什么不是一台长期机器">
@@ -208,26 +202,6 @@ export default function AgentVmHandwrittenBody() {
           systemd 限制文件系统、执行权限和网络。
         </p>
       </section>
-
-      <footer className="hand-footer">
-        <span>摘自 /projects/agent-vm/ · 2026.12.09</span>
-        <span className="hand-signature">手记 01 · 完</span>
-        <svg className="hand-paw" viewBox="0 0 32 32" aria-hidden="true">
-          <ellipse
-            cx="16"
-            cy="21"
-            rx="7"
-            ry="6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-          />
-          <circle cx="8" cy="12" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-          <circle cx="13" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-          <circle cx="19" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-          <circle cx="24" cy="12" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        </svg>
-      </footer>
     </article>
   );
 }

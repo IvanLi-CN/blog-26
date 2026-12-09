@@ -156,7 +156,7 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
               </section>
               {detailBody.kind === "mdx" && detailBody.body.toc.length > 0 && (
                 <nav
-                  className="nature-panel project-toc px-4 py-5 sm:px-5"
+                  className={`nature-panel project-toc px-4 py-5 sm:px-5${project.slug === "agent-vm" ? " project-toc-handwritten" : ""}`}
                   aria-label="本页内容导航"
                 >
                   <h2 className="font-heading text-xl font-semibold text-[color:var(--nature-text)]">
