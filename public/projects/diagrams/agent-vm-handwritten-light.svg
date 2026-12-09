@@ -2,7 +2,7 @@
   <title id="agent-vm-handwritten-light-title">Agent VM 手绘架构</title>
   <desc id="agent-vm-handwritten-light-desc">Agent 客户端和管理员浏览器经过项目专用 Caddy 进入活动槽位；蓝绿两个完整 Go/Gin 服务共享 rqlite；Deployd 在槽位外协调部署事务与只读指标。</desc>
   <style>
-    text { font-family: "Xingkai SC", "Kaiti SC", "LXGW WenKai", "Bradley Hand", cursive; fill: #24352d; }
+    text { font-family: "Helvetica Neue", Arial, "Xingkai SC", "Kaiti SC", "LXGW WenKai", sans-serif; font-weight: 600; fill: #24352d; }
     .label { font-size: 22px; }
     .small { font-size: 16px; fill: rgba(36, 53, 45, .68); }
     .small-tight { font-size: 15px; fill: rgba(36, 53, 45, .68); }

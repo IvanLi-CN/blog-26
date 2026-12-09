@@ -96,7 +96,7 @@ export default function AgentVmHandwrittenBody() {
         <div className="hand-diagram-scroll">
           <img
             className="hand-diagram hand-diagram-light"
-            src="/projects/diagrams/agent-vm-handwritten-light.svg"
+            src="/projects/diagrams/agent-vm-handwritten-light.svg?v=2"
             alt="Agent VM 手绘架构"
             width={1000}
             height={570}
@@ -105,7 +105,7 @@ export default function AgentVmHandwrittenBody() {
           />
           <img
             className="hand-diagram hand-diagram-dark"
-            src="/projects/diagrams/agent-vm-handwritten-dark.svg"
+            src="/projects/diagrams/agent-vm-handwritten-dark.svg?v=2"
             alt="Agent VM 手绘架构"
             width={1000}
             height={570}
