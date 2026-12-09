@@ -14,69 +14,72 @@
   <text x="40" y="48" class="label">Agent VM 蓝绿架构</text>
   <text x="40" y="76" class="small">两个完整服务槽位共享 rqlite；Caddy 只切换 active，不结束运行中的容器和有效租约。</text>
 
-  <rect x="35" y="110" width="210" height="250" rx="18" class="group"/>
-  <text x="55" y="138" class="group-label">客户端</text>
-  <rect x="60" y="165" width="160" height="75" rx="14" class="box"/>
-  <text x="140" y="194" text-anchor="middle" class="label">Agent 客户端</text>
-  <text x="140" y="216" text-anchor="middle" class="tiny">Bearer Token</text>
-  <text x="140" y="234" text-anchor="middle" class="tiny">protocol 4</text>
-  <rect x="60" y="265" width="160" height="75" rx="14" class="box"/>
-  <text x="140" y="294" text-anchor="middle" class="label">管理员浏览器</text>
-  <text x="140" y="316" text-anchor="middle" class="tiny">OIDC + 安全 Cookie</text>
-  <text x="140" y="334" text-anchor="middle" class="tiny">CSRF · Origin</text>
+  <rect x="35" y="130" width="210" height="230" rx="18" class="group"/>
+  <text x="55" y="158" class="group-label">客户端</text>
+  <rect x="60" y="175" width="160" height="70" rx="14" class="box"/>
+  <text x="140" y="198" text-anchor="middle" class="label">Agent 客户端</text>
+  <text x="140" y="220" text-anchor="middle" class="tiny">Bearer Token</text>
+  <text x="140" y="238" text-anchor="middle" class="tiny">protocol 4</text>
+  <rect x="60" y="275" width="160" height="70" rx="14" class="box"/>
+  <text x="140" y="302" text-anchor="middle" class="label">管理员浏览器</text>
+  <text x="140" y="324" text-anchor="middle" class="tiny">OIDC + 安全 Cookie</text>
+  <path d="M220 210h35" class="wire"/>
+  <path d="M220 310h35" class="wire"/>
+  <path d="M255 210v100" class="wire"/>
+  <path d="M255 260h30" class="wire"/>
 
-  <rect x="285" y="190" width="170" height="90" rx="14" class="box"/>
-  <text x="370" y="219" text-anchor="middle" class="label">项目专用 Caddy</text>
-  <text x="370" y="241" text-anchor="middle" class="tiny">TLS · 固定路径</text>
-  <text x="370" y="263" text-anchor="middle" class="tiny">active → 槽位</text>
-  <path d="M220 202h56" class="wire"/>
-  <path d="M220 302h56v-22" class="wire"/>
+  <rect x="285" y="220" width="170" height="80" rx="14" class="box"/>
+  <text x="370" y="248" text-anchor="middle" class="label">项目专用 Caddy</text>
+  <text x="370" y="270" text-anchor="middle" class="tiny">TLS · 固定路径</text>
+  <text x="370" y="288" text-anchor="middle" class="tiny">active → 槽位</text>
 
-  <rect x="495" y="105" width="360" height="270" rx="18" class="group"/>
-  <text x="515" y="133" class="group-label">蓝绿槽位</text>
-  <rect x="520" y="150" width="310" height="100" rx="14" class="active"/>
-  <text x="675" y="179" text-anchor="middle" class="label">蓝色槽位 · active</text>
-  <text x="675" y="201" text-anchor="middle" class="tiny">Go/Gin 统一服务</text>
-  <text x="675" y="223" text-anchor="middle" class="tiny">Web · API · OIDC · Agent API</text>
-  <text x="675" y="241" text-anchor="middle" class="tiny">调度 · native worker</text>
-  <rect x="520" y="275" width="310" height="80" rx="14" class="slot"/>
-  <text x="675" y="304" text-anchor="middle" class="label">绿色槽位 · standby</text>
-  <text x="675" y="326" text-anchor="middle" class="tiny">同一 release 合同，独立 systemd unit</text>
-  <path d="M455 220h56" class="wire"/>
-  <path d="M455 250v50h56" class="wire-gold"/>
+  <rect x="500" y="120" width="360" height="250" rx="18" class="group"/>
+  <text x="520" y="148" class="group-label">蓝绿槽位</text>
+  <rect x="520" y="160" width="320" height="90" rx="14" class="active"/>
+  <text x="680" y="186" text-anchor="middle" class="label">蓝色槽位 · active</text>
+  <text x="680" y="208" text-anchor="middle" class="tiny">Go/Gin 统一服务</text>
+  <text x="680" y="228" text-anchor="middle" class="tiny">Web · API · OIDC · Agent API</text>
+  <text x="680" y="246" text-anchor="middle" class="tiny">调度 · native worker</text>
+  <rect x="520" y="260" width="320" height="90" rx="14" class="slot"/>
+  <text x="680" y="286" text-anchor="middle" class="label">绿色槽位 · standby</text>
+  <text x="680" y="308" text-anchor="middle" class="tiny">同一 release 合同，独立 systemd unit</text>
+  <text x="680" y="328" text-anchor="middle" class="tiny">standby 验证通过后才接受流量</text>
+  <path d="M455 260h35v-70h30" class="wire"/>
+  <path d="M455 260h35v70h30" class="wire-gold"/>
 
-  <rect x="900" y="150" width="160" height="90" rx="14" class="box"/>
-  <text x="980" y="179" text-anchor="middle" class="label">Incus</text>
-  <text x="980" y="201" text-anchor="middle" class="tiny">嵌套系统容器</text>
-  <text x="980" y="223" text-anchor="middle" class="tiny">无 KVM / /dev/kvm</text>
-  <path d="M830 200h60" class="wire"/>
-  <path d="M830 315h60v-75" class="wire-gold"/>
+  <rect x="900" y="160" width="160" height="90" rx="14" class="box"/>
+  <text x="980" y="190" text-anchor="middle" class="label">Incus</text>
+  <text x="980" y="212" text-anchor="middle" class="tiny">嵌套系统容器</text>
+  <text x="980" y="232" text-anchor="middle" class="tiny">无 KVM / /dev/kvm</text>
+  <path d="M840 205h60" class="wire"/>
+  <path d="M840 305h140v-55" class="wire-gold"/>
 
-  <rect x="1095" y="150" width="145" height="90" rx="14" class="shared"/>
-  <text x="1167" y="179" text-anchor="middle" class="label">rqlite</text>
-  <text x="1167" y="201" text-anchor="middle" class="tiny">租约 · generation</text>
-  <text x="1167" y="223" text-anchor="middle" class="tiny">journal · 审计</text>
-  <path d="M675 150v-20h492v10" class="wire-blue"/>
-  <text x="900" y="122" class="tiny">共享状态：租约 / generation / journal / 审计</text>
+  <rect x="1095" y="160" width="145" height="90" rx="14" class="shared"/>
+  <text x="1167" y="190" text-anchor="middle" class="label">rqlite</text>
+  <text x="1167" y="212" text-anchor="middle" class="tiny">租约 · generation</text>
+  <text x="1167" y="232" text-anchor="middle" class="tiny">journal · 审计</text>
+  <path d="M1060 205h35" class="wire-blue"/>
+  <path d="M680 120v-20h487v40" class="wire-blue"/>
+  <text x="900" y="92" class="tiny">共享状态：租约 / generation / journal / 审计</text>
 
-  <rect x="495" y="410" width="360" height="140" rx="18" class="group"/>
-  <text x="515" y="438" class="group-label">部署控制面</text>
-  <rect x="520" y="455" width="310" height="75" rx="14" class="warm"/>
-  <text x="675" y="484" text-anchor="middle" class="label">Deployd</text>
-  <text x="675" y="506" text-anchor="middle" class="tiny">槽位外 · 本机 UDS · 部署事务</text>
-  <text x="675" y="524" text-anchor="middle" class="tiny">只读 /metrics · systemd / Caddy 协调</text>
-  <path d="M675 410v-55" class="wire-gold"/>
-  <text x="688" y="392" class="tiny">两个槽位：stage / validation / handoff / drain</text>
+  <rect x="500" y="410" width="360" height="140" rx="18" class="group"/>
+  <text x="520" y="438" class="group-label">部署控制面</text>
+  <rect x="520" y="455" width="320" height="75" rx="14" class="warm"/>
+  <text x="680" y="482" text-anchor="middle" class="label">Deployd</text>
+  <text x="680" y="504" text-anchor="middle" class="tiny">槽位外 · 本机 UDS · 部署事务</text>
+  <text x="680" y="522" text-anchor="middle" class="tiny">只读 /metrics · systemd / Caddy 协调</text>
+  <path d="M680 455v-105" class="wire-gold"/>
+  <text x="692" y="390" class="tiny">两个槽位：stage / validation / handoff / drain</text>
 
-  <rect x="900" y="410" width="160" height="75" rx="14" class="box"/>
-  <text x="980" y="439" text-anchor="middle" class="label">部署 SQLite</text>
-  <text x="980" y="461" text-anchor="middle" class="tiny">事务 · 证据 · 快照</text>
-  <path d="M830 447h60" class="wire-gold"/>
+  <rect x="900" y="455" width="160" height="75" rx="14" class="box"/>
+  <text x="980" y="482" text-anchor="middle" class="label">部署 SQLite</text>
+  <text x="980" y="504" text-anchor="middle" class="tiny">事务 · 证据 · 快照</text>
+  <path d="M840 492h60" class="wire-gold"/>
 
-  <rect x="1095" y="410" width="145" height="75" rx="14" class="box"/>
-  <text x="1167" y="439" text-anchor="middle" class="label">Prometheus</text>
-  <text x="1167" y="461" text-anchor="middle" class="tiny">Grafana 历史时序</text>
-  <path d="M675 550v30h492v-95" class="wire-gold"/>
+  <rect x="1095" y="455" width="145" height="75" rx="14" class="box"/>
+  <text x="1167" y="482" text-anchor="middle" class="label">Prometheus</text>
+  <text x="1167" y="504" text-anchor="middle" class="tiny">Grafana 历史时序</text>
+  <path d="M680 530v35h487v-35" class="wire-gold"/>
 
   <text x="40" y="620" class="tiny">readiness、状态能力、主权、排空或 worker 证据不确定时，Deployd 保持 fail closed，不猜测成功。</text>
 </svg>
