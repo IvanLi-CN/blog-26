@@ -179,7 +179,7 @@ export default function AgentVmHandwrittenBody() {
         </div>
         <div className="hand-boundary-grid">
           <ul className="hand-no-list">
-            <li>不做宿主机 / PVE 管理</li>
+            <li>不做宿主机 / 虚拟化平台管理</li>
             <li>不做 Web terminal</li>
             <li>不做通用网络 / 存储管理</li>
             <li>不做自动镜像构建</li>
