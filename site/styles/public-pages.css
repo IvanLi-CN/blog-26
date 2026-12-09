@@ -2061,7 +2061,7 @@ html[data-ui-theme="dark"] .runtime-project-logo-has-dark .runtime-project-logo-
 }
 .project-mdx-content h2 {
   margin: 0 0 0.9rem;
-  font-family: var(--font-display), "Noto Serif SC", serif;
+  font-family: var(--font-content-display);
   font-size: 1.75rem;
   line-height: 1.15;
   color: var(--nature-text);
