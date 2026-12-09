@@ -68,7 +68,7 @@
   <text x="115" y="185" text-anchor="middle" class="small">protocol 4</text>
   <text x="115" y="245" text-anchor="middle" class="label">管理员浏览器</text>
   <text x="115" y="267" text-anchor="middle" class="small-tight">OIDC + 安全 Cookie</text>
-  <text x="240" y="200" class="tiny">HTTPS</text>
+  <text x="274" y="200" text-anchor="end" class="tiny">HTTPS</text>
 
   <text x="355" y="198" text-anchor="middle" class="label">项目专用 Caddy</text>
   <text x="355" y="220" text-anchor="middle" class="small">TLS · 固定路径</text>

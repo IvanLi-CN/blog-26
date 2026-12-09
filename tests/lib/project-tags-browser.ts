@@ -184,7 +184,7 @@ try {
           await page
             .locator(`a[href$="${buildTagHref("React")}"], a[href$="${buildTagHref("React")}/"]`)
             .innerText()
-        ).includes("10 个项目")
+        ).includes("11 个项目")
       )
         throw new Error("Missing per-type counts");
       await geometry();

@@ -31,8 +31,8 @@
   </defs>
 
   <g class="sketch">
-    <rect x="20" y="70" width="940" height="220" rx="12" class="group"/>
-    <rect x="20" y="300" width="940" height="220" rx="12" class="group"/>
+    <rect x="20" y="70" width="960" height="220" rx="12" class="group"/>
+    <rect x="20" y="300" width="960" height="220" rx="12" class="group"/>
 
     <rect x="35" y="110" width="150" height="80" rx="9" class="box"/>
     <rect x="225" y="110" width="150" height="80" rx="9" class="box"/>
@@ -109,7 +109,7 @@
   <text x="35" y="495" class="small">Docker socket → socket proxy · Caddy admin → Unix socket · 可选 Xray SOCKS5h</text>
   <text x="35" y="548" class="note">控制面不可用时，核心继续按配置快照服务；用量先写本地 spool，恢复后重放。</text>
 
-  <text x="195" y="142" class="tiny">HTTPS</text>
+  <text x="205" y="141" text-anchor="middle" class="tiny" style="font-size:12px">HTTPS</text>
   <text x="385" y="142" class="tiny">转发</text>
   <text x="565" y="142" class="tiny">加权</text>
   <text x="825" y="142" class="tiny">调用</text>

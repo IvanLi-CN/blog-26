@@ -141,6 +141,15 @@ describe("project content contracts", () => {
         href: "https://github.com/IvanLi-CN/token-ne",
       },
     ]);
+
+    const docsProject = projectCatalog.find((item) => item.slug === "iso-usb-hub");
+    expect(docsProject).toBeDefined();
+    if (!docsProject) throw new Error("IsolaRail catalog entry is missing");
+    expect(getProjectCardEntries(docsProject).map((entry) => entry.kind)).toEqual([
+      "site",
+      "officialDocs",
+      "repository",
+    ]);
   });
 
   test("detail entries keep all available positions", () => {
@@ -218,7 +227,7 @@ describe("project content contracts", () => {
     const logoDir = join(process.cwd(), "site/assets/projects/logos");
     const expectedHashes = {
       "token-ne-product-mark.svg":
-        "77f46bc4d280ecbd8769723fc00a5bb52c11ac61c88528ff8884b6f160ce66f2",
+        "1fd428a777b33e386772989884d0e850c81e2dde5c96997e50771e3724af7fee",
       "spotibind-logo-monochrome.svg":
         "0a3a4f2544f310d55cee0bfaaf1c2c3a1093f2de11be9b8c95cdc3719c6a4344",
       "kaisoumail-brand-symbol.png":
