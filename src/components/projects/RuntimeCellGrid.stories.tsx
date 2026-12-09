@@ -124,7 +124,7 @@ export const LiveRefreshReadiness: Story = {
   name: "Live grid commits before revealing the panel",
   render: () => (
     <Surface>
-      <div data-project-runtime-panel="" data-runtime-kind="codex-vibe-monitor">
+      <div data-project-runtime-panel="" data-runtime-kind="token-ne">
         <RuntimeCellGrid
           kind="tokens"
           label="最近 90 天 Token 消耗量活动图"
@@ -139,7 +139,7 @@ export const LiveRefreshReadiness: Story = {
     );
     const panel = canvasElement.querySelector<HTMLElement>("[data-project-runtime-panel]");
     if (!panel) throw new Error("runtime panel is missing");
-    const metrics = projectRuntimeMetricsBySlug["codex-vibe-monitor"];
+    const metrics = projectRuntimeMetricsBySlug["token-ne"];
     const committed = new Promise<void>((resolve) => {
       const listener = (event: Event) => {
         const detail = (event as CustomEvent<{ panel: HTMLElement; part: string }>).detail;

@@ -1,0 +1,43 @@
+---
+slug: token-ne
+detailSummary: >-
+  Token ne 是面向 AI 编程代理的自部署 LLM 网关与用量观测工作台。它在 OpenAI 兼容请求路径上记录模型、输入/输出/缓存 Token、延迟与单次成本，把分散在客户端、上游响应和订阅套餐里的支出重新归因到具体请求与会话，并提供实时、统计、请求、Upstreams 与系统管理页面。
+---
+
+import { ProjectCallout, ProjectFacts } from "../../../src/components/project-content-blocks";
+
+<section className="project-mdx-section">
+
+## 定位与问题边界
+
+Codex、omp 这类 Agent 客户端不会在一个地方暴露实际支出：缓存输入、输出和推理 Token 分散在不同上游响应里，本地 session JSONL 又会对分叉会话重复计数，订阅套餐更让“每次任务花了多少”难以归因。
+
+Token ne 把计量放在 LLM 网关层。Agent 流量经过本地代理，网关记录模型、输入/输出/缓存 Token、延迟与单次成本，再通过查询接口和管理台把用量还原成可核对的请求事实。网关侧计量不依赖 Agent 的日志格式；第一期覆盖使用 OpenAI 风格 HTTP 端点的客户端，Anthropic 风格接入留到后续阶段。
+
+<ProjectFacts items={[{ label: "运行方式", value: "自部署网关" }, { label: "主要对象", value: "OpenAI 兼容流量" }, { label: "关注重点", value: "用量计量与成本归因" }]} />
+
+</section>
+
+<section className="project-mdx-section">
+
+## 设计取舍：数据面与控制面分离
+
+转发核心用 Rust 承担字节级控制：请求体快照、上游候选选择、提交前重试、SSE 增量扫描、用量提取和提交后透传都在同一条状态机里完成。Go 控制面负责管理 API、PostgreSQL 事实、Docker 与 Caddy 编排、会话亲和和 Prometheus 指标；PostgreSQL 存业务事实，Prometheus 只存指标，Caddy 管入口，Docker 管进程。
+
+这条边界让重试和流式行为保持可预测：提交前可以重试，提交后只透传；配置以完整快照下发，控制面短暂不可用时核心仍能按快照服务。代价是数据面和控制面不能共用一套“统一语言”，但换来了对字节、超时和内存更精确的控制。
+
+<ProjectCallout title="为什么把计量放在网关">
+  Agent 日志可能缺失、重复或格式变化，订阅账单又无法拆到单次任务。只有请求真正经过的网关能同时看到模型、Token、延迟和上游成本，并把它们绑定到同一个请求身份。
+</ProjectCallout>
+
+</section>
+
+<section className="project-mdx-section">
+
+## 系统结构与实现重点
+
+请求从外部 TLS 反向代理进入项目内的 Caddy，`/v1/*` 按权重转发到版本化的 Rust 核心池，管理 API 和静态站点由 Go 控制面提供。核心池把批量用量事件写回控制面，PostgreSQL 保存上游、下游 Key、核心版本/实例/部署、会话亲和与用量事实；可选出站代理由 Xray 单例转换，Prometheus 抓取控制面指标，Grafana 负责历史时序。
+
+管理台用 React、Vite、Tailwind CSS、Radix 和 Recharts 构建，覆盖实时、统计、请求、Upstreams、Downstream Keys 与系统页面。当前仓库处于第一期实现引导：协议、架构、OpenAPI 与验收标准已经固定，但还没有正式发布；默认不保留 prompt/response 正文，也不做多租户、上游 OAuth 账号池或多节点高可用。
+
+</section>

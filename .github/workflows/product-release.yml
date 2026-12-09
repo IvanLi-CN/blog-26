@@ -130,7 +130,7 @@ jobs:
           # Keep release fetch concurrency aligned with the production watermark
           # analysis workers so queued variants do not expire before processing.
           PUBLIC_STATIC_MEDIA_DOWNLOAD_CONCURRENCY: "2"
-          PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL: ${{ vars.PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL }}
+          PUBLIC_TOKEN_NE_METRICS_BASE_URL: ${{ vars.PUBLIC_TOKEN_NE_METRICS_BASE_URL }}
           PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL: ${{ vars.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL }}
           PUBLIC_OCTO_RILL_METRICS_BASE_URL: ${{ vars.PUBLIC_OCTO_RILL_METRICS_BASE_URL }}
       - name: Restore registered source Playbook tooling

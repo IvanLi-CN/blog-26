@@ -24,7 +24,7 @@ describe("project runtime replay channel", () => {
 
   test("replaces an older refresh while inspection is holding a panel", () => {
     const panel = {} as HTMLElement;
-    const first = projectRuntimeMetricsBySlug["codex-vibe-monitor"];
+    const first = projectRuntimeMetricsBySlug["token-ne"];
     const latest = projectRuntimeMetricsBySlug["octo-rill"];
 
     publishProjectRuntimeMetrics(panel, first);

@@ -209,8 +209,8 @@ export default defineConfig({
       "process.env.PUBLIC_WEB_DEMO_BUILD": JSON.stringify(process.env.PUBLIC_WEB_DEMO_BUILD ?? ""),
       "process.env.PUBLIC_SITE_URL": JSON.stringify(process.env.PUBLIC_SITE_URL ?? ""),
       "process.env.PUBLIC_SITE_BASE_PATH": JSON.stringify(process.env.PUBLIC_SITE_BASE_PATH ?? ""),
-      "process.env.PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL": JSON.stringify(
-        process.env.PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL ?? ""
+      "process.env.PUBLIC_TOKEN_NE_METRICS_BASE_URL": JSON.stringify(
+        process.env.PUBLIC_TOKEN_NE_METRICS_BASE_URL ?? ""
       ),
       "process.env.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL": JSON.stringify(
         process.env.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL ?? ""

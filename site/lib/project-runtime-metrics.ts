@@ -20,8 +20,8 @@ export interface RuntimeStat {
   trend: RuntimeTrend;
 }
 
-export interface CodexVibeMonitorRuntimeMetrics {
-  kind: "codex-vibe-monitor";
+export interface TokenNeRuntimeMetrics {
+  kind: "token-ne";
   tokensPerMinute: RuntimeStat;
   parallelCalls: RuntimeStat;
   todayTokens: RuntimeStat;
@@ -45,7 +45,7 @@ export interface OctoRillRuntimeMetrics {
 }
 
 export type ProjectRuntimeMetrics =
-  | CodexVibeMonitorRuntimeMetrics
+  | TokenNeRuntimeMetrics
   | TavilyHikariRuntimeMetrics
   | OctoRillRuntimeMetrics;
 
@@ -258,12 +258,12 @@ const requestActivity90d: RuntimeActivityPoint[] = [
   { date: "2026-09-27", value: 0 },
 ];
 
-const cvmTokensPerMinuteTrend = createTrend(
+const tokenNeTokensPerMinuteTrend = createTrend(
   "recent-hours",
   [693420, 745880, 681240, 758910, 812640, 774320, 708540, 836770, 791420, 868350, 824980, 793758]
 );
-const cvmParallelCallsTrend = createTrend("recent-hours", [1, 3, 2, 5, 4, 6, 3, 2, 4, 1, 2, 0]);
-const cvmTodayTokensTrend = createTrend("today", [
+const tokenNeParallelCallsTrend = createTrend("recent-hours", [1, 3, 2, 5, 4, 6, 3, 2, 4, 1, 2, 0]);
+const tokenNeTodayTokensTrend = createTrend("today", [
   28000000,
   104000000,
   155000000,
@@ -370,11 +370,11 @@ const octoFreshnessU8 = Uint8Array.from([
 ]);
 
 export const projectRuntimeMetricsBySlug = {
-  "codex-vibe-monitor": {
-    kind: "codex-vibe-monitor",
-    tokensPerMinute: { value: 793758, trend: cvmTokensPerMinuteTrend },
-    parallelCalls: { value: 0, trend: cvmParallelCallsTrend },
-    todayTokens: { value: 2110898841, trend: cvmTodayTokensTrend },
+  "token-ne": {
+    kind: "token-ne",
+    tokensPerMinute: { value: 793758, trend: tokenNeTokensPerMinuteTrend },
+    parallelCalls: { value: 0, trend: tokenNeParallelCallsTrend },
+    todayTokens: { value: 2110898841, trend: tokenNeTodayTokensTrend },
     tokenActivity90d,
   },
   "tavily-hikari": {

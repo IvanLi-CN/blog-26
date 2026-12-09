@@ -1,6 +1,6 @@
 # 项目运行数据 Tooltip 设计
 
-本文记录 `/projects` 开发工具分组中 Codex Vibe Monitor、Tavily Hikari、OctoRill 三个项目运行数据面板的逐格读取需求与推荐设计。匿名数据边界、按住巡视与松手关闭、滚动和巡视的优先关系已经确认；具体参数与兼容性通过实现验证收敛。
+本文记录 `/projects` 开发工具分组中 Token ne、Tavily Hikari、OctoRill 三个项目运行数据面板的逐格读取需求与推荐设计。匿名数据边界、按住巡视与松手关闭、滚动和巡视的优先关系已经确认；具体参数与兼容性通过实现验证收敛。
 
 长期交互契约以 [Nature UI Spec](./specs/nature-front-ui/SPEC.md#project-runtime-cell-tooltips) 为准，当前实现覆盖与待完成部分见 [IMPLEMENTATION.md](./specs/nature-front-ui/IMPLEMENTATION.md#runtime-cell-tooltip-and-touch-inspection)。本文保留参数建议与技术取舍，不另建主题 Spec；相关领域术语见 [GLOSSARY.md](../GLOSSARY.md)。
 
@@ -17,7 +17,7 @@
 
 | 图表 | 方块含义 | 推荐 Tooltip 内容 |
 | --- | --- | --- |
-| Codex Vibe Monitor | 一个日期的 Token 消耗量 | 日期；`Token 消耗量：2.121B Token`，按 `K/M/B/T` 自动升级量级，避免出现多个千分位分隔符。 |
+| Token ne | 一个日期的 Token 消耗量 | 日期；`Token 消耗量：2.121B Token`，按 `K/M/B/T` 自动升级量级，避免出现多个千分位分隔符。 |
 | Tavily Hikari | 一个日期的请求次数 | 日期；`请求次数：34.182K 次`，按 `K/M/B/T` 自动升级量级，避免出现多个千分位分隔符。 |
 | OctoRill | 一个匿名仓库的刷新新鲜度状态 | `最近成功刷新：30 分钟内`、`30 分钟–6 小时前`、`6–24 小时前`、`超过 24 小时`或`从未成功刷新`，按接口状态表达。 |
 
@@ -25,7 +25,7 @@
 
 ## 仓库现状
 
-`site/components/projects/RuntimeCellGrid.tsx` 现在由 CVM、Hikari 和 OctoRill 共享，保留原始日历日期、原始数值和匿名新鲜度状态；活动图 Tooltip 在展示层按 `K/M/B/T` 自动升级量级，避免出现多个千分位分隔符。`RuntimeActivityChart.astro` 与 `ProjectRuntimeDataPanel.astro` 只负责 Astro 布局和数据注入。格子通过公共 Nature Tooltip 提供 hover、键盘和受控触摸巡视，空槽与未占用区域不产生虚构数据。
+`site/components/projects/RuntimeCellGrid.tsx` 现在由 token-ne、Hikari 和 OctoRill 共享，保留原始日历日期、原始数值和匿名新鲜度状态；活动图 Tooltip 在展示层按 `K/M/B/T` 自动升级量级，避免出现多个千分位分隔符。`RuntimeActivityChart.astro` 与 `ProjectRuntimeDataPanel.astro` 只负责 Astro 布局和数据注入。格子通过公共 Nature Tooltip 提供 hover、键盘和受控触摸巡视，空槽与未占用区域不产生虚构数据。
 
 公共 `src/components/ui/tooltip.tsx` 以 Radix Tooltip 为基础并使用 Portal、碰撞边距和 Nature tokens；后台 `apps/admin` 仍拥有独立的 Soft UI 包装。两者共享交互基础但不共用主题样式。
 

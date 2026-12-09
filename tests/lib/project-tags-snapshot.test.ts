@@ -12,10 +12,10 @@ describe("project tags snapshot compatibility", () => {
     expect(snapshot.posts[0].body).toBe(raw.posts[0].body);
     expect(snapshot.memos[0].content).toBe(raw.memos[0].content);
     expect(snapshot.tags.summaries.find((tag) => tag.name === "React")).toMatchObject({
-      count: 12,
+      count: 13,
       postCount: 1,
       memoCount: 1,
-      projectCount: 10,
+      projectCount: 11,
     });
     expect(snapshot.tags.timelines.React.map((item) => item.type)).toEqual(["memo", "post"]);
     expect(snapshot.tags.summaries.find((tag) => tag.name === "Engineering")?.count).toBe(1);
@@ -36,7 +36,7 @@ describe("project tags snapshot compatibility", () => {
     ]);
     expect(current.tags.projectsByTag?.Ghost).toBeUndefined();
     expect(current.tags.projectsByTag?.React).toEqual([]);
-    expect(current.tags.projectsByTag?.NewClassification).toEqual(["codex-vibe-monitor"]);
+    expect(current.tags.projectsByTag?.NewClassification).toEqual(["token-ne"]);
     expect(current.tags.summaries.find((tag) => tag.name === "React")?.count).toBe(2);
     expect(current.tags.groups[0].tags).toEqual(["React"]);
     expect(current.tags.tagIconMap.Ghost).toBeUndefined();

@@ -102,7 +102,7 @@ Project index cards derive at most three quick entries: formal site before demo,
 5. Build and review the static detail page at desktop and narrow mobile widths in light and dark themes.
 6. Keep the catalog-only fallback when evidence is incomplete, then revisit the project when verified material becomes available.
 
-Codex Vibe Monitor is the first complete migration and establishes the quality bar, not a template for other project details.
+The first complete project migration established the quality bar, not a template for other project details.
 
 ## Review Checklist
 

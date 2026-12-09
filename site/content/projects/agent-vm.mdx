@@ -1,0 +1,43 @@
+---
+slug: agent-vm
+detailSummary: >-
+  Agent VM 为 Agent 会话提供低成本、受租约约束的 Linux 工作环境。它把一次性客户端、受保护控制服务、嵌套 Incus 系统容器、镜像管理和蓝绿部署合同组合成一个可恢复的产品单元：用户获取、连接、同步并释放会话，维护者通过管理台观察容量、VM、镜像与操作记录，部署人员在 drain 和事务边界内完成安装、切换、回滚与恢复。
+---
+
+import { ProjectCallout, ProjectFacts } from "../../../src/components/project-content-blocks";
+
+<section className="project-mdx-section">
+
+## 定位与问题边界
+
+Agent 会话需要一个可连接、可同步、结束后能回收的工作环境，但完整虚拟机需要 KVM 和更重的资源承诺。Agent VM 选择嵌套 Incus 系统容器：普通 Linux 主机即可承载，不要求 `/dev/kvm`，同时保留租约、镜像和操作审计这些产品边界。
+
+它不是一个把任意 Incus 资源包装成浏览器对象的通用面板。客户端通过受保护的控制协议获取、续租和释放会话；管理台面向维护者，观察容量、准入、运行压力、数据新鲜度、会话和镜像，并执行有授权、有审计的维护动作。宿主机/PVE 管理、Web terminal、通用网络与存储管理、自动镜像构建和持久化数据保证都不在范围内。
+
+<ProjectFacts items={[{ label: "运行方式", value: "自部署控制面" }, { label: "主要对象", value: "Agent 会话环境" }, { label: "关注重点", value: "租约与容量治理" }]} />
+
+</section>
+
+<section className="project-mdx-section">
+
+## 设计取舍：租约与单一控制权威
+
+会话归属、租约、generation、容量准入和 operation journal 是管理依据。所有生命周期与恢复决定由单一控制权威负责：客户端不直接访问 Incus、控制端数据库或调度器，管理台也不建立第二套生命周期权威。
+
+控制面按蓝绿槽位部署。每个槽位是一个完整的 Go/Gin 服务，包含静态 Web、浏览器 API、OIDC 回调、Token 校验、生命周期、调度和 native worker；两个槽位共享项目专用 rqlite，切换时不结束运行中的容器和有效租约。Caddy 只做 TLS 与固定路径转发，槽位外的 Deployd 通过受保护的本机 UDS 协调部署事务，并向 Prometheus 暴露只读指标。
+
+<ProjectCallout title="为什么是系统容器">
+  系统容器让普通 Linux 主机也能承载 Agent 工作环境，不必先准备 KVM 与嵌套虚拟化。租约和审计把资源回收、维护动作和故障恢复变成可追踪的产品行为，而不是依赖人工记忆。
+</ProjectCallout>
+
+</section>
+
+<section className="project-mdx-section">
+
+## 系统结构与实现重点
+
+管理台用 React、TypeScript、Vite 和 shadcn/ui 构建，首版包含概览、VM、镜像、操作与审计、系统五个页面，支持简体中文和英文。后端以 Go/Gin、`database/sql` 和 rqlite 维护租约、generation、预留、operation journal 与审计；镜像管理锁定来源、完整性和适用性，部署侧用蓝绿事务、systemd 和 Caddy 完成安装、切换、回滚与恢复。
+
+仓库同时提供独立的静态 Demo：它复用五个管理页面，但只运行内存模型，可以切换正常、容量/数据故障、冲突/未知结果和空场景，模拟身份、网络和数据设置通过可分享的查询参数表达。Demo 变更不会调用真实 `/api/v1`，刷新即重置，是审查和文档表面，不是生产管理部署。
+
+</section>

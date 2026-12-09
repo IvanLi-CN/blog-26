@@ -450,7 +450,7 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
       const expectedKind = isFreshness
         ? "octo-rill"
         : kind === "tokens"
-          ? "codex-vibe-monitor"
+          ? "token-ne"
           : "tavily-hikari";
       if (detail.metrics.kind !== expectedKind) return;
       if (touchGestureRef.current?.phase !== "idle") pendingMetrics.current = detail.metrics;

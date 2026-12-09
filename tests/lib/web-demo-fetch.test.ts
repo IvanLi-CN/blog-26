@@ -450,8 +450,8 @@ describe("webDemoFetch", () => {
 
   it("serves a stable first metric read and controlled rolling targets", async () => {
     installBrowser("?d_data=motion&d_connection=online");
-    const first = await (await webDemoFetch("/api/public/metrics/v1/codex-vibe-monitor")).json();
-    const second = await (await webDemoFetch("/api/public/metrics/v1/codex-vibe-monitor")).json();
+    const first = await (await webDemoFetch("/api/public/metrics/v1/token-ne")).json();
+    const second = await (await webDemoFetch("/api/public/metrics/v1/token-ne")).json();
 
     expect(first.tokensPerMinute.value).toBe(793758);
     expect(second.tokensPerMinute.value).toBe(1_002_345);

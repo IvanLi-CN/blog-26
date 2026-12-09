@@ -1,6 +1,7 @@
 export const migratedProjectSlugs = [
+  "agent-vm",
   "blog-26",
-  "codex-vibe-monitor",
+  "token-ne",
   "dockrev",
   "flux-purr",
   "iso-usb-hub",

@@ -7,7 +7,7 @@ import {
 } from "../../site/lib/project-runtime-sources";
 
 const envNames = [
-  "PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL",
+  "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
 ] as const;
@@ -22,8 +22,8 @@ afterEach(() => {
   });
 });
 
-function asCvmPayload() {
-  const metrics = structuredClone(projectRuntimeMetricsBySlug["codex-vibe-monitor"]);
+function asTokenNePayload() {
+  const metrics = structuredClone(projectRuntimeMetricsBySlug["token-ne"]);
   return {
     kind: metrics.kind,
     tokensPerMinute: metrics.tokensPerMinute,
@@ -68,30 +68,32 @@ describe("project runtime sources", () => {
       delete process.env[name];
     });
 
-    expect(getProjectRuntimeBaseUrl("codex-vibe-monitor")).toBe("");
+    expect(getProjectRuntimeBaseUrl("token-ne")).toBe("");
     expect(getProjectRuntimeBaseUrl("tavily-hikari")).toBe("");
     expect(getProjectRuntimeBaseUrl("octo-rill")).toBe("");
-    expect(getProjectRuntimeEndpoint("codex-vibe-monitor")).toBe("");
+    expect(getProjectRuntimeEndpoint("token-ne")).toBe("");
     expect(getProjectRuntimeEndpoint("tavily-hikari")).toBe("");
     expect(getProjectRuntimeEndpoint("octo-rill")).toBe("");
   });
 
   test("normalizes an enabled BaseURL and appends the shared endpoint path", () => {
-    process.env.PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL = " https://metrics.example.test/// ";
+    process.env.PUBLIC_TOKEN_NE_METRICS_BASE_URL = " https://metrics.example.test/// ";
 
-    expect(getProjectRuntimeBaseUrl("codex-vibe-monitor")).toBe("https://metrics.example.test");
-    expect(getProjectRuntimeEndpoint("codex-vibe-monitor")).toBe(
-      "https://metrics.example.test/api/public/metrics/v1/codex-vibe-monitor"
+    expect(getProjectRuntimeBaseUrl("token-ne")).toBe("https://metrics.example.test");
+    expect(getProjectRuntimeEndpoint("token-ne")).toBe(
+      "https://metrics.example.test/api/public/metrics/v1/token-ne"
     );
   });
 
   test("adapts the three approved response shapes without reordering data", () => {
-    const cvm = parseProjectRuntimeMetrics("codex-vibe-monitor", asCvmPayload());
+    const tokenNe = parseProjectRuntimeMetrics("token-ne", asTokenNePayload());
     const hikari = parseProjectRuntimeMetrics("tavily-hikari", asHikariPayload());
     const octo = parseProjectRuntimeMetrics("octo-rill", asOctoPayload());
 
-    expect(cvm?.kind).toBe("codex-vibe-monitor");
-    expect(cvm && "tokenActivity90d" in cvm ? cvm.tokenActivity90d : []).toHaveLength(90);
+    expect(tokenNe?.kind).toBe("token-ne");
+    expect(tokenNe && "tokenActivity90d" in tokenNe ? tokenNe.tokenActivity90d : []).toHaveLength(
+      90
+    );
     expect(hikari?.kind).toBe("tavily-hikari");
     expect(hikari && "requestActivity90d" in hikari ? hikari.requestActivity90d : []).toHaveLength(
       90
@@ -127,28 +129,28 @@ describe("project runtime sources", () => {
     expect(parseProjectRuntimeMetrics("octo-rill", oversized)).toBeNull();
   });
 
-  test("accepts missing historical CVM values but rejects missing current trend values", () => {
-    const payload = asCvmPayload();
+  test("accepts missing historical token-ne values but rejects missing current trend values", () => {
+    const payload = asTokenNePayload();
     payload.tokenActivity90d.points[0] = {
       date: payload.tokenActivity90d.points[0].date,
       value: null,
     };
-    expect(parseProjectRuntimeMetrics("codex-vibe-monitor", payload)).not.toBeNull();
+    expect(parseProjectRuntimeMetrics("token-ne", payload)).not.toBeNull();
 
     const currentTrend = payload.tokensPerMinute.trend.points;
     const latestIndex = currentTrend.findLastIndex((point) => point.value !== null);
     currentTrend[latestIndex] = { ...currentTrend[latestIndex], value: null };
-    expect(parseProjectRuntimeMetrics("codex-vibe-monitor", payload)).toBeNull();
+    expect(parseProjectRuntimeMetrics("token-ne", payload)).toBeNull();
   });
 
   test("accepts zero metrics and empty OctoRill repositories", () => {
-    const cvm = asCvmPayload();
-    cvm.tokensPerMinute.value = 0;
-    cvm.tokensPerMinute.trend.points = cvm.tokensPerMinute.trend.points.map((point) => ({
+    const tokenNe = asTokenNePayload();
+    tokenNe.tokensPerMinute.value = 0;
+    tokenNe.tokensPerMinute.trend.points = tokenNe.tokensPerMinute.trend.points.map((point) => ({
       ...point,
       value: 0,
     }));
-    expect(parseProjectRuntimeMetrics("codex-vibe-monitor", cvm)?.kind).toBe("codex-vibe-monitor");
+    expect(parseProjectRuntimeMetrics("token-ne", tokenNe)?.kind).toBe("token-ne");
 
     const hikari = asHikariPayload();
     hikari.todayRequests.value = 0;

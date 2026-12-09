@@ -218,11 +218,11 @@ describe("tagsRouter.timeline", () => {
     expect(first.items.map((item) => item.slug)).toEqual(["public-post"]);
     expect(second.items.map((item) => item.slug)).toEqual(["inline-memo"]);
     expect(second.hasMore).toBe(false);
-    expect(first.projects).toHaveLength(10);
+    expect(first.projects).toHaveLength(11);
     expect(second.projects).toEqual(first.projects);
     expect(first.projects[0]).toMatchObject({
-      slug: "codex-vibe-monitor",
-      path: "/projects/codex-vibe-monitor",
+      slug: "token-ne",
+      path: "/projects/token-ne",
     });
     expect(
       (await createCaller(true).tags.timeline({ tagPath: "React", limit: 50 })).items

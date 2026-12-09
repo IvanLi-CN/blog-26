@@ -260,34 +260,34 @@ test.describe("Nature frontend public coverage", () => {
       page.locator(".project-poster picture[data-themed-project-picture]")
     ).toHaveAttribute("data-project-poster-theme", "dark");
 
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
-    const codexPoster = page.locator(".project-poster");
-    const codexPosterImage = codexPoster.locator("img[data-project-poster-image]");
-    const codexPosterPicture = codexPoster.locator("picture[data-themed-project-picture]");
-    await expect(codexPosterImage).toHaveCount(1);
-    await expect(codexPosterImage).toHaveAttribute("src", /codex-vibe-monitor-light-960\.webp$/);
-    await expect(codexPosterPicture).toHaveAttribute("data-project-poster-theme", "light");
-    await expect(codexPoster).toHaveCSS("aspect-ratio", "4 / 5");
-    await expect(page.getByRole("heading", { name: "Codex Vibe Monitor" })).toBeVisible();
+    await gotoWithTheme(page, "/projects/token-ne", "light");
+    const tokenNePoster = page.locator(".project-poster");
+    const tokenNePosterImage = tokenNePoster.locator("img[data-project-poster-image]");
+    const tokenNePosterPicture = tokenNePoster.locator("picture[data-themed-project-picture]");
+    await expect(tokenNePosterImage).toHaveCount(1);
+    await expect(tokenNePosterImage).toHaveAttribute("src", /token-ne-light-960\.webp$/);
+    await expect(tokenNePosterPicture).toHaveAttribute("data-project-poster-theme", "light");
+    await expect(tokenNePoster).toHaveCSS("aspect-ratio", "4 / 5");
+    await expect(page.getByRole("heading", { name: "Token ne" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "定位与问题边界" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "设计取舍：保留可复盘的证据链" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "设计取舍：数据面与控制面分离" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "系统结构与实现重点" })).toBeVisible();
     await expect(page.locator(".project-social-preview")).toHaveCount(1);
     await expect(page.locator(".project-social-preview img")).toHaveAttribute(
       "src",
-      /codex-vibe-monitor-light-1280\.webp$/
+      /token-ne-light-1280\.webp$/
     );
     await page.evaluate(() => {
       document.documentElement.dataset.uiTheme = "dark";
     });
-    await expect(codexPosterImage).toHaveAttribute("src", /codex-vibe-monitor-dark-960\.webp$/);
-    await expect(codexPosterPicture).toHaveAttribute("data-project-poster-theme", "dark");
+    await expect(tokenNePosterImage).toHaveAttribute("src", /token-ne-dark-960\.webp$/);
+    await expect(tokenNePosterPicture).toHaveAttribute("data-project-poster-theme", "dark");
   });
 
   test("new project media selects the matching light and dark variants", async ({ page }) => {
     const themedMedia = [
-      { slug: "codex-vibe-monitor", selector: ".project-poster", width: 960 },
-      { slug: "codex-vibe-monitor", selector: ".project-social-preview", width: 1280 },
+      { slug: "token-ne", selector: ".project-poster", width: 960 },
+      { slug: "token-ne", selector: ".project-social-preview", width: 1280 },
       { slug: "kaisoumail", selector: ".project-poster", width: 960 },
       { slug: "kaisoumail", selector: ".project-social-preview", width: 1280 },
       { slug: "octo-rill", selector: ".project-poster", width: 960 },
@@ -373,7 +373,7 @@ test.describe("Nature frontend public coverage", () => {
   test("project catalog keeps each domain within the card-density contract", async ({ page }) => {
     await gotoWithTheme(page, "/projects", "light");
 
-    await expect(page.getByText("16 个公开项目", { exact: true })).toBeVisible();
+    await expect(page.getByText("17 个公开项目", { exact: true })).toBeVisible();
     await expect(page.getByText("6 个产品领域", { exact: true })).toBeVisible();
 
     const expectedGroups = [
@@ -382,7 +382,7 @@ test.describe("Nature frontend public coverage", () => {
       { title: "Web 产品", count: 2 },
       { title: "硬件产品", count: 3 },
       { title: "设备控制", count: 3 },
-      { title: "运维工具", count: 3 },
+      { title: "运维工具", count: 4 },
     ] as const;
     const panel = page.locator(".projects-domain-stack.nature-surface");
     await expect(panel).toHaveCount(1);
@@ -402,7 +402,7 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.getByRole("heading", { name: "Oidrune", exact: true })).toBeVisible();
 
     const projectImages = page.locator(".projects-poster-card img");
-    await expect(projectImages).toHaveCount(16);
+    await expect(projectImages).toHaveCount(17);
     await expect(projectImages.first()).toHaveAttribute("loading", "eager");
     await expect(projectImages.first()).toHaveAttribute("fetchpriority", "high");
     await expect(projectImages.nth(1)).toHaveAttribute("loading", "lazy");
@@ -420,12 +420,12 @@ test.describe("Nature frontend public coverage", () => {
     const cards = page.getByTestId("featured-project-card");
     await expect(cards).toHaveCount(6);
     await expect(page.locator('[data-logo-state="available"]')).toHaveCount(5);
-    const wideCodexLinks = page
-      .locator('[data-testid="featured-project-card"][data-project-slug="codex-vibe-monitor"]')
+    const wideTokenNeLinks = page
+      .locator('[data-testid="featured-project-card"][data-project-slug="token-ne"]')
       .locator("[data-project-external-links]");
-    await expect(wideCodexLinks).toHaveAttribute("data-ready", "true");
-    await expect(wideCodexLinks).toHaveAttribute("data-compact", "false");
-    await expect(wideCodexLinks.locator(".project-external-link-label").first()).toBeVisible();
+    await expect(wideTokenNeLinks).toHaveAttribute("data-ready", "true");
+    await expect(wideTokenNeLinks).toHaveAttribute("data-compact", "false");
+    await expect(wideTokenNeLinks.locator(".project-external-link-label").first()).toBeVisible();
 
     const loadLynxCard = page.locator(
       '[data-testid="featured-project-card"][data-project-slug="loadlynx"]'
@@ -436,14 +436,16 @@ test.describe("Nature frontend public coverage", () => {
       page.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
     ).toHaveCount(5);
 
-    const codexCard = page.locator(
-      '[data-testid="featured-project-card"][data-project-slug="codex-vibe-monitor"]'
+    const tokenNeCard = page.locator(
+      '[data-testid="featured-project-card"][data-project-slug="token-ne"]'
     );
-    const codexLogo = codexCard.locator('[data-featured-project-logo][data-logo-variant="inline"]');
-    const codexTitle = codexCard.locator("h3");
+    const tokenNeLogo = tokenNeCard.locator(
+      '[data-featured-project-logo][data-logo-variant="inline"]'
+    );
+    const tokenNeTitle = tokenNeCard.locator("h3");
     const [logoBox, titleBox] = await Promise.all([
-      codexLogo.boundingBox(),
-      codexTitle.boundingBox(),
+      tokenNeLogo.boundingBox(),
+      tokenNeTitle.boundingBox(),
     ]);
     expect(logoBox).not.toBeNull();
     expect(titleBox).not.toBeNull();
@@ -452,10 +454,10 @@ test.describe("Nature frontend public coverage", () => {
       Math.abs(logoBox.y + logoBox.height / 2 - (titleBox.y + titleBox.height / 2))
     ).toBeLessThan(12);
     await expect(
-      codexCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
+      tokenNeCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
     ).toHaveAttribute("aria-hidden", "true");
     await expect(
-      codexCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
+      tokenNeCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
     ).toHaveCSS("opacity", "0.09");
 
     const spotiCard = page.locator(
@@ -467,7 +469,7 @@ test.describe("Nature frontend public coverage", () => {
     await page.locator("html").evaluate((element) => element.setAttribute("data-ui-theme", "dark"));
     await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "dark");
     await expect(
-      codexCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
+      tokenNeCard.locator('[data-featured-project-logo][data-logo-variant="watermark"]')
     ).toHaveCSS("opacity", "0.12");
     await expect(
       spotiCard.locator('[data-featured-project-logo][data-logo-kind="mask"]').first()
@@ -511,23 +513,23 @@ test.describe("Nature frontend public coverage", () => {
         await expect(featuredAllLink.locator(".featured-projects-all-label")).toBeVisible();
       }
 
-      const codexLinks = page
-        .locator('[data-testid="featured-project-card"][data-project-slug="codex-vibe-monitor"]')
+      const tokenNeLinks = page
+        .locator('[data-testid="featured-project-card"][data-project-slug="token-ne"]')
         .locator("[data-project-external-links]");
-      await expect(codexLinks).toHaveAttribute("data-ready", "true");
-      await expect(codexLinks.locator("[data-project-external-link]")).toHaveCount(3);
-      await expect(codexLinks.locator("[data-project-external-link]").first()).toHaveAttribute(
+      await expect(tokenNeLinks).toHaveAttribute("data-ready", "true");
+      await expect(tokenNeLinks.locator("[data-project-external-link]")).toHaveCount(2);
+      await expect(tokenNeLinks.locator("[data-project-external-link]").first()).toHaveAttribute(
         "aria-label",
-        "项目站点"
+        "Demo"
       );
-      await expect(codexLinks.locator("[data-project-external-link]").first()).toHaveAttribute(
+      await expect(tokenNeLinks.locator("[data-project-external-link]").first()).toHaveAttribute(
         "target",
         "_blank"
       );
 
       if (width === 320) {
-        await expect(codexLinks).toHaveAttribute("data-compact", "true");
-        const iconTargets = codexLinks.locator("[data-project-external-link]");
+        await expect(tokenNeLinks).toHaveAttribute("data-compact", "true");
+        const iconTargets = tokenNeLinks.locator("[data-project-external-link]");
         const targetBoxes = await iconTargets.evaluateAll((links) =>
           links.map((link) => ({
             width: link.getBoundingClientRect().width,
@@ -554,94 +556,90 @@ test.describe("Nature frontend public coverage", () => {
   test("project wall separates detail navigation from available quick links", async ({ page }) => {
     await gotoWithTheme(page, "/projects", "light");
 
-    const codexCard = page.locator(".projects-poster-card").filter({
-      has: page.locator('a[href="/projects/codex-vibe-monitor/"]'),
+    const tokenNeCard = page.locator(".projects-poster-card").filter({
+      has: page.locator('a[href="/projects/token-ne/"]'),
     });
-    await expect(codexCard.locator(".projects-poster-link")).toHaveAttribute(
+    await expect(tokenNeCard.locator(".projects-poster-link")).toHaveAttribute(
       "href",
-      "/projects/codex-vibe-monitor/"
+      "/projects/token-ne/"
     );
-    await expect(codexCard.getByRole("link", { name: "项目站点" })).toHaveAttribute(
+    await expect(tokenNeCard.getByRole("link", { name: "Demo" })).toHaveAttribute(
       "target",
       "_blank"
     );
-    await expect(codexCard.getByRole("link", { name: "官方文档" })).toHaveAttribute(
+    await expect(tokenNeCard.getByRole("link", { name: "开源仓库" })).toHaveAttribute(
       "target",
       "_blank"
-    );
-    await expect(codexCard.getByRole("link", { name: "开源仓库" })).toHaveAttribute(
-      "target",
-      "_blank"
-    );
-    await expect(codexCard.locator(".project-external-link-icon.nature-button-ghost")).toHaveCount(
-      3
     );
     await expect(
-      codexCard.locator(".project-external-link-icon.nature-button-outline")
+      tokenNeCard.locator(".project-external-link-icon.nature-button-ghost")
+    ).toHaveCount(2);
+    await expect(
+      tokenNeCard.locator(".project-external-link-icon.nature-button-outline")
     ).toHaveCount(0);
-    await expect(codexCard.locator(".project-external-link-icon").first()).toHaveCSS(
+    await expect(tokenNeCard.locator(".project-external-link-icon").first()).toHaveCSS(
       "background-color",
       "rgba(0, 0, 0, 0)"
     );
-    await expect(codexCard.locator(".project-external-links")).toHaveCSS("opacity", "0.48");
-    const posterVisual = codexCard.locator(".projects-poster-visual");
+    await expect(tokenNeCard.locator(".project-external-links")).toHaveCSS("opacity", "0.48");
+    const posterVisual = tokenNeCard.locator(".projects-poster-visual");
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     const restingVisualTop = await posterVisual.evaluate(
       (element) => element.getBoundingClientRect().top
     );
-    await codexCard.hover();
-    await expect(codexCard.locator(".project-external-links")).toHaveCSS("opacity", "1");
+    await tokenNeCard.hover();
+    await expect(tokenNeCard.locator(".project-external-links")).toHaveCSS("opacity", "1");
     await expect(posterVisual).toHaveCSS("transition-property", "transform");
     await expect
       .poll(() => posterVisual.evaluate((element) => element.getBoundingClientRect().top))
       .toBeLessThan(restingVisualTop - 1);
     const [gridTop, posterTop] = await Promise.all([
-      codexCard.evaluate((element) => {
+      tokenNeCard.evaluate((element) => {
         const grid = element.closest(".projects-domain-grid");
         if (!grid) throw new Error("Project card is outside its scroll grid");
         return grid.getBoundingClientRect().top;
       }),
-      codexCard
+      tokenNeCard
         .locator(".project-runtime-panel, .projects-poster-link:not([hidden]) .project-poster")
         .first()
         .evaluate((element) => element.getBoundingClientRect().top),
     ]);
     expect(posterTop).toBeGreaterThanOrEqual(gridTop - 0.5);
-    await expect(codexCard.getByRole("link", { name: "项目站点" })).toHaveCount(1);
-    await expect(codexCard.locator(".projects-poster-summary-link")).toHaveAttribute(
+    await expect(tokenNeCard.getByRole("link", { name: "Demo" })).toHaveCount(1);
+    await expect(tokenNeCard.locator(".projects-poster-summary-link")).toHaveAttribute(
       "title",
-      "OpenAI 兼容代理观测与排障工具。"
+      "AI 编程代理的 Token 用量与成本观测网关。"
     );
-    await expect(codexCard.locator(".projects-poster-summary")).toHaveCSS("white-space", "nowrap");
-    await expect(codexCard.locator(".projects-poster-summary")).toHaveCSS(
+    await expect(tokenNeCard.locator(".projects-poster-summary")).toHaveCSS(
+      "white-space",
+      "nowrap"
+    );
+    await expect(tokenNeCard.locator(".projects-poster-summary")).toHaveCSS(
       "text-overflow",
       "ellipsis"
     );
-    await codexCard.locator(".projects-poster-summary-link").focus();
-    await expect(codexCard.locator(".projects-poster-summary")).toHaveCSS("white-space", "normal");
-    await expect(codexCard.locator(".projects-poster-summary")).toHaveCSS("overflow", "visible");
-    await expect(codexCard.locator(".projects-poster-heading")).toHaveCSS("display", "flex");
+    await tokenNeCard.locator(".projects-poster-summary-link").focus();
+    await expect(tokenNeCard.locator(".projects-poster-summary")).toHaveCSS(
+      "white-space",
+      "normal"
+    );
+    await expect(tokenNeCard.locator(".projects-poster-summary")).toHaveCSS("overflow", "visible");
+    await expect(tokenNeCard.locator(".projects-poster-heading")).toHaveCSS("display", "flex");
   });
 
   test("MDX detail keeps sidebar entry order and omits generic fallback cards", async ({
     page,
   }) => {
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
+    await gotoWithTheme(page, "/projects/token-ne", "light");
 
     await expect(page.locator(".project-detail-sidebar")).toBeVisible();
-    await expect(page.locator(".project-detail-sidebar .project-external-links a")).toHaveCount(4);
+    await expect(page.locator(".project-detail-sidebar .project-external-links a")).toHaveCount(2);
     await expect(
       page.locator(".project-detail-sidebar .project-external-links a").nth(0)
-    ).toHaveAccessibleName("项目站点");
-    await expect(
-      page.locator(".project-detail-sidebar .project-external-links a").nth(1)
     ).toHaveAccessibleName("Demo");
     await expect(
-      page.locator(".project-detail-sidebar .project-external-links a").nth(2)
-    ).toHaveAccessibleName("官方文档");
-    await expect(
-      page.locator(".project-detail-sidebar .project-external-links a").nth(3)
+      page.locator(".project-detail-sidebar .project-external-links a").nth(1)
     ).toHaveAccessibleName("开源仓库");
     await expect(page.getByRole("heading", { name: "项目概览" })).toHaveCount(0);
     await expect(page.locator(".project-toc a")).toHaveCount(3);
@@ -672,7 +670,7 @@ test.describe("Nature frontend public coverage", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
+    await gotoWithTheme(page, "/projects/token-ne", "light");
     await expect
       .poll(() =>
         page.evaluate(() =>
@@ -740,7 +738,7 @@ test.describe("Nature frontend public coverage", () => {
     }
 
     await page.setViewportSize({ width: 1280, height: 620 });
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
+    await gotoWithTheme(page, "/projects/token-ne", "light");
     await expect
       .poll(() =>
         page.evaluate(() =>
@@ -781,7 +779,7 @@ test.describe("Nature frontend public coverage", () => {
     expect(shortViewportState.commentsMaxHeight).toBe("none");
 
     await page.setViewportSize({ width: 1280, height: 480 });
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
+    await gotoWithTheme(page, "/projects/token-ne", "light");
     await expect(page.locator(".project-toc")).toBeVisible();
     await expect(page.locator(".project-detail-comments > section")).toBeVisible();
     const tinyViewportState = await page.evaluate(() => {
@@ -809,7 +807,7 @@ test.describe("Nature frontend public coverage", () => {
     });
 
     await page.setViewportSize({ width: 1024, height: 768 });
-    await gotoWithTheme(page, "/projects/codex-vibe-monitor", "light");
+    await gotoWithTheme(page, "/projects/token-ne", "light");
     await expect(page.locator(".project-detail-sidebar")).toHaveCSS("position", "static");
   });
 
@@ -868,8 +866,8 @@ test.describe("Nature frontend public coverage", () => {
       .first();
     const kaisouImage = kaisouPoster.locator("img[data-project-poster-image]");
 
-    await expect(posterImages).toHaveCount(16);
-    await expect(lazyPosters).toHaveCount(15);
+    await expect(posterImages).toHaveCount(17);
+    await expect(lazyPosters).toHaveCount(16);
     await expect(kaisouPoster.locator(".project-poster-preview")).toBeVisible();
     await expect(kaisouPoster.locator(".project-poster-copy")).toHaveCount(0);
     await expect(kaisouPoster.locator(".project-poster-scrim")).toHaveCount(0);
@@ -903,13 +901,13 @@ test.describe("Nature frontend public coverage", () => {
     await gotoWithTheme(page, "/projects", "light");
 
     const runtimeEnabled = [
-      process.env.PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL,
+      process.env.PUBLIC_TOKEN_NE_METRICS_BASE_URL,
       process.env.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL,
       process.env.PUBLIC_OCTO_RILL_METRICS_BASE_URL,
     ].every(Boolean);
     if (!runtimeEnabled) {
       await expect(page.locator(".project-runtime-panel")).toHaveCount(0);
-      for (const slug of ["codex-vibe-monitor", "tavily-hikari", "octo-rill"]) {
+      for (const slug of ["token-ne", "tavily-hikari", "octo-rill"]) {
         const card = page.locator(`.projects-poster-card:has(a[href="/projects/${slug}/"])`);
         await expect(card.locator(".project-poster")).toHaveCount(1);
       }
@@ -927,7 +925,7 @@ test.describe("Nature frontend public coverage", () => {
       "Mock",
     ];
     const cards = {
-      cvm: page.locator('.projects-poster-card:has(a[href="/projects/codex-vibe-monitor/"])'),
+      tokenNe: page.locator('.projects-poster-card:has(a[href="/projects/token-ne/"])'),
       hikari: page.locator('.projects-poster-card:has(a[href="/projects/tavily-hikari/"])'),
       octo: page.locator('.projects-poster-card:has(a[href="/projects/octo-rill/"])'),
     } as const;
@@ -943,7 +941,7 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["230, 242, 235", "230, 240, 249", "229, 242, 235"]);
+      .toEqual(["232, 242, 250", "230, 240, 249", "229, 242, 235"]);
 
     for (const card of Object.values(cards)) {
       await expect(card.locator(".project-runtime-panel")).toHaveCount(1);
@@ -1031,11 +1029,11 @@ test.describe("Nature frontend public coverage", () => {
         .toBe(true);
     }
 
-    await expect(cards.cvm.locator("[data-runtime-project-logo] img")).toHaveCount(1);
-    await expect(cards.cvm.locator(".runtime-project-logo-name")).toHaveText("Codex Vibe Monitor");
-    await expect(cards.cvm.locator("[data-runtime-project-logo] img").first()).toHaveAttribute(
+    await expect(cards.tokenNe.locator("[data-runtime-project-logo] img")).toHaveCount(2);
+    await expect(cards.tokenNe.locator(".runtime-project-logo-name")).toHaveText("Token ne");
+    await expect(cards.tokenNe.locator("[data-runtime-project-logo] img").first()).toHaveAttribute(
       "src",
-      /codex-vibe-monitor-product-mark/
+      /token-ne-product-mark/
     );
     await expect(cards.hikari.locator("[data-runtime-project-logo] img")).toHaveCount(2);
     await expect(cards.hikari.locator("[data-runtime-project-logo] img").first()).toHaveAttribute(
@@ -1050,7 +1048,7 @@ test.describe("Nature frontend public coverage", () => {
 
     await expect
       .poll(() =>
-        cards.cvm.locator(".runtime-metric").evaluateAll((metrics) => {
+        cards.tokenNe.locator(".runtime-metric").evaluateAll((metrics) => {
           const heights = metrics.map((metric) => metric.getBoundingClientRect().height);
           return (
             metrics.every((metric) => getComputedStyle(metric).minHeight === "0px") &&
@@ -1060,28 +1058,28 @@ test.describe("Nature frontend public coverage", () => {
       )
       .toBe(true);
 
-    await expect(cards.cvm).toContainText("实时 Token/分钟");
-    await expect(cards.cvm).toContainText("并行调用数");
-    await expect(cards.cvm).toContainText("今日 Token 消耗量");
-    await expect(cards.cvm.locator(".runtime-metric-unit")).toHaveCount(0);
-    await expect(cards.cvm.locator(".runtime-sparkline")).toHaveCount(3);
-    await expect(cards.cvm.locator(".runtime-sparkline .uplot")).toHaveCount(3);
-    await expect(cards.cvm.locator('[data-runtime-chart-mode="area"]')).toHaveCount(3);
-    await expect(cards.cvm.locator('[aria-label*="面积趋势图"]')).toHaveCount(3);
-    await expect(cards.cvm.locator(".runtime-metric-value").nth(0)).toHaveText("793.76K");
-    await expect(cards.cvm.locator(".runtime-metric-value").nth(2)).toHaveText("2.11B");
+    await expect(cards.tokenNe).toContainText("实时 Token/分钟");
+    await expect(cards.tokenNe).toContainText("并行调用数");
+    await expect(cards.tokenNe).toContainText("今日 Token 消耗量");
+    await expect(cards.tokenNe.locator(".runtime-metric-unit")).toHaveCount(0);
+    await expect(cards.tokenNe.locator(".runtime-sparkline")).toHaveCount(3);
+    await expect(cards.tokenNe.locator(".runtime-sparkline .uplot")).toHaveCount(3);
+    await expect(cards.tokenNe.locator('[data-runtime-chart-mode="area"]')).toHaveCount(3);
+    await expect(cards.tokenNe.locator('[aria-label*="面积趋势图"]')).toHaveCount(3);
+    await expect(cards.tokenNe.locator(".runtime-metric-value").nth(0)).toHaveText("793.76K");
+    await expect(cards.tokenNe.locator(".runtime-metric-value").nth(2)).toHaveText("2.11B");
     await expect(
-      cards.cvm.locator('.runtime-sparkline[aria-label^="今日 Token 消耗量"]')
+      cards.tokenNe.locator('.runtime-sparkline[aria-label^="今日 Token 消耗量"]')
     ).toHaveAttribute("data-runtime-chart-placement", "right");
     await expect(
-      cards.cvm.locator('.runtime-sparkline[data-runtime-range="today"]')
+      cards.tokenNe.locator('.runtime-sparkline[data-runtime-range="today"]')
     ).toHaveAttribute("data-runtime-point-count", "25");
     await expect(
-      cards.cvm.locator('.runtime-sparkline[data-runtime-range="today"]')
+      cards.tokenNe.locator('.runtime-sparkline[data-runtime-range="today"]')
     ).toHaveAttribute("data-runtime-future-count", "8");
-    await expect(cards.cvm.locator(".runtime-activity-cell")).toHaveCount(90);
-    await expect(cards.cvm.locator(".runtime-activity-slot--empty")).toHaveCount(8);
-    await expect(cards.cvm.locator(".runtime-chart-axis")).toHaveCount(0);
+    await expect(cards.tokenNe.locator(".runtime-activity-cell")).toHaveCount(90);
+    await expect(cards.tokenNe.locator(".runtime-activity-slot--empty")).toHaveCount(8);
+    await expect(cards.tokenNe.locator(".runtime-chart-axis")).toHaveCount(0);
     await expect(cards.hikari).toContainText("今日请求次数");
     await expect(cards.hikari).toContainText("今日积分消耗量");
     await expect(cards.hikari).toContainText("本月积分消耗量");
@@ -1122,7 +1120,7 @@ test.describe("Nature frontend public coverage", () => {
     await expect(cards.hikari.locator(".runtime-activity-cell")).toHaveCount(90);
     await expect(cards.hikari.locator(".runtime-activity-slot--empty")).toHaveCount(8);
     await expect(cards.hikari.locator(".runtime-chart-axis")).toHaveCount(0);
-    for (const card of [cards.cvm, cards.hikari]) {
+    for (const card of [cards.tokenNe, cards.hikari]) {
       await expect
         .poll(() =>
           card.locator(".runtime-activity-grid").evaluate((grid) => {
@@ -1159,19 +1157,20 @@ test.describe("Nature frontend public coverage", () => {
     await expect(cards.octo.locator(".runtime-freshness-list")).toHaveCount(0);
     await expect
       .poll(async () => {
-        const [cvmActivityHeight, hikariActivityHeight, octoFreshnessHeight] = await Promise.all([
-          cards.cvm
-            .locator(".runtime-activity-grid")
-            .evaluate((grid) => grid.getBoundingClientRect().height),
-          cards.hikari
-            .locator(".runtime-activity-grid")
-            .evaluate((grid) => grid.getBoundingClientRect().height),
-          cards.octo
-            .locator(".runtime-freshness-grid")
-            .evaluate((grid) => grid.getBoundingClientRect().height),
-        ]);
+        const [tokenNeActivityHeight, hikariActivityHeight, octoFreshnessHeight] =
+          await Promise.all([
+            cards.tokenNe
+              .locator(".runtime-activity-grid")
+              .evaluate((grid) => grid.getBoundingClientRect().height),
+            cards.hikari
+              .locator(".runtime-activity-grid")
+              .evaluate((grid) => grid.getBoundingClientRect().height),
+            cards.octo
+              .locator(".runtime-freshness-grid")
+              .evaluate((grid) => grid.getBoundingClientRect().height),
+          ]);
         return (
-          octoFreshnessHeight > cvmActivityHeight && octoFreshnessHeight > hikariActivityHeight
+          octoFreshnessHeight > tokenNeActivityHeight && octoFreshnessHeight > hikariActivityHeight
         );
       })
       .toBe(true);
@@ -1190,12 +1189,14 @@ test.describe("Nature frontend public coverage", () => {
       )
       .toEqual(["1", "0", "2", "1", "0", "0", "0", "0"]);
 
-    const lastCvmPoint = cards.cvm.locator('.runtime-activity-cell[data-date="2026-09-27"]');
-    const activityGridHeightBeforeTooltip = await cards.cvm
+    const lastTokenNePoint = cards.tokenNe.locator(
+      '.runtime-activity-cell[data-date="2026-09-27"]'
+    );
+    const activityGridHeightBeforeTooltip = await cards.tokenNe
       .locator(".runtime-activity-grid")
       .evaluate((grid) => grid.getBoundingClientRect().height);
-    await lastCvmPoint.focus();
-    await expect(lastCvmPoint).toBeFocused();
+    await lastTokenNePoint.focus();
+    await expect(lastTokenNePoint).toBeFocused();
     const runtimeTooltip = page.getByRole("tooltip");
     await expect(runtimeTooltip).toBeVisible();
     await expect(runtimeTooltip).toContainText("2026-09-27");
@@ -1203,12 +1204,12 @@ test.describe("Nature frontend public coverage", () => {
     await expect(runtimeTooltip).toContainText("2.12B Token");
     await expect
       .poll(() =>
-        cards.cvm
+        cards.tokenNe
           .locator(".runtime-activity-grid")
           .evaluate((grid) => grid.getBoundingClientRect().height)
       )
       .toBe(activityGridHeightBeforeTooltip);
-    await lastCvmPoint.click();
+    await lastTokenNePoint.click();
     await expect(page).toHaveURL(/\/projects\/?$/);
 
     await page.setViewportSize({ width: 1048, height: 933 });
@@ -1225,12 +1226,12 @@ test.describe("Nature frontend public coverage", () => {
           )
       )
       .toEqual(["20, 44, 40", "18, 38, 58", "18, 43, 43"]);
-    const narrowCvmValue = cards.cvm.locator("[data-runtime-value]").first();
-    await expect(narrowCvmValue).toHaveText("793.76K");
-    await expect(narrowCvmValue).toHaveAttribute("data-runtime-value-truncated", "true");
-    await expect(narrowCvmValue).not.toContainText("...");
-    await narrowCvmValue.hover();
-    const narrowValueTooltip = cards.cvm.locator("[data-runtime-value-tooltip]").first();
+    const narrowTokenNeValue = cards.tokenNe.locator("[data-runtime-value]").first();
+    await expect(narrowTokenNeValue).toHaveText("793.76K");
+    await expect(narrowTokenNeValue).toHaveAttribute("data-runtime-value-truncated", "true");
+    await expect(narrowTokenNeValue).not.toContainText("...");
+    await narrowTokenNeValue.hover();
+    const narrowValueTooltip = cards.tokenNe.locator("[data-runtime-value-tooltip]").first();
     await expect(narrowValueTooltip).toBeVisible();
     await expect(narrowValueTooltip).toHaveText("793.76K");
     await expect(narrowValueTooltip).toHaveCSS("position", "absolute");

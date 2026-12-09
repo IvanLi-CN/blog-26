@@ -4,7 +4,7 @@ import { formatRuntimeValue } from "../../../site/lib/runtime-format";
 
 const sourceBaseUrl = "https://metrics.example.test";
 const sourceEnvNames = [
-  "PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL",
+  "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
 ] as const;
@@ -36,7 +36,7 @@ function octoPayload(repositoryCount: number) {
 }
 
 function responsePayload(slug: string, repositoryCount = 501) {
-  if (slug === "codex-vibe-monitor") {
+  if (slug === "token-ne") {
     const metrics = projectRuntimeMetricsBySlug[slug];
     return {
       ...metrics,
@@ -83,7 +83,7 @@ async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
       });
       return;
     }
-    if (slug === "codex-vibe-monitor") {
+    if (slug === "token-ne") {
       await route.fulfill({ json: responsePayload(slug) });
       return;
     }
@@ -146,7 +146,7 @@ test("@targeted project visual slot keeps the poster height after runtime data l
     try {
       for (const width of [1780, 1048, 820, 772, 393, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 1071 });
-        for (const slug of ["codex-vibe-monitor", "tavily-hikari", "octo-rill", "loadlynx"]) {
+        for (const slug of ["token-ne", "tavily-hikari", "octo-rill", "loadlynx"]) {
           const card = projectCard(page, slug);
           if (slug !== "loadlynx" && slug !== "tavily-hikari") {
             await expect(
@@ -405,9 +405,9 @@ test("@targeted runtime failure and recovery preserve the visual slot", async ({
     onRequest: (slug) => requestCounts.set(slug, (requestCounts.get(slug) ?? 0) + 1),
   });
   try {
-    const cards = ["codex-vibe-monitor", "tavily-hikari", "octo-rill"];
+    const cards = ["token-ne", "tavily-hikari", "octo-rill"];
     for (const slug of cards) {
-      if (slug === "codex-vibe-monitor") {
+      if (slug === "token-ne") {
         await expect(
           projectCard(page, slug).locator(
             '[data-project-runtime-panel][data-runtime-state="ready"]'
@@ -449,21 +449,21 @@ test("@targeted runtime failure and recovery preserve the visual slot", async ({
       ).toBeVisible();
       await expect(projectCard(page, slug).locator("[data-runtime-fallback-poster]")).toBeHidden();
     }
-    const cvmActivity = projectRuntimeMetricsBySlug["codex-vibe-monitor"].tokenActivity90d;
+    const tokenNeActivity = projectRuntimeMetricsBySlug["token-ne"].tokenActivity90d;
     const hikariActivity = projectRuntimeMetricsBySlug["tavily-hikari"].requestActivity90d;
     await expect(
-      projectCard(page, "codex-vibe-monitor").locator("[data-runtime-chart] [data-runtime-point]")
-    ).toHaveCount(cvmActivity.filter((point) => point.value !== null).length);
+      projectCard(page, "token-ne").locator("[data-runtime-chart] [data-runtime-point]")
+    ).toHaveCount(tokenNeActivity.filter((point) => point.value !== null).length);
     await expect(
       projectCard(page, "tavily-hikari").locator("[data-runtime-chart] [data-runtime-point]")
     ).toHaveCount(hikariActivity.length);
     await expect(
-      projectCard(page, "codex-vibe-monitor").locator(
+      projectCard(page, "token-ne").locator(
         '[data-runtime-stat-key="todayTokens"] [data-runtime-value]'
       )
     ).toHaveAttribute(
       "data-runtime-value-full",
-      formatRuntimeValue(projectRuntimeMetricsBySlug["codex-vibe-monitor"].todayTokens.value)
+      formatRuntimeValue(projectRuntimeMetricsBySlug["token-ne"].todayTokens.value)
     );
     const readyBounds = await Promise.all(cards.map((slug) => readVisualBounds(page, slug)));
 
@@ -471,7 +471,7 @@ test("@targeted runtime failure and recovery preserve the visual slot", async ({
     hikariMode = "invalid";
     await page.clock.fastForward(300_001);
     for (const [index, slug] of cards.entries()) {
-      if (slug === "codex-vibe-monitor") {
+      if (slug === "token-ne") {
         await expect(
           projectCard(page, slug).locator(
             '[data-project-runtime-panel][data-runtime-state="ready"]'
@@ -545,17 +545,17 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   try {
-    const cvm = projectCard(page, "codex-vibe-monitor");
-    const cvmCells = cvm.locator(".runtime-activity-cell");
-    await expect(cvmCells).toHaveCount(90);
-    const exactCell = cvm.locator('.runtime-activity-cell[data-date="2026-09-27"]');
+    const tokenNe = projectCard(page, "token-ne");
+    const tokenNeCells = tokenNe.locator(".runtime-activity-cell");
+    await expect(tokenNeCells).toHaveCount(90);
+    const exactCell = tokenNe.locator('.runtime-activity-cell[data-date="2026-09-27"]');
     await exactCell.hover();
     await page.waitForTimeout(180);
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toContainText("2026-09-27");
     await expect(tooltip).toContainText("2.12B Token");
 
-    const zeroCell = cvm.locator('[data-runtime-cell][data-value="0"]').first();
+    const zeroCell = tokenNe.locator('[data-runtime-cell][data-value="0"]').first();
     await expect(zeroCell).toHaveAttribute("data-value", "0");
     await zeroCell.locator("[data-runtime-link]").focus();
     await expect(tooltip).toContainText("0 Token");
@@ -564,7 +564,7 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await page.keyboard.press("Escape");
     await expect(tooltip).toBeHidden();
 
-    const spatialCell = cvm.locator('.runtime-activity-cell[data-date="2026-09-27"]');
+    const spatialCell = tokenNe.locator('.runtime-activity-cell[data-date="2026-09-27"]');
     const spatialWeek = Number(await spatialCell.getAttribute("data-week"));
     const spatialWeekday = await spatialCell.getAttribute("data-weekday");
     await spatialCell.locator("[data-runtime-link]").focus();
@@ -660,8 +660,8 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
 
     await page.keyboard.press("Escape");
     await page.waitForTimeout(20);
-    const grid = cvm.locator(".runtime-activity-grid");
-    const tooltipAnchor = cvm.locator(".runtime-tooltip-anchor");
+    const grid = tokenNe.locator(".runtime-activity-grid");
+    const tooltipAnchor = tokenNe.locator(".runtime-tooltip-anchor");
     const octoGrid = projectCard(page, "octo-rill").locator(".runtime-freshness-grid");
     const dispatchMouseClick = (index: number) =>
       grid.evaluate((element, cellIndex) => {
@@ -981,15 +981,15 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await expect(tooltip).toBeHidden();
 
     const refreshDate = "2026-09-27";
-    const refreshCell = cvm.locator(`.runtime-activity-cell[data-date="${refreshDate}"]`);
+    const refreshCell = tokenNe.locator(`.runtime-activity-cell[data-date="${refreshDate}"]`);
     const refreshCellIndex = await grid.evaluate((element, date) => {
       const cells = Array.from(element.querySelectorAll<HTMLElement>("[data-runtime-cell]"));
       return cells.findIndex((cell) => cell.dataset.date === date);
     }, refreshDate);
     expect(refreshCellIndex).toBeGreaterThanOrEqual(0);
     const initialRefreshValue = await refreshCell.getAttribute("data-value");
-    const publishCvmMetrics = async (todayTokens: number) => {
-      const metrics = projectRuntimeMetricsBySlug["codex-vibe-monitor"];
+    const publishTokenNeMetrics = async (todayTokens: number) => {
+      const metrics = projectRuntimeMetricsBySlug["token-ne"];
       const nextMetrics = {
         ...metrics,
         todayTokens: {
@@ -1008,9 +1008,9 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
       };
       await page.evaluate((payload) => {
         const panel = document.querySelector<HTMLElement>(
-          '.projects-poster-card:has(a[href="/projects/codex-vibe-monitor/"]) [data-project-runtime-panel]'
+          '.projects-poster-card:has(a[href="/projects/token-ne/"]) [data-project-runtime-panel]'
         );
-        if (!panel) throw new Error("CVM runtime panel is missing");
+        if (!panel) throw new Error("token-ne runtime panel is missing");
         window.dispatchEvent(
           new CustomEvent("project-runtime-metrics-updated", {
             detail: { panel, metrics: payload },
@@ -1020,14 +1020,14 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     };
 
     await dispatchTouch("touchstart", refreshCellIndex);
-    await publishCvmMetrics(111);
-    await publishCvmMetrics(222);
+    await publishTokenNeMetrics(111);
+    await publishTokenNeMetrics(222);
     await expect(refreshCell).toHaveAttribute("data-value", initialRefreshValue ?? "");
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
     await dispatchTouch("touchend");
     await expect(
-      cvm.locator('[data-runtime-stat-key="todayTokens"] [data-runtime-value]')
+      tokenNe.locator('[data-runtime-stat-key="todayTokens"] [data-runtime-value]')
     ).toHaveAttribute("data-runtime-value-full", "222");
     await expect(refreshCell).toHaveAttribute("data-value", "222");
     await expect(tooltip).toBeHidden();
@@ -1035,7 +1035,7 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await dispatchTouch("touchstart", refreshCellIndex);
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
-    await publishCvmMetrics(333);
+    await publishTokenNeMetrics(333);
     await dispatchTouch("touchmove", refreshCellIndex, 2);
     await expect(tooltip).toBeHidden();
     await expect(refreshCell).toHaveAttribute("data-value", "222");
@@ -1043,7 +1043,7 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await dispatchTouch("touchstart", refreshCellIndex);
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
-    await publishCvmMetrics(445);
+    await publishTokenNeMetrics(445);
     await dispatchTouch("touchcancel", refreshCellIndex);
     await expect(tooltip).toBeHidden();
     await expect(refreshCell).toHaveAttribute("data-value", "222");
@@ -1051,12 +1051,12 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await dispatchTouch("touchstart", refreshCellIndex);
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
-    await publishCvmMetrics(444);
+    await publishTokenNeMetrics(444);
     await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>(
-        '.projects-poster-card:has(a[href="/projects/codex-vibe-monitor/"]) [data-project-runtime-panel]'
+        '.projects-poster-card:has(a[href="/projects/token-ne/"]) [data-project-runtime-panel]'
       );
-      if (!panel) throw new Error("CVM runtime panel is missing");
+      if (!panel) throw new Error("token-ne runtime panel is missing");
       window.dispatchEvent(
         new CustomEvent("project-runtime-metrics-fallback", { detail: { panel } })
       );
@@ -1067,7 +1067,7 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await dispatchTouch("touchstart", refreshCellIndex);
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
-    await publishCvmMetrics(555);
+    await publishTokenNeMetrics(555);
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       document.dispatchEvent(new Event("visibilitychange"));
@@ -1082,10 +1082,10 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
     await dispatchTouch("touchstart", refreshCellIndex);
     await page.waitForTimeout(550);
     await expect(tooltip).toBeVisible();
-    await publishCvmMetrics(666);
+    await publishTokenNeMetrics(666);
     await page.evaluate(() => document.dispatchEvent(new Event("astro:before-swap")));
     await expect(tooltip).toBeHidden();
-    await expect(cvm.locator('[data-runtime-cell][data-runtime-active="true"]')).toHaveCount(0);
+    await expect(tokenNe.locator('[data-runtime-cell][data-runtime-active="true"]')).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   } finally {
     await page.close();
@@ -1093,7 +1093,7 @@ test("@targeted runtime cells keep exact inspection data across pointer, keyboar
 });
 
 for (const mobile of [false, true]) {
-  for (const slug of ["codex-vibe-monitor", "tavily-hikari", "octo-rill"]) {
+  for (const slug of ["token-ne", "tavily-hikari", "octo-rill"]) {
     test(`@targeted runtime poster clicks retain details (${slug}, ${mobile ? "touch" : "mouse"})`, async ({
       browser,
     }) => {

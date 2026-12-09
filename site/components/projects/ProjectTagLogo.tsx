@@ -1,5 +1,6 @@
 import blogMark from "../../assets/brand/source/ivan-blog-mark.svg";
-import codexMark from "../../assets/projects/logos/codex-vibe-monitor-product-mark.svg";
+import agentVmMark from "../../assets/projects/logos/agent-vm-product-mark.svg";
+import agentVmMarkDark from "../../assets/projects/logos/agent-vm-product-mark-dark.svg";
 import kaisouLight from "../../assets/projects/logos/kaisoumail-brand-symbol.png";
 import kaisouDark from "../../assets/projects/logos/kaisoumail-brand-symbol-on-dark.png";
 import octoDark from "../../assets/projects/logos/octo-rill-wordmark-dark.svg";
@@ -7,6 +8,8 @@ import octoLight from "../../assets/projects/logos/octo-rill-wordmark-light.svg"
 import spotibindMark from "../../assets/projects/logos/spotibind-logo-monochrome.svg";
 import tavilyDark from "../../assets/projects/logos/tavily-hikari-lockup-dark.svg";
 import tavilyLight from "../../assets/projects/logos/tavily-hikari-lockup-light.svg";
+import tokenNeMark from "../../assets/projects/logos/token-ne-product-mark.svg";
+import tokenNeMarkDark from "../../assets/projects/logos/token-ne-product-mark-dark.svg";
 import tuckmarkDark from "../../assets/projects/logos/tuckmark-mark-square-dark.svg";
 import tuckmarkLight from "../../assets/projects/logos/tuckmark-mark-square-light.svg";
 import xpMark from "../../assets/projects/logos/xp-logo-monochrome.svg";
@@ -27,7 +30,8 @@ export default function ProjectTagLogo(props: Props) {
     colorDark?: string;
   };
   const assets: Record<string, Asset> = {
-    "codex-vibe-monitor": { src: codexMark.src, kind: "asset" },
+    "token-ne": { src: tokenNeMark.src, darkSrc: tokenNeMarkDark.src, kind: "asset" },
+    "agent-vm": { src: agentVmMark.src, darkSrc: agentVmMarkDark.src, kind: "asset" },
     "tavily-hikari": { src: tavilyLight.src, darkSrc: tavilyDark.src, kind: "asset" },
     kaisoumail: { src: kaisouLight.src, darkSrc: kaisouDark.src, kind: "asset" },
     "octo-rill": { src: octoLight.src, darkSrc: octoDark.src, kind: "asset" },

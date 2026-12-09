@@ -25,7 +25,7 @@ import { formatRuntimeValue, getRuntimeValueCandidates } from "./runtime-format"
 import { calculateFreshnessLayout } from "./runtime-freshness-layout";
 
 const isProjectRuntimeSlug = (value: string): value is ProjectRuntimeSlug =>
-  value === "codex-vibe-monitor" || value === "tavily-hikari" || value === "octo-rill";
+  value === "token-ne" || value === "tavily-hikari" || value === "octo-rill";
 
 type MotionGroup = {
   motion: ReturnType<typeof createProjectRuntimeMotion>;
@@ -39,7 +39,7 @@ function formatMetricValue(key: string, value: number) {
 }
 
 function metricStats(metrics: ProjectRuntimeMetrics): Record<string, RuntimeStat> {
-  if (metrics.kind === "codex-vibe-monitor") {
+  if (metrics.kind === "token-ne") {
     return {
       tokensPerMinute: metrics.tokensPerMinute,
       parallelCalls: metrics.parallelCalls,

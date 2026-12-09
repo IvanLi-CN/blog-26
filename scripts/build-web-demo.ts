@@ -89,7 +89,7 @@ export async function prepareWebDemoInputs() {
     // `webDemoFetch` mocks `/api/public/metrics/v1/*` by path, so these only
     // shape the visible endpoint. They must stay absolute: an empty base URL
     // removes the panel entirely instead of letting the Demo mock answer.
-    PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL: "https://metrics.example.test",
+    PUBLIC_TOKEN_NE_METRICS_BASE_URL: "https://metrics.example.test",
     PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL: "https://metrics.example.test",
     PUBLIC_OCTO_RILL_METRICS_BASE_URL: "https://metrics.example.test",
   };
