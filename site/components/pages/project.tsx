@@ -3,6 +3,7 @@ import Icon from "@/components/ui/Icon";
 import type { loadproject } from "../../lib/page-data/project";
 import { toPublicSitePath } from "../../lib/runtime-urls";
 import ProjectBody from "../ProjectBody";
+import AgentVmHandwrittenBody from "../projects/AgentVmHandwrittenBody";
 import ProjectExternalLinks from "../projects/ProjectExternalLinks";
 import ProjectPoster from "../projects/ProjectPoster";
 import ProjectSocialPreview from "../projects/ProjectSocialPreview";
@@ -71,8 +72,10 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
           </header>
           <div className="project-detail-layout">
             <section className="project-detail-main">
-              <ProjectSocialPreview project={project} />
-              {detailBody.kind === "mdx" ? (
+              {project.slug !== "agent-vm" && <ProjectSocialPreview project={project} />}
+              {project.slug === "agent-vm" ? (
+                <AgentVmHandwrittenBody />
+              ) : detailBody.kind === "mdx" ? (
                 <article className="content-typography project-mdx-content">
                   <div className="nature-prose">
                     <ProjectBody slug={project.slug} />
