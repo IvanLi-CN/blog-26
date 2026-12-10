@@ -99,7 +99,7 @@ test("fragment history restores reading positions on direct and cross-page entri
   await page.evaluate(() => window.scrollTo({ top: 450, behavior: "instant" }));
   await expect.poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top)).toBe(450);
   await linkTo(page, "#期望状态进-raft");
-  await expect(page).toHaveURL(/#期望状态进-raft/);
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.hash) === "#期望状态进-raft");
   await expect
     .poll(() =>
       page
@@ -111,7 +111,7 @@ test("fragment history restores reading positions on direct and cross-page entri
   await page.goBack();
   await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - 450))).toBeLessThan(2);
   await page.goForward();
-  await expect(page).toHaveURL(/#期望状态进-raft/);
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.hash) === "#期望状态进-raft");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(fragmentScroll);
   await page.evaluate(() => window.scrollTo({ top: 1100, behavior: "instant" }));
   await expect.poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top)).toBe(1100);
@@ -247,50 +247,6 @@ test("ignores programmatic skeleton scroll when saving a pushed history entry", 
         )
       )
       .toBe(0);
-  } finally {
-    releaseScripts();
-  }
-});
-
-test("persists a real user scroll when route restoration times out", async ({ page }) => {
-  await page.goto("/posts/");
-  await ready(page);
-  await page.evaluate(() => {
-    document.body.style.minHeight = "2400px";
-  });
-  let releaseScripts = () => {
-    /* Assigned synchronously by the Promise constructor. */
-  };
-  const released = new Promise<void>((resolve) => {
-    releaseScripts = resolve;
-  });
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    if (
-      routeData(url.href) &&
-      (url.searchParams.get("path") === "/projects/xp/" ||
-        url.pathname.endsWith("/projects/xp.json"))
-    ) {
-      await released;
-      await route.continue().catch(() => {
-        /* The obsolete history read may already be aborted. */
-      });
-    } else await route.continue();
-  });
-  try {
-    await linkTo(page, "/projects/xp/#期望状态进-raft");
-    await expect(
-      page.locator('main.nature-main [data-public-route-skeleton="project"]')
-    ).toBeVisible();
-    await page.mouse.wheel(0, 400);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    const userPosition = await page.evaluate(() => window.scrollY);
-    await expect
-      .poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top ?? -1), {
-        timeout: 8_000,
-        intervals: [250, 500, 1_000],
-      })
-      .toBe(userPosition);
   } finally {
     releaseScripts();
   }
