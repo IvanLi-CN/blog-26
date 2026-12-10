@@ -1,4 +1,5 @@
 import Icon from "@/components/ui/Icon";
+import { toMemoTitleText } from "@/lib/markdown-utils";
 import { formatAbsoluteDate } from "../../lib/format";
 import type { loadtag } from "../../lib/page-data/tag";
 import { getProjectDetailPath, getProjectDomainDefinition } from "../../lib/projects";
@@ -106,6 +107,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
               const href = toPublicSitePath(
                 item.type === "memo" ? `/memos/${item.slug}` : `/posts/${item.slug}`
               );
+              const titleText = item.type === "memo" ? toMemoTitleText(item.title) : item.title;
               return (
                 <article
                   key={item.title}
@@ -123,7 +125,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                     </span>
                     <time dateTime={item.publishDate}>{formatAbsoluteDate(item.publishDate)}</time>
                   </div>
-                  {item.title && (
+                  {titleText && (
                     <h2
                       className={
                         item.type === "memo"
@@ -135,11 +137,11 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
                         href={href}
                         className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
                       >
-                        {item.title}
+                        {titleText}
                       </a>
                     </h2>
                   )}
-                  {!item.title && item.type === "memo" && (
+                  {!titleText && item.type === "memo" && (
                     <a
                       href={href}
                       className="nature-link-inline mt-3 inline-flex min-h-10 items-center px-2 text-sm"
