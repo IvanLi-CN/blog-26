@@ -52,7 +52,7 @@
     <path d="M200 186V210" class="wire" marker-end="url(#arrow-primary)"/>
     <path d="M200 268V292" class="wire" marker-end="url(#arrow-primary)"/>
     <path d="M135 362V420" class="wire" marker-end="url(#arrow-primary)"/>
-    <path d="M250 452H260" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M300 362V400H320V420" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
     <path d="M20 362H12V650H20" class="wire wire-dash wire-blue" marker-start="url(#arrow-secondary)" marker-end="url(#arrow-secondary)"/>
     <path d="M190 589H200" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M250 690H260" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
@@ -99,10 +99,10 @@
   <text x="208" y="120" class="tiny">HTTPS</text>
   <text x="208" y="202" class="tiny">转发</text>
   <text x="208" y="284" class="tiny">加权</text>
-  <text x="142" y="392" class="tiny">调用</text>
-  <text x="254" y="444" class="tiny">出站</text>
-  <text x="14" y="600" class="tiny" transform="rotate(-90 14 600)">usage batch</text>
-  <text x="14" y="430" class="tiny" transform="rotate(-90 14 430)">配置 / 部署</text>
+  <text x="142" y="402" class="tiny">调用</text>
+  <text x="326" y="410" class="tiny">出站</text>
+  <text x="20" y="519" class="tiny">usage batch</text>
+  <text x="20" y="387" class="tiny">配置 / 部署</text>
 
   <text x="20" y="780" class="note">控制面不可用时，核心继续按配置快照服务；</text>
   <text x="20" y="794" class="note">用量先写本地 spool，恢复后重放。</text>

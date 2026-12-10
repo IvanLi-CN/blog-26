@@ -228,6 +228,8 @@ describe("project content contracts", () => {
     const expectedHashes = {
       "token-ne-product-mark.svg":
         "1fd428a777b33e386772989884d0e850c81e2dde5c96997e50771e3724af7fee",
+      "token-ne-product-mark-dark.svg":
+        "394f5c9b50a9dd62c5148d1988882fd5cdb9481f3620b43f89f4b43eb21a39fc",
       "spotibind-logo-monochrome.svg":
         "0a3a4f2544f310d55cee0bfaaf1c2c3a1093f2de11be9b8c95cdc3719c6a4344",
       "kaisoumail-brand-symbol.png":
