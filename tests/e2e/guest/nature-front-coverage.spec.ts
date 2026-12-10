@@ -690,10 +690,10 @@ test.describe("Nature frontend public coverage", () => {
     expect(cardBox?.x).toBe(rowBox?.x);
   });
 
-  test("project TOC fits six entries without an internal scrollbar", async ({ page }) => {
+  test("project TOC fits five entries without an internal scrollbar", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 620 });
     await gotoWithTheme(page, "/projects/flux-purr", "light");
-    await expect(page.locator(".project-toc a")).toHaveCount(6);
+    await expect(page.locator(".project-toc a")).toHaveCount(5);
 
     const tocState = await page.locator(".project-toc").evaluate((toc) => {
       const list = toc.querySelector("ol");
@@ -855,11 +855,11 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.locator(".project-detail-sidebar")).toHaveCSS("position", "static");
   });
 
-  test("migrated detail renders project-specific MDX content", async ({ page }) => {
+  test("migrated detail renders project-specific handwritten content", async ({ page }) => {
     await gotoWithTheme(page, "/projects/kaisoumail", "light");
 
     await expect(page.getByRole("heading", { name: "项目概览" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "临时邮箱控制面" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "临时邮箱与域名控制面" })).toBeVisible();
   });
 
   test("all migrated detail routes render their compiled body and TOC targets", async ({
