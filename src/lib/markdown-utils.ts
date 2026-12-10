@@ -277,6 +277,15 @@ export function deriveContentTitle(content: string, maxLength = 80): string {
 }
 
 /**
+ * Memo 标题展示文本。标题字段按纯文本展示，自动标题可能仍带有 Markdown
+ * 链接或强调语法；这里只去掉标记，保留可读文本。
+ */
+export function toMemoTitleText(title?: string | null): string {
+  if (!title?.trim()) return "";
+  return cleanMarkdownText(title, false).replace(/\s+/g, " ").trim();
+}
+
+/**
  * 检查 Markdown 内容是否包含特定元素
  * @param content - Markdown 内容
  * @returns 包含的元素类型

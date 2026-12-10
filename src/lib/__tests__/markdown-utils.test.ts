@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { stripMatchingLeadingTitleHeading } from "@/lib/markdown-utils";
+import { stripMatchingLeadingTitleHeading, toMemoTitleText } from "@/lib/markdown-utils";
 
 describe("stripMatchingLeadingTitleHeading", () => {
   it("removes a matching leading atx h1 from memo detail content", () => {
@@ -39,5 +39,21 @@ describe("stripMatchingLeadingTitleHeading", () => {
   it("preserves the body when no outer title exists", () => {
     const content = "### Local Memo\n\nBody paragraph";
     expect(stripMatchingLeadingTitleHeading(content, null)).toBe(content);
+  });
+});
+
+describe("toMemoTitleText", () => {
+  it("turns a Markdown link into its label", () => {
+    expect(toMemoTitleText("[https://example.com/](https://example.com/keys)")).toBe(
+      "https://example.com/"
+    );
+  });
+
+  it("keeps plain titles unchanged", () => {
+    expect(toMemoTitleText("周末复盘")).toBe("周末复盘");
+  });
+
+  it("drops an image-only title", () => {
+    expect(toMemoTitleText("![cover](https://example.com/cover.png)")).toBe("");
   });
 });

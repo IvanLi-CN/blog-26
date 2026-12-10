@@ -148,6 +148,84 @@ describe.serial("Administrator Memo pagination", () => {
   }
 });
 
+describe.serial("Administrator memo card links", () => {
+  test("renders Markdown links in the admin memo card", async () => {
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/auth/me") return Response.json({ isAdmin: true });
+      return Response.json({
+        memos: [],
+        hasMore: false,
+        nextCursor: null,
+        hasPrevious: false,
+        previousCursor: null,
+      });
+    }) as typeof fetch;
+
+    const view = render(
+      <PublicMemoComposerIsland
+        initialIsAdmin
+        initialMemos={[
+          {
+            ...memo("linked-memo"),
+            title: "Linked memo",
+            content: "Intro [https://example.com/](https://example.com/keys)",
+            excerpt: "https://example.com/",
+          },
+        ]}
+        initialHasMore={false}
+        initialNextCursor={null}
+        initialHasNewer={false}
+        initialPreviousCursor={null}
+        localSourceEnabled={false}
+      />
+    );
+
+    const card = await waitFor(() => view.getByTestId("admin-live-memo-card"));
+    const link = card.querySelector('a[href="https://example.com/keys"]');
+
+    expect(link?.textContent).toBe("https://example.com/");
+  });
+
+  test("keeps heading-only admin memos on the plain excerpt", async () => {
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/public/auth/me") return Response.json({ isAdmin: true });
+      return Response.json({
+        memos: [],
+        hasMore: false,
+        nextCursor: null,
+        hasPrevious: false,
+        previousCursor: null,
+      });
+    }) as typeof fetch;
+
+    const view = render(
+      <PublicMemoComposerIsland
+        initialIsAdmin
+        initialMemos={[
+          {
+            ...memo("heading-memo"),
+            title: "Heading memo",
+            content: "# Heading\n\nA long body without links.",
+            excerpt: "A long body without links.",
+          },
+        ]}
+        initialHasMore={false}
+        initialNextCursor={null}
+        initialHasNewer={false}
+        initialPreviousCursor={null}
+        localSourceEnabled={false}
+      />
+    );
+
+    const card = await waitFor(() => view.getByTestId("admin-live-memo-card"));
+
+    expect(card.querySelector('[data-testid="memo-card-rich-preview"]')).toBeNull();
+    expect(card.querySelector(".memo-excerpt")?.textContent).toBe("A long body without links.");
+  });
+});
+
 describe.serial("Memo detail boundary", () => {
   test("mounts administrator comments without a public composer for a private Memo detail", async () => {
     const requests: string[] = [];
