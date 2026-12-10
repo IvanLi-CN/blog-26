@@ -496,7 +496,7 @@ test.describe("mobile public reading surfaces", () => {
         surface: ".project-detail-header",
         text: "h1, p",
       },
-      { path: "/projects/kaisoumail", surface: ".project-handwritten", text: "p" },
+      { path: "/projects/kaisoumail", surface: ".project-handwritten", text: ".hand-section > p" },
       {
         path: "/projects",
         surface: ".projects-domain-stack",
