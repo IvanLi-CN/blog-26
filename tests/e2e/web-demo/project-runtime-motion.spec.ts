@@ -414,13 +414,16 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   // Wait for the initial adapter result before inspecting its immediate fallback effects.
   await page.waitForFunction(
     () =>
-      document.querySelectorAll('[data-project-runtime-panel][data-runtime-error="true"]')
-        .length === 3,
+      document.querySelectorAll(
+        '#developer-tools [data-project-runtime-panel][data-runtime-error="true"]'
+      ).length === 3,
     undefined,
     { timeout: 30_000 }
   );
-  await expect(page.locator(`${panels}[data-runtime-error="true"]`)).toHaveCount(3);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerPanels}[data-runtime-error="true"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+    3
+  );
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
   await expect(page.getByRole("grid")).toHaveCount(0);
   await page.evaluate(() => {
@@ -429,7 +432,7 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   });
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
   await waitForRender(page);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
   await page.getByRole("gridcell").first().getByRole("link").focus();
   await expect(page.getByRole("tooltip")).toBeVisible();
   await page.evaluate(() => {
@@ -439,14 +442,16 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   await page
     .getByRole("button", { name: "刷新数据", exact: true })
     .evaluate((element: HTMLElement) => element.click());
-  await expect(page.locator(`${panels}[data-runtime-error="true"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerPanels}[data-runtime-error="true"]`)).toHaveCount(3);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   expect(
     await page.evaluate(() =>
       document.activeElement?.classList.contains("projects-poster-title-link")
     )
   ).toBe(true);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+    3
+  );
 });
 
 for (const theme of ["light", "dark"]) {
