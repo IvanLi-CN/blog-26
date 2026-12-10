@@ -111,7 +111,7 @@ We need a frontend-owned design system that keeps routes and content behavior st
 - Available logos may repeat as a decorative, non-interactive upper-right watermark. Watermarks stay behind the card content, use the documented native/monochrome light and dark opacity values, scale from 148px to 112px, and are hidden at viewport widths of 420px or less.
 - Homepage external entries opt into an adaptive mode: short visible labels remain beside icons when their footer fits, then switch to icon-only links when it does not. The complete title and accessible name stay available, mobile targets remain at least 44px, and the shared component's default mode remains unchanged. The section-level browse-all action follows the same icon-and-label pattern, becoming an accessible icon-only 44px target at `360px` and below.
 - The `/projects` page uses the title `项目` and shows the public-project and product-domain totals in its introduction. On desktop, all domain groups share one surface, with subtle horizontal separators between sections and a horizontal poster rail in each group. Below `640px`, the shared surface flattens, group headings align to the reading inset, and each rail uses approximately `85vw` poster cards with the next card visibly peeking into the viewport.
-- In the 开发工具 group, the Token ne, Tavily Hikari, and OctoRill cards replace only their 4:5 poster media with a runtime-data panel when that project's dedicated metrics BaseURL is configured. Token ne shows 实时 Token/分钟、并行调用数、今日 Token 消耗量 and a 90-day daily Token activity grid; Tavily Hikari shows 今日请求次数、今日积分消耗量、本月积分消耗量、积分总量 and a 90-day daily request activity grid; OctoRill shows 去重仓库数、压力值 and a per-repository freshness heatmap. No other runtime or operations field is rendered, and the OctoRill panel has no legend. An empty BaseURL disables that project's panel and leaves its original poster in place.
+- In the 开发工具 group, the Token ne, Tavily Hikari, and OctoRill cards replace only their 4:5 poster media with a runtime-data panel when that project's dedicated metrics BaseURL is configured. Token ne follows the [project status data contract](#project-status-data-contract); Tavily Hikari shows 今日请求次数、今日积分消耗量、本月积分消耗量、积分总量 and a 90-day daily request activity grid; OctoRill shows 去重仓库数、压力值 and a per-repository freshness heatmap. No other runtime or operations field is rendered on those cards, and the OctoRill panel has no legend. An empty BaseURL disables that project's panel and leaves its original poster in place. In the 运维工具 group, Agent VM uses the same poster-replacement behavior with its own public status source and the contract below.
 - Runtime panels keep the 4:5 media contract. Token ne and Hikari activity grids contain exactly 90 date-ordered daily points placed in calendar order with seven vertical rows from Sunday through Saturday and horizontal week columns; boundary gaps are empty, and no axis labels or ticks are shown. OctoRill consumes a `Uint8Array` with one status byte per deduplicated repository and renders cells in exactly the interface-provided order without sorting, grouping, or omission. All three grids expose cell data through the shared component-library Tooltip on hover, keyboard inspection, and touch long-press inspection as defined below, without changing the project detail navigation target.
 - Runtime panel interiors are continuous data surfaces rather than nested cards: metric groups have no individual border, radius, or fill, and use typography plus hairline separators; activity grids sit directly on the panel background without a secondary frame.
 - The three runtime panels use project-specific generated raster atmosphere assets inside their 4:5 bounds. These assets are decorative material only: they contain no metrics, chart marks, axes, data points, text, or symbols. The existing global ambient scene remains responsible for the page background.
@@ -121,12 +121,46 @@ We need a frontend-owned design system that keeps routes and content behavior st
 - Runtime Stat values and daily activity Tooltip values use one shared formatter: K/M/B/T values round to at most two decimal places, omit forced trailing zeroes, and promote at a rounded `1000` boundary; plain values retain the existing three-decimal maximum and pressure remains fixed at two decimals. Initial, fallback, and reduced-motion displays settle directly. A changed visible value uses a 500ms per-character wheel transition, caps long rotations, synchronizes suffix changes across unit boundaries, and retargets from the current visible frame to the latest response without replaying stale values. The wheel DOM is decorative to assistive technology; the final value remains the only accessible name.
 - Project title and shortcut links reflow when narrow space or enlarged text requires it; they must remain visible and must not create horizontal page overflow.
 
+#### Project status data contract
+
+##### REQ-NATURE-PROJECT-STATUS — 展示与失败回退
+
+Agent VM 和 Token ne 只替换 `/projects` 的 4:5 项目视觉槽位；项目分组、标题、简介、详情导航和外部入口不变。详情页仍展示原海报，Tavily Hikari 与 OctoRill 行为不变。三个来源独立配置。浏览器只从指定来源发无凭据的跨域 `GET`，页面隐藏时暂停刷新，恢复可见时重新读取。未配置时不发请求；首次加载、HTTP 失败、跨域失败或响应不符合契约时沿用海报，后续有效响应可恢复面板。生产页面不以演示值填补失败或空缺。
+
+##### REQ-NATURE-AGENT-VM-STATUS — Agent VM 公开资源与压力
+
+复用 Agent VM 新增的匿名聚合接口 `GET /api/v1/public/metrics`，不复用管理员 `overview`，也不把容量或压力明细塞进现有 `/api/v1/public/status`。来源由独立的 `PUBLIC_AGENT_VM_METRICS_BASE_URL` 配置，空值不渲染面板也不发请求；可见页面每 30 秒刷新，隐藏页面暂停。面板展示一个按优先级选出的主状态、CPU/内存/磁盘的总量与占用、最近 24 小时每小时压力、活跃会话和最近观测时间。若生产入口需配置 CORS，仅对该匿名聚合路由放行博客来源。
+
+| 字段 | 展示与统计口径 |
+| --- | --- |
+| `primary` | 服务端按优先级从多项指标中选出一个主状态：观测无效/过期 → 排空或不可准入 → 内存压力 → CPU 压力 → 容量不足 → 可用。面板只展示这个状态和一行原因，不并列多个告警。 |
+| `resources` | CPU 使用 `virtual_total_vcpu`/`virtual_used_vcpu` 与 `physical_total_cores`/`physical_used_cores`；内存使用 `virtual_total_bytes`/`virtual_used_bytes` 与 `physical_total_bytes`/`physical_used_bytes`；`swap` 与 `disk` 使用 `total_bytes`/`used_bytes`。虚拟值表示控制面 CT 的实际用量与限制，物理值表示宿主机容量与占用；两者与主状态的压力口径一致。未验证或缺失保持 `null`，不以零填充。 |
+| `pressure_24h` | 24 个连续小时桶，按时间升序，最后一桶为当前小时；每桶为 `low`、`elevated`、`high` 或 `unknown`。缺失样本保持 `unknown`，不补零。 |
+| `active_sessions`、`observed_at`、`observation_state`、`stale_after_seconds` | 活跃会话按公开聚合值展示；观测时间使用来源时间。过期、未来或不可信的观测把主状态降为「状态未知」并把资源置为 `null`，不把旧值当作当前值。 |
+卡片内文案使用英文；主状态强制单行。CPU 与内存分别展示 Virtual 和 Physical 两行，Swap 单独展示；24 小时压力以 24 个 uptime 风格格子表示，每格一小时，颜色区分 `low`、`elevated`、`high` 与 `unknown`。
+
+解析器检查精确字段集合；响应不得包含 host、task、session、管理员身份、capability、逐实例明细或原始库存。
+
+##### REQ-NATURE-TOKEN-NE-STATUS — Token ne 公开用量
+
+沿用 Token ne 现有用量面板及 `GET /api/public/metrics/v1/token-ne`。已存在兼容聚合来源则配置 `PUBLIC_TOKEN_NE_METRICS_BASE_URL` 指向它；否则由服务侧提供该路径，不另设平行契约，不直接暴露管理查询或 Prometheus。响应只含 `kind: "token-ne"` 与下列四组聚合；不提供成功率、转发探测、账号、上游标识或请求明细。
+
+| 字段 | 展示与统计口径 |
+| --- | --- |
+| `tokensPerMinute` | 实时 Token/分钟：截至观测时，最近 60 秒内发生且已记账的网关 `total_tokens`，不重复叠加缓存等子项；附 12 个有时间戳的有效近期趋势点。 |
+| `parallelCalls` | 并行调用数：观测时在途的网关请求数，不从已完成事件反推，同一请求的上游重试不另计；附 12 个有时间戳的有效近期趋势点。 |
+| `todayTokens` | 今日 Token 消耗量：按固定、无夏令时的公开统计日界累计已记账的网关 `total_tokens`；趋势包含当天 `00:00` 到次日 `00:00` 的 25 个小时位置，未来点为连续尾部 `null`。 |
+| `tokenActivity90d` | 近 90 天每日 Token 消耗量：与今日累计使用同一日界和统计来源；`points` 为按日历日期升序的 90 个日桶，`status` 为 `available`、`partial` 或 `unavailable`。未采集、覆盖不全或已清理的日桶为 `null`；确认无用量才为 `0`，不混入旧 CVM 历史。 |
+
+三项 Stat 的 `value` 必须等于各自最后一个非空趋势点。若缺少有效当前值或不足以生成合规的近期趋势，保留海报，不以零值填补缺样本。既有 v1 解析器检查精确字段集合；不单方面扩充响应，包括添加 `observedAt`。
+
 #### Project visual slot geometry and density
 
 The 项目视觉槽位 owns the fixed 4:5 border-box geometry of every project-wall card. Its height follows the card's current width, not the amount of runtime content. The poster, fallback poster, and ready runtime panel each fill the same slot, including its border and padding. Titles, summaries, and shortcut links remain outside this contract and may reflow independently. Project detail pages retain their poster presentation.
 
 | Panel | Stable content | Density-sensitive content |
 | --- | --- | --- |
+| Agent VM | 主状态、CPU/内存/磁盘占用、24 小时压力、活跃会话与观测时间 | 资源条和 24 个压力格子在窄屏与放大字号下仍可读；缺失值不补零。 |
 | Token ne | Three approved metrics, 90 daily activity positions, fixed-length Stat trends | K/M/B/T values use at most two decimals in both the Stat and cell Tooltip; plain values retain the existing precision. |
 | Tavily Hikari | Four approved metrics, 90 daily activity positions, fixed-length Stat trends | K/M/B/T values use at most two decimals in both the Stat and cell Tooltip; plain values retain the existing precision. |
 | OctoRill | Two approved metrics and their Stat trends | One ordered freshness cell per repository; increasing repository count reduces heatmap cell size and spacing inside the available lower region. |
@@ -227,6 +261,12 @@ Ordinary clicks and mobile taps on all three runtime panels, including cells, gr
 23. Actual visual-slot height satisfies `abs(height - width * 5 / 4) <= 1 CSS px`, and the active poster or panel fills its slot within the same tolerance. At a fixed viewport and card width, requesting, loading valid data, refreshing, entering fallback, recovering, changing theme, and opening tooltips change neither slot height nor the position of the copy below it by more than `1 CSS px`. Hover transforms are excluded from the measurement by keeping the pointer outside the card. Total card heights may differ when copy wraps.
 24. OctoRill's freshness heatmap fits its allocated lower region with complete cell count and received order at zero, ordinary, and dense repository counts. Changing repository count alone preserves the upper metric-region geometry and typography. The title stays `0.55rem` above the first populated row, unused vertical space stays above the title, and the title/grid group aligns to the bottom. Complete rows fill the available width; only an incomplete final row may leave trailing space. Every data cell is an equal-sized square inside the heatmap and visual slot; smaller cells and gaps resolve density without hiding repositories, creating synthetic cells, stretching the final row, or introducing internal scrolling.
 25. Token ne, Hikari, and OctoRill cell data is readable through the shared component-library Tooltip on mouse hover, keyboard inspection, and touch long press. Held touch movement reads the actual contact position, avoids finger occlusion, suppresses local native menus and inspection scrolling, and closes on release or cancellation. Pre-recognition vertical and horizontal scrolling, ordinary clicks, and existing navigation retain their behavior. Browser checks cover native gesture arbitration, refresh/fallback cleanup, all five OctoRill statuses, compact daily values with units, and stable visual-slot geometry.
+
+#### Project status verification
+
+- **VER-NATURE-PROJECT-STATUS** — covers: `REQ-NATURE-PROJECT-STATUS`。在 `/projects` 分别验证无配置、加载、失败、成功和恢复；无配置不发请求，失败不显示演示数据。桌面与窄屏、浅色与深色、减少动态效果下保持 4:5 槽位和既有导航；隐藏标签页停止刷新，返回后重新读取。
+- **VER-NATURE-AGENT-VM-STATUS** — covers: `REQ-NATURE-AGENT-VM-STATUS`。从博客生产 Origin 发匿名跨域 GET，验证浏览器可读；覆盖可用、受限、未知、过期缓存、会话数为零和会话数缺失。过期不能显示可用或当前会话数，缺失不显示为零。
+- **VER-NATURE-TOKEN-NE-STATUS** — covers: `REQ-NATURE-TOKEN-NE-STATUS`。从博客生产 Origin 匿名读取公开聚合，并将真实响应交给现有解析器；仅返回 HTTP `200` 不算通过。验证当前值与趋势末点一致、业务日界一致、未来点留空、历史缺失与真实零可区分，以及错误结构或不足的近期样本回退海报。
 
 ## 6. Validation
 

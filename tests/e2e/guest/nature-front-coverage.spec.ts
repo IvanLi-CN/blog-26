@@ -948,6 +948,7 @@ test.describe("Nature frontend public coverage", () => {
       process.env.PUBLIC_TOKEN_NE_METRICS_BASE_URL,
       process.env.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL,
       process.env.PUBLIC_OCTO_RILL_METRICS_BASE_URL,
+      process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL,
     ].every(Boolean);
     if (!runtimeEnabled) {
       await expect(page.locator(".project-runtime-panel")).toHaveCount(0);
@@ -985,7 +986,7 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["232, 242, 250", "230, 240, 249", "229, 242, 235"]);
+      .toEqual(["232, 242, 250", "230, 240, 249", "229, 242, 235", "231, 243, 235"]);
 
     for (const card of Object.values(cards)) {
       await expect(card.locator(".project-runtime-panel")).toHaveCount(1);

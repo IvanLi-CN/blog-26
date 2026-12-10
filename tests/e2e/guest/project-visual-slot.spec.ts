@@ -7,15 +7,19 @@ const sourceEnvNames = [
   "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
+  "PUBLIC_AGENT_VM_METRICS_BASE_URL",
 ] as const;
 
 type Theme = "light" | "dark";
 type ResponseMode = "valid" | "error" | "invalid";
+type AgentVmMode = "available" | "degraded" | "empty" | ResponseMode;
 
 interface RouteOptions {
   getOctoCount?: () => number;
   getOctoMode?: () => ResponseMode;
   getHikariMode?: () => ResponseMode;
+  getAgentVmMode?: () => AgentVmMode;
+  getAgentVmNowMs?: () => number;
   installClock?: boolean;
   onRequest?: (slug: string) => void;
 }
@@ -50,7 +54,83 @@ function responsePayload(slug: string, repositoryCount = 501) {
   return octoPayload(repositoryCount);
 }
 
+function agentVmPayload(mode: AgentVmMode, nowMs: number) {
+  const gib = 1024 ** 3;
+  if (mode === "empty") {
+    return {
+      primary: { level: "unknown", reason: "observation" },
+      resources: {
+        cpu: {
+          virtual_total_vcpu: null,
+          virtual_used_vcpu: null,
+          physical_total_cores: null,
+          physical_used_cores: null,
+        },
+        memory: {
+          virtual_total_bytes: null,
+          virtual_used_bytes: null,
+          physical_total_bytes: null,
+          physical_used_bytes: null,
+        },
+        swap: { total_bytes: null, used_bytes: null },
+        disk: { total_bytes: null, used_bytes: null },
+      },
+      pressure_24h: Array.from({ length: 24 }, (_, index) => ({
+        hour: new Date(nowMs - (23 - index) * 3_600_000).toISOString(),
+        level: "unknown",
+      })),
+      active_sessions: 0,
+      observed_at: null,
+      observation_state: "unverified",
+      stale_after_seconds: 90,
+    };
+  }
+  const degraded = mode === "degraded";
+  return {
+    primary: degraded
+      ? { level: "degraded", reason: "memory_pressure" }
+      : { level: "available", reason: "capacity" },
+    resources: {
+      cpu: {
+        virtual_total_vcpu: 16,
+        virtual_used_vcpu: 3.2,
+        physical_total_cores: 8,
+        physical_used_cores: degraded ? 7.4 : 3.4,
+      },
+      memory: {
+        virtual_total_bytes: 8 * gib,
+        virtual_used_bytes: degraded ? Math.round(7.2 * gib) : Math.round(6.4 * gib),
+        physical_total_bytes: 128 * gib,
+        physical_used_bytes: degraded ? 121 * gib : 61 * gib,
+      },
+      swap: { total_bytes: 4 * gib, used_bytes: degraded ? 3.2 * gib : 1.2 * gib },
+      disk: { total_bytes: 500 * gib, used_bytes: 200 * gib },
+    },
+    pressure_24h: Array.from({ length: 24 }, (_, index) => ({
+      hour: new Date(nowMs - (23 - index) * 3_600_000).toISOString(),
+      level: degraded ? "high" : index % 3 === 0 ? "elevated" : "low",
+    })),
+    active_sessions: degraded ? 9 : 5,
+    observed_at: new Date(nowMs - 5_000).toISOString(),
+    observation_state: "available",
+    stale_after_seconds: 90,
+  };
+}
+
 async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
+  await page.route(`${sourceBaseUrl}/api/v1/public/metrics`, async (route) => {
+    options.onRequest?.("agent-vm");
+    const mode = options.getAgentVmMode?.() ?? "available";
+    if (mode === "error") {
+      await route.fulfill({ status: 503, body: "" });
+      return;
+    }
+    if (mode === "invalid") {
+      await route.fulfill({ json: { primary: { level: "available" } } });
+      return;
+    }
+    await route.fulfill({ json: agentVmPayload(mode, options.getAgentVmNowMs?.() ?? Date.now()) });
+  });
   await page.route(`${sourceBaseUrl}/api/public/metrics/v1/*`, async (route) => {
     const slug = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
     options.onRequest?.(slug);
@@ -146,7 +226,7 @@ test("@targeted project visual slot keeps the poster height after runtime data l
     try {
       for (const width of [1780, 1048, 820, 772, 393, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 1071 });
-        for (const slug of ["token-ne", "tavily-hikari", "octo-rill", "loadlynx"]) {
+        for (const slug of ["token-ne", "tavily-hikari", "octo-rill", "agent-vm", "loadlynx"]) {
           const card = projectCard(page, slug);
           if (slug !== "loadlynx" && slug !== "tavily-hikari") {
             await expect(
@@ -190,6 +270,86 @@ test("@targeted project visual slot keeps the poster height after runtime data l
     } finally {
       await page.close();
     }
+  }
+});
+
+test("@targeted Agent VM panel shows resources, primary status and 24h pressure", async ({
+  context,
+}) => {
+  const clockBaseMs = new Date("2026-10-04T08:00:00+08:00").getTime();
+  let mode: AgentVmMode = "available";
+  const page = await openProjectPage(context, "dark", {
+    getAgentVmMode: () => mode,
+    getAgentVmNowMs: () => clockBaseMs,
+    getHikariMode: () => "valid",
+    getOctoMode: () => "valid",
+    installClock: true,
+  });
+  try {
+    const card = projectCard(page, "agent-vm");
+    const panel = card.locator('[data-project-runtime-panel][data-runtime-state="ready"]');
+    const poster = card.locator("[data-runtime-fallback-poster]");
+    await expect(panel).toBeVisible();
+    await expect(poster).toBeHidden();
+    await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Available");
+    await expect(
+      card.locator('[data-agent-vm-resource="cpu"] [data-agent-vm-resource-value="virtual"]')
+    ).toHaveText("3.2 / 16");
+    await expect(
+      card.locator('[data-agent-vm-resource="cpu"] [data-agent-vm-resource-value="physical"]')
+    ).toHaveText("3.4 / 8");
+    await expect(
+      card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="virtual"]')
+    ).toHaveText("6.4 / 8.0");
+    await expect(
+      card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="physical"]')
+    ).toHaveText("61.0 / 128.0");
+    await expect(
+      card.locator('[data-agent-vm-resource="swap"] [data-agent-vm-resource-value="used"]')
+    ).toHaveText("1.2 / 4.0");
+    await expect(
+      card.locator('[data-agent-vm-resource="disk"] [data-agent-vm-resource-value="used"]')
+    ).toHaveText("200.0 / 500.0");
+    await expect(card.locator("[data-agent-vm-pressure]")).toHaveCount(24);
+    await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("5");
+    const bounds = await readVisualBounds(page, "agent-vm");
+    expect(Math.abs(bounds.slotHeight - bounds.slotWidth * 1.25)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.visualHeight - bounds.slotHeight)).toBeLessThanOrEqual(1);
+
+    mode = "degraded";
+    await page.clock.fastForward(30_001);
+    await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Memory pressure");
+    await expect(
+      card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="virtual"]')
+    ).toHaveText("7.2 / 8.0");
+    await expect(
+      card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="physical"]')
+    ).toHaveText("121.0 / 128.0");
+    await expect(card.locator('[data-agent-vm-pressure][data-level="high"]')).toHaveCount(24);
+    await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("9");
+
+    mode = "empty";
+    await page.clock.fastForward(30_001);
+    await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Unknown");
+    await expect(
+      card.locator('[data-agent-vm-resource="cpu"] [data-agent-vm-resource-value="virtual"]')
+    ).toHaveText("No data");
+    await expect(
+      card.locator('[data-agent-vm-resource="swap"] [data-agent-vm-resource-value="used"]')
+    ).toHaveText("No data");
+    await expect(card.locator('[data-agent-vm-pressure][data-level="unknown"]')).toHaveCount(24);
+
+    mode = "invalid";
+    await page.clock.fastForward(30_001);
+    await expect(panel).toBeHidden();
+    await expect(poster).toBeVisible();
+
+    mode = "available";
+    await page.clock.fastForward(30_001);
+    await expect(panel).toBeVisible();
+    await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Available");
+  } finally {
+    await page.close();
   }
 });
 

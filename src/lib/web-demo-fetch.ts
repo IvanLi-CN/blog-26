@@ -1266,7 +1266,7 @@ function createDemoMemo(body: Record<string, unknown>) {
 
 function demoRuntimeMetrics(slug: string, dataMode: WebDemoDataMode) {
   const metrics = projectRuntimeMetricsBySlug[slug as keyof typeof projectRuntimeMetricsBySlug];
-  if (!metrics) return null;
+  if (!metrics || metrics.kind === "agent-vm") return null;
   if (dataMode === "motion") prepareDemoRuntimeMotion();
   const motionRead = dataMode === "motion" ? (demoRuntimeMotionReads.get(slug) ?? 0) + 1 : 0;
   if (dataMode === "motion") {
@@ -1384,6 +1384,68 @@ function demoRuntimeMetrics(slug: string, dataMode: WebDemoDataMode) {
         ? withMotionValue(metrics.pressure, motionPhase ? 4.53 : metrics.pressure.value)
         : metrics.pressure,
     freshness: nextFreshness,
+  };
+}
+
+function demoAgentVmMetrics(dataMode: WebDemoDataMode) {
+  const fixture = projectRuntimeMetricsBySlug["agent-vm"];
+  if (fixture.kind !== "agent-vm") throw new Error("agent-vm fixture missing");
+  const empty = dataMode === "empty";
+  const dense = dataMode === "dense";
+  const resources = empty
+    ? {
+        cpu: {
+          virtual_total_vcpu: null,
+          virtual_used_vcpu: null,
+          physical_total_cores: null,
+          physical_used_cores: null,
+        },
+        memory: {
+          virtual_total_bytes: null,
+          virtual_used_bytes: null,
+          physical_total_bytes: null,
+          physical_used_bytes: null,
+        },
+        swap: { total_bytes: null, used_bytes: null },
+        disk: { total_bytes: null, used_bytes: null },
+      }
+    : {
+        cpu: {
+          virtual_total_vcpu: fixture.resources.cpu.virtual.total,
+          virtual_used_vcpu: fixture.resources.cpu.virtual.used,
+          physical_total_cores: fixture.resources.cpu.physical.total,
+          physical_used_cores: fixture.resources.cpu.physical.used,
+        },
+        memory: {
+          virtual_total_bytes: fixture.resources.memory.virtual.total,
+          virtual_used_bytes: fixture.resources.memory.virtual.used,
+          physical_total_bytes: fixture.resources.memory.physical.total,
+          physical_used_bytes: fixture.resources.memory.physical.used,
+        },
+        swap: {
+          total_bytes: fixture.resources.swap.total,
+          used_bytes: fixture.resources.swap.used,
+        },
+        disk: {
+          total_bytes: fixture.resources.disk.total,
+          used_bytes: fixture.resources.disk.used,
+        },
+      };
+  return {
+    primary: empty
+      ? { level: "unknown", reason: "observation" }
+      : dense
+        ? { level: "degraded", reason: "cpu_pressure" }
+        : fixture.primary,
+    resources,
+    pressure_24h: fixture.pressure24h.map((point, index) => ({
+      hour: point.hour,
+      level: empty ? "unknown" : dense ? (index % 4 === 0 ? "high" : "elevated") : point.level,
+    })),
+    active_sessions: empty ? 0 : dense ? 12 : fixture.activeSessions,
+    observed_at: empty ? null : new Date().toISOString(),
+    observation_state: empty ? "unverified" : "available",
+    stale_after_seconds: 90,
   };
 }
 
@@ -2450,6 +2512,10 @@ async function getDemoPublicResponse(
   if (runtimeMatch && method === "GET") {
     const payload = demoRuntimeMetrics(runtimeMatch[1] ?? "", dataMode);
     return payload ? jsonResponse(payload) : jsonResponse({ error: "指标不存在" }, 404);
+  }
+
+  if (url.pathname === "/api/v1/public/metrics" && method === "GET") {
+    return jsonResponse(demoAgentVmMetrics(dataMode));
   }
 
   if (

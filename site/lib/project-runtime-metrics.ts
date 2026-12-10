@@ -20,6 +20,47 @@ export interface RuntimeStat {
   trend: RuntimeTrend;
 }
 
+export type AgentVmObservationState = "available" | "stale" | "missing" | "failed" | "unverified";
+export type AgentVmPrimaryLevel = "available" | "degraded" | "blocked" | "unknown";
+export type AgentVmPrimaryReason =
+  | "capacity"
+  | "cpu_pressure"
+  | "memory_pressure"
+  | "draining"
+  | "observation";
+export type AgentVmPressureLevel = "low" | "elevated" | "high" | "unknown";
+
+export interface AgentVmResourceUsage {
+  total: number | null;
+  used: number | null;
+}
+
+export interface AgentVmPairedResource {
+  virtual: AgentVmResourceUsage;
+  physical: AgentVmResourceUsage;
+}
+
+export interface AgentVmPressurePoint {
+  hour: string;
+  level: AgentVmPressureLevel;
+}
+
+export interface AgentVmRuntimeMetrics {
+  kind: "agent-vm";
+  primary: { level: AgentVmPrimaryLevel; reason: AgentVmPrimaryReason };
+  resources: {
+    cpu: AgentVmPairedResource;
+    memory: AgentVmPairedResource;
+    swap: AgentVmResourceUsage;
+    disk: AgentVmResourceUsage;
+  };
+  pressure24h: AgentVmPressurePoint[];
+  activeSessions: number;
+  observedAt: string | null;
+  observationState: AgentVmObservationState;
+  staleAfterSeconds: number;
+}
+
 export interface TokenNeRuntimeMetrics {
   kind: "token-ne";
   tokensPerMinute: RuntimeStat;
@@ -45,6 +86,7 @@ export interface OctoRillRuntimeMetrics {
 }
 
 export type ProjectRuntimeMetrics =
+  | AgentVmRuntimeMetrics
   | TokenNeRuntimeMetrics
   | TavilyHikariRuntimeMetrics
   | OctoRillRuntimeMetrics;
@@ -369,7 +411,60 @@ const octoFreshnessU8 = Uint8Array.from([
   2, 1, 0, 0, 0, 0,
 ]);
 
+const agentVmPressureLevels = [
+  "low",
+  "low",
+  "elevated",
+  "low",
+  "high",
+  "elevated",
+  "low",
+  "low",
+  "elevated",
+  "high",
+  "elevated",
+  "low",
+  "low",
+  "low",
+  "elevated",
+  "high",
+  "elevated",
+  "low",
+  "low",
+  "elevated",
+  "low",
+  "low",
+  "elevated",
+  "low",
+] as const;
+
+const agentVmPressure24h = agentVmPressureLevels.map((level, index) => ({
+  hour: new Date(Date.UTC(2026, 11, 9, 10 + index)).toISOString(),
+  level,
+}));
+
 export const projectRuntimeMetricsBySlug = {
+  "agent-vm": {
+    kind: "agent-vm",
+    primary: { level: "degraded", reason: "memory_pressure" },
+    resources: {
+      cpu: {
+        virtual: { total: 16, used: 3.2 },
+        physical: { total: 8, used: 3.4 },
+      },
+      memory: {
+        virtual: { total: 8589934592, used: 6871947674 },
+        physical: { total: 137438953472, used: 65498251264 },
+      },
+      swap: { total: 4294967296, used: 1288490188 },
+      disk: { total: 536870912000, used: 214748364800 },
+    },
+    pressure24h: agentVmPressure24h,
+    activeSessions: 5,
+    observedAt: "2026-12-10T10:00:00Z",
+    observationState: "available",
+    staleAfterSeconds: 90,
+  },
   "token-ne": {
     kind: "token-ne",
     tokensPerMinute: { value: 793758, trend: tokenNeTokensPerMinuteTrend },

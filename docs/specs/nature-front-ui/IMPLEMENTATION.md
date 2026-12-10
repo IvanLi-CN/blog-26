@@ -1,5 +1,15 @@
 # Implementation
 
+### 项目状态数据接入
+
+Token ne 已有运行数据面板和响应解析器。配置来源对 `GET /api/public/metrics/v1/token-ne` 的匿名读取返回 `404`；公开聚合来源接通前，不能认定为生产可用。
+
+Agent VM 使用新增的匿名聚合接口 `GET /api/v1/public/metrics`，来源由 `PUBLIC_AGENT_VM_METRICS_BASE_URL` 配置；现有 `/api/v1/public/status` 保持原契约，不复用管理员 `overview`。浏览器解析器只接受 `primary`、`resources`、`pressure_24h`、`active_sessions`、`observed_at`、`observation_state`、`stale_after_seconds` 七个字段：`primary` 是服务端按优先级选出的单一主状态；CPU 与内存各有 `virtual_*` 和 `physical_*` 总量/占用，其中 `virtual_*` 是控制面 CT 的实际用量与限制，`physical_*` 是宿主机容量与占用，`swap` 与 `disk` 使用 `total_bytes`/`used_bytes`；`pressure_24h` 必须是 24 个连续小时桶。过期、未来或不可信的观测把主状态降为「状态未知」并把资源置为 `null`，缺失值不补零。
+
+面板不再另起状态组件，而是复用 `ProjectRuntimeDataPanel`：项目 Logo、Agent VM 氛围图、4:5 槽位、指标网格与 hairline 分隔保持一致。主状态以单行大标题加一行原因展示；资源区按 CPU、内存、Swap、磁盘展示，CPU 与内存分别列出 Virtual/Physical 已用/总量，虚拟值配占用条；底部以 24 个格子展示小时压力，并附活跃会话和最近观测。HTTP、跨域或结构失败时回退原海报，后续有效刷新恢复面板；可见页面每 30 秒刷新。
+
+服务端聚合契约在 Agent VM 仓库的独立工作区实现，包含容量快照、准入/压力优先级和持久化的 24 小时压力桶。博客端 Web Demo 提供同契约 fixture：默认内存压力、`d_data=empty` 未知状态、`d_data=dense` 高压力、`d_connection=offline` 失败回退。解析器单元测试覆盖精确字段集、优先级降级、`null`/零值、24 桶长度和越界 payload；面板在 `393x852` 明暗主题下验证。生产来源接通前，真实跨域读取和上游响应仍未验证。
+
 - Lifecycle: active
 - Implementation: complete; awaiting PR merge
 

@@ -1,4 +1,9 @@
 import type {
+  AgentVmPairedResource,
+  AgentVmPressureLevel,
+  AgentVmPressurePoint,
+  AgentVmResourceUsage,
+  AgentVmRuntimeMetrics,
   ProjectRuntimeMetrics,
   RuntimeActivityPoint,
   RuntimeStat,
@@ -6,23 +11,26 @@ import type {
   RuntimeTrendPoint,
 } from "./project-runtime-metrics";
 
-export type ProjectRuntimeSlug = "token-ne" | "tavily-hikari" | "octo-rill";
+export type ProjectRuntimeSlug = "agent-vm" | "token-ne" | "tavily-hikari" | "octo-rill";
 
 const TRAILING_SLASHES = /\/+$/;
 
 export const projectRuntimeEndpointPaths: Record<ProjectRuntimeSlug, string> = {
+  "agent-vm": "/api/v1/public/metrics",
   "token-ne": "/api/public/metrics/v1/token-ne",
   "tavily-hikari": "/api/public/metrics/v1/tavily-hikari",
   "octo-rill": "/api/public/metrics/v1/octo-rill",
 };
 
 const projectRuntimeBaseUrlEnv: Record<ProjectRuntimeSlug, string> = {
+  "agent-vm": "PUBLIC_AGENT_VM_METRICS_BASE_URL",
   "token-ne": "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "tavily-hikari": "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "octo-rill": "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
 };
 
 const projectRuntimeRefreshIntervals: Record<ProjectRuntimeSlug, number> = {
+  "agent-vm": 30_000,
   "token-ne": 30_000,
   "tavily-hikari": 30_000,
   "octo-rill": 300_000,
@@ -87,6 +95,15 @@ function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+const RFC3339_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** The Agent VM contract types `observed_at` as OpenAPI `date-time`; a bare year is not valid. */
+function isDateTime(value: unknown): value is string {
+  return (
+    typeof value === "string" && RFC3339_DATE_TIME.test(value) && Number.isFinite(Date.parse(value))
+  );
+}
+
 function parseTrendPoint(value: unknown): RuntimeTrendPoint | null {
   if (
     !isRecord(value) ||
@@ -119,8 +136,14 @@ function parseTrend(value: unknown): RuntimeTrend | null {
   ) {
     return null;
   }
-  if (value.range !== "recent-hours" && value.range !== "today") return null;
-  const expectedLength = value.range === "today" ? 25 : 12;
+  const range =
+    value.range === "60m"
+      ? "recent-hours"
+      : value.range === "local-business-day"
+        ? "today"
+        : value.range;
+  if (range !== "recent-hours" && range !== "today") return null;
+  const expectedLength = range === "today" ? 25 : 12;
   if (value.points.length !== expectedLength) return null;
   const points = value.points.map(parseTrendPoint);
   if (points.some((point): point is null => point === null)) return null;
@@ -134,10 +157,18 @@ function parseTrend(value: unknown): RuntimeTrend | null {
   ) {
     return null;
   }
-  if (value.range === "today") {
-    const first = parsedPoints[0]?.timestamp;
-    const last = parsedPoints.at(-1)?.timestamp;
-    if (!first?.includes("T00:00:00") || !last?.includes("T00:00:00")) return null;
+  if (range === "today") {
+    if (
+      !timestamps.every((timestamp, index) => {
+        const previousTimestamp = timestamps[index - 1];
+        return (
+          index === 0 ||
+          (previousTimestamp !== undefined && timestamp - previousTimestamp === 3_600_000)
+        );
+      })
+    ) {
+      return null;
+    }
     const nullIndexes = parsedPoints
       .map((point, index) => (point.value === null ? index : -1))
       .filter((index) => index >= 0);
@@ -148,10 +179,8 @@ function parseTrend(value: unknown): RuntimeTrend | null {
     ) {
       return null;
     }
-  } else if (parsedPoints.some((point) => point.value === null)) {
-    return null;
   }
-  return { range: value.range, points: parsedPoints };
+  return { range, points: parsedPoints };
 }
 
 function parseStat(value: unknown): RuntimeStat | null {
@@ -287,7 +316,161 @@ export function parseProjectRuntimeMetrics(
   payload: unknown
 ): ProjectRuntimeMetrics | null {
   if (!isRecord(payload)) return null;
+  if (slug === "agent-vm") return parseAgentVmMetrics(payload);
   if (slug === "token-ne") return parseTokenNe(payload);
   if (slug === "tavily-hikari") return parseHikari(payload);
   return parseOcto(payload);
 }
+
+const agentVmPrimaryLevels = ["available", "degraded", "blocked", "unknown"] as const;
+const agentVmPrimaryReasons = [
+  "capacity",
+  "cpu_pressure",
+  "memory_pressure",
+  "draining",
+  "observation",
+] as const;
+const agentVmPressureLevels = ["low", "elevated", "high", "unknown"] as const;
+
+function parseAgentVmUsage(
+  value: unknown,
+  totalKey: string,
+  usedKey: string
+): AgentVmResourceUsage | null {
+  if (!isRecord(value) || !hasExactKeys(value, [totalKey, usedKey])) return null;
+  return readAgentVmUsage(value, totalKey, usedKey);
+}
+
+function readAgentVmUsage(
+  value: JsonRecord,
+  totalKey: string,
+  usedKey: string
+): AgentVmResourceUsage | null {
+  const valid = (input: unknown) => input === null || isNonNegativeNumber(input);
+  if (!valid(value[totalKey]) || !valid(value[usedKey])) return null;
+  return {
+    total: value[totalKey] as number | null,
+    used: value[usedKey] as number | null,
+  };
+}
+
+function parseAgentVmPaired(
+  value: unknown,
+  keys: readonly [string, string, string, string]
+): AgentVmPairedResource | null {
+  const [virtualTotalKey, virtualUsedKey, physicalTotalKey, physicalUsedKey] = keys;
+  if (!isRecord(value) || !hasExactKeys(value, keys)) return null;
+  const virtual = readAgentVmUsage(value, virtualTotalKey, virtualUsedKey);
+  const physical = readAgentVmUsage(value, physicalTotalKey, physicalUsedKey);
+  if (!virtual || !physical) return null;
+  return { virtual, physical };
+}
+
+function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null {
+  if (
+    !hasExactKeys(payload, [
+      "primary",
+      "resources",
+      "pressure_24h",
+      "active_sessions",
+      "observed_at",
+      "observation_state",
+      "stale_after_seconds",
+    ])
+  ) {
+    return null;
+  }
+  const primary = payload.primary;
+  if (
+    !isRecord(primary) ||
+    !hasExactKeys(primary, ["level", "reason"]) ||
+    !agentVmPrimaryLevels.includes(primary.level as AgentVmRuntimeMetrics["primary"]["level"]) ||
+    !agentVmPrimaryReasons.includes(primary.reason as AgentVmRuntimeMetrics["primary"]["reason"])
+  ) {
+    return null;
+  }
+  const resources = payload.resources;
+  if (!isRecord(resources) || !hasExactKeys(resources, ["cpu", "memory", "swap", "disk"])) {
+    return null;
+  }
+  const cpu = parseAgentVmPaired(resources.cpu, [
+    "virtual_total_vcpu",
+    "virtual_used_vcpu",
+    "physical_total_cores",
+    "physical_used_cores",
+  ]);
+  const memory = parseAgentVmPaired(resources.memory, [
+    "virtual_total_bytes",
+    "virtual_used_bytes",
+    "physical_total_bytes",
+    "physical_used_bytes",
+  ]);
+  const swap = parseAgentVmUsage(resources.swap, "total_bytes", "used_bytes");
+  const disk = parseAgentVmUsage(resources.disk, "total_bytes", "used_bytes");
+  if (!cpu || !memory || !swap || !disk) return null;
+  if (!Array.isArray(payload.pressure_24h) || payload.pressure_24h.length !== 24) return null;
+  const pressure24h: AgentVmPressurePoint[] = [];
+  for (const point of payload.pressure_24h) {
+    if (
+      !isRecord(point) ||
+      !hasExactKeys(point, ["hour", "level"]) ||
+      !isDateTime(point.hour) ||
+      !agentVmPressureLevels.includes(point.level as AgentVmPressureLevel)
+    ) {
+      return null;
+    }
+    pressure24h.push({ hour: point.hour, level: point.level as AgentVmPressureLevel });
+  }
+  if (
+    typeof payload.active_sessions !== "number" ||
+    !Number.isSafeInteger(payload.active_sessions) ||
+    payload.active_sessions < 0 ||
+    (payload.observed_at !== null && !isDateTime(payload.observed_at)) ||
+    !agentVmObservationStates.includes(
+      payload.observation_state as AgentVmRuntimeMetrics["observationState"]
+    ) ||
+    typeof payload.stale_after_seconds !== "number" ||
+    !Number.isSafeInteger(payload.stale_after_seconds) ||
+    payload.stale_after_seconds < 1
+  ) {
+    return null;
+  }
+
+  const now = Date.now();
+  const observedAtMs = payload.observed_at === null ? null : Date.parse(payload.observed_at);
+  const isStale =
+    payload.observation_state !== "available" ||
+    observedAtMs === null ||
+    observedAtMs > now ||
+    now - observedAtMs > payload.stale_after_seconds * 1000;
+  return {
+    kind: "agent-vm",
+    primary: isStale
+      ? { level: "unknown", reason: "observation" }
+      : {
+          level: primary.level as AgentVmRuntimeMetrics["primary"]["level"],
+          reason: primary.reason as AgentVmRuntimeMetrics["primary"]["reason"],
+        },
+    resources: isStale
+      ? {
+          cpu: {
+            virtual: { total: null, used: null },
+            physical: { total: null, used: null },
+          },
+          memory: {
+            virtual: { total: null, used: null },
+            physical: { total: null, used: null },
+          },
+          swap: { total: null, used: null },
+          disk: { total: null, used: null },
+        }
+      : { cpu, memory, swap, disk },
+    pressure24h,
+    activeSessions: payload.active_sessions,
+    observedAt: payload.observed_at as string | null,
+    observationState: payload.observation_state as AgentVmRuntimeMetrics["observationState"],
+    staleAfterSeconds: payload.stale_after_seconds,
+  };
+}
+
+const agentVmObservationStates = ["available", "stale", "missing", "failed", "unverified"] as const;

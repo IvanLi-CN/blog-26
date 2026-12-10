@@ -1,5 +1,6 @@
 # History
 
+- `9e6bb664` 将 Codex Vibe Monitor 项目替换为 Token ne，保留三项用量 Stat、趋势和 90 天活动图，切换项目标识、指标路径和来源配置。保留展示契约不等于合并两套服务的历史数据。
 - Memo title visibility now delegates to memo-title-semantics; titleless public entries retain their date, metadata, content, and detail route.
 - The mobile reading-surface contract replaces transparent primary reading rows and prose with a continuous, theme-aware surface while retaining the compact content-flow structure.
 
@@ -70,3 +71,6 @@
 - 2026-10-29: The runtime motion lifecycle now samples the eased wheel position, keeps an unchanged target playing through width remeasurement, settles immediately when Inspector reduced motion is enabled, and disposes metric observers/controllers on Astro swaps. The official motion regression adds a narrow-viewport case and controlled reduction coverage.
 - 2026-10-29: Unit promotion now animates disappearing leading digits and changing suffix slots through blank-to-character wheels. Open metric Tooltips refresh and reposition with live values, and system reduced-motion media-query changes settle active rolls immediately.
 - 2026-10-29: Downward metric changes now reverse the wheel track travel while preserving target landing, and fallback-static markers survive resize until the next valid recovery update. The focused route regression also exercises an in-flight latest-target replacement.
+- 2026-12-10: The Agent VM project card now uses a dedicated anonymous aggregate contract: one priority-selected primary status, control-plane CT virtual usage/limits, host physical CPU/memory usage, swap, disk, 24 hourly pressure buckets, active sessions and observation time. The card copy is English, the primary status is forced to one line, and the pressure buckets render as a 24-cell uptime-style grid. The blog reuses the existing runtime panel system instead of a separate status component, preserves nulls for unverified resources, downgrades expired observations to an explicit unknown state, and falls back to the poster on fetch or validation failure. The service-side endpoint is implemented in the Agent VM workspace; production cross-origin access remains an entry-point configuration task.
+- 2026-12-10: Token ne 的生产指标来源从已下线的 `vibe-code.ivanli.cc` 修正为 `token-ne.ivanli.cc`;解析器接受线上 `60m` / `local-business-day` 趋势范围与近期空桶,继续要求 Stat 值与最后一个非空趋势点一致。
+- 2026-12-10: Light theme hides the Agent VM atmosphere overlay so the pale panel surface is not muddied by the dark multiply layer, and weakens the runtime panel border to a 6% hairline so the card edge is defined by surface contrast rather than an outline. The light palette keeps the green surface, dark text, and amber warning.

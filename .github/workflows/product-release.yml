@@ -133,6 +133,7 @@ jobs:
           PUBLIC_TOKEN_NE_METRICS_BASE_URL: ${{ vars.PUBLIC_TOKEN_NE_METRICS_BASE_URL }}
           PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL: ${{ vars.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL }}
           PUBLIC_OCTO_RILL_METRICS_BASE_URL: ${{ vars.PUBLIC_OCTO_RILL_METRICS_BASE_URL }}
+          PUBLIC_AGENT_VM_METRICS_BASE_URL: ${{ vars.PUBLIC_AGENT_VM_METRICS_BASE_URL }}
       - name: Restore registered source Playbook tooling
         if: always() && steps.restore.outputs.need_inputs == 'true' && steps.select-playbook-tooling.outcome == 'success'
         id: restore-playbook-tooling
