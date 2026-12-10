@@ -36,6 +36,8 @@ html[data-ui-theme="light"] .project-handwritten {
   --hand-ink: #1f2d26;
   --hand-blue-text: #3f6475;
   --hand-pencil: rgba(36, 53, 45, 0.68);
+  /* The default red is only 4.36:1 on the translucent light surface. */
+  --hand-red: #8c4046;
 }
 
 /* Light surfaces make the thin kai strokes read lighter; add a hairline to match dark-theme weight. */
