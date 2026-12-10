@@ -4,62 +4,14 @@ detailSummary: >-
   Ivan's Blog 是一个把公开静态站、Console SSR、React Admin 和本地 Markdown 内容管线放在同一仓库维护的博客系统。作者在后台编辑、同步、搜索、评论和任务状态，公开站只接收通过可见性、slug、媒体和发布规则校验的快照。Astro、SQLite、Drizzle、React/Vite 与 EdgeOne 共同划分内容从本地文件到公开页面和订阅源的交付边界。
 ---
 
-<section className="project-mdx-section">
+{/* 可见正文由 HandwrittenProjectBody 渲染；这里保留标题供侧栏 TOC 使用。 */}
 
-## 运行面与内容底座
+## 为什么不是普通博客
 
-Ivan's Blog 由公开静态站和自包含 Console 应用组成。Astro 负责公开站与 Console SSR，Vite/React Admin SPA 负责 `/admin/*`，Console 进程同时提供运行时入口、API 和鉴权。SQLite 和 Drizzle 保存内容、状态与管理操作。
+## 设计理念：公开快照是唯一出口
 
-公开站输出静态、可缓存的页面；作者在 Console 后台处理内容和系统状态；EdgeOne 将公开站的 API 与 fallback 指向 Console。
+## 架构：从本地 Markdown 到公开页
 
-</section>
+## 搜索、订阅与后台
 
-<section className="project-mdx-section">
-
-## 公开快照边界
-
-同步完成后，数据库承担可查询缓存与操作状态，公开站按发布规则重新组成快照。草稿、私有条目、缺少本地正文或媒体的记录不进入公开页面；构建阶段还会检查 slug、标题、标签和日期。
-
-作者在本地 Markdown 中调整 frontmatter，后台显示同步结果，公开站只接收通过校验且满足可见性条件的版本。
-
-</section>
-
-<section className="project-mdx-section">
-
-## 管理后台演示
-
-管理后台 Demo 使用真实的 Vite/React 路由、编辑器、导航和组件，只在 API 层注入确定性的 mock 数据。它展示文章编辑、同步状态和操作反馈，不写入真实数据库，也不要求访客登录。
-
-项目索引、公开文章和管理 Demo 分别呈现工程边界、发布内容和操作流程。Demo 使用同一套路由与组件，数据不写入线上内容。
-
-</section>
-
-<section className="project-mdx-section">
-
-## 本地内容同步
-
-当前内容源以本地文件系统为准。同步流程会扫描配置的 Markdown 根目录，解析 frontmatter 和正文，验证内容项后写入数据库；后台可以触发同步、查看进度、读取来源状态和检查同步日志。
-
-构建公开快照时，系统筛选已发布且公开的文章和 Memos，检查正文与本地媒体，再将结果交给 Astro 页面和订阅源。
-
-</section>
-
-<section className="project-mdx-section">
-
-## 搜索与订阅
-
-搜索同时支持字面检索和语义检索。SQLite 维护 `posts_search_fts` 内容索引；embedding、向量或 reranker 不可用时，系统使用文本搜索。
-
-RSS、Atom、JSON Feed、标签订阅和 Memos 订阅都读取公开快照。搜索、网页阅读和订阅使用同一份发布结果。
-
-</section>
-
-<section className="project-mdx-section">
-
-## 后台工作流
-
-后台提供文章、评论、内容同步、标签、计划任务以及模型配置等管理入口，浏览器通过 `/api/admin/*` 与 Console 通信。对外公开的 Admin 演示使用真实 SPA 路由和组件，只替换 API 为确定性的 mock 数据，不需要把演示状态误认为真实生产数据。
-
-博客本身也作为公开项目维护：项目索引、文章、Memos、搜索和订阅都由同一套仓库持续演进。它展示的是内容从本地编辑、同步、筛选到公开交付的完整工程边界。
-
-</section>
+## 边界：它不做什么

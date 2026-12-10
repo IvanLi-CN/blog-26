@@ -56,7 +56,7 @@ The approved replacement assignments are:
 | Project | Classification tags |
 | --- | --- |
 | Token ne | AI, Agent, OpenAI-Compatible API, LLM Observability, Rust, Go, Axum, PostgreSQL, Caddy, React, Vite, Prometheus |
-| Tavily Hikari | AI, Agent, MCP, Tavily API, Rust, Axum, Tokio, SQLx, SQLite, React, TanStack Router, PWA |
+| Tavily Hikari | AI, Agent, MCP, CLI, Tavily API, Rust, Axum, Tokio, SQLx, PostgreSQL, Caddy, React, TanStack Router, PWA |
 | KaisouMail | AI, Cloudflare Workers, Workers AI, Cloudflare Pages, Hono, D1, R2, Email Routing, React, TypeScript |
 | OctoRill | AI, LLM API, GitHub API, GitHub OAuth, Rust, React, Vite, SQLite |
 | PastePreset | React, TypeScript, Vite, Bun, PWA, Web Worker, OffscreenCanvas, Tailwind CSS |

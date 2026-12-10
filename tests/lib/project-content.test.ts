@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  fluxPurrModelArtifacts,
+  isolappurrModelArtifacts,
+  mainsAegisModelArtifacts,
+} from "../../site/components/projects/handwritten/artifacts";
+import { handwrittenProjectContent } from "../../site/components/projects/handwritten/content";
+import {
   extractProjectDetailSummary,
   extractProjectToc,
   resolveProjectBody,
@@ -34,6 +40,18 @@ describe("project content contracts", () => {
       expect(source).toMatch(new RegExp(`^---\\nslug: ${slug}\\n(?:[^\\n]*\\n)*---\\n`));
       expect(source).toMatch(/^## /m);
       expect(source).not.toContain("项目是什么");
+    }
+  });
+
+  test("handwritten bodies keep section ids aligned with their MDX TOC", () => {
+    for (const [slug, content] of Object.entries(handwrittenProjectContent)) {
+      const source = readFileSync(
+        join(process.cwd(), "site/content/projects", `${slug}.mdx`),
+        "utf8"
+      );
+      expect(content.sections.map((section) => section.id)).toEqual(
+        extractProjectToc(source).map((item) => item.slug)
+      );
     }
   });
 
@@ -74,14 +92,16 @@ describe("project content contracts", () => {
     expect(componentSource).not.toContain("previewUrl.match");
     expect(componentSource).not.toContain("flux-purr-5p6-Bottom.step");
 
+    const modelArtifacts = {
+      "isolappurr-usb-hub": isolappurrModelArtifacts,
+      "flux-purr": fluxPurrModelArtifacts,
+      "mains-aegis": mainsAegisModelArtifacts,
+    } as const;
+
     for (const [slug, modelUrls] of Object.entries(expectedModelUrls)) {
-      const source = readFileSync(
-        join(process.cwd(), "site/content/projects", `${slug}.mdx`),
-        "utf8"
-      );
-      const declaredModelUrls = [...source.matchAll(/^\s+modelUrl: "([^"]+)",$/gm)].map(
-        ([, modelUrl]) => modelUrl
-      );
+      const declaredModelUrls = modelArtifacts[slug as keyof typeof modelArtifacts]
+        .filter((item) => item.previewKind === "model")
+        .map((item) => item.modelUrl);
       expect(declaredModelUrls).toEqual(modelUrls);
       for (const modelUrl of modelUrls) {
         expect(existsSync(join(publicRoot, modelUrl.slice(1)))).toBe(true);

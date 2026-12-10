@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="tavily-hikari-handwritten-light-title tavily-hikari-handwritten-light-desc">
+  <title id="tavily-hikari-handwritten-light-title">Tavily Hikari 手绘架构</title>
+  <desc id="tavily-hikari-handwritten-light-desc">数据面：Client 经 Caddy 边缘进入版本化 Rust 核心池，再访问 Tavily 上游；核心把用量与审计先写入本地 spool，并写入 PostgreSQL。控制面管理 Key、审计、SPA 与调度器，通过 Docker socket proxy 创建核心容器，通过 Caddy Unix socket 加载加权路由，并执行 drain 与 retire。</desc>
+  <style>
+    text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #24352d; -webkit-text-stroke: 0.3px currentColor; fill: #24352d; }
+    .label { font-size: 26px; }
+    .label-sm { font-size: 22px; }
+    .small { font-size: 19px; fill: rgba(36,53,45,.72); }
+    .tiny { font-size: 17px; fill: rgba(36,53,45,.72); }
+    .note { font-size: 17px; color: #b35c62; fill: #b35c62; }
+    .group-label { font-size: 18px; fill: rgba(36,53,45,.68); letter-spacing: .08em; }
+    .box { fill: rgba(255,255,255,.30); stroke: #4e7e60; stroke-width: 1.7; }
+    .box-control { fill: rgba(132,167,181,.10); stroke: #84a7b5; stroke-width: 1.7; }
+    .box-optional { fill: rgba(255,255,255,.30); stroke: #4e7e60; stroke-width: 1.7; stroke-dasharray: 6 5; }
+    .wire { fill: none; stroke: #4e7e60; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .wire-dash { stroke-dasharray: 6 5; }
+    .wire-blue { stroke: #84a7b5; }
+    .group { fill: none; stroke: rgba(84,114,96,.28); stroke-width: 1.2; stroke-dasharray: 5 5; }
+    .sketch { filter: url(#rough); }
+  </style>
+  <defs>
+    <filter id="rough" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#4e7e60" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+    <marker id="arrow-secondary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#84a7b5" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+  </defs>
+
+  <g class="sketch">
+    <rect x="20" y="60" width="960" height="210" rx="12" class="group"/>
+    <rect x="20" y="290" width="960" height="240" rx="12" class="group"/>
+
+    <rect x="35" y="100" width="160" height="90" rx="9" class="box"/>
+    <rect x="235" y="100" width="160" height="90" rx="9" class="box"/>
+    <rect x="420" y="90" width="240" height="150" rx="9" class="box"/>
+    <rect x="680" y="100" width="140" height="90" rx="9" class="box"/>
+    <rect x="680" y="205" width="140" height="55" rx="9" class="box-optional"/>
+    <rect x="840" y="90" width="140" height="160" rx="9" class="box"/>
+
+    <rect x="35" y="320" width="260" height="130" rx="9" class="box-control"/>
+    <rect x="315" y="320" width="170" height="90" rx="9" class="box-control"/>
+    <rect x="505" y="320" width="180" height="90" rx="9" class="box-control"/>
+    <rect x="705" y="320" width="140" height="90" rx="9" class="box-control"/>
+
+    <path d="M195 145H235" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M395 145H420" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M660 145H680" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M660 220H680" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
+    <path d="M660 240V264H900V250" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M165 320V282H940V250" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M295 365H315" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M485 365H505" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M165 320V300H775V320" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+  </g>
+
+  <text x="35" y="84" class="group-label">数据面</text>
+  <text x="35" y="314" class="group-label">控制面</text>
+
+  <text x="115" y="134" text-anchor="middle" class="label">Client</text>
+  <text x="115" y="160" text-anchor="middle" class="small">MCP · HTTP · CLI</text>
+  <text x="115" y="182" text-anchor="middle" class="tiny">access token</text>
+
+  <text x="315" y="134" text-anchor="middle" class="label">Caddy edge</text>
+  <text x="315" y="160" text-anchor="middle" class="small">127.0.0.1:8080</text>
+  <text x="315" y="182" text-anchor="middle" class="tiny">路径分流</text>
+
+  <text x="540" y="116" text-anchor="middle" class="label">Core pool</text>
+  <text x="540" y="142" text-anchor="middle" class="small">Rust / Axum</text>
+  <text x="540" y="166" text-anchor="middle" class="tiny">/mcp · /api/tavily/*</text>
+  <text x="540" y="188" text-anchor="middle" class="tiny">版本化实例</text>
+  <text x="540" y="210" text-anchor="middle" class="tiny">加权路由</text>
+
+  <text x="750" y="134" text-anchor="middle" class="label">Tavily 上游</text>
+  <text x="750" y="160" text-anchor="middle" class="small">/mcp · HTTP API</text>
+  <text x="750" y="182" text-anchor="middle" class="tiny">高匿头部白名单</text>
+
+  <text x="750" y="228" text-anchor="middle" class="label-sm">Core spool</text>
+  <text x="750" y="250" text-anchor="middle" class="tiny">usage / audit</text>
+
+  <text x="910" y="116" text-anchor="middle" class="label-sm">PostgreSQL</text>
+  <text x="910" y="142" text-anchor="middle" class="small">18</text>
+  <text x="910" y="166" text-anchor="middle" class="tiny">core</text>
+  <text x="910" y="188" text-anchor="middle" class="tiny">observability</text>
+  <text x="910" y="210" text-anchor="middle" class="tiny">keys · logs</text>
+  <text x="910" y="232" text-anchor="middle" class="tiny">配额</text>
+
+  <text x="165" y="348" text-anchor="middle" class="label">Control plane</text>
+  <text x="165" y="374" text-anchor="middle" class="small">Rust / Axum</text>
+  <text x="165" y="398" text-anchor="middle" class="tiny">admin API · SPA</text>
+  <text x="165" y="420" text-anchor="middle" class="tiny">schedulers · fleet</text>
+  <text x="165" y="442" text-anchor="middle" class="tiny">Web 静态资源</text>
+
+  <text x="400" y="348" text-anchor="middle" class="label-sm">Docker socket</text>
+  <text x="400" y="372" text-anchor="middle" class="label-sm">proxy</text>
+  <text x="400" y="396" text-anchor="middle" class="tiny">containers · networks</text>
+
+  <text x="595" y="348" text-anchor="middle" class="label-sm">Core containers</text>
+  <text x="595" y="374" text-anchor="middle" class="small">per-version</text>
+  <text x="595" y="396" text-anchor="middle" class="tiny">hikari-edge · static IP</text>
+
+  <text x="775" y="348" text-anchor="middle" class="label-sm">Caddy admin</text>
+  <text x="775" y="374" text-anchor="middle" class="small">Unix socket</text>
+  <text x="775" y="396" text-anchor="middle" class="tiny">weighted route</text>
+
+  <text x="35" y="486" class="label-sm">Fleet · drain / retire</text>
+  <text x="35" y="510" class="tiny">spool 未清零不回收</text>
+  <text x="505" y="486" class="label-sm">Admin status</text>
+  <text x="505" y="510" class="tiny">策略 · 结算 · 当日覆盖</text>
+
+  <text x="35" y="540" class="note">Caddy 只绑定 127.0.0.1；core 不发布宿主端口。</text>
+  <text x="35" y="558" class="tiny">PostgreSQL 18 · core + observability · 4 位 Key 短 ID</text>
+</svg>
