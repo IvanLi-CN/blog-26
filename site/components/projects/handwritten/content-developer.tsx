@@ -5,8 +5,8 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
   subtitle: "MCP、HTTP 与 CLI，以及“控制面与数据面分开”",
   sections: [
     {
-      id: "为什么需要一个代理边界",
-      title: "为什么需要一个代理边界",
+      id: "tavily-流量的代理边界",
+      title: "Tavily 流量的代理边界",
       paragraphs: [
         <>
           Tavily Hikari 是一个面向 Tavily 流量的 Rust + Axum 代理层，同时提供 MCP、HTTP API 与{" "}
@@ -33,8 +33,15 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念key-池与高匿边界",
-      title: "设计理念：Key 池与高匿边界",
+      id: "key-池与高匿边界",
+      title: "Key 池与高匿边界",
+      accents: [
+        {
+          kind: "marginNote",
+          position: "before",
+          content: "调用方只拿 Hikari token；真实 Tavily Key 只在管理员边界内。",
+        },
+      ],
       sticky: {
         title: "调用方只拿 Hikari token",
         body: "真实 Tavily Key 只在管理员边界内；每个 Key 对外只有 4 位短 ID。",
@@ -66,8 +73,15 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构控制面与数据面分开",
-      title: "架构：控制面与数据面分开",
+      id: "控制面与数据面分开",
+      title: "控制面与数据面分开",
+      accents: [
+        {
+          kind: "annotation",
+          position: "afterDiagram",
+          content: "Caddy 保留路由；control 短暂不可用不会带走数据面。",
+        },
+      ],
       diagram: {
         light: "/projects/diagrams/tavily-hikari-handwritten-light.svg?v=5",
         dark: "/projects/diagrams/tavily-hikari-handwritten-dark.svg?v=5",
@@ -156,8 +170,22 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
       redNote: "控制面不可用不等于数据面不可用 —— Caddy 保留路由，核心继续服务。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不把-key-交给调用方",
+      title: "不把 Key 交给调用方",
+      paragraphs: [
+        <>
+          Tavily Hikari 不把真实 Tavily Key 分发给调用方，也不让 core 容器挂载 Docker
+          socket、发布宿主端口，或把控制台暴露成匿名入口。客户端 UA
+          与未知请求头默认不透传，高匿模式依赖严格白名单，而不是“未知头默认透传”。
+        </>,
+        <>
+          代价是 control / core 拆分、Caddy 加权路由、Docker socket proxy 与 fleet
+          生命周期都增加了部署和排障成本；PostgreSQL 成为唯一数据层，split
+          部署还必须固定镜像版本并管理每个 core 的状态目录。安全边界上，真实 Key
+          只在管理员接口可见，对外使用 4 位短 ID；Caddy 只监听 loopback，fleet token 只由 control
+          持有，core 只拿到与 control 共享的内部 bearer。
+        </>,
+      ],
       boundary: {
         no: [
           "不把真实 Tavily Key 分发给调用方",
@@ -192,118 +220,161 @@ export const octoRillContent: HandwrittenProjectContent = {
   subtitle: "Release、日报，以及“先判断再回 GitHub”",
   sections: [
     {
-      id: "为什么不是-github-客户端",
-      title: "为什么不是 GitHub 客户端",
+      id: "关心项目的-release-与活动工作区",
+      title: "关心项目的 Release 与活动工作区",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "列表和日报受关注范围影响；Release 详情按稳定 release_id 读取。",
+        },
+      ],
       paragraphs: [
         <>
-          OctoRill 面向需要持续查看 GitHub
-          动态的个人用户。它把发布更新、与当前用户直接相关的社交反馈、日报和收件箱入口放到同一个阅读工作区中，减少在仓库页、Release
-          页和通知页之间反复切换的成本。
+          OctoRill
+          面向需要持续关注一批项目的个人用户。它先回答“我关心的项目最近发布了什么、有哪些活动”，再把关心仓库的
+          Release、获星与关注、按本地自然日生成的日报和 Inbox 入口收束成一个阅读工作区。
         </>,
         <>
-          它保留 GitHub 作为事实来源，也刻意不在站内重做完整 GitHub
-          工作流。用户在这里先判断“今天发生了什么、哪些内容值得继续读”，需要进行评论、合并或通知处理时再回到
-          GitHub。
+          它不是另一个完整 GitHub 客户端。评论、合并、通知已读等完整交互仍然回到 GitHub；OctoRill
+          只负责把关心项目的变化整理成可判断的阅读路径。
         </>,
       ],
-      facts: ["运行方式 · 自部署工作台", "主要对象 · GitHub 动态", "关注重点 · 阅读与筛选"],
+      facts: [
+        "运行方式 · 自部署工作台",
+        "主要对象 · Release / 社交 / 日报 / Inbox",
+        "关注重点 · 阅读与判断",
+      ],
     },
     {
-      id: "设计理念阅读路径优先",
-      title: "设计理念：阅读路径优先",
+      id: "阅读路径优先",
+      title: "阅读路径优先",
       sticky: {
         title: "不做第二个 GitHub",
         body: "OctoRill 只负责把变化整理成可判断的阅读路径；评论、合并和通知处理仍然回到 GitHub。",
       },
       paragraphs: [
         <>
-          Release
-          详情同时保留原文、翻译和润色三种阅读层。用户先用生成内容快速了解变化，再回到原始链接和
-          GitHub 上下文核对版本、发布时间与变更说明。
+          Release 是主阅读对象，提供 <span className="hand-mono">原文</span> 与{" "}
+          <span className="hand-mono">润色</span> 两个阅读层。润色基于发布说明、PR
+          或代码差异整理实际变化、影响与必要操作，原文始终是最终核对入口。
         </>,
         <>
-          日报按用户时区汇总前一自然日的项目更新；当日存在获星或关注事件时，再展开对应的社交部分。详情按照稳定的
-          Release 身份读取，避免关注范围变化后已经进入阅读路径的内容突然失去上下文。
+          日报按用户时区解释“昨天”自然日，窗口固定为本地{" "}
+          <span className="hand-mono">00:00 → 次日 00:00</span>；自动出报默认{" "}
+          <span className="hand-mono">06:00</span>，由管理员统一配置。结构固定为“项目更新 +
+          获星与关注”，没有社交数据时不输出空占位。
         </>,
       ],
       principles: [
+        "围绕关心的项目组织 Release 与活动",
         "GitHub 是 Release、通知和社交活动的事实来源",
         "先判断哪些变化值得跟进，再回 GitHub 操作",
-        "Release 保留原文、翻译和润色三种阅读层",
-        "日报按用户时区汇总前一自然日",
+        "Release 只保留原文与润色两个阅读层",
+        "日报按本地自然日 00:00–24:00 汇总",
+        "详情按稳定 release_id 读取",
         "阅读路径与后台运维配置分开",
       ],
     },
     {
-      id: "架构聚合与生成",
-      title: "架构：聚合与生成",
-      flow: ["React 工作区", "Rust / Axum", "GitHub API", "SQLite 缓存", "AI provider"],
+      id: "聚合与生成",
+      title: "聚合与生成",
+      flow: ["React / TanStack Router", "Rust / Axum", "GitHub API", "SQLite 缓存", "AI provider"],
       paragraphs: [
         <>
-          OctoRill 由 Rust/Axum 服务和 React + Vite 前端组成。浏览器只负责页面状态和交互，通过后端
-          API 获取业务数据；GitHub 是 Release、通知和社交活动的事实来源，LinuxDO
-          用于补充身份绑定，AI provider 只负责翻译与润色等生成能力。
+          OctoRill 由 Rust/Axum 后端和 React + Vite + TanStack Router
+          前端组成。浏览器只负责页面状态与交互，GitHub、LinuxDO 与 AI provider
+          都由后端访问；所有业务数据通过后端 API 进入页面。
         </>,
         <>
-          SQLite 承担本地缓存、会话和派生数据存储，不替代 GitHub 作为事实源。后端把
-          OAuth、Passkey、同步、翻译、日报和后台任务装配到共享运行时，scheduler 与 worker
-          负责推进生成任务，并把任务事件和诊断结果提供给管理员页面。
+          后端负责会话、GitHub / LinuxDO OAuth、Passkey、GitHub
+          同步与派生视图、内容处理（只服务润色）、日报生成、管理员运行时配置和静态资源托管。SQLite
+          保存本地缓存、会话与派生数据，不是最终事实源；可选的 Prometheus/OpenMetrics exporter
+          默认关闭。
+        </>,
+        <>
+          <span className="hand-mono">全部</span> 还会混排 GitHub Discussions
+          Announcements；公告同样支持原文 / 润色，并在站内打开 discussion 详情。
         </>,
       ],
     },
     {
       id: "任务与运行面",
       title: "任务与运行面",
+      accents: [
+        {
+          kind: "ledger",
+          position: "after",
+          items: ["项目更新", "获星与关注", "→", "日报"],
+        },
+      ],
       paragraphs: [
         <>
-          普通用户只看到阅读工作区；管理员通过独立的后台页面维护账号、仓库和任务运行状态。任务中心把实时异步任务、定时任务、用户同步、订阅同步、LLM
-          调度、翻译调度和内容处理分别呈现，管理员可以查看排队、运行、成功、失败和取消状态。
+          Dashboard 有 6 个主标签：全部、发布、加星、关注、日报、收件箱。{" "}
+          <span className="hand-mono">/focus/*</span>{" "}
+          按仓库、组织、个人仓库或关注仓库收窄信息流，但不消费全局日报；{" "}
+          <span className="hand-mono">/demo/</span> 是 mock-only 页面验收面。
         </>,
         <>
-          工作区的更新检查采用带 token 的签名轮询：前端定期比较
-          feed、日报和通知列表是否发生变化，只在有变化时重新读取对应内容；后台任务详情则通过独立的
-          SSE 事件流持续提供进度。
+          管理员看到 Admin Panel（用户管理）和 Admin Jobs（同步、润色批次 / 请求 / worker、LLM
+          调用与运行时状态）。内容处理 worker 数量、LLM
+          并发与输入上限、全局日报出报时间由后台运行时配置管理。连续 30
+          天不活跃的账号会暂停，并保留自助状态与恢复流程。
         </>,
       ],
       failures: [
         {
           label: "GitHub API 限流",
-          body: "同步任务保留状态与诊断，管理员可以重试或调整刷新预算。",
+          body: "同步任务保留状态与诊断，管理员可以在任务中心检查调度与失败原因。",
         },
         {
           label: "AI provider 不可用",
-          body: "翻译与润色进入失败或取消状态，原文和 Release 事实仍然可读。",
+          body: "润色与日报进入失败或取消状态，原文和 Release 事实仍然可读；自动轮询不会无脑重试 error。",
         },
         {
           label: "关注范围变化",
-          body: "详情按稳定 Release 身份读取，不因订阅变化丢失上下文。",
+          body: "详情按稳定 Release 身份读取，不因关注范围变化丢失上下文。",
         },
       ],
-      redNote: "AI 只做翻译与润色 —— 版本、时间和变更说明仍然回到 GitHub 核对。",
+      redNote: "AI 只做润色与日报 —— Release 事实仍回原文核对。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不接管-github-的部分",
+      title: "不接管 GitHub 的部分",
+      paragraphs: [
+        <>
+          OctoRill 不做完整 GitHub 客户端，也不在站内承接评论、合并或通知已读；SQLite
+          只保存缓存、会话和派生数据，不替代 GitHub 作为事实源。生成内容只用于阅读，不当作 Release
+          事实。
+        </>,
+        <>
+          代价是阅读体验依赖 GitHub API、AI provider
+          和后台调度；外部服务的限流、延迟和失败都会影响润色与日报的时效。身份上，GitHub OAuth
+          负责登录与首次绑定，Passkey 是补充登录方式，LinuxDO 是可选绑定来源；GitHub PAT 只用于
+          Release feedback 写操作。管理员页面与普通阅读路径分开。
+        </>,
+      ],
       boundary: {
         no: [
-          "不做评论、合并或通知处理",
-          "不替代 GitHub 的通知系统",
+          "不做完整 GitHub 客户端",
+          "不做评论、合并或通知已读",
           "不把 SQLite 当作事实源",
-          "不在普通阅读路径里堆运维配置",
           "不把生成内容当作 Release 事实",
+          "不在普通阅读路径里堆运维配置",
         ],
         cost: (
           <>
             <strong>代价</strong>
             ：阅读体验依赖 GitHub API、AI provider
-            和后台调度；外部服务的限流、延迟和失败都会影响生成内容的时效。
+            和后台调度；外部服务的限流、延迟和失败都会影响润色与日报的时效。
           </>
         ),
         security: (
           <>
             <strong>安全边界</strong>
-            ：GitHub OAuth 与 Passkey 负责身份，管理员页面和普通阅读路径分开；SQLite
-            只保存缓存、会话和派生数据，不接管 GitHub 的协作权限。
+            ：GitHub OAuth 负责登录与首次绑定，Passkey 是补充登录方式，LinuxDO
+            是可选绑定来源；GitHub PAT 只用于 Release feedback
+            写操作。管理员页面与普通阅读路径分开，SQLite 只保存缓存、会话和派生数据。
           </>
         ),
       },

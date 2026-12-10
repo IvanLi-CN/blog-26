@@ -11,8 +11,8 @@ export const loadlynxContent: HandwrittenProjectContent = {
   subtitle: "双 MCU、闭环，以及“先确认设备身份再烧录”",
   sections: [
     {
-      id: "为什么不是一块开发板",
-      title: "为什么不是一块开发板",
+      id: "一台双-mcu-的便携电子负载",
+      title: "一台双 MCU 的便携电子负载",
       paragraphs: [
         <>
           LoadLynx 是便携式电子负载整机。STM32G431 负责 CC/CV 闭环、保护与高速遥测，ESP32-S3
@@ -32,8 +32,15 @@ export const loadlynxContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念实时控制与用户操作分开",
-      title: "设计理念：实时控制与用户操作分开",
+      id: "实时控制与用户操作分开",
+      title: "实时控制与用户操作分开",
+      accents: [
+        {
+          kind: "marginNote",
+          position: "before",
+          content: "模拟侧闭环，数字侧交互；两边通过 SLIP / CBOR 交换有界命令。",
+        },
+      ],
       sticky: {
         title: "模拟侧闭环，数字侧交互",
         body: "实时控制和用户操作分别由两颗 MCU 处理。模拟侧专注闭环与保护，数字侧负责界面和连接。",
@@ -59,8 +66,8 @@ export const loadlynxContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一次设定怎么落到功率级",
-      title: "架构：一次设定怎么落到功率级",
+      id: "一次设定怎么落到功率级",
+      title: "一次设定怎么落到功率级",
       flow: ["CLI / Web", "ESP32-S3", "SLIP / CBOR", "STM32G431", "CC/CV 与保护"],
       paragraphs: [
         <>
@@ -79,6 +86,13 @@ export const loadlynxContent: HandwrittenProjectContent = {
     {
       id: "保护与验证链",
       title: "保护与验证链",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["命令", "ack", "目标状态"],
+        },
+      ],
       paragraphs: [
         <>
           输入合同未建立、模拟侧回报故障或温度达到阈值时，系统关闭或限制输出。数字侧继续提供设置、监视和日志，保留故障前后的状态。
@@ -106,8 +120,24 @@ export const loadlynxContent: HandwrittenProjectContent = {
       redNote: "命令已发送不等于设备已进入目标状态 —— 先确认身份，再执行动作。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不把命令当成状态确认",
+      title: "不把命令当成状态确认",
+      paragraphs: [
+        <>
+          LoadLynx 不把模拟侧 RTT/defmt monitor 当作已交付能力，不宣称跨 MCU
+          热降额联动已经完成，也不把独立诊断和升级帧写成已交付功能；不承诺所有 USB-C Source
+          都通过验证，更不把命令发送当作设备状态确认。
+        </>,
+        <>
+          代价是双 MCU 和自定义协议增加了固件、验证和调试成本；外部 USB-C Source
+          的兼容性需要逐台验证，保护链也需要硬件与固件共同确认。烧录、reset 和 monitor
+          前要确认设备身份与 artifact hash；保护链在输入合同、故障或过温时关闭或限制输出。
+        </>,
+        <>
+          当前外部 USB-C Source 仍在验证中：LoadLynx 作为通用 Sink 产生 PD
+          请求和受控负载刺激，端电压、电流、功率和 PD contract 用于补充记录。
+        </>,
+      ],
       boundary: {
         no: [
           "不把模拟侧 RTT/defmt monitor 当作已交付能力",
@@ -147,8 +177,8 @@ export const mainsAegisContent: HandwrittenProjectContent = {
   subtitle: "后备供电、准入，以及“先自检再放行”",
   sections: [
     {
-      id: "为什么不是电池盒",
-      title: "为什么不是电池盒",
+      id: "一块后备供电与输出准入板",
+      title: "一块后备供电与输出准入板",
       paragraphs: [
         <>
           Mains Aegis 是面向外置电源的 mini PC、工控设备的后备式 UPS。它提供额定 120W
@@ -162,8 +192,15 @@ export const mainsAegisContent: HandwrittenProjectContent = {
       facts: ["运行方式 · 后备式 UPS", "主要对象 · 120W 可调输出", "关注重点 · 输出资格与保护"],
     },
     {
-      id: "设计理念输出资格由证据决定",
-      title: "设计理念：输出资格由证据决定",
+      id: "输出资格由证据决定",
+      title: "输出资格由证据决定",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "上游没有授权，不等于输出级坏了；自检要把两类原因分开。",
+        },
+      ],
       sticky: {
         title: "先自检，再放行",
         body: "输入资格、电池授权、充电状态、温度告警和输出级就绪共同决定 UPS OUT 是否允许出力。",
@@ -189,8 +226,15 @@ export const mainsAegisContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构从输入到-ups-out",
-      title: "架构：从输入到 UPS OUT",
+      id: "从输入到-ups-out",
+      title: "从输入到 UPS OUT",
+      accents: [
+        {
+          kind: "annotation",
+          position: "afterDiagram",
+          content: "输出资格由自检和上游状态共同决定，不由单一电压读数决定。",
+        },
+      ],
       flow: ["USB-C PD / DC IN", "BQ25792 充电", "4S 电池 / BQ40Z50", "TPS55288 ×2", "UPS OUT"],
       paragraphs: [
         <>
@@ -240,8 +284,19 @@ export const mainsAegisContent: HandwrittenProjectContent = {
       redNote: "上游没有授权，不等于输出级坏了 —— 自检要把两类原因分开。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不做并网逆变",
+      title: "不做并网逆变",
+      paragraphs: [
+        <>
+          Mains Aegis
+          不做并网逆变，不承诺超出额定范围的持续输出，也不把规划中的能力写成已经交付；它不替代 BMS
+          的电池保护，也不把高功率装配与测试当成无门槛操作。
+        </>,
+        <>
+          代价是 4S
+          电池与高电流输出带来装配、散热和验证成本；硬件保护、固件状态机和外壳结构必须一起迭代。电池和高功率电路的装配、测试与改造边界记录在项目文档中；自检、保护和输出门控共同决定是否允许继续出力。项目仍处于持续验证和迭代阶段，已经完成的设计、样机实测结果和待验证事项分开记录。
+        </>,
+      ],
       boundary: {
         no: [
           "不做并网逆变",
@@ -296,8 +351,8 @@ export const isolappurrContent: HandwrittenProjectContent = {
   subtitle: "隔离、供电，以及“独立电源才算隔离”",
   sections: [
     {
-      id: "为什么不是普通-hub",
-      title: "为什么不是普通 Hub",
+      id: "隔离域与非隔离域分开的四口-hub",
+      title: "隔离域与非隔离域分开的四口 Hub",
       paragraphs: [
         <>
           IsolaPurr USB Hub 是一台面向桌面工作台的有源 USB 集线器和供电模块，具备 2 kV 电气隔离的
@@ -316,8 +371,15 @@ export const isolappurrContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念隔离域与非隔离域分开",
-      title: "设计理念：隔离域与非隔离域分开",
+      id: "隔离域与非隔离域分开",
+      title: "隔离域与非隔离域分开",
+      accents: [
+        {
+          kind: "marginNote",
+          position: "before",
+          content: "隔离域必须独立供电；共用主机 DC 电源会绕过隔离边界。",
+        },
+      ],
       sticky: {
         title: "独立电源才算隔离",
         body: "隔离域必须使用独立的隔离电源。与主机共用同一路 DC 电源，会让 2 kV 隔离失去意义。",
@@ -342,8 +404,15 @@ export const isolappurrContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构数据与电源怎么走",
-      title: "架构：数据与电源怎么走",
+      id: "数据与电源怎么走",
+      title: "数据与电源怎么走",
+      accents: [
+        {
+          kind: "annotation",
+          position: "afterDiagram",
+          content: "数据可以隔离，电源不能共用；两条边界要一起看。",
+        },
+      ],
       flow: ["主机 USB-C", "非隔离域", "2 kV 隔离", "隔离域", "USB-A / USB-C PD"],
       paragraphs: [
         <>
@@ -391,8 +460,20 @@ export const isolappurrContent: HandwrittenProjectContent = {
       redNote: "隔离域必须独立供电 —— 共用主机 DC 电源会绕过隔离边界。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不在设备内部生成隔离电源",
+      title: "不在设备内部生成隔离电源",
+      paragraphs: [
+        <>
+          IsolaPurr 不在设备内部生成隔离电源，不在当前版本实现主动 PD 策略，也不宣称 tps-fusb
+          已经完成验证；它不做 USB 3.x 数据链路，也不把 Web Serial 当成唯一控制路径。
+        </>,
+        <>
+          代价是隔离电源、PD 输入和 2 kV
+          隔离增加了电源设计与验证成本；三种连接路径也需要分别维护生命周期。2 kV
+          电气隔离依赖独立隔离电源；USB-C PD 输出按至少 120% 功率余量配置。当前正文只描述 tps-sw
+          的隔离、端口控制、设备身份和连接路径；tps-fusb、主动协议档位配置和未完成的实物验证仍属于后续工程。
+        </>,
+      ],
       boundary: {
         no: [
           "不在设备内部生成隔离电源",

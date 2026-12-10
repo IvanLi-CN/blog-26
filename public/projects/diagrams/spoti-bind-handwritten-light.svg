@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="spoti-bind-handwritten-light-title spoti-bind-handwritten-light-desc">
+  <title id="spoti-bind-handwritten-light-title">SpotiBind 手绘技术方案</title>
+  <desc id="spoti-bind-handwritten-light-desc">硬件媒体键进入公开 CGEvent Tap，由 systemDefined 解码器识别 NX 16/17/18；RoutingPolicy 在转发开启、辅助功能授权和目标可用时才消费事件，否则原事件回到 macOS。就绪时由 PlayerSelectionResolver 选择 Spotify、Fastpotify、Sonora 或 Spotifly，再通过 PID 快捷键或 Fastpotify CLI 交付。App 层负责权限监控、Tap 生命周期、播放器发现和进程运行。</desc>
+  <style>
+    text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #24352d; -webkit-text-stroke: 0.3px currentColor; fill: #24352d; }
+    .label { font-size: 21px; }
+    .small { font-size: 15px; fill: rgba(36,53,45,.68); }
+    .tiny { font-size: 13px; fill: rgba(36,53,45,.68); }
+    .note { font-size: 15px; fill: #b35c62; }
+    .group-label { font-size: 16px; fill: rgba(36,53,45,.68); letter-spacing: .08em; }
+    .box { fill: rgba(255,255,255,.30); stroke: #4e7e60; stroke-width: 1.7; }
+    .box-control { fill: rgba(132,167,181,.10); stroke: #84a7b5; stroke-width: 1.7; }
+    .box-optional { fill: rgba(255,255,255,.30); stroke: #4e7e60; stroke-width: 1.7; stroke-dasharray: 6 5; }
+    .wire { fill: none; stroke: #4e7e60; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .wire-dash { stroke-dasharray: 6 5; }
+    .wire-blue { stroke: #84a7b5; }
+    .sketch { filter: url(#rough); }
+  </style>
+  <defs>
+    <filter id="rough" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="17" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#4e7e60" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+    <marker id="arrow-secondary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#84a7b5" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+  </defs>
+
+  <text x="35" y="50" class="group-label">输入与策略</text>
+  <text x="635" y="50" class="group-label">App 边界</text>
+  <text x="35" y="305" class="group-label">选择与交付</text>
+
+  <g class="sketch">
+    <rect x="35" y="75" width="150" height="72" rx="9" class="box"/>
+    <rect x="225" y="75" width="160" height="72" rx="9" class="box"/>
+    <rect x="425" y="75" width="170" height="72" rx="9" class="box"/>
+    <rect x="635" y="75" width="150" height="72" rx="9" class="box-optional"/>
+    <rect x="35" y="195" width="260" height="95" rx="9" class="box-control"/>
+    <rect x="35" y="325" width="260" height="80" rx="9" class="box-control"/>
+    <rect x="35" y="445" width="125" height="65" rx="9" class="box"/>
+    <rect x="180" y="445" width="135" height="65" rx="9" class="box"/>
+    <rect x="335" y="445" width="120" height="65" rx="9" class="box"/>
+    <rect x="475" y="445" width="120" height="65" rx="9" class="box"/>
+    <rect x="635" y="195" width="320" height="75" rx="9" class="box-control"/>
+    <rect x="635" y="295" width="320" height="75" rx="9" class="box-control"/>
+    <rect x="635" y="395" width="320" height="75" rx="9" class="box-control"/>
+
+    <path d="M185 111H225" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M385 111H425" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M510 147V170H165V195" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M295 215H610V111H635" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
+    <path d="M165 290V325" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M165 405V425" class="wire"/>
+    <path d="M97 425H535" class="wire"/>
+    <path d="M97 425V445" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M247 425V445" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M395 425V445" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M535 425V445" class="wire" marker-end="url(#arrow-primary)"/>
+
+    <path d="M635 232H590V240H295" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M635 315H625V130H385" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M635 432H610V477H595" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+  </g>
+
+  <text x="110" y="105" text-anchor="middle" class="label">硬件媒体键</text>
+  <text x="110" y="127" text-anchor="middle" class="small">播放 / 上一首 / 下一首</text>
+
+  <text x="305" y="105" text-anchor="middle" class="label">Event Tap</text>
+  <text x="305" y="127" text-anchor="middle" class="small">CGEvent.tapCreate</text>
+
+  <text x="510" y="105" text-anchor="middle" class="label">Decoder</text>
+  <text x="510" y="122" text-anchor="middle" class="small">systemDefined</text>
+  <text x="510" y="140" text-anchor="middle" class="small">NX 16/17/18</text>
+
+  <text x="710" y="105" text-anchor="middle" class="label">macOS 默认</text>
+  <text x="710" y="127" text-anchor="middle" class="small">媒体键路径</text>
+
+  <text x="165" y="225" text-anchor="middle" class="label">RoutingPolicy</text>
+  <text x="165" y="247" text-anchor="middle" class="small">mode · accessibility · target</text>
+  <text x="165" y="267" text-anchor="middle" class="small">未就绪 → 原事件回 macOS</text>
+
+  <text x="165" y="355" text-anchor="middle" class="label">PlayerSelectionResolver</text>
+  <text x="165" y="377" text-anchor="middle" class="small">自动顺序 / 固定目标</text>
+
+  <text x="97" y="472" text-anchor="middle" class="label">Spotify</text>
+  <text x="97" y="492" text-anchor="middle" class="small">PID 快捷键</text>
+
+  <text x="247" y="472" text-anchor="middle" class="label">Fastpotify</text>
+  <text x="247" y="492" text-anchor="middle" class="small">CLI 动词</text>
+
+  <text x="395" y="472" text-anchor="middle" class="label">Sonora</text>
+  <text x="395" y="492" text-anchor="middle" class="small">PID 快捷键</text>
+
+  <text x="535" y="472" text-anchor="middle" class="label">Spotifly</text>
+  <text x="535" y="492" text-anchor="middle" class="small">PID 快捷键</text>
+
+  <text x="795" y="222" text-anchor="middle" class="label">AppState</text>
+  <text x="795" y="244" text-anchor="middle" class="small">accessibility monitor · player discovery</text>
+  <text x="795" y="262" text-anchor="middle" class="small">readiness 缓存</text>
+
+  <text x="795" y="322" text-anchor="middle" class="label">MediaKeyTapController</text>
+  <text x="795" y="344" text-anchor="middle" class="small">install / remove / quarantine</text>
+  <text x="795" y="362" text-anchor="middle" class="small">回调只读缓存 readiness</text>
+
+  <text x="795" y="422" text-anchor="middle" class="label">SystemPlayerRuntime</text>
+  <text x="795" y="444" text-anchor="middle" class="small">NSWorkspace · activationPolicy</text>
+  <text x="795" y="462" text-anchor="middle" class="small">CGEvent.postToPid</text>
+
+  <text x="35" y="535" class="small">Fastpotify: actor 串行 · URL + 参数数组 · 2 秒进程超时</text>
+  <text x="35" y="555" class="note">一次物理按键最多一条命令；release / repeat 不重复发送；失败只进菜单状态，不重放。</text>
+</svg>

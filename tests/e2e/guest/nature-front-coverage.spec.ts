@@ -269,11 +269,9 @@ test.describe("Nature frontend public coverage", () => {
     await expect(tokenNePosterPicture).toHaveAttribute("data-project-poster-theme", "light");
     await expect(tokenNePoster).toHaveCSS("aspect-ratio", "4 / 5");
     await expect(page.getByRole("heading", { name: "Token ne" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "为什么不是日志分析" })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "设计理念：网关是计量的唯一事实入口" })
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "架构：一条请求怎么走" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "放在 LLM 网关层的用量计量" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "网关是计量的唯一事实入口" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "一条请求怎么走" })).toBeVisible();
     await expect(page.locator(".project-social-preview")).toHaveCount(1);
     await expect(page.locator(".project-social-preview img")).toHaveAttribute(
       "src",

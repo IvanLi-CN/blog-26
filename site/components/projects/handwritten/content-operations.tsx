@@ -5,8 +5,8 @@ export const dockrevContent: HandwrittenProjectContent = {
   subtitle: "发现、检查，以及“写操作先 dry-run”",
   sections: [
     {
-      id: "为什么不是-compose-面板",
-      title: "为什么不是 Compose 面板",
+      id: "容器更新的发现与执行",
+      title: "容器更新的发现与执行",
       paragraphs: [
         <>
           Dockrev 面向 Docker/Compose 自托管环境的更新与运维工作台，从实际容器、Compose
@@ -25,8 +25,15 @@ export const dockrevContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念发现检查执行分开",
-      title: "设计理念：发现、检查、执行分开",
+      id: "发现检查执行分开",
+      title: "发现、检查、执行分开",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["发现", "检查", "dry-run", "执行"],
+        },
+      ],
       sticky: {
         title: "写操作先 dry-run",
         body: "真正写入之前先验证目标版本和部署条件；确认后再按 service、stack 或 all 的作用域创建 update job。",
@@ -53,8 +60,8 @@ export const dockrevContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一次更新怎么走",
-      title: "架构：一次更新怎么走",
+      id: "一次更新怎么走",
+      title: "一次更新怎么走",
       flow: [
         "Docker / Compose",
         "Discovery",
@@ -81,6 +88,13 @@ export const dockrevContent: HandwrittenProjectContent = {
     {
       id: "queue-与外部集成",
       title: "Queue 与外部集成",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "普通 recreate 仍可能中断服务；有 Traefik 路由的生产服务要自己设计切换策略。",
+        },
+      ],
       paragraphs: [
         <>
           每一步都进入 Queue，任务拥有独立状态、日志和事件流。前端可以观察检查、拉取、Compose
@@ -113,8 +127,21 @@ export const dockrevContent: HandwrittenProjectContent = {
       redNote: "普通 recreate 仍可能中断服务 —— 有 Traefik 路由的生产服务要自己设计切换策略。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不承诺普通-recreate-零中断",
+      title: "不承诺普通 recreate 零中断",
+      paragraphs: [
+        <>
+          Dockrev 不做 Compose 之外的容器编排，不承诺普通 recreate 零中断，也不替运维者设计 Traefik
+          切换；Compose V1 或关键路径不可用时不执行写操作， self-upgrade 也不交给普通服务更新。
+        </>,
+        <>
+          代价是普通 recreate 仍可能中断服务；Compose 文件、healthcheck
+          和外部入口的边界需要运维者自己维护。Dockrev 自身通过独立的 Supervisor 控制台执行
+          apply、状态观察和 rollback。webhook 使用 secret 触发；生产环境由 Dockrev
+          自己划分匿名健康接口与受保护业务面；API、内嵌 Web UI、Supervisor
+          和外部入口可以按部署拓扑分别配置。
+        </>,
+      ],
       boundary: {
         no: [
           "不做 Compose 之外的容器编排",
@@ -149,8 +176,8 @@ export const oidruneContent: HandwrittenProjectContent = {
   subtitle: "OIDC、队列，以及“调用方不持有 Telegram 凭据”",
   sections: [
     {
-      id: "为什么不是-webhook-脚本",
-      title: "为什么不是 webhook 脚本",
+      id: "github-actions-通知的可信入口",
+      title: "GitHub Actions 通知的可信入口",
       paragraphs: [
         <>
           Oidrune 是一个部署在 Cloudflare 上的 GitHub Actions 通知网关。由 Oidrune 反向与 GitHub
@@ -169,8 +196,15 @@ export const oidruneContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念用-github-oidc-建立信任",
-      title: "设计理念：用 GitHub OIDC 建立信任",
+      id: "用-github-oidc-建立信任",
+      title: "用 GitHub OIDC 建立信任",
+      accents: [
+        {
+          kind: "marginNote",
+          position: "before",
+          content: "调用仓库不持有 Telegram token、webhook secret 或 Oidrune 凭据。",
+        },
+      ],
       sticky: {
         title: "信任来自 GitHub OIDC",
         body: "调用方不需要共享 Telegram token、webhook secret 或 Oidrune 凭据；入口只接受 GitHub 签名的 OIDC token。",
@@ -197,8 +231,8 @@ export const oidruneContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一次通知怎么走",
-      title: "架构：一次通知怎么走",
+      id: "一次通知怎么走",
+      title: "一次通知怎么走",
       flow: ["GitHub Actions", "OIDC token", "Worker 入口", "D1 / Queue", "Telegram"],
       paragraphs: [
         <>
@@ -218,6 +252,13 @@ export const oidruneContent: HandwrittenProjectContent = {
     {
       id: "重试与死信",
       title: "重试与死信",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["接收", "尝试", "delivered"],
+        },
+      ],
       paragraphs: [
         <>
           接收、投递尝试和最终 delivered
@@ -245,8 +286,21 @@ export const oidruneContent: HandwrittenProjectContent = {
       redNote: "202 不是 delivered —— 接收、尝试和最终投递要分开看。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不替调用方保管凭据",
+      title: "不替调用方保管凭据",
+      paragraphs: [
+        <>
+          Oidrune 不把 Telegram 凭据下放给调用仓库，不接收任意来源的
+          webhook，也不把控制台和事件入口混成同一条访问路径；它不依赖自托管中继服务，也不把 202
+          当作最终投递成功。
+        </>,
+        <>
+          代价是服务依赖 Cloudflare Worker、D1、Queues 和 Access；OIDC、workflow SHA 与 runner
+          约束也要求调用方使用固定版本的 workflow。公共入口只接受 GitHub 签名的 OIDC token，并结合
+          owner/repository allowlist、可信 workflow SHA 和 GitHub-hosted runner；Cloudflare Access
+          只保护控制台与管理员 API。
+        </>,
+      ],
       boundary: {
         no: [
           "不把 Telegram 凭据下放给调用仓库",
@@ -279,8 +333,8 @@ export const xpContent: HandwrittenProjectContent = {
   subtitle: "Raft、Xray，以及“配置写入与运行态分开”",
   sections: [
     {
-      id: "为什么不是单机代理面板",
-      title: "为什么不是单机代理面板",
+      id: "raft-管理的-xray-节点控制面",
+      title: "Raft 管理的 Xray 节点控制面",
       paragraphs: [
         <>
           XP 在多台自托管主机之间维护可写控制面。每台主机运行 <span className="hand-mono">xp</span>{" "}
@@ -300,8 +354,15 @@ export const xpContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念期望状态进-raft",
-      title: "设计理念：期望状态进 Raft",
+      id: "期望状态进-raft",
+      title: "期望状态进 Raft",
+      accents: [
+        {
+          kind: "ledger",
+          position: "after",
+          items: ["期望状态", "Raft", "→", "节点 reconcile"],
+        },
+      ],
       sticky: {
         title: "配置进 Raft，运行态留本机",
         body: "节点、端点、用户、授权和禁用状态由 leader 串行写入；流量累计、进程存活和节点健康留在本机。",
@@ -327,8 +388,8 @@ export const xpContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一次授权怎么变成订阅",
-      title: "架构：一次授权怎么变成订阅",
+      id: "一次授权怎么变成订阅",
+      title: "一次授权怎么变成订阅",
       flow: ["管理员", "Raft leader", "节点 reconcile", "Xray gRPC", "订阅"],
       paragraphs: [
         <>
@@ -347,6 +408,13 @@ export const xpContent: HandwrittenProjectContent = {
     {
       id: "配额与部署",
       title: "配额与部署",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "配置写入不等于 Xray 已完成；两个事实分开记录。",
+        },
+      ],
       paragraphs: [
         <>
           配额判定、实际断流和其它节点的授权视图最终回到同一条状态链路。XP 将“配置写入”和“Xray
@@ -377,8 +445,23 @@ export const xpContent: HandwrittenProjectContent = {
       redNote: "配置写入不等于 Xray 已完成 —— 两个事实分开记录。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不把运行态写进-raft",
+      title: "不把运行态写进 Raft",
+      paragraphs: [
+        <>
+          XP 不做 Xray 的完整图形化管理器，不在离线界面里提交写操作，也不把流量累计和健康状态写进
+          Raft；它不做多租户计费系统，也不承诺所有协议和所有 Xray 能力。
+        </>,
+        <>
+          代价是 Raft leader、reconcile 和本地运行态带来多节点一致性成本；节点加入、Xray
+          重启和端点参数变化都需要按同一套状态模型处理。订阅只从仍然有效的 Grant
+          生成；配额执行先在本机断流，再写回集群禁用状态；节点默认只监听本机回环地址，外部入口由反向代理、隧道或组网提供。
+        </>,
+        <>
+          PWA
+          负责缓存应用壳和只读数据，但写操作仍需连接经过验证的集群节点，避免离线界面把未知状态误当成已经提交。
+        </>,
+      ],
       boundary: {
         no: [
           "不做 Xray 的完整图形化管理器",

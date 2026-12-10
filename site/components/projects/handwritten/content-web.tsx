@@ -5,8 +5,8 @@ export const kaisoumailContent: HandwrittenProjectContent = {
   subtitle: "临时邮箱、域名，以及“索引与正文分开存”",
   sections: [
     {
-      id: "为什么不是脚本集合",
-      title: "为什么不是脚本集合",
+      id: "临时邮箱与域名控制面",
+      title: "临时邮箱与域名控制面",
       paragraphs: [
         <>
           KaisouMail 用于管理临时邮箱、自有域名、邮件阅读、验证码提取和自动化凭据。Web 控制面与
@@ -16,6 +16,18 @@ export const kaisoumailContent: HandwrittenProjectContent = {
           项目将 Web 控制面、API Worker、邮件接收 Worker 与 Cloudflare
           的存储能力组合起来，让自托管实例可以在不依赖独立邮件服务器的情况下完成从域名到消息阅读的完整链路。
         </>,
+        <>
+          它不需要 VPS、独立邮件服务器或固定月费：Email Routing、Workers、D1、R2、Pages 和可选的
+          Workers AI 都能在 Cloudflare
+          免费计划内组合起来。小规模自用时零固定成本；超出免费额度或启用付费能力时才产生费用。
+        </>,
+      ],
+      accents: [
+        {
+          kind: "pullQuote",
+          position: "after",
+          content: "Cloudflare 免费计划即可部署，零固定成本。",
+        },
       ],
       facts: [
         "运行方式 · Cloudflare 产品",
@@ -24,8 +36,15 @@ export const kaisoumailContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念索引与正文分开",
-      title: "设计理念：索引与正文分开",
+      id: "索引与正文分开",
+      title: "索引与正文分开",
+      accents: [
+        {
+          kind: "ledger",
+          position: "after",
+          items: ["D1", "索引", "→", "R2", "正文"],
+        },
+      ],
       sticky: {
         title: "D1 存索引，R2 存正文",
         body: "列表只取需要排序和筛选的元数据；打开详情时才按对象键取回正文。整封邮件不塞进同一张业务表。",
@@ -49,8 +68,8 @@ export const kaisoumailContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一封邮件怎么进来",
-      title: "架构：一封邮件怎么进来",
+      id: "一封邮件怎么进来",
+      title: "一封邮件怎么进来",
       flow: ["Email Routing", "Email Worker", "D1 元数据", "R2 正文", "React 控制面"],
       paragraphs: [
         <>
@@ -68,6 +87,13 @@ export const kaisoumailContent: HandwrittenProjectContent = {
     {
       id: "域名切换与生命周期",
       title: "域名切换与生命周期",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "域名接入是任务，不是一次保存；每一步都要留下可观察状态。",
+        },
+      ],
       paragraphs: [
         <>
           域名接入并不止是保存一个字符串。系统需要检查 Cloudflare zone、创建或重建 Email Routing
@@ -98,8 +124,20 @@ export const kaisoumailContent: HandwrittenProjectContent = {
       redNote: "域名接入是任务，不是一次保存 —— 每一步都要留下可观察状态。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不自己维护邮件服务器",
+      title: "不自己维护邮件服务器",
+      paragraphs: [
+        <>
+          KaisouMail 不做独立邮件服务器，不把整封邮件塞进
+          D1，也不把域名接入当成同步保存；清理任务必须可观察，Demo 也不要求访客先准备真实域名。
+        </>,
+        <>
+          代价是产品与 Cloudflare 的 Email Routing、D1、R2、Workers AI
+          绑定较深；索引与正文分离增加了对象键和清理路径的维护成本。Passkey
+          负责浏览器登录和设备管理，API Key 库与受保护的 API
+          参考文档位于同一套身份认证区域；邮件正文按对象键读取，不把整封邮件暴露在列表接口里。
+        </>,
+      ],
       boundary: {
         no: [
           "不做独立邮件服务器",
@@ -128,125 +166,119 @@ export const kaisoumailContent: HandwrittenProjectContent = {
 
 export const blog26Content: HandwrittenProjectContent = {
   title: "Ivan's Blog",
-  subtitle: "静态前台、Console，以及“只发布通过校验的快照”",
+  subtitle: "个人知识库、公开站，以及“博客只是发布面”",
   sections: [
     {
-      id: "为什么不是普通博客",
-      title: "为什么不是普通博客",
+      id: "个人知识库不只是博客",
+      title: "个人知识库，不只是博客",
       paragraphs: [
         <>
-          Ivan's Blog 由公开静态站和自包含 Console 应用组成。Astro 负责公开站与 Console
-          SSR，Vite/React Admin SPA 负责 <span className="hand-mono">/admin/*</span>
-          ，Console 进程同时提供运行时入口、API 和鉴权。SQLite 和 Drizzle 保存内容、状态与管理操作。
+          Ivan's Blog 的第一身份是一个由个人掌握、供人类与获授权 AI Agent
+          共同使用和持续积累的知识库。文章、Memos、项目、标签、资料和可复用的 Playbook
+          规则共享内容身份与访问边界，但各自的权威来源和维护方式可以不同；博客只是其中一个选择性发布入口。
         </>,
         <>
-          公开站输出静态、可缓存的页面；作者在 Console 后台处理内容和系统状态；EdgeOne 将公开站的
-          API 与 fallback 指向
-          Console。这个站本身也是项目之一，重点不只是博客界面，而是整条内容交付边界。
+          知识所有者决定保存什么、谁可以访问，以及哪些内容可以公开。私有记录、获授权访问和公开发布是三个独立决定；接入
+          Agent 或开启搜索不会让私有内容自动进入公开站。
         </>,
       ],
-      facts: ["运行方式 · 自托管内容系统", "主要对象 · 公开站与后台", "关注重点 · 快照与发布边界"],
-    },
-    {
-      id: "设计理念公开快照是唯一出口",
-      title: "设计理念：公开快照是唯一出口",
-      sticky: {
-        title: "公开站只读快照",
-        body: "草稿、私有条目、缺少本地正文或媒体的记录不进入公开页面；构建阶段还会检查 slug、标题、标签和日期。",
-      },
-      paragraphs: [
-        <>
-          同步完成后，数据库承担可查询缓存与操作状态，公开站按发布规则重新组成快照。作者在本地
-          Markdown 中调整
-          frontmatter，后台显示同步结果，公开站只接收通过校验且满足可见性条件的版本。
-        </>,
-        <>
-          RSS、Atom、JSON Feed、标签订阅和 Memos
-          订阅都读取公开快照。搜索、网页阅读和订阅使用同一份发布结果，避免不同出口对“已发布”有不同理解。
-        </>,
-      ],
-      principles: [
-        "草稿与私有内容不进入公开页",
-        "构建阶段检查 slug、标题、标签和日期",
-        "搜索、阅读和订阅读同一份快照",
-        "后台通过 API 操作，不直接改公开产物",
-        "Demo 不写入真实数据库",
+      facts: [
+        "运行方式 · 自托管知识库",
+        "主要对象 · 人 + 授权 Agent",
+        "关注重点 · 积累、检索与选择性发布",
       ],
     },
     {
-      id: "架构从本地-markdown-到公开页",
-      title: "架构：从本地 Markdown 到公开页",
-      flow: ["本地 Markdown", "同步与校验", "SQLite", "公开快照", "Astro 页面 / 订阅"],
-      paragraphs: [
-        <>
-          当前内容源以本地文件系统为准。同步流程会扫描配置的 Markdown 根目录，解析 frontmatter
-          和正文，验证内容项后写入数据库；后台可以触发同步、查看进度、读取来源状态和检查同步日志。
-        </>,
-        <>
-          构建公开快照时，系统筛选已发布且公开的文章和 Memos，检查正文与本地媒体，再将结果交给 Astro
-          页面和订阅源。搜索同时支持字面检索和语义检索，SQLite 维护{" "}
-          <span className="hand-mono">posts_search_fts</span> 内容索引；embedding、向量或 reranker
-          不可用时，系统使用文本搜索。
-        </>,
-      ],
-    },
-    {
-      id: "搜索订阅与后台",
-      title: "搜索、订阅与后台",
-      paragraphs: [
-        <>
-          后台提供文章、评论、内容同步、标签、计划任务以及模型配置等管理入口，浏览器通过{" "}
-          <span className="hand-mono">/api/admin/*</span> 与 Console 通信。对外公开的 Admin
-          演示使用真实 SPA 路由和组件，只替换 API 为确定性的 mock 数据。
-        </>,
-        <>
-          项目索引、公开文章和管理 Demo
-          分别呈现工程边界、发布内容和操作流程。博客本身也作为公开项目维护：项目索引、文章、Memos、搜索和订阅都由同一套仓库持续演进。
-        </>,
-      ],
-      failures: [
+      id: "本地-markdown-是权威源",
+      title: "本地 Markdown 是权威源",
+      accents: [
         {
-          label: "缺少本地正文或媒体",
-          body: "记录不进入公开快照；后台保留同步结果，等待作者补齐。",
-        },
-        {
-          label: "语义检索不可用",
-          body: "回退到文本搜索，搜索页面继续可用。",
-        },
-        {
-          label: "Demo 与生产",
-          body: "Demo 使用确定性 mock 数据，不写入真实数据库，也不要求访客登录。",
+          kind: "commitLine",
+          position: "after",
+          items: ["本地 Markdown", "同步与校验", "SQLite 投影", "公开快照 / MCP"],
         },
       ],
-      redNote: "公开站不读数据库 —— 只接收通过校验的发布快照。",
+      paragraphs: [
+        <>
+          文章与 Memos 的权威内容保存在本地 Markdown 内容目录。同步流程扫描配置的根目录，解析
+          frontmatter 和正文，校验 slug、标题、标签、日期与媒体，再把可查询的投影写入
+          SQLite；Drizzle 管理表结构与迁移。
+        </>,
+        <>
+          SQLite
+          保存内容索引、任务状态、评论、会话和运行配置，但它不是正文的权威副本。数据库损坏或索引过期时，可以从内容文件和生成物重建；公开站也不会直接读这张库。
+        </>,
+        <>
+          Memo
+          剪藏先保存作者写下的内容，再异步生成摘要和翻译；原始来源与上一份成功结果都会保留，失败不会覆盖已有版本。Playbook
+          从上游内容库拉取、合并、生成草稿并按批次发布，源库、编辑基线和公开投影各自有身份。
+        </>,
+      ],
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
-      boundary: {
-        no: [
-          "不让公开站直接读数据库",
-          "不发布未通过校验的内容",
-          "不把 Admin Demo 写进真实库",
-          "不依赖外部内容源（当前以本地文件为准）",
-          "不让订阅和搜索各自维护一份发布判断",
-        ],
-        cost: (
-          <>
-            <strong>代价</strong>
-            ：同一仓库里同时维护 Astro 静态站、Console SSR、React Admin
-            和内容同步，运行时边界多；EdgeOne 与 Console 的职责划分需要持续维护。
-          </>
-        ),
-        security: (
-          <>
-            <strong>安全边界</strong>
-            ：后台通过鉴权后的 API
-            操作；公开快照在生成阶段完成可见性与媒体校验。管理员入口与公开阅读路径分离，Demo
-            不接触生产数据。
-          </>
-        ),
-      },
+      id: "人和-agent-用同一份知识",
+      title: "人和 Agent 用同一份知识",
+      paragraphs: [
+        <>
+          公开站、Console 和 Admin SPA 是人的入口。公开站负责阅读、搜索、订阅与评论；Console 提供
+          SSR 页面、API、鉴权和运行管理；Admin SPA
+          承担编辑、预览、内容同步、评论审核、计划任务、访问令牌和 AI 配置。
+        </>,
+        <>
+          AI Agent 通过远程 MCP 和 PAT 使用同一批内容。PAT 的 scope 决定它能读什么、写什么；Agent
+          不会因为接入就获得管理员身份，发布、归档和配置写入仍受授权边界约束。
+        </>,
+        <>
+          搜索把关键词全文检索、RAG
+          语义检索和查询改写放在同一条链路上，结果按公开可见性过滤；语义或重排不可用时回退到文本检索，引用和来源仍然可查。站内助手、MCP
+          和后台读取的是同一套内容身份，不各自维护一份“已发布”判断。
+        </>,
+      ],
+    },
+    {
+      id: "发布是选择性投影",
+      title: "发布是选择性投影",
+      paragraphs: [
+        <>
+          公开站是构建期的静态产物，部署在 EdgeOne
+          Makers；它只包含通过可见性、slug、媒体和发布规则校验的公开内容。Console 是{" "}
+          <span className="hand-mono">console.ivanli.cc</span> 上的自包含 SSR
+          应用，读取实时数据库，负责管理员视图、API 与鉴权；两者不是同一份运行时。
+        </>,
+        <>
+          EdgeOne 的公开 API、健康检查与 MCP 边缘函数把需要服务端的请求转到
+          Console；静态页面和订阅来自发布快照，公开搜索则通过 Console 的 API
+          读取按可见性过滤后的投影。公开站不暴露管理员控件，也不包含未公开的 Memos。
+        </>,
+        <>
+          评论、站内助手和搜索等需要身份、写入或实时查询的能力由 Console
+          承担；公开阅读、RSS/Atom/JSON Feed 和项目页由静态产物承担。Demo 使用确定性 mock
+          数据，不登录、不写真实库，也不依赖外部内容源。
+        </>,
+      ],
+      accents: [
+        {
+          kind: "pullQuote",
+          position: "after",
+          content: "静态产物不直接读数据库；搜索与评论走 Console 的公开 API。",
+        },
+      ],
+    },
+    {
+      id: "边界与代价",
+      title: "边界与代价",
+      paragraphs: [
+        <>
+          Ivan's Blog 不把博客当成产品全部，不把 SQLite 当权威内容源，不让 Agent
+          接入自动获得管理员权限，也不把私有内容自动发布。知识库、公开站、Console 和 Agent
+          工具共享内容身份与权限边界，但各自承担不同的运行职责。
+        </>,
+        <>
+          代价是同一仓库里同时维护 Astro 静态站、Console SSR、Admin SPA、内容同步、搜索索引、MCP 与
+          Playbook 发布；投影一致性、可见性过滤和 Agent 授权都需要持续验证。公开站与 Console
+          的职责划分、EdgeOne 代理边界和 Demo 隔离也不是一次配置就能结束的事情。
+        </>,
+      ],
     },
   ],
 };
@@ -256,8 +288,15 @@ export const pastePresetContent: HandwrittenProjectContent = {
   subtitle: "粘贴、裁切，以及“图片不离开浏览器”",
   sections: [
     {
-      id: "为什么不是在线图片工具",
-      title: "为什么不是在线图片工具",
+      id: "浏览器内的图片预设工具",
+      title: "浏览器内的图片预设工具",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "图片不离开浏览器；预设和批处理都在当前会话里完成。",
+        },
+      ],
       paragraphs: [
         <>
           PastePreset
@@ -270,8 +309,8 @@ export const pastePresetContent: HandwrittenProjectContent = {
       facts: ["运行方式 · 浏览器本地工具", "主要对象 · 截图与照片", "关注重点 · 预设与批处理"],
     },
     {
-      id: "设计理念本地处理配置可复用",
-      title: "设计理念：本地处理，配置可复用",
+      id: "本地处理配置可复用",
+      title: "本地处理，配置可复用",
       sticky: {
         title: "图片不离开浏览器",
         body: "处理在 Web Worker 或主线程完成，结果直接复制或下载；没有上传接口，也没有服务端渲染。",
@@ -295,8 +334,8 @@ export const pastePresetContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一张图怎么处理",
-      title: "架构：一张图怎么处理",
+      id: "一张图怎么处理",
+      title: "一张图怎么处理",
       flow: ["粘贴 / 拖放 / 文件", "格式识别", "尺寸与缩放策略", "编码", "复制 / 下载"],
       paragraphs: [
         <>
@@ -315,6 +354,13 @@ export const pastePresetContent: HandwrittenProjectContent = {
     {
       id: "批处理与离线",
       title: "批处理与离线",
+      accents: [
+        {
+          kind: "scribble",
+          position: "after",
+          content: "不上传，不排队",
+        },
+      ],
       paragraphs: [
         <>
           一次粘贴、拖放或文件选择会形成一个 batch，batch
@@ -342,8 +388,18 @@ export const pastePresetContent: HandwrittenProjectContent = {
       redNote: "不上传，不排队 —— 处理发生在当前浏览器里。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不把图片送出浏览器",
+      title: "不把图片送出浏览器",
+      paragraphs: [
+        <>
+          PastePreset
+          不上传图片到服务端，不做服务端渲染或云端队列，也不替用户把原始照片保存到远端；它不承诺所有浏览器都支持全部格式，也不把离线缓存当成完整能力。
+        </>,
+        <>
+          代价是能力取决于浏览器、codec
+          和内存；大批量或特殊格式会触发回退路径，处理速度和可用功能会随环境变化。图片只在本地处理，预设保存在浏览器本地；没有上传接口，也没有服务端保存原始输入的路径。
+        </>,
+      ],
       boundary: {
         no: [
           "不上传图片到服务端",
@@ -375,8 +431,8 @@ export const spotiBindContent: HandwrittenProjectContent = {
   subtitle: "媒体键、路由，以及“目标不可用就还给 macOS”",
   sections: [
     {
-      id: "为什么不是播放器",
-      title: "为什么不是播放器",
+      id: "macos-媒体键路由器",
+      title: "macOS 媒体键路由器",
       paragraphs: [
         <>
           SpotiBind 处理的是 macOS
@@ -390,8 +446,15 @@ export const spotiBindContent: HandwrittenProjectContent = {
       facts: ["运行方式 · macOS 菜单栏应用", "主要对象 · 媒体键事件", "关注重点 · 路由与回退"],
     },
     {
-      id: "设计理念条件满足才消费按键",
-      title: "设计理念：条件满足才消费按键",
+      id: "条件满足才消费按键",
+      title: "条件满足才消费按键",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["媒体键", "路由", "播放器", "回退"],
+        },
+      ],
       sticky: {
         title: "条件不满足，按键还给 macOS",
         body: "只有权限、目标状态和模式都满足时才消费媒体键；启动中、不可用或超时都回到菜单状态。",
@@ -416,8 +479,8 @@ export const spotiBindContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一个媒体键怎么走",
-      title: "架构：一个媒体键怎么走",
+      id: "一个媒体键怎么走",
+      title: "一个媒体键怎么走",
       flow: ["媒体键", "Event Tap", "路由策略", "播放器适配", "菜单状态"],
       paragraphs: [
         <>
@@ -434,8 +497,79 @@ export const spotiBindContent: HandwrittenProjectContent = {
       ],
     },
     {
+      id: "技术方案核心app-与适配器",
+      title: "技术方案：核心、App 与适配器",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "同步回调只读缓存的 readiness；启动和进程调用都在策略决定消费之后异步执行。",
+        },
+      ],
+      diagram: {
+        light: "/projects/diagrams/spoti-bind-handwritten-light.svg",
+        dark: "/projects/diagrams/spoti-bind-handwritten-dark.svg",
+        mobileLight: "/projects/diagrams/spoti-bind-handwritten-mobile-light.svg",
+        mobileDark: "/projects/diagrams/spoti-bind-handwritten-mobile-dark.svg",
+        alt: "SpotiBind 手绘技术方案",
+        caption:
+          "硬件媒体键进入 Event Tap，由 RoutingPolicy 决定透传或消费；就绪后由 PlayerSelectionResolver 选择播放器，再通过 PID 快捷键或 Fastpotify CLI 交付。",
+        width: 1000,
+        height: 570,
+      },
+      paragraphs: [
+        <>
+          SpotiBind 用 SwiftPM 把可测试的核心和薄菜单栏可执行文件分开。{" "}
+          <span className="hand-mono">SpotiBindCore</span> 不依赖 AppKit 或
+          SwiftUI，负责媒体键解码、路由策略、播放器选择和交付意图；App
+          层只处理菜单栏、权限、进程发现和启动。
+        </>,
+        <>
+          核心先识别 <span className="hand-mono">systemDefined</span> 媒体事件中的 NX key type
+          16/17/18，并区分 press、release 和 repeat。{" "}
+          <span className="hand-mono">RoutingPolicy</span>{" "}
+          只有在转发开启、辅助功能已授权且目标可用时才消费按键；否则原事件直接回给 macOS。自动模式按
+          Spotify、Fastpotify、Sonora、Spotifly
+          的固定顺序选择可运行目标，再退到已安装且可启动的播放器。
+        </>,
+        <>
+          App 层的 <span className="hand-mono">MediaKeyTapController</span> 用公开的{" "}
+          <span className="hand-mono">CGEvent.tapCreate</span> 安装会话级事件 Tap，只过滤{" "}
+          <span className="hand-mono">systemDefined</span> 媒体键 subtype；同步回调只读缓存的
+          readiness，不阻塞进程启动。macOS 禁用 Tap 后进入 Tap
+          Quarantine：保留模式、不自动重试，等辅助功能撤销并恢复后再重新安装。{" "}
+          <span className="hand-mono">SystemPlayerRuntime</span> 用{" "}
+          <span className="hand-mono">NSWorkspace</span> 发现和启动应用，用{" "}
+          <span className="hand-mono">NSRunningApplication.activationPolicy</span> 判断 Sonora
+          是否只有托盘图标，并通过 <span className="hand-mono">CGEvent.postToPid</span> 向选定 PID
+          发送快捷键。
+        </>,
+        <>
+          播放器适配器不强行抹平差异：Spotify、Sonora、Spotifly 走 PID 定向键盘快捷键，Fastpotify
+          走公开 CLI 的 <span className="hand-mono">play-pause</span>、{" "}
+          <span className="hand-mono">next</span> 和 <span className="hand-mono">previous</span>
+          。Fastpotify 命令由 actor 串行化，进程调用只传 URL 和参数数组，不经过 shell；发送前还会用{" "}
+          <span className="hand-mono">now-playing --raw</span> 探测可用性。冷启动有 10
+          秒上限，Fastpotify 进程有 2 秒超时；一次物理按键最多产生一条命令，release/repeat
+          不重复发送，失败只进菜单状态、不重放。
+        </>,
+        <>
+          构建和验证走 SwiftPM、XCTest 与 macOS 脚本；发布产物是 macOS 13+ 的 universal DMG，Ad Hoc
+          签名、不 notarized，不需要 root、System Extension、privileged helper 或 Apple Events
+          权限。
+        </>,
+      ],
+    },
+    {
       id: "权限与失败",
       title: "权限与失败",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "已消费的按键不重放；失败只记录状态，不补发第二次。",
+        },
+      ],
       paragraphs: [
         <>
           SpotiBind 只在具备辅助功能权限且目标已经就绪时安装事件 Tap。权限被撤销或 macOS 禁用事件
@@ -463,8 +597,19 @@ export const spotiBindContent: HandwrittenProjectContent = {
       redNote: "已消费的按键不重放 —— 失败只记录状态，不补发第二次。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不接管播放器本身",
+      title: "不接管播放器本身",
+      paragraphs: [
+        <>
+          SpotiBind 不替代播放器本身，不做无限重试，也不经过 shell
+          调用播放器；它不保存原始输入内容，也不让核心策略依赖真实桌面环境。
+        </>,
+        <>
+          代价是每个播放器需要独立适配；辅助功能权限是硬前提，权限变化会直接影响路由是否可用。Fastpotify
+          调用使用 URL 和参数数组，不经过 shell
+          展开；核心只维护事件解码、路由策略和交付意图，系统集成失败以普通状态返回 UI。
+        </>,
+      ],
       boundary: {
         no: [
           "不替代播放器本身",

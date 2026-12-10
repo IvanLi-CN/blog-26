@@ -6,8 +6,8 @@ export const tuckmarkContent: HandwrittenProjectContent = {
   subtitle: "模板、打印，以及“Agent 只能提 proposal”",
   sections: [
     {
-      id: "为什么不是打印脚本",
-      title: "为什么不是打印脚本",
+      id: "从模板到标签的打印链路",
+      title: "从模板到标签的打印链路",
       paragraphs: [
         <>
           Tuckmark 是一个面向标签打印场景的 agent-native
@@ -25,8 +25,15 @@ export const tuckmarkContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念agent-提案devd-落库",
-      title: "设计理念：Agent 提案，DEVD 落库",
+      id: "agent-提案devd-落库",
+      title: "Agent 提案，DEVD 落库",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["Agent proposal", "确认", "DEVD 事务", "落库"],
+        },
+      ],
       sticky: {
         title: "Agent 只能提 proposal",
         body: "外部 Agent 可以生成导入提案；模板补全、冲突检查、用户确认和最终库存写入由 DEVD 确定性处理。",
@@ -51,8 +58,15 @@ export const tuckmarkContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构从模板到标签",
-      title: "架构：从模板到标签",
+      id: "从模板到标签",
+      title: "从模板到标签",
+      accents: [
+        {
+          kind: "annotation",
+          position: "afterDiagram",
+          content: "Agent 只能提 proposal；确认和事务提交仍由 DEVD 负责。",
+        },
+      ],
       flow: ["Web / CLI / MCP", "DEVD", "模板与库存", "Detonger BLE", "标签打印机"],
       paragraphs: [
         <>
@@ -97,8 +111,20 @@ export const tuckmarkContent: HandwrittenProjectContent = {
       redNote: "Agent 提案不等于库存事实 —— 确认和事务提交仍由 DEVD 负责。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不替人做最终确认",
+      title: "不替人做最终确认",
+      paragraphs: [
+        <>
+          Tuckmark 不解析私有订单文件，不在产品内部托管 LLM，也不让 Agent 直接写库存；设备协议不放进
+          Web / CLI / Agent 上层，未确认的批量写入也不会执行。
+        </>,
+        <>
+          代价是浏览器直连与服务 API 两条打印路径需要分别维护运行时依赖；模板
+          schema、版本和确认流程也增加了自动化接入成本。安全边界上，Agent 只能生成
+          proposal；模板补全、冲突检查、用户确认和最终库存写入由 DEVD 确定性处理。浏览器直连路径需要
+          Web Bluetooth 的安全上下文。
+        </>,
+      ],
       boundary: {
         no: [
           "不解析私有订单文件",
@@ -131,8 +157,8 @@ export const fluxPurrContent: HandwrittenProjectContent = {
   subtitle: "固件、控制台，以及“同一套设备语义”",
   sections: [
     {
-      id: "为什么不是单次固件-demo",
-      title: "为什么不是单次固件 Demo",
+      id: "固件与控制台共用一套设备语义",
+      title: "固件与控制台共用一套设备语义",
       paragraphs: [
         <>
           Flux Purr 是一个嵌入式设备单仓项目，包含 ESP32-S3 固件、React 控制台、
@@ -152,8 +178,15 @@ export const fluxPurrContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念三层设备控制面",
-      title: "设计理念：三层设备控制面",
+      id: "三层设备控制面",
+      title: "三层设备控制面",
+      accents: [
+        {
+          kind: "marginNote",
+          position: "before",
+          content: "同一套设备语义：Web、CLI、devd 和固件都读同一组状态。",
+        },
+      ],
       sticky: {
         title: "同一套设备语义",
         body: "固件、本地设备层和控制台层共享设备身份、能力、连接方式和运行状态，而不是各自解释一套协议。",
@@ -179,8 +212,8 @@ export const fluxPurrContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一次操作怎么走",
-      title: "架构：一次操作怎么走",
+      id: "一次操作怎么走",
+      title: "一次操作怎么走",
       flow: ["Web / CLI", "Web Serial / devd / LAN", "ESP32-S3 固件", "加热 / 风扇 / PD"],
       paragraphs: [
         <>
@@ -199,6 +232,13 @@ export const fluxPurrContent: HandwrittenProjectContent = {
     {
       id: "热控校准与固件维护",
       title: "热控、校准与固件维护",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "软件功率限制不替代硬件保护；过温、传感器故障和 PD 未就绪都要先关加热。",
+        },
+      ],
       paragraphs: [
         <>
           固件使用 RTD 采样和 PID 控制加热输出，并根据 PD contract 判断当前电源条件。PD contract
@@ -298,8 +338,8 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
   subtitle: "四口、门控，以及“未测量不等于 0V”",
   sections: [
     {
-      id: "为什么不是普通-usb-hub",
-      title: "为什么不是普通 USB Hub",
+      id: "四口-usb-hub-的端口状态与门控",
+      title: "四口 USB Hub 的端口状态与门控",
       paragraphs: [
         <>
           IsolaRail 是当前 V3 硬件基线上的四口 USB Hub 控制平面。ESP32-S3
@@ -319,8 +359,15 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "设计理念端口状态是可读模型",
-      title: "设计理念：端口状态是可读模型",
+      id: "端口状态是可读模型",
+      title: "端口状态是可读模型",
+      accents: [
+        {
+          kind: "footnote",
+          position: "after",
+          content: "0V/0mA 不是状态；未测量、关闭、断开和保护必须分开显示。",
+        },
+      ],
       sticky: {
         title: "未测量不等于 0V",
         body: "缺失、过流、关闭和未测量有不同状态，不能用一组 0V/0mA 数字掩盖“尚未确认”的事实。",
@@ -346,8 +393,15 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
       ],
     },
     {
-      id: "架构一路端口怎么放行",
-      title: "架构：一路端口怎么放行",
+      id: "一路端口怎么放行",
+      title: "一路端口怎么放行",
+      accents: [
+        {
+          kind: "annotation",
+          position: "afterDiagram",
+          content: "VIN ready、PWREN# 和 OVCUR# 都只是输入；门控结果才是端口状态。",
+        },
+      ],
       flow: ["VIN ready", "CH335F sideband", "PWREN# / OVCUR#", "门控计算", "EN1..EN4"],
       paragraphs: [
         <>
@@ -396,8 +450,18 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
       redNote: "0V/0mA 不是状态 —— 未测量、关闭、断开和保护必须分开显示。",
     },
     {
-      id: "边界它不做什么",
-      title: "边界：它不做什么",
+      id: "不把未测量当成状态",
+      title: "不把未测量当成状态",
+      paragraphs: [
+        <>
+          IsolaRail 不通过端口门控改变 USB 数据拓扑，也不把 replug 描述成 USB 拓扑变化；LAN HTTP
+          不是完整控制面，Wi-Fi 凭据写入不绕过 USB 设备路径， hardware.snapshot 只读。
+        </>,
+        <>
+          代价是四阶段启动、sideband、过流 latch 和前面板状态增加了固件与硬件验证成本；LAN HTTP
+          只提供有限维护动作。端口请求由电源资格、sideband、过流 latch 和用户状态共同决定。
+        </>,
+      ],
       boundary: {
         no: [
           "不通过端口门控改变 USB 数据拓扑",

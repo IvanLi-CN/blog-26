@@ -30,11 +30,28 @@ export interface HandwrittenFailure {
   body: ReactNode;
 }
 
+export type HandwrittenAccentKind =
+  | "marginNote"
+  | "pullQuote"
+  | "ledger"
+  | "commitLine"
+  | "footnote"
+  | "annotation"
+  | "scribble";
+
+export interface HandwrittenAccent {
+  kind: HandwrittenAccentKind;
+  content?: ReactNode;
+  items?: ReactNode[];
+  position?: "before" | "afterDiagram" | "after";
+}
+
 export interface HandwrittenSection {
   id: string;
   title: ReactNode;
   diagram?: HandwrittenDiagram;
   paragraphs?: ReactNode[];
+  accents?: HandwrittenAccent[];
   facts?: ReactNode[];
   sticky?: { title: ReactNode; body: ReactNode };
   principles?: ReactNode[];
