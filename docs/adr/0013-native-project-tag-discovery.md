@@ -55,7 +55,7 @@ The approved replacement assignments are:
 
 | Project | Classification tags |
 | --- | --- |
-| Codex Vibe Monitor | AI, Agent, OpenAI-Compatible API, LLM Observability, Rust, Axum, Tokio, SQLx, SQLite, React, SSE, PWA |
+| Token ne | AI, Agent, OpenAI-Compatible API, LLM Observability, Rust, Go, Axum, PostgreSQL, Caddy, React, Vite, Prometheus |
 | Tavily Hikari | AI, Agent, MCP, Tavily API, Rust, Axum, Tokio, SQLx, SQLite, React, TanStack Router, PWA |
 | KaisouMail | AI, Cloudflare Workers, Workers AI, Cloudflare Pages, Hono, D1, R2, Email Routing, React, TypeScript |
 | OctoRill | AI, LLM API, GitHub API, GitHub OAuth, Rust, React, Vite, SQLite |
@@ -71,10 +71,11 @@ The approved replacement assignments are:
 | XP | Rust, OpenRaft, Xray gRPC, HTTP2 Mesh, VLESS + REALITY, Shadowsocks 2022, React, PWA, Docker, Cloudflare Tunnel |
 | Dockrev | Rust, Tokio, Axum, tracing, Docker Engine API, Docker Compose, React, TypeScript, Vite, Supervisor |
 | Oidrune | Cloudflare Workers, GitHub Actions, GitHub OIDC, Telegram, Hono, TypeScript, Bun, D1, Queues, Cloudflare Access |
+| Agent VM | Agent, Harness, Incus, Go, Gin, React, TypeScript, Vite, rqlite, Caddy, systemd, OIDC |
 
 ## Acceptance Evidence
 
-- All 16 catalog projects receive the approved tag sets and use English labels.
+- All 17 catalog projects receive the approved tag sets and use English labels.
 - Every visible project tag resolves to its native detail route, including project-only tags, tags containing spaces or `+`, and `I²C`, on static and console targets and under a configured public base path.
 - A shared tag returns each associated project, article, and Memo once; public counts equal the displayed eligible associations, and ancestors use the same descendant rule. Private, draft, or unpublishable content does not enter public discovery.
 - Reusing an article/Memo content bundle while changing catalog tags produces routes and associations from the current catalog, with no stale project results.

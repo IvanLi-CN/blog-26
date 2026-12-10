@@ -157,7 +157,7 @@ try {
           if (failure) throw new Error(`${tag}: ${failure}`);
         }
         if (tag === "React") {
-          if ((await projects.count()) !== 10) throw new Error("React project set is incomplete");
+          if ((await projects.count()) !== 11) throw new Error("React project set is incomplete");
           const sections = await page.evaluate(() =>
             Array.from(document.querySelectorAll("[data-tag-projects], [data-tag-dated]")).map(
               (node) => (node.hasAttribute("data-tag-projects") ? "projects" : "dated")
@@ -184,7 +184,7 @@ try {
           await page
             .locator(`a[href$="${buildTagHref("React")}"], a[href$="${buildTagHref("React")}/"]`)
             .innerText()
-        ).includes("10 个项目")
+        ).includes("11 个项目")
       )
         throw new Error("Missing per-type counts");
       await geometry();

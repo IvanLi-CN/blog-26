@@ -37,12 +37,12 @@ export default function ProjectRuntimeDataPanel(props: Props) {
         </div>
         <RuntimeProjectLogo kind={metrics.kind} />
 
-        {metrics.kind === "codex-vibe-monitor" && (
+        {metrics.kind === "token-ne" && (
           <>
             <a
               href={detailUrl || undefined}
               tabIndex={-1}
-              className="runtime-metric-grid runtime-metric-grid--cvm runtime-panel-link"
+              className="runtime-metric-grid runtime-metric-grid--token-ne runtime-panel-link"
             >
               <div
                 className="runtime-metric runtime-metric--accent"

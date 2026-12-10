@@ -28,7 +28,7 @@ export default function PostCard(props: Props) {
   );
   return (
     <article
-      className="nature-panel post-list-entry relative mx-auto grid max-w-md gap-6 p-4 md:max-w-none md:grid-cols-2 md:gap-8"
+      className="nature-panel post-list-entry relative mx-auto grid gap-6 p-4 md:grid-cols-2 md:gap-8"
       data-testid="post-card"
     >
       <div

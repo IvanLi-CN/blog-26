@@ -1,12 +1,13 @@
 import type { ImageMetadata } from "astro";
-import codexVibeMonitorMark from "../../assets/projects/logos/codex-vibe-monitor-product-mark.svg";
 import octoRillDark from "../../assets/projects/logos/octo-rill-wordmark-dark.svg";
 import octoRillLight from "../../assets/projects/logos/octo-rill-wordmark-light.svg";
 import tavilyHikariDark from "../../assets/projects/logos/tavily-hikari-lockup-dark.svg";
 import tavilyHikariLight from "../../assets/projects/logos/tavily-hikari-lockup-light.svg";
+import tokenNeMark from "../../assets/projects/logos/token-ne-product-mark.svg";
+import tokenNeMarkDark from "../../assets/projects/logos/token-ne-product-mark-dark.svg";
 import { classList } from "../../lib/react-template";
 
-type PanelKind = "codex-vibe-monitor" | "tavily-hikari" | "octo-rill";
+type PanelKind = "token-ne" | "tavily-hikari" | "octo-rill";
 interface Props {
   kind: PanelKind;
 }
@@ -16,7 +17,7 @@ export default function RuntimeProjectLogo(props: Props) {
     light: ImageMetadata;
     dark: ImageMetadata;
   }
-  const logos: Record<Exclude<PanelKind, "codex-vibe-monitor">, LogoPair> = {
+  const logos: Record<Exclude<PanelKind, "token-ne">, LogoPair> = {
     "tavily-hikari": {
       label: "Tavily Hikari Logo",
       light: tavilyHikariLight,
@@ -29,23 +30,32 @@ export default function RuntimeProjectLogo(props: Props) {
     },
   };
   const { kind } = props;
-  const logo = kind === "codex-vibe-monitor" ? null : logos[kind];
+  const logo = kind === "token-ne" ? null : logos[kind];
   return (
     <div
       className={classList([
         "runtime-project-logo",
         `runtime-project-logo--${kind}`,
-        { "runtime-project-logo-has-dark": kind !== "codex-vibe-monitor" },
+        { "runtime-project-logo-has-dark": kind !== "token-ne" },
       ])}
       data-runtime-project-logo=""
       role="img"
-      aria-label={logo?.label ?? "Codex Vibe Monitor Logo"}
+      aria-label={logo?.label ?? "Token ne Logo"}
     >
-      {kind === "codex-vibe-monitor" ? (
+      {kind === "token-ne" ? (
         <span className="runtime-project-logo-lockup">
-          <img className="runtime-project-logo-mark" src={codexVibeMonitorMark.src} alt="" />
+          <img
+            className="runtime-project-logo-mark runtime-project-logo-mark--light"
+            src={tokenNeMark.src}
+            alt=""
+          />
+          <img
+            className="runtime-project-logo-mark runtime-project-logo-mark--dark"
+            src={tokenNeMarkDark.src}
+            alt=""
+          />
           <span className="runtime-project-logo-name">
-            Codex <span>Vibe</span> Monitor
+            Token <span>ne</span>
           </span>
         </span>
       ) : (

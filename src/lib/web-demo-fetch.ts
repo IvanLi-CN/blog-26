@@ -1291,7 +1291,7 @@ function demoRuntimeMetrics(slug: string, dataMode: WebDemoDataMode) {
       ),
     },
   });
-  if (metrics.kind === "codex-vibe-monitor") {
+  if (metrics.kind === "token-ne") {
     const tokenActivity90d = metrics.tokenActivity90d.map((point, index) => ({
       ...point,
       value: dataMode === "empty" ? (index === 0 ? 0 : null) : point.value,

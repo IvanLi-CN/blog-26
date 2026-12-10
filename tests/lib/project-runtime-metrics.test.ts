@@ -44,8 +44,8 @@ function assertStat(stat: RuntimeStat) {
 }
 
 describe("project runtime metrics mock", () => {
-  test("keeps the CVM whitelist and 90 daily token points", () => {
-    const metrics = projectRuntimeMetricsBySlug["codex-vibe-monitor"];
+  test("keeps the token-ne whitelist and 90 daily token points", () => {
+    const metrics = projectRuntimeMetricsBySlug["token-ne"];
 
     expect(Object.keys(metrics).sort()).toEqual([
       "kind",

@@ -88,7 +88,7 @@ test.describe("Public comments Web Demo", () => {
   });
 
   test("uses the shared lifecycle for memo and project targets", async ({ page }) => {
-    for (const path of ["/memos/memo-web-demo-1181/", "/projects/codex-vibe-monitor/"]) {
+    for (const path of ["/memos/memo-web-demo-1181/", "/projects/token-ne/"]) {
       const section = await openComments(page, path, "guest");
       await expect(section.getByRole("button", { name: "GitHub 登录" })).toBeVisible();
       await expect(section).toContainText("评论会在审核通过后公开显示。");
@@ -127,11 +127,7 @@ test.describe("Public comments Web Demo", () => {
   });
 
   test("keeps target-unavailable state consistent across public routes", async ({ page }) => {
-    for (const path of [
-      articlePath,
-      "/memos/memo-web-demo-1181/",
-      "/projects/codex-vibe-monitor/",
-    ]) {
+    for (const path of [articlePath, "/memos/memo-web-demo-1181/", "/projects/token-ne/"]) {
       await page.goto(`${path}?d_scene=comments-target-unavailable&d_delay=normal`, {
         waitUntil: "domcontentloaded",
       });
@@ -147,11 +143,7 @@ test.describe("Public comments Web Demo", () => {
   test("keeps empty, offline, and avatar states consistent across public targets", async ({
     page,
   }) => {
-    for (const path of [
-      articlePath,
-      "/memos/memo-web-demo-1181/",
-      "/projects/codex-vibe-monitor/",
-    ]) {
+    for (const path of [articlePath, "/memos/memo-web-demo-1181/", "/projects/token-ne/"]) {
       await page.goto(`${path}?d_data=empty&d_connection=online&d_delay=normal`, {
         waitUntil: "domcontentloaded",
       });
@@ -205,11 +197,7 @@ test.describe("Public comments Web Demo", () => {
   });
 
   test("normalizes empty avatar URLs across public targets", async ({ page }) => {
-    for (const path of [
-      articlePath,
-      "/memos/memo-web-demo-1181/",
-      "/projects/codex-vibe-monitor/",
-    ]) {
+    for (const path of [articlePath, "/memos/memo-web-demo-1181/", "/projects/token-ne/"]) {
       await page.goto(`${path}?d_persona=user&d_connection=online&d_delay=normal`, {
         waitUntil: "domcontentloaded",
       });

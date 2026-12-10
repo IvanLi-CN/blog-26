@@ -30,9 +30,9 @@ describe("unified tag directory", () => {
     expect(matchesTag("USB-C PD + PPS", ["USB-C PD + PPS"])).toBe(true);
     expect(matchesTag("Web", ["Webby", "Webster/foo"])).toBe(false);
   });
-  it("implements the accepted 16 project assignments, without inferred additions", () => {
+  it("implements the accepted 17 project assignments, without inferred additions", () => {
     const adr = readFileSync("docs/adr/0013-native-project-tag-discovery.md", "utf8");
-    expect(projectCatalog).toHaveLength(16);
+    expect(projectCatalog).toHaveLength(17);
     for (const project of projectCatalog) {
       const row = adr.split("\n").find((line) => line.startsWith(`| ${project.title} | `));
       expect(row).toBeDefined();
@@ -51,8 +51,8 @@ describe("unified tag directory", () => {
       { type: "memo", id: "react-memo", tags: ["React"] },
     ]);
     expect(summaries.find((tag) => tag.name === "React")).toMatchObject({
-      count: 12,
-      projectCount: 10,
+      count: 13,
+      projectCount: 11,
       postCount: 1,
       memoCount: 1,
     });

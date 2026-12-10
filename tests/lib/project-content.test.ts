@@ -125,37 +125,39 @@ describe("project content contracts", () => {
     expect(detailSource).toContain("project-catalog-fallback");
   });
 
-  test("card shortcuts use site, official docs, then repository precedence", () => {
-    const project = projectCatalog.find((item) => item.slug === "codex-vibe-monitor");
+  test("card shortcuts use online entry, docs, then repository precedence", () => {
+    const project = projectCatalog.find((item) => item.slug === "token-ne");
     expect(project).toBeDefined();
-    if (!project) throw new Error("Codex Vibe Monitor catalog entry is missing");
+    if (!project) throw new Error("Token ne catalog entry is missing");
     expect(getProjectCardEntries(project)).toEqual([
       {
-        kind: "site",
-        label: "项目站点",
-        href: "https://vibe-code.ivanli.cc/",
-      },
-      {
-        kind: "officialDocs",
-        label: "官方文档",
-        href: "https://ivanli-cn.github.io/codex-vibe-monitor/",
+        kind: "demo",
+        label: "Demo",
+        href: "https://ivanli-cn.github.io/token-ne/",
       },
       {
         kind: "repository",
         label: "开源仓库",
-        href: "https://github.com/IvanLi-CN/codex-vibe-monitor",
+        href: "https://github.com/IvanLi-CN/token-ne",
       },
+    ]);
+
+    const docsProject = projectCatalog.find((item) => item.slug === "iso-usb-hub");
+    expect(docsProject).toBeDefined();
+    if (!docsProject) throw new Error("IsolaRail catalog entry is missing");
+    expect(getProjectCardEntries(docsProject).map((entry) => entry.kind)).toEqual([
+      "site",
+      "officialDocs",
+      "repository",
     ]);
   });
 
   test("detail entries keep all available positions", () => {
-    const project = projectCatalog.find((item) => item.slug === "codex-vibe-monitor");
+    const project = projectCatalog.find((item) => item.slug === "token-ne");
     expect(project).toBeDefined();
-    if (!project) throw new Error("Codex Vibe Monitor catalog entry is missing");
+    if (!project) throw new Error("Token ne catalog entry is missing");
     expect(getProjectPublicEntries(project).map((entry) => entry.kind)).toEqual([
-      "site",
       "demo",
-      "officialDocs",
       "repository",
     ]);
   });
@@ -224,8 +226,10 @@ describe("project content contracts", () => {
   test("homepage featured logos keep the approved official assets", () => {
     const logoDir = join(process.cwd(), "site/assets/projects/logos");
     const expectedHashes = {
-      "codex-vibe-monitor-product-mark.svg":
-        "e65ebc46a41276938e41794fe226fc49490461652403ebdf288e03ca753d05f0",
+      "token-ne-product-mark.svg":
+        "1fd428a777b33e386772989884d0e850c81e2dde5c96997e50771e3724af7fee",
+      "token-ne-product-mark-dark.svg":
+        "394f5c9b50a9dd62c5148d1988882fd5cdb9481f3620b43f89f4b43eb21a39fc",
       "spotibind-logo-monochrome.svg":
         "0a3a4f2544f310d55cee0bfaaf1c2c3a1093f2de11be9b8c95cdc3719c6a4344",
       "kaisoumail-brand-symbol.png":
@@ -326,7 +330,7 @@ describe("project content contracts", () => {
     expect(() =>
       validateProjectMdxImports(
         'import { ProjectFacts } from "../../../src/components/project-content-blocks";',
-        "codex-vibe-monitor.mdx"
+        "token-ne.mdx"
       )
     ).not.toThrow();
     expect(() =>

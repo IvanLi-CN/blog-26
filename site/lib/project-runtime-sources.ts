@@ -6,24 +6,24 @@ import type {
   RuntimeTrendPoint,
 } from "./project-runtime-metrics";
 
-export type ProjectRuntimeSlug = "codex-vibe-monitor" | "tavily-hikari" | "octo-rill";
+export type ProjectRuntimeSlug = "token-ne" | "tavily-hikari" | "octo-rill";
 
 const TRAILING_SLASHES = /\/+$/;
 
 export const projectRuntimeEndpointPaths: Record<ProjectRuntimeSlug, string> = {
-  "codex-vibe-monitor": "/api/public/metrics/v1/codex-vibe-monitor",
+  "token-ne": "/api/public/metrics/v1/token-ne",
   "tavily-hikari": "/api/public/metrics/v1/tavily-hikari",
   "octo-rill": "/api/public/metrics/v1/octo-rill",
 };
 
 const projectRuntimeBaseUrlEnv: Record<ProjectRuntimeSlug, string> = {
-  "codex-vibe-monitor": "PUBLIC_CODEX_VIBE_MONITOR_METRICS_BASE_URL",
+  "token-ne": "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "tavily-hikari": "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "octo-rill": "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
 };
 
 const projectRuntimeRefreshIntervals: Record<ProjectRuntimeSlug, number> = {
-  "codex-vibe-monitor": 30_000,
+  "token-ne": 30_000,
   "tavily-hikari": 30_000,
   "octo-rill": 300_000,
 };
@@ -192,7 +192,7 @@ function parseActivityPoints(value: unknown, allowNull: boolean): RuntimeActivit
   return parsedPoints;
 }
 
-function parseCvmActivity(value: unknown) {
+function parseTokenNeActivity(value: unknown) {
   if (!isRecord(value) || !hasExactKeys(value, ["status", "points"])) return null;
   if (
     value.status !== "available" &&
@@ -204,7 +204,7 @@ function parseCvmActivity(value: unknown) {
   return parseActivityPoints(value.points, true);
 }
 
-function parseCvm(payload: JsonRecord): ProjectRuntimeMetrics | null {
+function parseTokenNe(payload: JsonRecord): ProjectRuntimeMetrics | null {
   if (
     !hasExactKeys(payload, [
       "kind",
@@ -213,17 +213,17 @@ function parseCvm(payload: JsonRecord): ProjectRuntimeMetrics | null {
       "todayTokens",
       "tokenActivity90d",
     ]) ||
-    payload.kind !== "codex-vibe-monitor"
+    payload.kind !== "token-ne"
   ) {
     return null;
   }
   const tokensPerMinute = parseStat(payload.tokensPerMinute);
   const parallelCalls = parseStat(payload.parallelCalls);
   const todayTokens = parseStat(payload.todayTokens);
-  const tokenActivity90d = parseCvmActivity(payload.tokenActivity90d);
+  const tokenActivity90d = parseTokenNeActivity(payload.tokenActivity90d);
   if (!tokensPerMinute || !parallelCalls || !todayTokens || !tokenActivity90d) return null;
   return {
-    kind: "codex-vibe-monitor",
+    kind: "token-ne",
     tokensPerMinute,
     parallelCalls,
     todayTokens,
@@ -287,7 +287,7 @@ export function parseProjectRuntimeMetrics(
   payload: unknown
 ): ProjectRuntimeMetrics | null {
   if (!isRecord(payload)) return null;
-  if (slug === "codex-vibe-monitor") return parseCvm(payload);
+  if (slug === "token-ne") return parseTokenNe(payload);
   if (slug === "tavily-hikari") return parseHikari(payload);
   return parseOcto(payload);
 }

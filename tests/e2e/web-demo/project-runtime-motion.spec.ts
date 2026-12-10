@@ -466,8 +466,8 @@ for (const theme of ["light", "dark"]) {
     await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
     const collapse = page.getByRole("button", { name: "收起 Web Demo 控制面板" });
     if (await collapse.isVisible()) await collapse.click();
-    await page.locator('.projects-poster-title-link[href="/projects/codex-vibe-monitor/"]').click();
-    await expect(page).toHaveURL(/\/projects\/codex-vibe-monitor\//);
+    await page.locator('.projects-poster-title-link[href="/projects/token-ne/"]').click();
+    await expect(page).toHaveURL(/\/projects\/token-ne\//);
     await expect(page.locator(slots)).toHaveCount(0);
   });
 }

@@ -64,16 +64,16 @@ describe("project status service persistence", () => {
     });
 
     expect(result.status).toBe("completed");
-    expect(result.targetCount).toBe(42);
-    expect(result.attemptedCount).toBe(42);
+    expect(result.targetCount).toBe(41);
+    expect(result.attemptedCount).toBe(41);
     expect(maxActive).toBeLessThanOrEqual(8);
 
     const overview = await getProjectStatusOverview();
-    expect(overview.catalog).toHaveLength(42);
-    expect(overview.results).toHaveLength(42);
+    expect(overview.catalog).toHaveLength(41);
+    expect(overview.results).toHaveLength(41);
     expect(overview.summary).toMatchObject({
-      total: 42,
-      available: 42,
+      total: 41,
+      available: 41,
       unavailable: 0,
       unknown: 0,
     });
@@ -304,7 +304,7 @@ describe("project status service persistence", () => {
     });
     const overview = await getProjectStatusOverview(now);
     expect(overview.latestRun?.status).toBe("interrupted");
-    expect(overview.summary).toMatchObject({ available: 1, unavailable: 0, unknown: 41 });
+    expect(overview.summary).toMatchObject({ available: 1, unavailable: 0, unknown: 40 });
   });
 
   test("shows saved snapshots from the active run while it is checking", async () => {
@@ -343,7 +343,7 @@ describe("project status service persistence", () => {
     expect(overview.results.find((result) => result.entryKey === entry.entryKey)?.status).toBe(
       "available"
     );
-    expect(overview.summary).toMatchObject({ available: 1, unavailable: 0, unknown: 41 });
+    expect(overview.summary).toMatchObject({ available: 1, unavailable: 0, unknown: 40 });
   });
 
   test("returns per-entry snapshots for historical batches", async () => {
@@ -480,7 +480,7 @@ describe("project status service persistence", () => {
     const overview = await getProjectStatusOverview(now + 100);
 
     expect(overview.latestRun?.id).toBe("status-test-latest-error");
-    expect(overview.summary).toMatchObject({ available: 0, unavailable: 0, unknown: 42 });
+    expect(overview.summary).toMatchObject({ available: 0, unavailable: 0, unknown: 41 });
   });
 
   test("stops writing results after its lease is interrupted", async () => {
@@ -508,7 +508,7 @@ describe("project status service persistence", () => {
 
     const runs = await db.select().from(projectStatusRuns);
     expect(runs.find((run) => run.id === "status-test-lease-0")?.status).toBe("interrupted");
-    expect(await db.select().from(projectStatusResults)).toHaveLength(42);
+    expect(await db.select().from(projectStatusResults)).toHaveLength(41);
     expect(runs.find((run) => run.id === "status-test-lease-0")).toMatchObject({
       attemptedCount: 0,
       availableCount: 0,

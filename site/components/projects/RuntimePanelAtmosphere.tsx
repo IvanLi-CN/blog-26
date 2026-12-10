@@ -1,15 +1,15 @@
-import cvmBackground from "../../assets/projects/runtime-backgrounds/codex-vibe-monitor-art.webp";
 import octoBackground from "../../assets/projects/runtime-backgrounds/octo-rill-art.webp";
 import hikariBackground from "../../assets/projects/runtime-backgrounds/tavily-hikari-art.webp";
+import tokenNeBackground from "../../assets/projects/runtime-backgrounds/token-ne-art.webp";
 
-type PanelKind = "codex-vibe-monitor" | "tavily-hikari" | "octo-rill";
+type PanelKind = "token-ne" | "tavily-hikari" | "octo-rill";
 interface Props {
   kind: PanelKind;
 }
 export default function RuntimePanelAtmosphere(props: Props) {
   const { kind } = props;
   const backgroundByKind = {
-    "codex-vibe-monitor": cvmBackground,
+    "token-ne": tokenNeBackground,
     "tavily-hikari": hikariBackground,
     "octo-rill": octoBackground,
   } as const;

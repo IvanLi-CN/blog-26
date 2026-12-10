@@ -3,9 +3,11 @@ import Icon from "@/components/ui/Icon";
 import type { loadproject } from "../../lib/page-data/project";
 import { toPublicSitePath } from "../../lib/runtime-urls";
 import ProjectBody from "../ProjectBody";
+import AgentVmHandwrittenBody from "../projects/AgentVmHandwrittenBody";
 import ProjectExternalLinks from "../projects/ProjectExternalLinks";
 import ProjectPoster from "../projects/ProjectPoster";
 import ProjectSocialPreview from "../projects/ProjectSocialPreview";
+import TokenNeHandwrittenBody from "../projects/TokenNeHandwrittenBody";
 import TagBadge from "../TagBadge";
 export default function projectPage(data: Awaited<ReturnType<typeof loadproject>>) {
   const {
@@ -18,6 +20,13 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
     heroSummary,
     structuredData,
   } = data;
+  const HandwrittenBody =
+    project.slug === "agent-vm"
+      ? AgentVmHandwrittenBody
+      : project.slug === "token-ne"
+        ? TokenNeHandwrittenBody
+        : null;
+  const isHandwrittenProject = HandwrittenBody !== null;
   return (
     <>
       <script
@@ -41,10 +50,10 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
                   </a>
                   <span className="nature-chip nature-chip-accent">{domain.title}</span>
                 </div>
-                <h1 className="mt-5 font-heading text-3xl font-semibold tracking-[-0.05em] text-[color:var(--nature-text)] sm:text-4xl md:text-5xl">
+                <h1 className="mt-5 content-typography-display text-3xl font-semibold tracking-[-0.05em] text-[color:var(--nature-text)] sm:text-4xl md:text-5xl">
                   {project.title}
                 </h1>
-                <p className="mt-5 max-w-3xl text-base leading-8 text-[color:var(--nature-text)] sm:text-lg">
+                <p className="content-typography mt-5 max-w-3xl text-base leading-8 text-[color:var(--nature-text)] sm:text-lg">
                   {heroSummary}
                 </p>
                 <div className="native-tag-list mt-6 flex flex-wrap gap-2">
@@ -72,14 +81,16 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
           <div className="project-detail-layout">
             <section className="project-detail-main">
               <ProjectSocialPreview project={project} />
-              {detailBody.kind === "mdx" ? (
-                <article className="project-mdx-content">
+              {HandwrittenBody ? (
+                <HandwrittenBody />
+              ) : detailBody.kind === "mdx" ? (
+                <article className="content-typography project-mdx-content">
                   <div className="nature-prose">
                     <ProjectBody slug={project.slug} />
                   </div>
                 </article>
               ) : (
-                <article className="nature-mobile-reading-surface project-mdx-content project-catalog-fallback">
+                <article className="content-typography nature-mobile-reading-surface project-mdx-content project-catalog-fallback">
                   <div className="nature-prose">
                     <p>{detailBody.description}</p>
                     <ul>
@@ -111,7 +122,7 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
                           {entry.type === "post" ? "Post" : "Memo"}
                         </span>
                         {entry.title ? (
-                          <h3 className="mt-3 text-lg font-semibold text-[color:var(--nature-text)]">
+                          <h3 className="content-typography-display mt-3 text-lg font-semibold text-[color:var(--nature-text)]">
                             <a
                               href={toPublicSitePath(entry.href)}
                               className="transition-colors hover:text-[color:var(--nature-accent-strong)]"
@@ -128,7 +139,9 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
                           </a>
                         )}
                         {entry.excerpt && (
-                          <p className="nature-muted mt-3 text-sm leading-7">{entry.excerpt}</p>
+                          <p className="content-typography nature-muted mt-3 text-sm leading-7">
+                            {entry.excerpt}
+                          </p>
                         )}
                       </article>
                     ))}
@@ -151,7 +164,7 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
               </section>
               {detailBody.kind === "mdx" && detailBody.body.toc.length > 0 && (
                 <nav
-                  className="nature-panel project-toc px-4 py-5 sm:px-5"
+                  className={`nature-panel project-toc px-4 py-5 sm:px-5${isHandwrittenProject ? " project-toc-handwritten" : ""}`}
                   aria-label="本页内容导航"
                 >
                   <h2 className="font-heading text-xl font-semibold text-[color:var(--nature-text)]">

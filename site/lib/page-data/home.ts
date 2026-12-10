@@ -1,7 +1,8 @@
-import codexVibeMonitorLogo from "../../assets/projects/logos/codex-vibe-monitor-product-mark.svg";
 import kaisouMailLogo from "../../assets/projects/logos/kaisoumail-brand-symbol.png";
 import kaisouMailLogoDark from "../../assets/projects/logos/kaisoumail-brand-symbol-on-dark.png";
 import spotiBindLogo from "../../assets/projects/logos/spotibind-logo-monochrome.svg";
+import tokenNeLogo from "../../assets/projects/logos/token-ne-product-mark.svg";
+import tokenNeLogoDark from "../../assets/projects/logos/token-ne-product-mark-dark.svg";
 import tuckmarkLogoDark from "../../assets/projects/logos/tuckmark-mark-square-dark.svg";
 import tuckmarkLogo from "../../assets/projects/logos/tuckmark-mark-square-light.svg";
 import xpLogo from "../../assets/projects/logos/xp-logo-monochrome.svg";
@@ -15,10 +16,11 @@ export async function loadhome(Astro: PageContext) {
   const assetVersion = snapshot.generatedAt;
   const featuredProjects = getFeaturedProjects();
   const featuredProjectLogos = {
-    "codex-vibe-monitor": {
-      src: codexVibeMonitorLogo.src,
+    "token-ne": {
+      src: tokenNeLogo.src,
+      darkSrc: tokenNeLogoDark.src,
       kind: "native" as const,
-      label: "Codex Vibe Monitor Logo",
+      label: "Token ne Logo",
     },
     "spoti-bind": {
       src: spotiBindLogo.src,

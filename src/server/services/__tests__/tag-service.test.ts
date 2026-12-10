@@ -164,7 +164,7 @@ describe("tag-service", () => {
     );
     expect(summaries.find((item) => item.name === "frontend")?.postCount).toBe(2);
     expect(summaries.find((item) => item.name === "memo")?.memoCount).toBe(1);
-    expect(summaries.find((item) => item.name === "React")?.projectCount).toBe(10);
+    expect(summaries.find((item) => item.name === "React")?.projectCount).toBe(11);
     expect(await getPostsByTag("Harness")).toEqual([]);
 
     const reactSummary = summaries.find((item) => item.name === "frontend/react");

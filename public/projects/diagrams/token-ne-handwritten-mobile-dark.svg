@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="800" viewBox="0 0 400 800" role="img" aria-labelledby="token-ne-handwritten-mobile-dark-title token-ne-handwritten-mobile-dark-desc">
+  <title id="token-ne-handwritten-mobile-dark-title">Token ne 手绘架构</title>
+  <desc id="token-ne-handwritten-mobile-dark-desc">数据面：Agent 客户端经 TLS 代理进入 Caddy，再由版本化 Rust 核心池调用 OpenAI 兼容上游；控制面由 Go 管理 PostgreSQL、Prometheus 与 Grafana；控制面不可用时核心继续按配置快照服务，用量先写本地 spool。</desc>
+  <style>
+    text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #e9f1eb; -webkit-text-stroke: 0.3px currentColor; fill: #e9f1eb; }
+    .label { font-size: 18px; }
+    .small { font-size: 14px; fill: rgba(233,241,235,.72); }
+    .tiny { font-size: 12px; fill: rgba(233,241,235,.62); }
+    .note { font-size: 13px; color: #f1939a; fill: #f1939a; }
+    .group-label { font-size: 13px; fill: rgba(233,241,235,.72); letter-spacing: .08em; }
+    .box { fill: rgba(255,255,255,.04); stroke: #b3f2cd; stroke-width: 1.7; }
+    .box-control { fill: rgba(131,179,198,.08); stroke: #83b3c6; stroke-width: 1.7; }
+    .box-optional { fill: rgba(255,255,255,.04); stroke: #b3f2cd; stroke-width: 1.7; stroke-dasharray: 6 5; }
+    .wire { fill: none; stroke: #b3f2cd; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .wire-dash { stroke-dasharray: 6 5; }
+    .wire-blue { stroke: #83b3c6; }
+    .group { fill: none; stroke: rgba(196,219,205,.22); stroke-width: 1.2; stroke-dasharray: 5 5; }
+    .sketch { filter: url(#rough); }
+  </style>
+  <defs>
+    <filter id="rough" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#b3f2cd" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+    <marker id="arrow-secondary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#83b3c6" stroke-width="1.8" stroke-linecap="round"/>
+    </marker>
+  </defs>
+
+  <g class="sketch">
+    <rect x="6" y="6" width="388" height="370" rx="12" class="group"/>
+    <rect x="6" y="390" width="388" height="120" rx="12" class="group"/>
+    <rect x="6" y="524" width="388" height="236" rx="12" class="group"/>
+
+    <rect x="20" y="40" width="360" height="64" rx="9" class="box"/>
+    <rect x="20" y="128" width="360" height="58" rx="9" class="box"/>
+    <rect x="20" y="210" width="360" height="58" rx="9" class="box"/>
+    <rect x="20" y="292" width="360" height="70" rx="9" class="box"/>
+
+    <rect x="20" y="420" width="230" height="64" rx="9" class="box"/>
+    <rect x="260" y="420" width="120" height="64" rx="9" class="box-optional"/>
+
+    <rect x="20" y="554" width="170" height="70" rx="9" class="box-control"/>
+    <rect x="200" y="554" width="180" height="70" rx="9" class="box-control"/>
+    <rect x="20" y="650" width="230" height="80" rx="9" class="box-control"/>
+    <rect x="260" y="650" width="120" height="80" rx="9" class="box-control"/>
+
+    <path d="M200 104V128" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M200 186V210" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M200 268V292" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M135 362V420" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M300 362V400H320V420" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
+    <path d="M20 362H12V650H20" class="wire wire-dash wire-blue" marker-start="url(#arrow-secondary)" marker-end="url(#arrow-secondary)"/>
+    <path d="M190 589H200" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M250 690H260" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+  </g>
+
+  <text x="20" y="30" class="group-label">数据面</text>
+  <text x="20" y="414" class="group-label">上游</text>
+  <text x="20" y="548" class="group-label">控制面</text>
+
+  <text x="200" y="66" text-anchor="middle" class="label">Agent 客户端</text>
+  <text x="200" y="88" text-anchor="middle" class="small">Codex · omp · OpenAI 兼容请求</text>
+
+  <text x="200" y="154" text-anchor="middle" class="label">TLS 代理</text>
+  <text x="200" y="174" text-anchor="middle" class="small">宿主 / 受控内网 · HTTPS</text>
+
+  <text x="200" y="236" text-anchor="middle" class="label">Caddy :80</text>
+  <text x="200" y="256" text-anchor="middle" class="small">固定路径 · 加权转发</text>
+
+  <text x="200" y="316" text-anchor="middle" class="label">Rust 核心池</text>
+  <text x="200" y="336" text-anchor="middle" class="small">v1 / v2 · 认证 · 模型映射 · SSE</text>
+  <text x="200" y="352" text-anchor="middle" class="small">候选 · 提交前重试 · usage · spool</text>
+
+  <text x="135" y="446" text-anchor="middle" class="label">上游 LLM</text>
+  <text x="135" y="466" text-anchor="middle" class="small">OpenAI 兼容 · 候选 / 重试</text>
+  <text x="320" y="446" text-anchor="middle" class="label">Xray</text>
+  <text x="320" y="466" text-anchor="middle" class="small">可选 · SOCKS5h</text>
+
+  <text x="105" y="580" text-anchor="middle" class="label">Prometheus</text>
+  <text x="105" y="600" text-anchor="middle" class="small">抓取控制面指标</text>
+  <text x="105" y="616" text-anchor="middle" class="small">只做时序</text>
+
+  <text x="290" y="580" text-anchor="middle" class="label">Grafana</text>
+  <text x="290" y="600" text-anchor="middle" class="small">历史时序 · 告警</text>
+  <text x="290" y="616" text-anchor="middle" class="small">不直连数据库</text>
+
+  <text x="135" y="676" text-anchor="middle" class="label">Go 控制面</text>
+  <text x="135" y="696" text-anchor="middle" class="small">管理 API · Web · OIDC</text>
+  <text x="135" y="712" text-anchor="middle" class="small">用量 · Docker / Caddy · 计划任务</text>
+
+  <text x="320" y="676" text-anchor="middle" class="label">PostgreSQL</text>
+  <text x="320" y="696" text-anchor="middle" class="small">业务事实</text>
+  <text x="320" y="712" text-anchor="middle" class="small">用量 · 审计</text>
+
+  <text x="208" y="120" class="tiny">HTTPS</text>
+  <text x="208" y="202" class="tiny">转发</text>
+  <text x="208" y="284" class="tiny">加权</text>
+  <text x="142" y="402" class="tiny">调用</text>
+  <text x="326" y="410" class="tiny">出站</text>
+  <text x="20" y="519" class="tiny">usage batch</text>
+  <text x="20" y="387" class="tiny">配置 / 部署</text>
+
+  <text x="20" y="780" class="note">控制面不可用时，核心继续按配置快照服务；</text>
+  <text x="20" y="794" class="note">用量先写本地 spool，恢复后重放。</text>
+</svg>

@@ -16,6 +16,8 @@ The project catalog in `site/lib/projects.ts` owns project identity and discover
 
 The project body lives at `site/content/projects/<slug>.mdx`. It owns the project-specific narrative and may provide an optional `detailSummary` frontmatter field for the detail-page Hero. The required `slug` identity field validates the file-to-project binding. A missing MDX file, or a body without `detailSummary`, falls back to the verified catalog detail description; available media, public entries, and related reading remain catalog data.
 
+Token ne and Agent VM render their visible bodies from `site/components/projects/*HandwrittenBody.tsx`; their MDX files keep only the headings used for the sidebar TOC, so prose added to those MDX files is not displayed.
+
 Project-specific body assets live beside the body at `site/content/projects/<slug>/assets/`. They are separate from the theme-aware project poster and social-preview pipelines.
 
 ## Evidence Before Copy
@@ -102,7 +104,7 @@ Project index cards derive at most three quick entries: formal site before demo,
 5. Build and review the static detail page at desktop and narrow mobile widths in light and dark themes.
 6. Keep the catalog-only fallback when evidence is incomplete, then revisit the project when verified material becomes available.
 
-Codex Vibe Monitor is the first complete migration and establishes the quality bar, not a template for other project details.
+The first complete project migration established the quality bar, not a template for other project details.
 
 ## Review Checklist
 
