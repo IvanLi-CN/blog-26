@@ -65,6 +65,13 @@ function asOctoPayload() {
 }
 
 describe("project runtime sources", () => {
+  const pressureHours = (offsetHours = 0) => {
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    return Array.from({ length: 24 }, (_, index) =>
+      new Date(base - (23 - index) * 3_600_000 + offsetHours * 3_600_000).toISOString()
+    );
+  };
+
   function asAgentVmPayload() {
     return {
       primary: { level: "available", reason: "capacity" },
@@ -84,8 +91,8 @@ describe("project runtime sources", () => {
         swap: { total_bytes: 4 * 1024 ** 3, used_bytes: 1.2 * 1024 ** 3 },
         disk: { total_bytes: 500 * 1024 ** 3, used_bytes: 200 * 1024 ** 3 },
       },
-      pressure_24h: Array.from({ length: 24 }, (_, index) => ({
-        hour: new Date(Date.UTC(2026, 11, 9, index)).toISOString(),
+      pressure_24h: pressureHours().map((hour) => ({
+        hour,
         level: "low",
       })),
       active_sessions: 3,
@@ -160,6 +167,7 @@ describe("project runtime sources", () => {
       expect(parseProjectRuntimeMetrics("agent-vm", payload)).toMatchObject({
         kind: "agent-vm",
         primary: { level: "unknown", reason: "observation" },
+        activeSessions: null,
         resources: {
           cpu: {
             virtual: { total: null, used: null },
@@ -245,6 +253,30 @@ describe("project runtime sources", () => {
       parseProjectRuntimeMetrics("agent-vm", {
         ...asAgentVmPayload(),
         pressure_24h: Array.from({ length: 24 }, () => ({ hour: "2026", level: "low" })),
+      })
+    ).toBeNull();
+    const reversed = pressureHours().reverse();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: reversed.map((hour) => ({ hour, level: "low" })),
+      })
+    ).toBeNull();
+    const gapped = pressureHours().map((hour, index) => ({
+      hour: index === 5 ? new Date(Date.parse(hour) + 3_600_000).toISOString() : hour,
+      level: "low",
+    }));
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: gapped,
+      })
+    ).toBeNull();
+    const outdated = pressureHours(-2).map((hour) => ({ hour, level: "low" }));
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: outdated,
       })
     ).toBeNull();
     expect(

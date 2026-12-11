@@ -277,14 +277,19 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
   context,
 }) => {
   const clockBaseMs = new Date("2026-10-04T08:00:00+08:00").getTime();
+  let agentVmNowMs = clockBaseMs;
   let mode: AgentVmMode = "available";
   const page = await openProjectPage(context, "dark", {
     getAgentVmMode: () => mode,
-    getAgentVmNowMs: () => clockBaseMs,
+    getAgentVmNowMs: () => agentVmNowMs,
     getHikariMode: () => "valid",
     getOctoMode: () => "valid",
     installClock: true,
   });
+  const advance = async () => {
+    agentVmNowMs += 30_001;
+    await page.clock.fastForward(30_001);
+  };
   try {
     const card = projectCard(page, "agent-vm");
     const panel = card.locator('[data-project-runtime-panel][data-runtime-state="ready"]');
@@ -317,7 +322,7 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
     expect(Math.abs(bounds.visualHeight - bounds.slotHeight)).toBeLessThanOrEqual(1);
 
     mode = "degraded";
-    await page.clock.fastForward(30_001);
+    await advance();
     await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Memory pressure");
     await expect(
       card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="virtual"]')
@@ -326,10 +331,14 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="physical"]')
     ).toHaveText("121.0 / 128.0");
     await expect(card.locator('[data-agent-vm-pressure][data-level="high"]')).toHaveCount(24);
+    await expect(card.locator(".agent-vm-pressure")).toHaveAttribute(
+      "aria-label",
+      "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 24 high, 0 unknown"
+    );
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("9");
 
     mode = "empty";
-    await page.clock.fastForward(30_001);
+    await advance();
     await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Unknown");
     await expect(
       card.locator('[data-agent-vm-resource="cpu"] [data-agent-vm-resource-value="virtual"]')
@@ -338,14 +347,19 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       card.locator('[data-agent-vm-resource="swap"] [data-agent-vm-resource-value="used"]')
     ).toHaveText("No data");
     await expect(card.locator('[data-agent-vm-pressure][data-level="unknown"]')).toHaveCount(24);
+    await expect(card.locator(".agent-vm-pressure")).toHaveAttribute(
+      "aria-label",
+      "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 0 high, 24 unknown"
+    );
+    await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("No data");
 
     mode = "invalid";
-    await page.clock.fastForward(30_001);
+    await advance();
     await expect(panel).toBeHidden();
     await expect(poster).toBeVisible();
 
     mode = "available";
-    await page.clock.fastForward(30_001);
+    await advance();
     await expect(panel).toBeVisible();
     await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Available");
   } finally {

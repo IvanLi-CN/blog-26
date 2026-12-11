@@ -7,6 +7,7 @@ import {
 } from "../../src/lib/web-demo-runtime";
 import {
   agentVmPressureLabel,
+  agentVmPressureSummary,
   agentVmPrimaryHint,
   agentVmPrimaryLabel,
   agentVmUsagePercent,
@@ -128,14 +129,23 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
     bar.className = `agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`;
     bar.title = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
   });
+  const pressureSection = panel.querySelector<HTMLElement>(".agent-vm-pressure");
+  if (pressureSection) {
+    pressureSection.setAttribute("aria-label", agentVmPressureSummary(metrics.pressure24h));
+  }
   const sessions = panel.querySelector<HTMLElement>("[data-agent-vm-sessions-value]");
-  if (sessions) sessions.textContent = metrics.activeSessions.toLocaleString("en-US");
-  const observed = panel.querySelector<HTMLTimeElement>("[data-agent-vm-observed-value]");
+  if (sessions)
+    sessions.textContent =
+      metrics.activeSessions === null ? "No data" : metrics.activeSessions.toLocaleString("en-US");
+  const observed = panel.querySelector<HTMLElement>("[data-agent-vm-observed-value]");
   if (observed) {
     observed.textContent = formatAgentVmObservationAge(metrics.observedAt);
     observed.title = formatAgentVmObservationAbsolute(metrics.observedAt);
-    if (metrics.observedAt) observed.setAttribute("datetime", metrics.observedAt);
-    else observed.removeAttribute("datetime");
+    if (metrics.observedAt) {
+      observed.setAttribute("datetime", metrics.observedAt);
+    } else {
+      observed.removeAttribute("datetime");
+    }
   }
   delete panel.dataset.runtimeError;
   panelGroups.get(panel)?.motion.request(panel, "panel");
@@ -268,7 +278,10 @@ function bindPanel(panel: HTMLElement) {
     if (detail?.panel !== panel) return;
     if (detail.metrics && detail.source !== "adapter") {
       if (detail.metrics.kind === "agent-vm") applyAgentVmMetrics(panel, detail.metrics);
-      else updateMetricElements(panel, detail.metrics);
+      else {
+        updateMetricElements(panel, detail.metrics);
+        delete panel.dataset.runtimeError;
+      }
       panel.dataset.runtimeState = "ready";
     }
     scheduleFitFreshness();

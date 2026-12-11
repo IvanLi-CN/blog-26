@@ -1439,7 +1439,9 @@ function demoAgentVmMetrics(dataMode: WebDemoDataMode) {
         : fixture.primary,
     resources,
     pressure_24h: fixture.pressure24h.map((point, index) => ({
-      hour: point.hour,
+      hour: new Date(
+        Math.floor(Date.now() / 3_600_000) * 3_600_000 - (23 - index) * 3_600_000
+      ).toISOString(),
       level: empty ? "unknown" : dense ? (index % 4 === 0 ? "high" : "elevated") : point.level,
     })),
     active_sessions: empty ? 0 : dense ? 12 : fixture.activeSessions,

@@ -22,6 +22,7 @@ interface Props {
 }
 export default function ProjectRuntimeDataPanel(props: Props) {
   const { metrics, sourceUrl = "", detailUrl = "" } = props;
+  const detailLabel = metrics.kind === "agent-vm" ? "View project details" : "查看项目详情";
   return (
     <div
       className={`project-runtime-panel project-runtime-panel--${metrics.kind}`}
@@ -37,9 +38,9 @@ export default function ProjectRuntimeDataPanel(props: Props) {
           className="runtime-panel-detail-link"
           href={detailUrl}
           tabIndex={-1}
-          aria-label="View project details"
+          aria-label={detailLabel}
         >
-          <span className="sr-only">View project details</span>
+          <span className="sr-only">{detailLabel}</span>
         </a>
       )}
       <div className="runtime-panel-body">
@@ -59,7 +60,7 @@ export default function ProjectRuntimeDataPanel(props: Props) {
               </span>
             </div>
             <div className="agent-vm-resource-table">
-              <div className="agent-vm-resource-head" aria-hidden="true">
+              <div className="agent-vm-resource-head">
                 <span />
                 <span>Virtual</span>
                 <span>Physical</span>
@@ -182,18 +183,24 @@ export default function ProjectRuntimeDataPanel(props: Props) {
               <span>
                 Active sessions{" "}
                 <strong data-agent-vm-sessions-value="">
-                  {metrics.activeSessions.toLocaleString("en-US")}
+                  {metrics.activeSessions === null
+                    ? "No data"
+                    : metrics.activeSessions.toLocaleString("en-US")}
                 </strong>
               </span>
               <span>
                 Observed{" "}
-                <time
-                  data-agent-vm-observed-value=""
-                  dateTime={metrics.observedAt ?? undefined}
-                  title={formatAgentVmObservationAbsolute(metrics.observedAt)}
-                >
-                  {formatAgentVmObservationAge(metrics.observedAt)}
-                </time>
+                {metrics.observedAt ? (
+                  <time
+                    data-agent-vm-observed-value=""
+                    dateTime={metrics.observedAt}
+                    title={formatAgentVmObservationAbsolute(metrics.observedAt)}
+                  >
+                    {formatAgentVmObservationAge(metrics.observedAt)}
+                  </time>
+                ) : (
+                  <strong data-agent-vm-observed-value="">No data</strong>
+                )}
               </span>
             </div>
           </>

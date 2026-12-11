@@ -1,5 +1,6 @@
 import type {
   AgentVmPressureLevel,
+  AgentVmPressurePoint,
   AgentVmPrimaryLevel,
   AgentVmPrimaryReason,
   AgentVmResourceUsage,
@@ -73,6 +74,17 @@ export function agentVmPressureLabel(level: AgentVmPressureLevel): string {
   return pressureLabels[level];
 }
 
+export function agentVmPressureSummary(points: AgentVmPressurePoint[]): string {
+  const counts = points.reduce(
+    (total, point) => {
+      total[point.level] += 1;
+      return total;
+    },
+    { low: 0, elevated: 0, high: 0, unknown: 0 }
+  );
+  return `Hourly pressure over the last 24 hours: ${counts.low} low, ${counts.elevated} elevated, ${counts.high} high, ${counts.unknown} unknown`;
+}
+
 export function formatAgentVmHour(hour: string): string {
   const parsed = Date.parse(hour);
   if (!Number.isFinite(parsed)) return hour;
@@ -88,6 +100,7 @@ export function formatAgentVmObservationAge(observedAt: string | null, now = Dat
   const observed = Date.parse(observedAt);
   if (!Number.isFinite(observed)) return "No data";
   const age = now - observed;
+  if (age < 0) return "No data";
   if (age < 60_000) return "just now";
   const minutes = Math.floor(age / 60_000);
   if (minutes < 60) return `${minutes} min ago`;

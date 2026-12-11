@@ -458,6 +458,21 @@ describe("webDemoFetch", () => {
     expect(second.todayTokens.value).toBe(999_999_999.9);
   });
 
+  it("serves Agent VM demo pressure hours that end at the current hour", async () => {
+    installBrowser("?d_connection=online");
+    const payload = await (await webDemoFetch("/api/v1/public/metrics")).json();
+    const hours = payload.pressure_24h.map((point: { hour: string }) => Date.parse(point.hour));
+    const currentHour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+
+    expect(hours).toHaveLength(24);
+    expect(hours[23]).toBe(currentHour);
+    expect(
+      hours.every(
+        (hour: number, index: number) => index === 0 || hour - hours[index - 1] === 3_600_000
+      )
+    ).toBe(true);
+  });
+
   it("rejects unauthenticated comment mutations and non-admin moderation", async () => {
     installBrowser("?d_persona=guest");
     expect((await webDemoFetch("/api/public/comments/missing", { method: "DELETE" })).status).toBe(

@@ -1,4 +1,8 @@
-import { agentVmPressureLabel, formatAgentVmHour } from "../../lib/agent-vm-display";
+import {
+  agentVmPressureLabel,
+  agentVmPressureSummary,
+  formatAgentVmHour,
+} from "../../lib/agent-vm-display";
 import type { AgentVmPressurePoint } from "../../lib/project-runtime-metrics";
 
 interface Props {
@@ -6,14 +10,7 @@ interface Props {
 }
 
 export default function AgentVmPressureChart({ points }: Props) {
-  const counts = points.reduce(
-    (total, point) => {
-      total[point.level] += 1;
-      return total;
-    },
-    { low: 0, elevated: 0, high: 0, unknown: 0 }
-  );
-  const summary = `Hourly pressure over the last 24 hours: ${counts.low} low, ${counts.elevated} elevated, ${counts.high} high, ${counts.unknown} unknown`;
+  const summary = agentVmPressureSummary(points);
 
   return (
     <section className="agent-vm-pressure" aria-label={summary}>

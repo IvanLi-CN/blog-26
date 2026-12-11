@@ -55,7 +55,7 @@ export interface AgentVmRuntimeMetrics {
     disk: AgentVmResourceUsage;
   };
   pressure24h: AgentVmPressurePoint[];
-  activeSessions: number;
+  activeSessions: number | null;
   observedAt: string | null;
   observationState: AgentVmObservationState;
   staleAfterSeconds: number;

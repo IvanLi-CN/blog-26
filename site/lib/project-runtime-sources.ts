@@ -419,6 +419,8 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
     ) {
       return null;
     }
+    const previous = pressure24h.at(-1);
+    if (previous && Date.parse(point.hour) - Date.parse(previous.hour) !== 3_600_000) return null;
     pressure24h.push({ hour: point.hour, level: point.level as AgentVmPressureLevel });
   }
   if (
@@ -438,6 +440,8 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
 
   const now = Date.now();
   const observedAtMs = payload.observed_at === null ? null : Date.parse(payload.observed_at);
+  const lastHourMs = Date.parse(pressure24h[23].hour);
+  if (lastHourMs < now - 3_600_000 || lastHourMs > now) return null;
   const isStale =
     payload.observation_state !== "available" ||
     observedAtMs === null ||
@@ -466,7 +470,7 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
         }
       : { cpu, memory, swap, disk },
     pressure24h,
-    activeSessions: payload.active_sessions,
+    activeSessions: isStale ? null : payload.active_sessions,
     observedAt: payload.observed_at as string | null,
     observationState: payload.observation_state as AgentVmRuntimeMetrics["observationState"],
     staleAfterSeconds: payload.stale_after_seconds,

@@ -868,9 +868,9 @@ html[data-ui-theme="dark"] .project-poster {
 .agent-vm-resource-head,
 .agent-vm-resource-row {
   display: grid;
-  grid-template-columns: minmax(2.2rem, auto) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(2.9rem, auto) minmax(0, 1fr) minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.45rem;
+  column-gap: 0.45rem;
 }
 
 .agent-vm-resource-head {
