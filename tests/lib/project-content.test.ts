@@ -3,6 +3,16 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  fluxPurrModelArtifacts,
+  isolappurrModelArtifacts,
+  mainsAegisModelArtifacts,
+} from "../../site/components/projects/handwritten/artifacts";
+import { handwrittenProjectContent } from "../../site/components/projects/handwritten/content";
+import {
+  agentVmSectionIds,
+  tokenNeSectionIds,
+} from "../../site/components/projects/handwritten/section-ids";
+import {
   extractProjectDetailSummary,
   extractProjectToc,
   resolveProjectBody,
@@ -34,6 +44,26 @@ describe("project content contracts", () => {
       expect(source).toMatch(new RegExp(`^---\\nslug: ${slug}\\n(?:[^\\n]*\\n)*---\\n`));
       expect(source).toMatch(/^## /m);
       expect(source).not.toContain("项目是什么");
+    }
+  });
+
+  test("handwritten bodies keep section ids aligned with their MDX TOC", () => {
+    const sectionIds = {
+      ...Object.fromEntries(
+        Object.entries(handwrittenProjectContent).map(([slug, content]) => [
+          slug,
+          content.sections.map((section) => section.id),
+        ])
+      ),
+      "agent-vm": Object.values(agentVmSectionIds),
+      "token-ne": Object.values(tokenNeSectionIds),
+    };
+    for (const [slug, ids] of Object.entries(sectionIds)) {
+      const source = readFileSync(
+        join(process.cwd(), "site/content/projects", `${slug}.mdx`),
+        "utf8"
+      );
+      expect(ids).toEqual(extractProjectToc(source).map((item) => item.slug));
     }
   });
 
@@ -74,14 +104,16 @@ describe("project content contracts", () => {
     expect(componentSource).not.toContain("previewUrl.match");
     expect(componentSource).not.toContain("flux-purr-5p6-Bottom.step");
 
+    const modelArtifacts = {
+      "isolappurr-usb-hub": isolappurrModelArtifacts,
+      "flux-purr": fluxPurrModelArtifacts,
+      "mains-aegis": mainsAegisModelArtifacts,
+    } as const;
+
     for (const [slug, modelUrls] of Object.entries(expectedModelUrls)) {
-      const source = readFileSync(
-        join(process.cwd(), "site/content/projects", `${slug}.mdx`),
-        "utf8"
-      );
-      const declaredModelUrls = [...source.matchAll(/^\s+modelUrl: "([^"]+)",$/gm)].map(
-        ([, modelUrl]) => modelUrl
-      );
+      const declaredModelUrls = modelArtifacts[slug as keyof typeof modelArtifacts]
+        .filter((item) => item.previewKind === "model")
+        .map((item) => item.modelUrl);
       expect(declaredModelUrls).toEqual(modelUrls);
       for (const modelUrl of modelUrls) {
         expect(existsSync(join(publicRoot, modelUrl.slice(1)))).toBe(true);
@@ -290,10 +322,10 @@ describe("project content contracts", () => {
 
   test("project list and detail summaries stay separate", () => {
     const project = projectCatalog.find((item) => item.slug === "octo-rill");
-    expect(project?.summary).toBe("GitHub 动态阅读与运营工作台。");
+    expect(project?.summary).toBe("关心项目的 Release 与活动工作区。");
     const source = readFileSync(join(process.cwd(), "site/content/projects/octo-rill.mdx"), "utf8");
     expect(extractProjectDetailSummary(source)).toBe(
-      "它更像一块为开发者自己定制的云端仪表板，重点不是社交网络式展示，而是把分散的 GitHub 动态重新组织成可消费的操作界面。OctoRill 将 Release、通知、社交反馈、日报和收件箱入口汇聚到一条阅读路径，并在同步、翻译与润色结果之间保留原始上下文。它不替代 GitHub 的评论、合并等协作动作，而是先帮助用户判断哪些变化值得继续跟进，再回到 GitHub 完成后续操作。"
+      "OctoRill 是面向个人用户的 GitHub 活动工作区。它围绕“我关心的项目最近发布了什么、有哪些活动”组织阅读路径：关心仓库的 Release、获星与关注、按本地自然日生成的日报和 Inbox 入口。GitHub 仍是事实来源，评论、合并和通知处理回到 GitHub 完成。"
     );
     expect(project?.summary).not.toBe(extractProjectDetailSummary(source));
   });

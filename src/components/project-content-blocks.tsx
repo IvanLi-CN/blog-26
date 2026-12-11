@@ -27,12 +27,12 @@ export function ProjectFigure({
   );
 }
 
-type ProjectArtifactDownload = {
+export type ProjectArtifactDownload = {
   label: string;
   href: string;
 };
 
-type ProjectArtifactBase = {
+export type ProjectArtifactBase = {
   id: string;
   label: string;
   title: string;
@@ -41,7 +41,7 @@ type ProjectArtifactBase = {
   downloads: ProjectArtifactDownload[];
 };
 
-type ProjectArtifact =
+export type ProjectArtifact =
   | (ProjectArtifactBase & { previewKind: "pdf" })
   | (ProjectArtifactBase & { modelUrl: string; previewKind: "model" });
 

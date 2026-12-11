@@ -33,8 +33,11 @@ html[data-ui-theme="dark"] .project-handwritten {
 }
 
 html[data-ui-theme="light"] .project-handwritten {
+  --hand-ink: #1f2d26;
   --hand-blue-text: #3f6475;
   --hand-pencil: rgba(36, 53, 45, 0.68);
+  /* The default red is only 4.36:1 on the translucent light surface. */
+  --hand-red: #8c4046;
 }
 
 /* Light surfaces make the thin kai strokes read lighter; add a hairline to match dark-theme weight. */
@@ -117,21 +120,6 @@ html[data-ui-theme="light"] .project-handwritten :is(p, li, h2, h3, span, strong
 .project-handwritten .hand-section {
   margin-top: 34px;
   scroll-margin-top: calc(var(--public-header-visible-height, 4.5rem) + 1rem);
-}
-
-.project-handwritten .hand-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.project-handwritten .hand-num {
-  font-family: var(--hand-latin);
-  font-size: 26px;
-  line-height: 1;
-  color: var(--hand-red);
-  transform: rotate(-5deg);
 }
 
 .project-handwritten.project-mdx-content h2 {
@@ -218,6 +206,71 @@ html[data-ui-theme="light"] .project-handwritten :is(p, li, h2, h3, span, strong
   transform: rotate(-7deg);
 }
 
+.project-handwritten .hand-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+  margin: 10px 0 16px;
+  font-family: var(--hand-latin);
+}
+
+.project-handwritten .hand-flow-node {
+  padding: 4px 10px;
+  border: 1px solid rgba(var(--nature-border-rgb), 0.28);
+  border-radius: 8px 10px 7px 11px;
+  background: rgba(var(--nature-accent-rgb), 0.05);
+  color: var(--hand-blue-text);
+  font-size: 14.5px;
+  line-height: 1.5;
+  transform: rotate(-0.5deg);
+}
+
+.project-handwritten .hand-flow-node:nth-child(4n + 3) {
+  transform: rotate(0.6deg);
+}
+
+.project-handwritten .hand-flow-arrow {
+  color: var(--hand-pencil);
+  font-size: 16px;
+}
+
+.project-handwritten .hand-artifacts {
+  margin: 18px 0 4px;
+  padding: 12px 0 0;
+  border-top: 1px dashed rgba(var(--nature-border-rgb), 0.24);
+}
+
+.project-handwritten .hand-artifacts summary {
+  width: fit-content;
+  padding: 5px 12px;
+  border: 1px dashed rgba(var(--nature-border-rgb), 0.32);
+  border-radius: 8px 10px 7px 11px;
+  color: var(--hand-blue-text);
+  font-family: var(--hand);
+  font-size: 17px;
+  line-height: 1.5;
+  cursor: pointer;
+  list-style: none;
+  transform: rotate(-0.4deg);
+}
+
+.project-handwritten .hand-artifacts summary::-webkit-details-marker {
+  display: none;
+}
+
+.project-handwritten .hand-artifacts summary::before {
+  content: "+";
+  display: inline-block;
+  width: 1.1em;
+  color: var(--hand-red);
+  font-family: var(--hand-latin);
+}
+
+.project-handwritten .hand-artifacts[open] summary::before {
+  content: "−";
+}
+
 .project-handwritten .hand-sticky {
   float: right;
   width: 190px;
@@ -280,6 +333,144 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
   font-size: 15.5px;
   line-height: 1.8;
   color: var(--hand-soft);
+}
+
+.project-handwritten .hand-margin-note {
+  float: right;
+  width: 178px;
+  margin: 6px 0 14px 22px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(var(--nature-danger-rgb), 0.28);
+  font-family: var(--hand);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--hand-blue-text);
+  transform: rotate(-0.8deg);
+}
+
+.project-handwritten .hand-margin-note::before {
+  content: "↳";
+  display: block;
+  margin-bottom: 2px;
+  color: var(--hand-red);
+  font-family: var(--hand-latin);
+  font-size: 18px;
+}
+
+.project-handwritten.project-mdx-content .hand-pullquote {
+  display: inline-block;
+  margin: 18px 0 8px;
+  padding-bottom: 2px;
+  border-bottom: 2px solid rgba(var(--nature-danger-rgb), 0.28);
+  font-family: var(--hand);
+  font-size: 27px;
+  line-height: 1.35;
+  color: var(--hand-red);
+  transform: rotate(-0.9deg);
+}
+
+.project-handwritten .hand-lease-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 14px 0 16px;
+  font-family: var(--hand);
+  font-size: 20px;
+  color: var(--hand-blue-text);
+  transform: rotate(-0.4deg);
+}
+
+.project-handwritten .hand-lease-line span:nth-child(2n) {
+  color: var(--hand-red);
+  font-family: var(--hand-latin);
+}
+
+.project-handwritten .hand-lease-line small {
+  flex-basis: 100%;
+  font-family: var(--hand-latin);
+  font-size: 13px;
+  color: var(--hand-pencil);
+}
+
+.project-handwritten .hand-scribble {
+  display: inline-block;
+  color: var(--hand-red);
+  font-family: var(--hand);
+  text-decoration: underline wavy rgba(var(--nature-danger-rgb), 0.35);
+  text-underline-offset: 4px;
+  transform: rotate(-0.8deg);
+}
+
+.project-handwritten.project-mdx-content .hand-annotation {
+  margin: -2px 0 14px 18px;
+  font-family: var(--hand);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--hand-soft);
+}
+
+.project-handwritten.project-mdx-content .hand-annotation::before {
+  content: "↳ ";
+  color: var(--hand-red);
+}
+
+.project-handwritten .hand-ledger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 12px 0 16px;
+  padding: 6px 0;
+  border-top: 1px dashed rgba(var(--nature-border-rgb), 0.28);
+  border-bottom: 1px dashed rgba(var(--nature-border-rgb), 0.28);
+  font-family: var(--hand);
+  font-size: 18px;
+  color: var(--hand-blue-text);
+  transform: rotate(-0.3deg);
+}
+
+.project-handwritten .hand-ledger .hand-ledger-arrow {
+  color: var(--hand-red);
+  font-family: var(--hand-latin);
+}
+
+.project-handwritten .hand-commit-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 14px 0;
+  font-family: var(--hand-latin);
+  font-size: 14px;
+  color: var(--hand-blue-text);
+}
+
+.project-handwritten .hand-commit-line span:nth-child(2) {
+  color: var(--hand-red);
+  font-family: var(--hand);
+  font-size: 20px;
+}
+
+.project-handwritten .hand-commit-line span:not(:last-child)::after {
+  content: "→";
+  margin-left: 10px;
+  color: var(--hand-pencil);
+}
+
+.project-handwritten .hand-footnote {
+  margin: 12px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(var(--nature-border-rgb), 0.28);
+  font-family: var(--hand);
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--hand-soft);
+}
+
+.project-handwritten .hand-footnote::before {
+  content: "＊ ";
+  color: var(--hand-red);
 }
 
 .project-handwritten .hand-sequence {
@@ -447,6 +638,13 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
     font-size: 46px;
   }
 
+  .project-handwritten .hand-margin-note {
+    float: none;
+    width: auto;
+    margin: 12px 0 14px;
+    transform: none;
+  }
+
   .project-handwritten .hand-sticky {
     float: none;
     width: auto;
@@ -480,8 +678,20 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
     font-size: 40px;
   }
 
-  .project-handwritten .hand-num {
+  .project-handwritten.project-mdx-content .hand-pullquote {
     font-size: 22px;
+  }
+
+  .project-handwritten .hand-lease-line {
+    font-size: 18px;
+  }
+
+  .project-handwritten .hand-ledger {
+    font-size: 16px;
+  }
+
+  .project-handwritten .hand-commit-line {
+    font-size: 13px;
   }
 
   .project-handwritten.project-mdx-content h2 {
@@ -499,6 +709,43 @@ html[data-ui-theme="dark"] .project-handwritten .hand-diagram-dark {
 
   .project-handwritten .hand-diagram-scroll {
     overflow: visible;
+  }
+
+  .project-handwritten .hand-flow-node {
+    font-size: 13.5px;
+  }
+}
+
+@media (max-width: 639px) {
+  .project-handwritten .hand-flow {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+  }
+
+  .project-handwritten .hand-flow-arrow {
+    display: none;
+  }
+
+  .project-handwritten .hand-flow-node {
+    position: relative;
+    width: fit-content;
+    margin-bottom: 15px;
+  }
+
+  .project-handwritten .hand-flow-node:last-child {
+    margin-bottom: 0;
+  }
+
+  .project-handwritten .hand-flow-node:not(:last-child)::after {
+    content: "↓";
+    position: absolute;
+    left: 50%;
+    bottom: -16px;
+    color: var(--hand-pencil);
+    font-family: var(--hand-latin);
+    font-size: 14px;
+    transform: translateX(-50%);
   }
 }
 

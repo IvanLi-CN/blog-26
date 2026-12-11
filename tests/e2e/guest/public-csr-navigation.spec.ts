@@ -87,7 +87,7 @@ test("navigation during a pending history read preserves the destination reading
     resume();
   }
   await page.goBack();
-  await expect(page.locator("#raft-期望状态")).toBeVisible();
+  await expect(page.locator("#期望状态进-raft")).toBeVisible();
   await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - 1100))).toBeLessThan(2);
 });
 
@@ -98,25 +98,27 @@ test("fragment history restores reading positions on direct and cross-page entri
   await ready(page);
   await page.evaluate(() => window.scrollTo({ top: 450, behavior: "instant" }));
   await expect.poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top)).toBe(450);
-  await linkTo(page, "#raft-期望状态");
-  await expect(page).toHaveURL(/#raft-/);
+  await linkTo(page, "#期望状态进-raft");
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.hash) === "#期望状态进-raft");
   await expect
     .poll(() =>
-      page.locator("#raft-期望状态").evaluate((node) => Math.abs(node.getBoundingClientRect().top))
+      page
+        .locator("#期望状态进-raft")
+        .evaluate((node) => Math.abs(node.getBoundingClientRect().top))
     )
     .toBeLessThan(250);
   const fragmentScroll = await page.evaluate(() => window.scrollY);
   await page.goBack();
   await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - 450))).toBeLessThan(2);
   await page.goForward();
-  await expect(page).toHaveURL(/#raft-/);
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.hash) === "#期望状态进-raft");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(fragmentScroll);
   await page.evaluate(() => window.scrollTo({ top: 1100, behavior: "instant" }));
   await expect.poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top)).toBe(1100);
   await linkTo(page, "/posts/");
   await expect(page.locator("main.nature-main h1")).toHaveText("文章");
   await page.goBack();
-  await expect(page.locator("#raft-期望状态")).toBeVisible();
+  await expect(page.locator("#期望状态进-raft")).toBeVisible();
   await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - 1100))).toBeLessThan(2);
 });
 
@@ -134,7 +136,7 @@ test("bounds stale history scroll after the destination content shrinks", async 
 
   await page.goBack();
   await expect(page).toHaveURL(/\/projects\/xp\/?$/);
-  await expect(page.locator("#raft-期望状态")).toBeVisible();
+  await expect(page.locator("#期望状态进-raft")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top ?? -1))
     .toBeLessThan(999999);
@@ -149,7 +151,7 @@ test("bounds stale history scroll after the destination content shrinks", async 
     .toBeLessThan(2);
 });
 
-test("a cross-page fragment waits for the route-specific MDX module", async ({ page }) => {
+test("a cross-page fragment waits for the handwritten project body", async ({ page }) => {
   await page.goto("/posts/");
   await ready(page);
   let resume = () => {
@@ -159,25 +161,38 @@ test("a cross-page fragment waits for the route-specific MDX module", async ({ p
     resume = resolve;
   });
   await page.route("**/*", async (route) => {
-    if (route.request().resourceType() === "script") await released;
-    await route.continue();
+    const url = new URL(route.request().url());
+    if (
+      routeData(url.href) &&
+      (url.searchParams.get("path") === "/projects/xp/" ||
+        url.pathname.endsWith("/projects/xp.json"))
+    ) {
+      await released;
+      await route.continue().catch(() => {
+        /* The obsolete history read may already be aborted. */
+      });
+    } else await route.continue();
   });
   try {
-    await linkTo(page, "/projects/xp/#raft-期望状态");
-    await expect(page.locator("[data-public-body-pending]")).toBeVisible();
+    await linkTo(page, "/projects/xp/#期望状态进-raft");
+    await expect(
+      page.locator('main.nature-main [data-public-route-skeleton="project"]')
+    ).toBeVisible();
   } finally {
     resume();
   }
-  await expect(page.locator("#raft-期望状态")).toBeVisible();
+  await expect(page.locator("#期望状态进-raft")).toBeVisible();
   await expect
     .poll(() =>
-      page.locator("#raft-期望状态").evaluate((node) => Math.abs(node.getBoundingClientRect().top))
+      page
+        .locator("#期望状态进-raft")
+        .evaluate((node) => Math.abs(node.getBoundingClientRect().top))
     )
     .toBeLessThan(250);
   await expect(page.locator("main.nature-main")).toBeFocused();
 });
 
-test("ignores programmatic pending-body scroll when saving a pushed history entry", async ({
+test("ignores programmatic skeleton scroll when saving a pushed history entry", async ({
   page,
 }) => {
   await page.goto("/posts/");
@@ -192,12 +207,23 @@ test("ignores programmatic pending-body scroll when saving a pushed history entr
     releaseScripts = resolve;
   });
   await page.route("**/*", async (route) => {
-    if (route.request().resourceType() === "script") await released;
-    await route.continue();
+    const url = new URL(route.request().url());
+    if (
+      routeData(url.href) &&
+      (url.searchParams.get("path") === "/projects/xp/" ||
+        url.pathname.endsWith("/projects/xp.json"))
+    ) {
+      await released;
+      await route.continue().catch(() => {
+        /* The obsolete history read may already be aborted. */
+      });
+    } else await route.continue();
   });
   try {
-    await linkTo(page, "/projects/xp/#raft-期望状态");
-    await expect(page.locator("[data-public-body-pending]")).toBeVisible();
+    await linkTo(page, "/projects/xp/#期望状态进-raft");
+    await expect(
+      page.locator('main.nature-main [data-public-route-skeleton="project"]')
+    ).toBeVisible();
     await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
     await linkTo(page, "/posts/");
@@ -221,39 +247,6 @@ test("ignores programmatic pending-body scroll when saving a pushed history entr
         )
       )
       .toBe(0);
-  } finally {
-    releaseScripts();
-  }
-});
-
-test("persists a real user scroll when pending-body restoration times out", async ({ page }) => {
-  await page.goto("/posts/");
-  await ready(page);
-  await page.evaluate(() => {
-    document.body.style.minHeight = "2400px";
-  });
-  let releaseScripts = () => {
-    /* Assigned synchronously by the Promise constructor. */
-  };
-  const released = new Promise<void>((resolve) => {
-    releaseScripts = resolve;
-  });
-  await page.route("**/*", async (route) => {
-    if (route.request().resourceType() === "script") await released;
-    await route.continue();
-  });
-  try {
-    await linkTo(page, "/projects/xp/#raft-期望状态");
-    await expect(page.locator("[data-public-body-pending]")).toBeVisible();
-    await page.mouse.wheel(0, 400);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    const userPosition = await page.evaluate(() => window.scrollY);
-    await expect
-      .poll(() => page.evaluate(() => history.state?.publicCsrScroll?.top ?? -1), {
-        timeout: 8_000,
-        intervals: [250, 500, 1_000],
-      })
-      .toBe(userPosition);
   } finally {
     releaseScripts();
   }

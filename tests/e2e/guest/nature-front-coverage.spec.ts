@@ -269,11 +269,9 @@ test.describe("Nature frontend public coverage", () => {
     await expect(tokenNePosterPicture).toHaveAttribute("data-project-poster-theme", "light");
     await expect(tokenNePoster).toHaveCSS("aspect-ratio", "4 / 5");
     await expect(page.getByRole("heading", { name: "Token ne" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "为什么不是日志分析" })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "设计理念：网关是计量的唯一事实入口" })
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "架构：一条请求怎么走" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "放在 LLM 网关层的用量计量" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "网关是计量的唯一事实入口" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "一条请求怎么走" })).toBeVisible();
     await expect(page.locator(".project-social-preview")).toHaveCount(1);
     await expect(page.locator(".project-social-preview img")).toHaveAttribute(
       "src",
@@ -692,10 +690,10 @@ test.describe("Nature frontend public coverage", () => {
     expect(cardBox?.x).toBe(rowBox?.x);
   });
 
-  test("project TOC fits six entries without an internal scrollbar", async ({ page }) => {
+  test("project TOC fits five entries without an internal scrollbar", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 620 });
     await gotoWithTheme(page, "/projects/flux-purr", "light");
-    await expect(page.locator(".project-toc a")).toHaveCount(6);
+    await expect(page.locator(".project-toc a")).toHaveCount(5);
 
     const tocState = await page.locator(".project-toc").evaluate((toc) => {
       const list = toc.querySelector("ol");
@@ -857,11 +855,11 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.locator(".project-detail-sidebar")).toHaveCSS("position", "static");
   });
 
-  test("migrated detail renders project-specific MDX content", async ({ page }) => {
+  test("migrated detail renders project-specific handwritten content", async ({ page }) => {
     await gotoWithTheme(page, "/projects/kaisoumail", "light");
 
     await expect(page.getByRole("heading", { name: "项目概览" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "临时邮箱控制面" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "临时邮箱与域名控制面" })).toBeVisible();
   });
 
   test("all migrated detail routes render their compiled body and TOC targets", async ({

@@ -4,6 +4,8 @@ import type { loadproject } from "../../lib/page-data/project";
 import { toPublicSitePath } from "../../lib/runtime-urls";
 import ProjectBody from "../ProjectBody";
 import AgentVmHandwrittenBody from "../projects/AgentVmHandwrittenBody";
+import { handwrittenProjectContent } from "../projects/handwritten/content";
+import HandwrittenProjectBody from "../projects/handwritten/HandwrittenProjectBody";
 import ProjectExternalLinks from "../projects/ProjectExternalLinks";
 import ProjectPoster from "../projects/ProjectPoster";
 import ProjectSocialPreview from "../projects/ProjectSocialPreview";
@@ -26,7 +28,8 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
       : project.slug === "token-ne"
         ? TokenNeHandwrittenBody
         : null;
-  const isHandwrittenProject = HandwrittenBody !== null;
+  const handwrittenContent = handwrittenProjectContent[project.slug];
+  const isHandwrittenProject = HandwrittenBody !== null || handwrittenContent !== undefined;
   return (
     <>
       <script
@@ -83,6 +86,8 @@ export default function projectPage(data: Awaited<ReturnType<typeof loadproject>
               <ProjectSocialPreview project={project} />
               {HandwrittenBody ? (
                 <HandwrittenBody />
+              ) : handwrittenContent ? (
+                <HandwrittenProjectBody content={handwrittenContent} />
               ) : detailBody.kind === "mdx" ? (
                 <article className="content-typography project-mdx-content">
                   <div className="nature-prose">

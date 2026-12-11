@@ -1,5 +1,6 @@
 import "./project-handwritten.css";
 import { toPublicSitePath } from "../../lib/runtime-urls";
+import { tokenNeSectionIds } from "./handwritten/section-ids";
 
 /**
  * The visible Token ne body. Section ids must stay aligned with the headings in
@@ -30,16 +31,14 @@ export default function TokenNeHandwrittenBody() {
             d="M18 11c58-2 116 1 174-1s116-1 174 1"
             fill="none"
             strokeWidth="1.2"
+            strokeLinecap="round"
           />
         </svg>
         <p className="hand-subtitle">网关、用量，以及“提交之后不重试”</p>
       </header>
 
-      <section className="hand-section" id="为什么不是日志分析">
-        <div className="hand-section-head">
-          <span className="hand-num">01</span>
-          <h2>为什么不是日志分析</h2>
-        </div>
+      <section className="hand-section" id={tokenNeSectionIds.metering}>
+        <h2>放在 LLM 网关层的用量计量</h2>
         <p>
           Codex、omp 这类 Agent 客户端不会在一个地方暴露实际支出：缓存输入、输出和推理 Token
           分散在不同上游响应里，本地 session JSONL
@@ -51,46 +50,37 @@ export default function TokenNeHandwrittenBody() {
           Token、延迟与单次成本，再通过查询接口和管理台还原成可核对的请求事实。网关侧计量不依赖
           Agent 的日志格式；第一期覆盖 OpenAI 风格 HTTP 端点，Anthropic 风格后续接入。
         </p>
-        <div className="hand-facts">
-          <span>运行方式 · 自部署网关</span>
-          <span>主要对象 · OpenAI 兼容流量</span>
-          <span>关注重点 · 用量计量与成本归因</span>
-        </div>
+        <p>
+          它面向自部署网关，主要处理 OpenAI
+          兼容流量，关注的是用量计量与成本归因，而不是再维护一套客户端日志。
+        </p>
       </section>
 
-      <section className="hand-section" id="设计理念网关是计量的唯一事实入口">
-        <div className="hand-section-head">
-          <span className="hand-num">02</span>
-          <h2>
-            设计理念：<span className="accent">网关是计量的唯一事实入口</span>
-          </h2>
-        </div>
-        <aside className="hand-sticky">
-          <h3>日志看不到的部分</h3>
-          <p>
-            日志分析只能看到客户端愿意写下的内容。网关能看到每一次真实上游调用、流式响应和最终计费事实，因此更适合作为跨客户端、跨上游的统一计量边界。
-          </p>
-        </aside>
+      <section className="hand-section" id={tokenNeSectionIds.gateway}>
+        <h2>网关是计量的唯一事实入口</h2>
         <p>
           Token ne 的核心判断是：Agent
           的真实支出只能由真正转发请求的网关证明。客户端日志会缺失、重复或随版本变化，订阅账单又无法拆到单次任务；把计量放在网关层，才能把模型、Token、延迟和成本绑定到同一个请求身份。
         </p>
-        <ul className="hand-principles">
-          <li>数据面 / 控制面分离</li>
-          <li>提交前可重试，提交后只透传</li>
-          <li>版本是部署单元，实例是流量单元</li>
-          <li>配置是快照，不是数据库连接</li>
-          <li>PostgreSQL 保存业务事实，Prometheus 只保存指标</li>
-          <li>控制面重启后按期望状态对账</li>
-          <li>控制面不可用时，核心继续用快照服务</li>
-        </ul>
+        <div className="hand-ledger">
+          <span>输入</span>
+          <span>输出</span>
+          <span>缓存</span>
+          <span className="hand-ledger-arrow">→</span>
+          <span>单次成本</span>
+        </div>
+        <p>
+          日志分析只能看到客户端愿意写下的内容。网关能看到每一次真实上游调用、流式响应和最终计费事实，因此更适合作为跨客户端、跨上游的统一计量边界。
+        </p>
+        <p>
+          这套边界也决定了实现方式：数据面与控制面分离；提交前可重试，提交后只透传；版本是部署单元，实例是流量单元；配置是快照，不是数据库连接；PostgreSQL
+          保存业务事实，Prometheus
+          只保存指标；控制面重启后按期望状态对账；控制面不可用时，核心继续用快照服务。
+        </p>
       </section>
 
-      <section className="hand-section" id="架构一条请求怎么走">
-        <div className="hand-section-head">
-          <span className="hand-num">03</span>
-          <h2>架构：一条请求怎么走</h2>
-        </div>
+      <section className="hand-section" id={tokenNeSectionIds.request}>
+        <h2>一条请求怎么走</h2>
         <div className="hand-diagram-scroll">
           <picture>
             <source
@@ -147,11 +137,8 @@ export default function TokenNeHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="关键链路从请求到用量">
-        <div className="hand-section-head">
-          <span className="hand-num">04</span>
-          <h2>关键链路：从请求到用量</h2>
-        </div>
+      <section className="hand-section" id={tokenNeSectionIds.usage}>
+        <h2>从请求到用量</h2>
         <p>
           非流式请求先读取有界请求体并建立一次性快照（上限 32
           MiB），完成认证、模型改写和候选选择后转发上游。响应在 1 MiB
@@ -162,86 +149,50 @@ export default function TokenNeHandwrittenBody() {
           SSE：在首个语义增量之前，错误事件可以触发丢弃缓冲和切换候选；一旦提交，后续上游断开、空闲超时或客户端断开都只记录终态，不再尝试其他上游。核心在旁路提取
           usage，不阻塞已提交的响应写出。
         </p>
-        <div className="hand-sequence">
-          <span>bounded body</span>
-          <span>auth / model map</span>
-          <span>candidate select</span>
+        <div className="hand-commit-line">
           <span>pre-commit retry</span>
-          <span>commit / stream</span>
-          <span>usage extract</span>
-          <span>usage batch</span>
-          <span>spool replay</span>
+          <span>commit</span>
+          <span>no retry</span>
         </div>
         <p>
-          请求终态后，核心把用量事件批量上报给 Go 控制面的{" "}
-          <span className="hand-mono">/internal/v1/usage/batch</span>
+          处理步骤依次是 bounded body、auth / model map、candidate select、pre-commit retry、commit
+          / stream、usage extract、usage batch、spool replay。请求终态后，核心把用量事件批量上报给
+          Go 控制面的 <span className="hand-mono">/internal/v1/usage/batch</span>
           ；控制面写入 PostgreSQL 并生成 Prometheus 指标。控制面不可用时事件留在本地
           spool，恢复后重放；spool 未清零的实例不会被自动销毁。
         </p>
-        <ul className="hand-failures">
-          <li>
-            <strong>提交前失败</strong>：可以丢弃缓冲、切换候选并重试；不把失败的上游响应写出。
-          </li>
-          <li>
-            <strong>提交后断开</strong>：只记录终态，不再切换上游；已提交的流不能被“重放”修补。
-          </li>
-          <li>
-            <strong>控制面不可用</strong>：核心继续按配置快照服务，用量先写本地 spool；恢复后重放。
-          </li>
-          <li>
-            <strong>spool 未清零</strong>
-            ：实例不进入自动回收；部署状态和审计保留，等证据齐了再继续。
-          </li>
-        </ul>
-        <p className="hand-red-note">
-          提交之后不重试 —— 已经写出的流不能再换上游；只记录终态，把恢复留给下一层。
+        <p>
+          提交前失败可以丢弃缓冲、切换候选并重试，不把失败的上游响应写出；提交后断开只记录终态，不再切换上游，已提交的流不能被“重放”修补。控制面不可用时，核心继续按配置快照服务，用量先写本地
+          spool；spool 未清零的实例不进入自动回收，部署状态和审计保留，等证据齐了再继续。
         </p>
         <p>
           核心按版本和实例管理：控制面登记版本、创建实例、等待健康与配置一致，再通过 Caddy
           权重切换流量；旧实例在在途请求归零后停止，spool
           清零后才进入自动回收。部署状态写入数据库，控制面重启后继续对账。
         </p>
-        <div className="hand-stamp">
-          COMMIT
-          <br />
-          ONCE
-        </div>
+        <p>
+          <span className="hand-scribble">提交之后不重试</span>
+          ：已经写出的流不能再换上游，只记录终态，把恢复留给下一层。
+        </p>
       </section>
 
-      <section className="hand-section" id="边界它不做什么">
-        <div className="hand-section-head">
-          <span className="hand-num">05</span>
-          <h2>边界：它不做什么</h2>
-        </div>
-        <div className="hand-boundary-grid">
-          <ul className="hand-no-list">
-            <li>不保留 prompt / response 正文</li>
-            <li>不做多租户 / 多节点高可用</li>
-            <li>不做上游 OAuth 账号池</li>
-            <li>不做 Anthropic 协议（第一期）</li>
-            <li>不做 API Key 市场 / 凭据转售</li>
-            <li>不把 Docker socket 当低权限接口</li>
-          </ul>
-          <div className="hand-cost-note">
-            <p>
-              <strong>代价</strong>
-              ：数据面和控制面是两种语言、两套部署单元；组件更多、发布更复杂。换来的是对字节、超时、流式和内存的更精确控制，以及控制面故障时不牺牲数据面。
-            </p>
-          </div>
-        </div>
-        <p className="hand-security">
-          <strong>安全边界</strong>
-          ：上游密钥和 OIDC client secret 使用 AES-256-GCM；下游 Key 只存
+      <section className="hand-section" id={tokenNeSectionIds.boundary}>
+        <h2>不保留请求正文</h2>
+        <p>
+          Token ne 不保留 prompt / response 正文，不做多租户或多节点高可用，不做上游 OAuth
+          账号池，第一期不做 Anthropic 协议，不做 API Key 市场或凭据转售，也不把 Docker socket
+          当低权限接口。
+        </p>
+        <p>
+          代价是数据面和控制面是两种语言、两套部署单元，组件更多、发布更复杂；换来的是对字节、超时、流式和内存的更精确控制，以及控制面故障时不牺牲数据面。
+        </p>
+        <p>
+          安全边界上，上游密钥和 OIDC client secret 使用 AES-256-GCM；下游 Key 只存
           SHA-256；管理面支持本地密码和可选 OIDC；Docker socket 通过 socket proxy 收敛，Caddy 管理
           API 只走 Unix socket。Docker socket
           仍是高权限边界，控制面被攻破等价于宿主机风险，这是当前显式接受的取舍。
         </p>
-        <div className="hand-cost-note">
-          <p>
-            <strong>当前状态</strong>
-            ：第一期实现引导；协议、架构、OpenAPI 与验收标准已经固定，还没有正式发布。
-          </p>
-        </div>
+        <p>第一期仍在实现引导阶段：协议、架构、OpenAPI 与验收标准已经固定，还没有正式发布。</p>
       </section>
     </article>
   );

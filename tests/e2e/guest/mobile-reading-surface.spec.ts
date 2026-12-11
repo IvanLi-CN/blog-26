@@ -112,7 +112,7 @@ async function sampleSurfaceContrast(
 
   const samplePoints = await sampledText.evaluate((element) => {
     const surface = element.closest(
-      ".nature-mobile-reading-surface, .nature-mobile-reading-stream, .post-detail-header, .post-detail-body, .memo-detail-card, .project-detail-header, .project-mdx-section, .projects-domain-stack"
+      ".nature-mobile-reading-surface, .nature-mobile-reading-stream, .post-detail-header, .post-detail-body, .memo-detail-card, .project-detail-header, .project-handwritten, .project-mdx-section, .projects-domain-stack"
     );
     if (!surface) throw new Error("Reading text is not inside a known reading surface");
     const range = document.createRange();
@@ -326,7 +326,7 @@ test.describe("mobile public reading surfaces", () => {
         streams: [],
         surfaces: [
           { selector: ".project-detail-header", text: "p" },
-          { selector: ".project-mdx-section", text: "p", inset: 16, edgeToEdge: false },
+          { selector: ".project-handwritten", text: "p", inset: 12 },
         ],
       },
       {
@@ -496,7 +496,7 @@ test.describe("mobile public reading surfaces", () => {
         surface: ".project-detail-header",
         text: "h1, p",
       },
-      { path: "/projects/kaisoumail", surface: ".project-mdx-section", text: "p" },
+      { path: "/projects/kaisoumail", surface: ".project-handwritten", text: ".hand-section > p" },
       {
         path: "/projects",
         surface: ".projects-domain-stack",
