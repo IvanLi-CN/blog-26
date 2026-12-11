@@ -132,6 +132,7 @@ test("the official project route staggers both directions and keeps its geometry
   );
   const records = allRecords.filter((record) => developerKinds[record.kind] === true);
   expect(records).toHaveLength(3);
+  expect(allRecords.filter((record) => record.kind === "agent-vm")).toHaveLength(1);
   expect(new Set(records.map((record) => record.kind)).size).toBe(3);
   expect(records[1].at - records[0].at).toBeGreaterThanOrEqual(139);
   expect(records[2].at - records[1].at).toBeGreaterThanOrEqual(139);
@@ -152,6 +153,7 @@ test("the official project route staggers both directions and keeps its geometry
     () => (window as unknown as { runtimeMotionRecords: { kind: string }[] }).runtimeMotionRecords
   );
   expect(refreshedRecords.filter((record) => developerKinds[record.kind] === true)).toHaveLength(3);
+  expect(refreshedRecords.filter((record) => record.kind === "agent-vm")).toHaveLength(1);
   await page.getByTestId("web-demo-connection-offline").click();
   await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
     3
@@ -175,6 +177,11 @@ test("the official project route staggers both directions and keeps its geometry
     .slice(3);
   expect(reverseRecords).toHaveLength(3);
   expect(reverseRecords.every((record) => record.duration === 420)).toBe(true);
+  const reverseAgentRecords = reverseAllRecords
+    .filter((record) => record.kind === "agent-vm")
+    .slice(1);
+  expect(reverseAgentRecords).toHaveLength(1);
+  expect(reverseAgentRecords[0].duration).toBe(420);
   expect(new Set(reverseRecords.map((record) => record.kind)).size).toBe(3);
   expect(reverseRecords[1].at - reverseRecords[0].at).toBeGreaterThanOrEqual(139);
   expect(reverseRecords[2].at - reverseRecords[1].at).toBeGreaterThanOrEqual(139);

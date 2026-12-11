@@ -60,7 +60,7 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                 {agentVmPrimaryHint(metrics.primary)}
               </span>
             </div>
-            <div className="agent-vm-resource-table">
+            <div className="agent-vm-resource-table" data-runtime-motion-layer="metrics">
               <div className="agent-vm-resource-head">
                 <span />
                 <span>Virtual</span>

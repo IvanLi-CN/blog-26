@@ -30,10 +30,12 @@ function cellLabel(point: AgentVmPressurePoint) {
 }
 
 export default function AgentVmPressureChart({ points }: Props) {
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
   const [activeLabel, setActiveLabel] = React.useState("");
   const [anchor, setAnchor] = React.useState<Anchor>(emptyAnchor);
   const [open, setOpen] = React.useState(false);
   const gridRef = React.useRef<HTMLDivElement>(null);
+  const activeCellRef = React.useRef<HTMLElement | null>(null);
   const summary = agentVmPressureSummary(points);
   const anchorStyle: React.CSSProperties = {
     left: `${anchor.left}px`,
@@ -41,6 +43,12 @@ export default function AgentVmPressureChart({ points }: Props) {
     width: `${anchor.width}px`,
     height: `${anchor.height}px`,
   };
+
+  const close = React.useCallback(() => {
+    setOpen(false);
+    setActiveIndex(null);
+    activeCellRef.current = null;
+  }, []);
 
   const show = (event: React.SyntheticEvent<HTMLElement>) => {
     const cell = (event.target as Element | null)?.closest<HTMLElement>("[data-agent-vm-pressure]");
@@ -56,17 +64,19 @@ export default function AgentVmPressureChart({ points }: Props) {
       width: Math.round(cellBounds.width),
       height: Math.round(cellBounds.height),
     });
-    setActiveLabel(cell.getAttribute("title") ?? cellLabel(points[index]));
+    activeCellRef.current = cell;
+    setActiveIndex(index);
+    setActiveLabel(cell.dataset.label ?? cellLabel(points[index]));
     setOpen(true);
   };
 
   React.useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType === "touch") setOpen(false);
+      if (event.pointerType === "touch") close();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") close();
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -74,13 +84,47 @@ export default function AgentVmPressureChart({ points }: Props) {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [close, open]);
+
+  React.useEffect(() => {
+    const panel = gridRef.current?.closest<HTMLElement>("[data-project-runtime-panel]");
+    if (!panel) return;
+    const onMetricsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ panel?: HTMLElement }>).detail;
+      if (detail?.panel !== panel) return;
+      const cell = activeCellRef.current;
+      if (cell) setActiveLabel(cell.dataset.label ?? "");
+    };
+    const onFallback = (event: Event) => {
+      const detail = (event as CustomEvent<{ panel?: HTMLElement }>).detail;
+      if (detail?.panel === panel) close();
+    };
+    const onVisibility = () => {
+      if (document.hidden) close();
+    };
+    window.addEventListener("project-runtime-metrics-updated", onMetricsUpdated);
+    window.addEventListener("project-runtime-metrics-fallback", onFallback);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", close);
+    document.addEventListener("astro:before-swap", close);
+    return () => {
+      window.removeEventListener("project-runtime-metrics-updated", onMetricsUpdated);
+      window.removeEventListener("project-runtime-metrics-fallback", onFallback);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", close);
+      document.removeEventListener("astro:before-swap", close);
+    };
+  }, [close]);
 
   return (
-    <section className="agent-vm-pressure" aria-label={summary}>
+    <section
+      className="agent-vm-pressure"
+      aria-label={summary}
+      data-runtime-motion-layer="activity"
+    >
       <h3 className="runtime-chart-title">Hourly pressure · last 24 h</h3>
       <TooltipProvider delayDuration={150} skipDelayDuration={100}>
-        <Tooltip open={open} onOpenChange={setOpen}>
+        <Tooltip open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
           <div className="runtime-grid-shell">
             {/* biome-ignore lint/a11y/useSemanticElements: The uptime-style pressure strip is a CSS grid strip, not a form group. */}
             <div
@@ -90,8 +134,8 @@ export default function AgentVmPressureChart({ points }: Props) {
               aria-label={summary}
               onPointerOver={show}
               onFocus={show}
-              onPointerLeave={() => setOpen(false)}
-              onBlur={() => setOpen(false)}
+              onPointerLeave={close}
+              onBlur={close}
             >
               {points.map((point, index) => (
                 <button
@@ -101,13 +145,14 @@ export default function AgentVmPressureChart({ points }: Props) {
                   data-agent-vm-pressure=""
                   data-index={index}
                   data-level={point.level}
-                  title={cellLabel(point)}
+                  data-label={cellLabel(point)}
+                  data-runtime-active={activeIndex === index ? "true" : undefined}
                   tabIndex={index === 0 ? 0 : -1}
                   aria-label={cellLabel(point)}
                   onClick={(event) => show(event)}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
-                      setOpen(false);
+                      close();
                       return;
                     }
                     if (event.key === "Enter" || event.key === " ") {
@@ -134,10 +179,10 @@ export default function AgentVmPressureChart({ points }: Props) {
                 ></button>
               ))}
             </div>
+            <TooltipTrigger asChild>
+              <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />
+            </TooltipTrigger>
           </div>
-          <TooltipTrigger asChild>
-            <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />
-          </TooltipTrigger>
           <TooltipContent side="top" align="center" sideOffset={8}>
             {activeLabel}
           </TooltipContent>

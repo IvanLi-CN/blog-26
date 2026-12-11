@@ -56,6 +56,7 @@ function responsePayload(slug: string, repositoryCount = 501) {
 
 function agentVmPayload(mode: AgentVmMode, nowMs: number) {
   const gib = 1024 ** 3;
+  const currentHour = Math.floor(nowMs / 3_600_000) * 3_600_000;
   if (mode === "empty") {
     return {
       primary: { level: "unknown", reason: "observation" },
@@ -76,7 +77,7 @@ function agentVmPayload(mode: AgentVmMode, nowMs: number) {
         disk: { total_bytes: null, used_bytes: null },
       },
       pressure_24h: Array.from({ length: 24 }, (_, index) => ({
-        hour: new Date(nowMs - (23 - index) * 3_600_000).toISOString(),
+        hour: new Date(currentHour - (23 - index) * 3_600_000).toISOString(),
         level: "unknown",
       })),
       active_sessions: 0,
@@ -107,7 +108,7 @@ function agentVmPayload(mode: AgentVmMode, nowMs: number) {
       disk: { total_bytes: 500 * gib, used_bytes: 200 * gib },
     },
     pressure_24h: Array.from({ length: 24 }, (_, index) => ({
-      hour: new Date(nowMs - (23 - index) * 3_600_000).toISOString(),
+      hour: new Date(currentHour - (23 - index) * 3_600_000).toISOString(),
       level: degraded ? "high" : index % 3 === 0 ? "elevated" : "low",
     })),
     active_sessions: degraded ? 9 : 5,
@@ -320,6 +321,10 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
     ).toHaveText("200.0 / 500.0");
     await expect(card.locator("[data-agent-vm-pressure]")).toHaveCount(24);
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("5");
+    const pressureCell = card.locator('[data-agent-vm-pressure][data-index="0"]');
+    await pressureCell.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Elevated pressure");
+    await expect(pressureCell).toHaveAttribute("data-runtime-active", "true");
     const bounds = await readVisualBounds(page, "agent-vm");
     expect(Math.abs(bounds.slotHeight - bounds.slotWidth * 1.25)).toBeLessThanOrEqual(1);
     expect(Math.abs(bounds.visualHeight - bounds.slotHeight)).toBeLessThanOrEqual(1);
@@ -346,7 +351,6 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 24 high, 0 unknown"
     );
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("9");
-    await card.locator('[data-agent-vm-pressure][data-index="0"]').hover();
     await expect(page.getByRole("tooltip")).toContainText("High pressure");
 
     mode = "empty";
@@ -364,11 +368,13 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 0 high, 24 unknown"
     );
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("No data");
+    await expect(page.getByRole("tooltip")).toContainText("Unknown pressure");
 
     mode = "invalid";
     await advance();
     await expect(panel).toBeHidden();
     await expect(poster).toBeVisible();
+    await expect(page.getByRole("tooltip")).toBeHidden();
 
     mode = "available";
     await advance();

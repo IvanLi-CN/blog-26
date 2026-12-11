@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { projectRuntimeMetricsBySlug } from "../../site/lib/project-runtime-metrics";
 import {
   getProjectRuntimeBaseUrl,
@@ -184,6 +184,70 @@ describe("project runtime sources", () => {
     }
   });
 
+  test("applies a bounded grace to the Agent VM pressure tail", () => {
+    const endingAt = (endMs: number) =>
+      Array.from({ length: 24 }, (_, index) => ({
+        hour: new Date(endMs - (23 - index) * 3_600_000).toISOString(),
+        level: "low",
+      }));
+    setSystemTime(new Date("2026-12-12T13:02:00Z"));
+    try {
+      const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+      const previousHour = endingAt(base - 3_600_000);
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: previousHour,
+        })
+      ).toMatchObject({ kind: "agent-vm" });
+      const currentHour = endingAt(base);
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: currentHour,
+        })
+      ).toMatchObject({ kind: "agent-vm" });
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base - 3_600_000 + 30 * 60_000),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base + 3_600_000),
+        })
+      ).toBeNull();
+      setSystemTime(new Date("2026-12-12T13:10:00Z"));
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: previousHour,
+        })
+      ).toBeNull();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("preserves a fresh zero Agent VM session count", () => {
+    const payload = asAgentVmPayload();
+    payload.active_sessions = 0;
+    const parsed = parseProjectRuntimeMetrics("agent-vm", payload);
+    expect(parsed?.kind).toBe("agent-vm");
+    expect(parsed && "activeSessions" in parsed ? parsed.activeSessions : -1).toBe(0);
+  });
+
+  test("rejects a misaligned Hikari today window", () => {
+    const payload = asHikariPayload();
+    payload.todayRequests.trend.points = payload.todayRequests.trend.points.map((point) => ({
+      ...point,
+      timestamp: new Date(Date.parse(point.timestamp) + 3 * 3_600_000).toISOString(),
+    }));
+    expect(parseProjectRuntimeMetrics("tavily-hikari", payload)).toBeNull();
+  });
+
   test("preserves null and zero Agent VM resource values", () => {
     const nulls = asAgentVmPayload();
     nulls.resources.cpu = {
@@ -255,7 +319,8 @@ describe("project runtime sources", () => {
         pressure_24h: Array.from({ length: 24 }, () => ({ hour: "2026", level: "low" })),
       })
     ).toBeNull();
-    const reversed = pressureHours().reverse();
+    const reversed = pressureHours();
+    [reversed[0], reversed[1]] = [reversed[1], reversed[0]];
     expect(
       parseProjectRuntimeMetrics("agent-vm", {
         ...asAgentVmPayload(),
@@ -278,35 +343,6 @@ describe("project runtime sources", () => {
       parseProjectRuntimeMetrics("agent-vm", {
         ...asAgentVmPayload(),
         pressure_24h: outdated,
-      })
-    ).toBeNull();
-    const endingAt = (endMs: number) =>
-      Array.from({ length: 24 }, (_, index) => ({
-        hour: new Date(endMs - (23 - index) * 3_600_000).toISOString(),
-        level: "low",
-      }));
-    expect(
-      parseProjectRuntimeMetrics("agent-vm", {
-        ...asAgentVmPayload(),
-        pressure_24h: endingAt(Date.now() - 3_600_001),
-      })
-    ).toMatchObject({ kind: "agent-vm" });
-    expect(
-      parseProjectRuntimeMetrics("agent-vm", {
-        ...asAgentVmPayload(),
-        pressure_24h: endingAt(Date.now() + 3 * 60_000),
-      })
-    ).toMatchObject({ kind: "agent-vm" });
-    expect(
-      parseProjectRuntimeMetrics("agent-vm", {
-        ...asAgentVmPayload(),
-        pressure_24h: endingAt(Date.now() + 3_600_000),
-      })
-    ).toBeNull();
-    expect(
-      parseProjectRuntimeMetrics("agent-vm", {
-        ...asAgentVmPayload(),
-        pressure_24h: endingAt(Date.now() - 3_600_000 - 6 * 60_000),
       })
     ).toBeNull();
     expect(

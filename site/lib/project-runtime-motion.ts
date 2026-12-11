@@ -233,6 +233,7 @@ export function createProjectRuntimeMotion(root: HTMLElement, timing = clock) {
         layers: [
           "[data-runtime-project-logo]",
           ".runtime-metric-grid",
+          "[data-runtime-motion-layer=metrics]",
           "[data-runtime-motion-layer=activity]",
         ].flatMap((selector) => Array.from(panel.querySelectorAll<HTMLElement>(selector))),
         target: "poster",

@@ -136,12 +136,13 @@ function parseTrend(value: unknown): RuntimeTrend | null {
   ) {
     return null;
   }
+  const sourceRange = value.range;
   const range =
-    value.range === "60m"
+    sourceRange === "60m"
       ? "recent-hours"
-      : value.range === "local-business-day"
+      : sourceRange === "local-business-day"
         ? "today"
-        : value.range;
+        : sourceRange;
   if (range !== "recent-hours" && range !== "today") return null;
   const expectedLength = range === "today" ? 25 : 12;
   if (value.points.length !== expectedLength) return null;
@@ -158,6 +159,11 @@ function parseTrend(value: unknown): RuntimeTrend | null {
     return null;
   }
   if (range === "today") {
+    if (sourceRange === "today") {
+      const first = parsedPoints[0]?.timestamp;
+      const last = parsedPoints.at(-1)?.timestamp;
+      if (!first?.includes("T00:00:00") || !last?.includes("T00:00:00")) return null;
+    }
     if (
       !timestamps.every((timestamp, index) => {
         const previousTimestamp = timestamps[index - 1];
@@ -419,8 +425,10 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
     ) {
       return null;
     }
+    const hourMs = Date.parse(point.hour);
+    if (hourMs % 3_600_000 !== 0) return null;
     const previous = pressure24h.at(-1);
-    if (previous && Date.parse(point.hour) - Date.parse(previous.hour) !== 3_600_000) return null;
+    if (previous && hourMs - Date.parse(previous.hour) !== 3_600_000) return null;
     pressure24h.push({ hour: point.hour, level: point.level as AgentVmPressureLevel });
   }
   if (

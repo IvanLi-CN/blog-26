@@ -133,10 +133,12 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
   metrics.pressure24h.forEach((point, index) => {
     const bar = bars[index];
     if (!bar) return;
+    const label = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
     bar.dataset.level = point.level;
     bar.className = `agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`;
-    bar.title = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
-    bar.setAttribute("aria-label", bar.title);
+    bar.dataset.label = label;
+    bar.removeAttribute("title");
+    bar.setAttribute("aria-label", label);
   });
   const pressureSummary = agentVmPressureSummary(metrics.pressure24h);
   panel
@@ -160,6 +162,7 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
     }
   }
   delete panel.dataset.runtimeError;
+  publishProjectRuntimeMetrics(panel, metrics);
   panelGroups.get(panel)?.motion.request(panel, "panel");
 }
 
@@ -421,4 +424,8 @@ export function initializeProjectRuntimeLiveData() {
     group.motion.register(panel);
   });
   panels.forEach(bindPanel);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pageshow", () => initializeProjectRuntimeLiveData());
 }

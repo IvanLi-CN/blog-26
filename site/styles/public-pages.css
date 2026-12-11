@@ -935,6 +935,12 @@ html[data-ui-theme="dark"] .project-poster {
   width: 0;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .agent-vm-usage-fill {
+    transition: none;
+  }
+}
+
 .agent-vm-pressure {
   display: grid;
   gap: 0.32rem;
