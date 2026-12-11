@@ -30,12 +30,11 @@ function cellLabel(point: AgentVmPressurePoint) {
 }
 
 export default function AgentVmPressureChart({ points }: Props) {
-  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
+  const [activeLabel, setActiveLabel] = React.useState("");
   const [anchor, setAnchor] = React.useState<Anchor>(emptyAnchor);
   const [open, setOpen] = React.useState(false);
   const gridRef = React.useRef<HTMLDivElement>(null);
   const summary = agentVmPressureSummary(points);
-  const activePoint = activeIndex === null ? null : points[activeIndex];
   const anchorStyle: React.CSSProperties = {
     left: `${anchor.left}px`,
     top: `${anchor.top}px`,
@@ -52,12 +51,12 @@ export default function AgentVmPressureChart({ points }: Props) {
     const gridBounds = grid.getBoundingClientRect();
     const cellBounds = cell.getBoundingClientRect();
     setAnchor({
-      left: Math.round(cellBounds.left - gridBounds.left + cellBounds.width / 2),
+      left: Math.round(cellBounds.left - gridBounds.left),
       top: Math.round(cellBounds.top - gridBounds.top),
       width: Math.round(cellBounds.width),
       height: Math.round(cellBounds.height),
     });
-    setActiveIndex(index);
+    setActiveLabel(cell.getAttribute("title") ?? cellLabel(points[index]));
     setOpen(true);
   };
 
@@ -140,7 +139,7 @@ export default function AgentVmPressureChart({ points }: Props) {
             <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />
           </TooltipTrigger>
           <TooltipContent side="top" align="center" sideOffset={8}>
-            {activePoint ? cellLabel(activePoint) : ""}
+            {activeLabel}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>

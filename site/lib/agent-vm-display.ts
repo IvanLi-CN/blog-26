@@ -58,6 +58,22 @@ export function formatAgentVmResource(
   return `${(usage.used / GIB).toFixed(1)} / ${(usage.total / GIB).toFixed(1)}`;
 }
 
+const resourceNames = { cpu: "CPU", memory: "Memory", swap: "Swap", disk: "Disk" } as const;
+
+export type AgentVmResourceKey = keyof typeof resourceNames;
+
+export function agentVmResourceAriaLabel(
+  key: AgentVmResourceKey,
+  scope: "virtual" | "physical" | "used",
+  usage: AgentVmResourceUsage,
+  unit: "vcpu" | "bytes" | "cores",
+  unitLabel: string
+): string {
+  const value = formatAgentVmResource(usage, unit);
+  const suffix = usage.total === null || usage.used === null ? "" : ` ${unitLabel}`;
+  return `${resourceNames[key]}${scope === "used" ? "" : ` ${scope}`} usage: ${value}${suffix}`;
+}
+
 export function agentVmUsagePercent(usage: AgentVmResourceUsage): number | null {
   if (usage.total === null || usage.used === null || usage.total <= 0) return null;
   return Math.max(0, Math.min(100, (usage.used / usage.total) * 100));
@@ -88,11 +104,13 @@ export function agentVmPressureSummary(points: AgentVmPressurePoint[]): string {
 export function formatAgentVmHour(hour: string): string {
   const parsed = Date.parse(hour);
   if (!Number.isFinite(parsed)) return hour;
-  return new Intl.DateTimeFormat("en-US", {
+  const time = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
+    timeZone: "UTC",
   }).format(new Date(parsed));
+  return `${time} UTC`;
 }
 
 export function formatAgentVmObservationAge(observedAt: string | null, now = Date.now()): string {
@@ -111,7 +129,9 @@ export function formatAgentVmObservationAge(observedAt: string | null, now = Dat
 
 export function formatAgentVmObservationAbsolute(observedAt: string | null): string {
   if (!observedAt) return "No data";
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "short", timeStyle: "short" }).format(
-    new Date(observedAt)
-  );
+  return `${new Intl.DateTimeFormat("en-US", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(new Date(observedAt))} UTC`;
 }

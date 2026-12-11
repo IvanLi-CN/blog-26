@@ -6,10 +6,12 @@ import {
   type WebDemoStateChangeDetail,
 } from "../../src/lib/web-demo-runtime";
 import {
+  type AgentVmResourceKey,
   agentVmPressureLabel,
   agentVmPressureSummary,
   agentVmPrimaryHint,
   agentVmPrimaryLabel,
+  agentVmResourceAriaLabel,
   agentVmUsagePercent,
   formatAgentVmHour,
   formatAgentVmObservationAbsolute,
@@ -85,9 +87,15 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
     unit: "vcpu" | "bytes" | "cores"
   ) => {
     const value = row.querySelector<HTMLElement>(`[data-agent-vm-resource-value="${kind}"]`);
-    if (value) value.textContent = formatAgentVmResource(usage, unit);
     const unitLabel = row.querySelector<HTMLElement>(`[data-agent-vm-resource-unit="${kind}"]`);
+    const unitText = unitLabel?.textContent?.trim() ?? "";
+    if (value) value.textContent = formatAgentVmResource(usage, unit);
     if (unitLabel) unitLabel.hidden = usage.total === null || usage.used === null;
+    const key = row.dataset.agentVmResource as AgentVmResourceKey | undefined;
+    const cell = value?.closest<HTMLElement>(".agent-vm-resource-cell");
+    if (cell && key) {
+      cell.setAttribute("aria-label", agentVmResourceAriaLabel(key, kind, usage, unit, unitText));
+    }
   };
   const setResourceBar = (row: HTMLElement, usage: AgentVmResourceUsage) => {
     const fill = row.querySelector<HTMLElement>("[data-agent-vm-usage-fill]");
@@ -130,10 +138,12 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
     bar.title = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
     bar.setAttribute("aria-label", bar.title);
   });
-  const pressureSection = panel.querySelector<HTMLElement>(".agent-vm-pressure");
-  if (pressureSection) {
-    pressureSection.setAttribute("aria-label", agentVmPressureSummary(metrics.pressure24h));
-  }
+  const pressureSummary = agentVmPressureSummary(metrics.pressure24h);
+  panel
+    .querySelectorAll<HTMLElement>(".agent-vm-pressure, .agent-vm-pressure-grid")
+    .forEach((element) => {
+      element.setAttribute("aria-label", pressureSummary);
+    });
   const sessions = panel.querySelector<HTMLElement>("[data-agent-vm-sessions-value]");
   if (sessions) {
     sessions.textContent =
@@ -247,10 +257,24 @@ function bindPanel(panel: HTMLElement) {
     const style = getComputedStyle(freshnessSection);
     const titleHeight = title?.getBoundingClientRect().height ?? 0;
     const num = (value: string) => Number.parseFloat(value) || 0;
-    const width = Math.max(0, bounds.width - num(style.paddingLeft) - num(style.paddingRight));
+    const width = Math.max(
+      0,
+      bounds.width -
+        num(style.paddingLeft) -
+        num(style.paddingRight) -
+        num(style.borderLeftWidth) -
+        num(style.borderRightWidth)
+    );
+    const gap = grid.childElementCount > 0 ? num(style.rowGap) : 0;
     const height = Math.max(
       0,
-      bounds.height - num(style.paddingTop) - num(style.paddingBottom) - titleHeight
+      bounds.height -
+        num(style.paddingTop) -
+        num(style.paddingBottom) -
+        num(style.borderTopWidth) -
+        num(style.borderBottomWidth) -
+        titleHeight -
+        gap
     );
     const fontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const layout = calculateFreshnessLayout(

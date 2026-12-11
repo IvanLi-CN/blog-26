@@ -852,23 +852,6 @@ html[data-ui-theme="dark"] .project-poster {
   color: var(--runtime-text-soft);
 }
 
-.agent-vm-resource-cell [data-runtime-cell-significand] {
-  vertical-align: super;
-  font-size: 0.68em;
-  line-height: 0;
-  margin-left: 0.06em;
-}
-
-.agent-vm-resource-cell [data-runtime-cell-exponent] {
-  font-size: 0.72em;
-  margin-left: 0.04em;
-}
-
-.agent-vm-footer [data-runtime-cell-exponent] {
-  font-size: 0.72em;
-  margin-left: 0.04em;
-}
-
 .agent-vm-primary-hint {
   color: var(--runtime-text-soft);
   font-size: clamp(0.68rem, 1.8vw, 0.8rem);
@@ -959,7 +942,10 @@ html[data-ui-theme="dark"] .project-poster {
 }
 
 .agent-vm-pressure > .runtime-grid-shell {
+  position: relative;
+  z-index: 1;
   display: grid;
+  pointer-events: auto;
 }
 
 .agent-vm-pressure-grid {

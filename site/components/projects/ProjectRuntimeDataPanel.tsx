@@ -1,6 +1,7 @@
 import {
   agentVmPrimaryHint,
   agentVmPrimaryLabel,
+  agentVmResourceAriaLabel,
   agentVmUsagePercent,
   formatAgentVmObservationAbsolute,
   formatAgentVmObservationAge,
@@ -108,7 +109,13 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                       <span
                         className="agent-vm-resource-cell"
                         role="img"
-                        aria-label={`${label} virtual usage`}
+                        aria-label={agentVmResourceAriaLabel(
+                          key,
+                          "virtual",
+                          virtualUsage,
+                          virtualUnit,
+                          virtualUnitLabel
+                        )}
                       >
                         <span data-agent-vm-resource-value="virtual">
                           {formatAgentVmResource(virtualUsage, virtualUnit)}
@@ -124,7 +131,13 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                       <span
                         className="agent-vm-resource-cell"
                         role="img"
-                        aria-label={`${label} physical usage`}
+                        aria-label={agentVmResourceAriaLabel(
+                          key,
+                          "physical",
+                          physicalUsage,
+                          physicalUnit,
+                          physicalUnitLabel
+                        )}
                       >
                         <span data-agent-vm-resource-value="physical">
                           {formatAgentVmResource(physicalUsage, physicalUnit)}
@@ -166,7 +179,7 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                     <span
                       className="agent-vm-resource-cell agent-vm-resource-cell--wide"
                       role="img"
-                      aria-label={`${label} usage`}
+                      aria-label={agentVmResourceAriaLabel(key, "used", usage, "bytes", "GiB")}
                     >
                       <span data-agent-vm-resource-value="used">
                         {formatAgentVmResource(usage, "bytes")}
@@ -207,6 +220,7 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                     data-agent-vm-observed-value=""
                     dateTime={metrics.observedAt}
                     title={formatAgentVmObservationAbsolute(metrics.observedAt)}
+                    suppressHydrationWarning
                   >
                     {formatAgentVmObservationAge(metrics.observedAt)}
                   </time>

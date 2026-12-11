@@ -460,12 +460,12 @@ describe("webDemoFetch", () => {
 
   it("serves Agent VM demo pressure hours that end at the current hour", async () => {
     installBrowser("?d_connection=online");
+    const currentHour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const payload = await (await webDemoFetch("/api/v1/public/metrics")).json();
     const hours = payload.pressure_24h.map((point: { hour: string }) => Date.parse(point.hour));
-    const currentHour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
 
     expect(hours).toHaveLength(24);
-    expect(hours[23]).toBe(currentHour);
+    expect(hours[23] === currentHour || hours[23] === currentHour + 3_600_000).toBe(true);
     expect(
       hours.every(
         (hour: number, index: number) => index === 0 || hour - hours[index - 1] === 3_600_000

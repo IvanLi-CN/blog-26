@@ -1392,6 +1392,8 @@ function demoAgentVmMetrics(dataMode: WebDemoDataMode) {
   if (fixture.kind !== "agent-vm") throw new Error("agent-vm fixture missing");
   const empty = dataMode === "empty";
   const dense = dataMode === "dense";
+  const now = Date.now();
+  const currentHour = Math.floor(now / 3_600_000) * 3_600_000;
   const resources = empty
     ? {
         cpu: {
@@ -1439,13 +1441,11 @@ function demoAgentVmMetrics(dataMode: WebDemoDataMode) {
         : fixture.primary,
     resources,
     pressure_24h: fixture.pressure24h.map((point, index) => ({
-      hour: new Date(
-        Math.floor(Date.now() / 3_600_000) * 3_600_000 - (23 - index) * 3_600_000
-      ).toISOString(),
+      hour: new Date(currentHour - (23 - index) * 3_600_000).toISOString(),
       level: empty ? "unknown" : dense ? (index % 4 === 0 ? "high" : "elevated") : point.level,
     })),
     active_sessions: empty ? 0 : dense ? 12 : fixture.activeSessions,
-    observed_at: empty ? null : new Date().toISOString(),
+    observed_at: empty ? null : new Date(now).toISOString(),
     observation_state: empty ? "unverified" : "available",
     stale_after_seconds: 90,
   };

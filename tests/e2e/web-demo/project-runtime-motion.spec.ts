@@ -106,6 +106,11 @@ test("the official project route staggers both directions and keeps its geometry
   await page.goto("/projects/?d_delay=normal&d_connection=online&d_motion=system#developer-tools");
   await waitForRender(page);
   await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(
+    page.locator(
+      '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="panel"]'
+    )
+  ).toHaveCount(1);
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
   const before = await page.locator(developerSlots).evaluateAll((elements) =>
     elements.map((element) => {
@@ -151,6 +156,11 @@ test("the official project route staggers both directions and keeps its geometry
   await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
     3
   );
+  await expect(
+    page.locator(
+      '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="poster"]'
+    )
+  ).toHaveCount(1);
   await expect(page.locator(`${developerPanels}[aria-hidden="true"]`)).toHaveCount(3);
   const reverseAllRecords = await page.evaluate(
     () =>

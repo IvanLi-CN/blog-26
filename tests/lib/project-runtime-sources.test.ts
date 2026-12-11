@@ -262,8 +262,9 @@ describe("project runtime sources", () => {
         pressure_24h: reversed.map((hour) => ({ hour, level: "low" })),
       })
     ).toBeNull();
-    const gapped = pressureHours().map((hour, index) => ({
-      hour: index === 5 ? new Date(Date.parse(hour) + 3_600_000).toISOString() : hour,
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const gapped = Array.from({ length: 24 }, (_, index) => ({
+      hour: new Date(base - (index <= 5 ? 24 - index : 23 - index) * 3_600_000).toISOString(),
       level: "low",
     }));
     expect(
@@ -277,6 +278,35 @@ describe("project runtime sources", () => {
       parseProjectRuntimeMetrics("agent-vm", {
         ...asAgentVmPayload(),
         pressure_24h: outdated,
+      })
+    ).toBeNull();
+    const endingAt = (endMs: number) =>
+      Array.from({ length: 24 }, (_, index) => ({
+        hour: new Date(endMs - (23 - index) * 3_600_000).toISOString(),
+        level: "low",
+      }));
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: endingAt(Date.now() - 3_600_001),
+      })
+    ).toMatchObject({ kind: "agent-vm" });
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: endingAt(Date.now() + 3 * 60_000),
+      })
+    ).toMatchObject({ kind: "agent-vm" });
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: endingAt(Date.now() + 3_600_000),
+      })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: endingAt(Date.now() - 3_600_000 - 6 * 60_000),
       })
     ).toBeNull();
     expect(
@@ -363,8 +393,10 @@ describe("project runtime sources", () => {
     payload.todayTokens.trend.range = "local-business-day";
     const parsed = parseProjectRuntimeMetrics("token-ne", payload);
     expect(parsed?.kind).toBe("token-ne");
-    expect(parsed?.tokensPerMinute.trend.range).toBe("recent-hours");
-    expect(parsed?.todayTokens.trend.range).toBe("today");
+    expect(parsed?.kind === "token-ne" ? parsed.tokensPerMinute.trend.range : null).toBe(
+      "recent-hours"
+    );
+    expect(parsed?.kind === "token-ne" ? parsed.todayTokens.trend.range : null).toBe("today");
   });
 
   test("accepts zero metrics and empty OctoRill repositories", () => {

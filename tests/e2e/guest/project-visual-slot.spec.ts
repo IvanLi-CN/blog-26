@@ -310,6 +310,9 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="physical"]')
     ).toHaveText("61.0 / 128.0");
     await expect(
+      card.locator('[data-agent-vm-resource="memory"] .agent-vm-resource-cell').first()
+    ).toHaveAttribute("aria-label", "Memory virtual usage: 6.4 / 8.0 GiB");
+    await expect(
       card.locator('[data-agent-vm-resource="swap"] [data-agent-vm-resource-value="used"]')
     ).toHaveText("1.2 / 4.0");
     await expect(
@@ -330,12 +333,21 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
     await expect(
       card.locator('[data-agent-vm-resource="memory"] [data-agent-vm-resource-value="physical"]')
     ).toHaveText("121.0 / 128.0");
+    await expect(
+      card.locator('[data-agent-vm-resource="memory"] .agent-vm-resource-cell').first()
+    ).toHaveAttribute("aria-label", "Memory virtual usage: 7.2 / 8.0 GiB");
     await expect(card.locator('[data-agent-vm-pressure][data-level="high"]')).toHaveCount(24);
     await expect(card.locator(".agent-vm-pressure")).toHaveAttribute(
       "aria-label",
       "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 24 high, 0 unknown"
     );
+    await expect(card.locator(".agent-vm-pressure-grid")).toHaveAttribute(
+      "aria-label",
+      "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 24 high, 0 unknown"
+    );
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("9");
+    await card.locator('[data-agent-vm-pressure][data-index="0"]').hover();
+    await expect(page.getByRole("tooltip")).toContainText("High pressure");
 
     mode = "empty";
     await advance();

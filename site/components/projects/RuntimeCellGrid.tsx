@@ -14,7 +14,7 @@ import type {
   ProjectRuntimeMetrics,
   RuntimeActivityPoint,
 } from "../../lib/project-runtime-metrics";
-import { formatRuntimeValue, splitRuntimeValue } from "../../lib/runtime-format";
+import { formatRuntimeValue } from "../../lib/runtime-format";
 import { calculateFreshnessLayout } from "../../lib/runtime-freshness-layout";
 import { createRuntimeTouchGestureController } from "./runtime-cell-gesture";
 import "./runtime-cell-grid.css";
@@ -37,10 +37,6 @@ export interface RuntimeCellData {
   statusCode?: number;
   week?: number;
   weekday?: number;
-  label?: string;
-  significand?: string;
-  exponent?: string;
-  scaledUnit?: string;
 }
 
 interface RuntimeMetricsUpdatedDetail {
@@ -503,7 +499,6 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
         return;
       }
       const value = element.dataset.value;
-      const scaled = value === undefined ? null : splitRuntimeValue(Number(value));
       const cell: RuntimeCellData = {
         index: Number(element.dataset.runtimeCellIndex ?? 0),
         date: element.dataset.date,
@@ -513,10 +508,6 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
         week: element.dataset.week === undefined ? undefined : Number(element.dataset.week),
         weekday:
           element.dataset.weekday === undefined ? undefined : Number(element.dataset.weekday),
-        label: element.dataset.label,
-        scaledUnit: scaled?.unit,
-        significand: scaled?.significand,
-        exponent: scaled?.exponent,
       };
       const allCells = gridRef.current?.querySelectorAll<HTMLElement>("[data-runtime-cell]");
       allCells?.forEach((candidate) => {
@@ -811,30 +802,9 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
         })()
       : {};
 
-  const renderCellText = (cell: RuntimeCellData) => {
-    if (cell.scaledUnit !== undefined) {
-      return {
-        children: (
-          <>
-            <span aria-hidden="true" className="sr-only">
-              {formatRuntimeCellText(kind, cell)}
-            </span>
-            <span aria-hidden="true" data-runtime-cell-significand="">
-              {cell.significand}
-            </span>
-            <span aria-hidden="true" data-runtime-cell-exponent="">
-              {cell.exponent}
-            </span>
-          </>
-        ),
-      };
-    }
-    const text = formatRuntimeCellText(kind, cell);
-    return {
-      "aria-label": text,
-      children: isFreshness ? undefined : <span className="sr-only">{text}</span>,
-    };
-  };
+  const renderCellText = (cell: RuntimeCellData) => ({
+    "aria-label": formatRuntimeCellText(kind, cell),
+  });
 
   const renderCell = (cell: RuntimeCellData) => {
     const isEmptyActivity = !isFreshness && (cell.value === undefined || cell.value === null);
@@ -882,7 +852,6 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
       role: "gridcell" as const,
       tabIndex,
       ...renderCellText(cell),
-      "data-runtime-cell-label": cell.label,
       "aria-colindex": isFreshness ? (cell.index % freshnessColumns) + 1 : cell.week,
       "aria-rowindex": isFreshness ? Math.floor(cell.index / freshnessColumns) + 1 : cell.weekday,
     };
