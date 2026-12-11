@@ -68,7 +68,7 @@ export default function TokenNeHandwrittenBody() {
           <span>输入</span>
           <span>输出</span>
           <span>缓存</span>
-          <span>→</span>
+          <span className="hand-ledger-arrow">→</span>
           <span>单次成本</span>
         </div>
         <p>

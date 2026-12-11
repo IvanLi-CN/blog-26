@@ -1,7 +1,7 @@
 ---
 slug: tavily-hikari
 detailSummary: >-
-  Tavily Hikari 是面向 Tavily 流量的 Rust + Axum 代理层，统一提供 MCP、HTTP API 与 tvly-hikari CLI 接入。它在 Caddy 边缘之后运行版本化 core 池，把请求、多把 API Key、配额和高匿策略收束到同一代理边界；控制面通过 Docker socket proxy 管理实例与加权路由，PostgreSQL 18 保存 Key、审计和配额。调用方只持有 Hikari token，不接触上游密钥。
+  Tavily Hikari 是面向 Tavily 流量的 Rust + Axum 代理层，统一提供 MCP、HTTP API 与 tvly-hikari CLI 接入。它在 Caddy 边缘之后运行版本化 core 池，把请求、多把 API Key、配额和高匿策略收束到同一代理边界；控制面通过 Docker socket proxy 创建核心实例，并通过 Caddy admin Unix socket 加载加权路由，PostgreSQL 18 保存 Key、审计和配额。调用方只持有 Hikari token，不接触上游密钥。
 ---
 
 {/* 可见正文由 HandwrittenProjectBody 渲染；这里保留标题供侧栏 TOC 使用。 */}

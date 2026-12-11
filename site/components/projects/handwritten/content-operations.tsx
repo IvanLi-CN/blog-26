@@ -88,13 +88,6 @@ export const dockrevContent: HandwrittenProjectContent = {
     {
       id: "queue-与外部集成",
       title: "Queue 与外部集成",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "普通 recreate 仍可能中断服务；有 Traefik 路由的生产服务要自己设计切换策略。",
-        },
-      ],
       paragraphs: [
         <>
           每一步都进入 Queue，任务拥有独立状态、日志和事件流。前端可以观察检查、拉取、Compose
@@ -198,13 +191,6 @@ export const oidruneContent: HandwrittenProjectContent = {
     {
       id: "用-github-oidc-建立信任",
       title: "用 GitHub OIDC 建立信任",
-      accents: [
-        {
-          kind: "marginNote",
-          position: "before",
-          content: "调用仓库不持有 Telegram token、webhook secret 或 Oidrune 凭据。",
-        },
-      ],
       sticky: {
         title: "信任来自 GitHub OIDC",
         body: "调用方不需要共享 Telegram token、webhook secret 或 Oidrune 凭据；入口只接受 GitHub 签名的 OIDC token。",
@@ -408,13 +394,6 @@ export const xpContent: HandwrittenProjectContent = {
     {
       id: "配额与部署",
       title: "配额与部署",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "配置写入不等于 Xray 已完成；两个事实分开记录。",
-        },
-      ],
       paragraphs: [
         <>
           配额判定、实际断流和其它节点的授权视图最终回到同一条状态链路。XP 将“配置写入”和“Xray

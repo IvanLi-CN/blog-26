@@ -34,13 +34,6 @@ export const loadlynxContent: HandwrittenProjectContent = {
     {
       id: "实时控制与用户操作分开",
       title: "实时控制与用户操作分开",
-      accents: [
-        {
-          kind: "marginNote",
-          position: "before",
-          content: "模拟侧闭环，数字侧交互；两边通过 SLIP / CBOR 交换有界命令。",
-        },
-      ],
       sticky: {
         title: "模拟侧闭环，数字侧交互",
         body: "实时控制和用户操作分别由两颗 MCU 处理。模拟侧专注闭环与保护，数字侧负责界面和连接。",
@@ -194,13 +187,6 @@ export const mainsAegisContent: HandwrittenProjectContent = {
     {
       id: "输出资格由证据决定",
       title: "输出资格由证据决定",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "上游没有授权，不等于输出级坏了；自检要把两类原因分开。",
-        },
-      ],
       sticky: {
         title: "先自检，再放行",
         body: "输入资格、电池授权、充电状态、温度告警和输出级就绪共同决定 UPS OUT 是否允许出力。",
@@ -228,13 +214,6 @@ export const mainsAegisContent: HandwrittenProjectContent = {
     {
       id: "从输入到-ups-out",
       title: "从输入到 UPS OUT",
-      accents: [
-        {
-          kind: "annotation",
-          position: "afterDiagram",
-          content: "输出资格由自检和上游状态共同决定，不由单一电压读数决定。",
-        },
-      ],
       flow: ["USB-C PD / DC IN", "BQ25792 充电", "4S 电池 / BQ40Z50", "TPS55288 ×2", "UPS OUT"],
       paragraphs: [
         <>
@@ -373,13 +352,6 @@ export const isolappurrContent: HandwrittenProjectContent = {
     {
       id: "隔离域与非隔离域分开",
       title: "隔离域与非隔离域分开",
-      accents: [
-        {
-          kind: "marginNote",
-          position: "before",
-          content: "隔离域必须独立供电；共用主机 DC 电源会绕过隔离边界。",
-        },
-      ],
       sticky: {
         title: "独立电源才算隔离",
         body: "隔离域必须使用独立的隔离电源。与主机共用同一路 DC 电源，会让 2 kV 隔离失去意义。",
@@ -409,7 +381,7 @@ export const isolappurrContent: HandwrittenProjectContent = {
       accents: [
         {
           kind: "annotation",
-          position: "afterDiagram",
+          position: "after",
           content: "数据可以隔离，电源不能共用；两条边界要一起看。",
         },
       ],

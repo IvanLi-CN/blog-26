@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="800" viewBox="0 0 400 800" role="img" aria-labelledby="tavily-hikari-handwritten-mobile-light-title tavily-hikari-handwritten-mobile-light-desc">
   <title id="tavily-hikari-handwritten-mobile-light-title">Tavily Hikari 手绘架构</title>
-  <desc id="tavily-hikari-handwritten-mobile-light-desc">数据面：Client 经 Caddy 边缘进入版本化 Rust 核心池，再访问 Tavily 上游；核心把用量与审计先写入本地 spool。控制面管理 Key、审计、SPA 与调度器，通过 Docker socket proxy 创建核心容器，通过 Caddy Unix socket 加载加权路由。</desc>
+  <desc id="tavily-hikari-handwritten-mobile-light-desc">数据面：Client 经 Caddy 边缘进入版本化 Rust 核心池，再访问 Tavily 上游；核心把用量与审计先写入本地 spool。控制面管理 Key、审计、SPA 与调度器，通过 Docker socket proxy 创建核心容器，通过 Caddy Unix socket 加载加权路由，并执行 drain 与 retire。</desc>
   <style>
     text { font-family: "Kaiti SC", "LXGW WenKai", "Noteworthy", "Xingkai SC", Arial, sans-serif; font-weight: 400; color: #24352d; -webkit-text-stroke: 0.3px currentColor; fill: #24352d; }
     .label { font-size: 19px; }

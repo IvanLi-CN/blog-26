@@ -61,7 +61,7 @@
     <path d="M535 425V445" class="wire" marker-end="url(#arrow-primary)"/>
 
     <path d="M635 232H590V240H295" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
-    <path d="M635 315H625V130H385" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M635 315H620V60H305V75" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M635 432H610V477H595" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
   </g>
 

@@ -38,7 +38,7 @@
     <rect x="35" y="100" width="160" height="90" rx="9" class="box"/>
     <rect x="235" y="100" width="160" height="90" rx="9" class="box"/>
     <rect x="420" y="90" width="240" height="150" rx="9" class="box"/>
-    <rect x="680" y="100" width="140" height="90" rx="9" class="box"/>
+    <rect x="672" y="100" width="156" height="90" rx="9" class="box"/>
     <rect x="680" y="205" width="140" height="55" rx="9" class="box-optional"/>
     <rect x="840" y="90" width="140" height="160" rx="9" class="box"/>
 
@@ -49,7 +49,7 @@
 
     <path d="M195 145H235" class="wire" marker-end="url(#arrow-primary)"/>
     <path d="M395 145H420" class="wire" marker-end="url(#arrow-primary)"/>
-    <path d="M660 145H680" class="wire" marker-end="url(#arrow-primary)"/>
+    <path d="M660 145H672" class="wire" marker-end="url(#arrow-primary)"/>
     <path d="M660 220H680" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
     <path d="M660 240V264H900V250" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M165 320V282H940V250" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>

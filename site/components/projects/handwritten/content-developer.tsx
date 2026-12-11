@@ -35,13 +35,6 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
     {
       id: "key-池与高匿边界",
       title: "Key 池与高匿边界",
-      accents: [
-        {
-          kind: "marginNote",
-          position: "before",
-          content: "调用方只拿 Hikari token；真实 Tavily Key 只在管理员边界内。",
-        },
-      ],
       sticky: {
         title: "调用方只拿 Hikari token",
         body: "真实 Tavily Key 只在管理员边界内；每个 Key 对外只有 4 位短 ID。",

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { ProjectArtifactTabs } from "../../../../src/components/project-content-blocks";
 import { toPublicSitePath } from "../../../lib/runtime-urls";
 import "../project-handwritten.css";
@@ -147,11 +148,85 @@ export default function HandwrittenProjectBody({
             </>
           )}
           {section.accents
-            ?.filter((accent) => accent.position === "afterDiagram")
+            ?.filter((accent) => section.diagram && accent.position === "afterDiagram")
             .map((accent, index) => renderAccent(accent, `accent-after-diagram-${index}`))}
+          {section.sticky && (
+            <aside className="hand-sticky">
+              <h3>{section.sticky.title}</h3>
+              <p>{section.sticky.body}</p>
+            </aside>
+          )}
           {section.paragraphs?.map((paragraph, paragraphIndex) => (
             <p key={`p-${paragraphIndex}`}>{paragraph}</p>
           ))}
+          {section.facts && (
+            <div className="hand-facts">
+              {section.facts.map((fact, factIndex) => (
+                <span key={`fact-${factIndex}`}>{fact}</span>
+              ))}
+            </div>
+          )}
+          {section.principles && (
+            <ul className="hand-principles">
+              {section.principles.map((principle, principleIndex) => (
+                <li key={`principle-${principleIndex}`}>{principle}</li>
+              ))}
+            </ul>
+          )}
+          {section.flow && (
+            <div className="hand-flow">
+              {section.flow.map((node, flowIndex) => (
+                <Fragment key={`flow-${flowIndex}`}>
+                  {flowIndex > 0 && (
+                    <span className="hand-flow-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <span className="hand-flow-node">{node}</span>
+                </Fragment>
+              ))}
+            </div>
+          )}
+          {section.sequence && (
+            <div className="hand-sequence">
+              {section.sequence.map((step, stepIndex) => (
+                <span key={`step-${stepIndex}`}>{step}</span>
+              ))}
+            </div>
+          )}
+          {section.failures && (
+            <ul className="hand-failures">
+              {section.failures.map((failure, failureIndex) => (
+                <li key={`failure-${failureIndex}`}>
+                  <strong>{failure.label}</strong>：{failure.body}
+                </li>
+              ))}
+            </ul>
+          )}
+          {section.redNote && <p className="hand-red-note">{section.redNote}</p>}
+          {section.stamp && <div className="hand-stamp">{section.stamp}</div>}
+          {section.boundary && (
+            <>
+              <div className="hand-boundary-grid">
+                <ul className="hand-no-list">
+                  {section.boundary.no.map((item, itemIndex) => (
+                    <li key={`no-${itemIndex}`}>{item}</li>
+                  ))}
+                </ul>
+                <div className="hand-cost-note">
+                  <p>{section.boundary.cost}</p>
+                </div>
+              </div>
+              {section.boundary.security && (
+                <p className="hand-security">{section.boundary.security}</p>
+              )}
+              {section.boundary.status && (
+                <div className="hand-cost-note">
+                  <p>{section.boundary.status}</p>
+                </div>
+              )}
+            </>
+          )}
           {section.accents
             ?.filter((accent) => !accent.position || accent.position === "after")
             .map((accent, index) => renderAccent(accent, `accent-after-${index}`))}

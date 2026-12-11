@@ -87,13 +87,6 @@ export const kaisoumailContent: HandwrittenProjectContent = {
     {
       id: "域名切换与生命周期",
       title: "域名切换与生命周期",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "域名接入是任务，不是一次保存；每一步都要留下可观察状态。",
-        },
-      ],
       paragraphs: [
         <>
           域名接入并不止是保存一个字符串。系统需要检查 Cloudflare zone、创建或重建 Email Routing
@@ -220,8 +213,8 @@ export const blog26Content: HandwrittenProjectContent = {
       title: "人和 Agent 用同一份知识",
       paragraphs: [
         <>
-          公开站、Console 和 Admin SPA 是人的入口。公开站负责阅读、搜索、订阅与评论；Console 提供
-          SSR 页面、API、鉴权和运行管理；Admin SPA
+          公开站、Console 和 Admin SPA 是人的入口。公开站提供阅读与订阅，并通过 Console 的公开 API
+          使用搜索与评论；Console 提供 SSR 页面、API、鉴权和运行管理；Admin SPA
           承担编辑、预览、内容同步、评论审核、计划任务、访问令牌和 AI 配置。
         </>,
         <>
@@ -563,13 +556,6 @@ export const spotiBindContent: HandwrittenProjectContent = {
     {
       id: "权限与失败",
       title: "权限与失败",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "已消费的按键不重放；失败只记录状态，不补发第二次。",
-        },
-      ],
       paragraphs: [
         <>
           SpotiBind 只在具备辅助功能权限且目标已经就绪时安装事件 Tap。权限被撤销或 macOS 禁用事件

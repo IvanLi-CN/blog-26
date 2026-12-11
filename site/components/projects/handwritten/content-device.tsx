@@ -60,13 +60,6 @@ export const tuckmarkContent: HandwrittenProjectContent = {
     {
       id: "从模板到标签",
       title: "从模板到标签",
-      accents: [
-        {
-          kind: "annotation",
-          position: "afterDiagram",
-          content: "Agent 只能提 proposal；确认和事务提交仍由 DEVD 负责。",
-        },
-      ],
       flow: ["Web / CLI / MCP", "DEVD", "模板与库存", "Detonger BLE", "标签打印机"],
       paragraphs: [
         <>
@@ -180,13 +173,6 @@ export const fluxPurrContent: HandwrittenProjectContent = {
     {
       id: "三层设备控制面",
       title: "三层设备控制面",
-      accents: [
-        {
-          kind: "marginNote",
-          position: "before",
-          content: "同一套设备语义：Web、CLI、devd 和固件都读同一组状态。",
-        },
-      ],
       sticky: {
         title: "同一套设备语义",
         body: "固件、本地设备层和控制台层共享设备身份、能力、连接方式和运行状态，而不是各自解释一套协议。",
@@ -232,13 +218,6 @@ export const fluxPurrContent: HandwrittenProjectContent = {
     {
       id: "热控校准与固件维护",
       title: "热控、校准与固件维护",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "软件功率限制不替代硬件保护；过温、传感器故障和 PD 未就绪都要先关加热。",
-        },
-      ],
       paragraphs: [
         <>
           固件使用 RTD 采样和 PID 控制加热输出，并根据 PD contract 判断当前电源条件。PD contract
@@ -361,13 +340,6 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
     {
       id: "端口状态是可读模型",
       title: "端口状态是可读模型",
-      accents: [
-        {
-          kind: "footnote",
-          position: "after",
-          content: "0V/0mA 不是状态；未测量、关闭、断开和保护必须分开显示。",
-        },
-      ],
       sticky: {
         title: "未测量不等于 0V",
         body: "缺失、过流、关闭和未测量有不同状态，不能用一组 0V/0mA 数字掩盖“尚未确认”的事实。",
@@ -398,7 +370,7 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
       accents: [
         {
           kind: "annotation",
-          position: "afterDiagram",
+          position: "after",
           content: "VIN ready、PWREN# 和 OVCUR# 都只是输入；门控结果才是端口状态。",
         },
       ],
