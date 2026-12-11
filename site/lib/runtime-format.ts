@@ -26,6 +26,29 @@ const formatScaledValue = (value: number, unitIndex: number, maximumFractionDigi
   return `${formattedValue}${unit?.suffix ?? ""}`;
 };
 
+export function splitRuntimeValue(
+  value: number
+): { significand: string; exponent: string; unit: string } | null {
+  if (!Number.isFinite(value)) return null;
+
+  const absoluteValue = Math.abs(value);
+  let unitIndex = runtimeUnits.findIndex(({ threshold }) => absoluteValue >= threshold);
+  if (unitIndex < 0) return null;
+
+  while (unitIndex > 0) {
+    const unit = runtimeUnits[unitIndex];
+    const scaledValue = unit ? absoluteValue / unit.threshold : absoluteValue;
+    if (Number(scaledValue.toFixed(2)) < 1000) break;
+    unitIndex -= 1;
+  }
+
+  const formatted = formatScaledValue(Math.abs(value), unitIndex, 2);
+  const unit = runtimeUnits[unitIndex].suffix;
+  const significand =
+    value < 0 ? `-${formatted.slice(0, -unit.length)}` : formatted.slice(0, -unit.length);
+  return { significand, exponent: unit, unit };
+}
+
 export function formatRuntimeValue(value: number): string {
   if (!Number.isFinite(value)) return "0";
 

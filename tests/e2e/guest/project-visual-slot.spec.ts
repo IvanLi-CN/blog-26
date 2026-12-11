@@ -181,7 +181,7 @@ async function openProjectPage(context: BrowserContext, theme: Theme, options: R
   await page.emulateMedia({ reducedMotion: "reduce" });
   await routeRuntimeResponses(page, options);
   await page.mouse.move(0, 0);
-  await page.goto("/projects", { waitUntil: "domcontentloaded" });
+  await page.goto("/projects/", { waitUntil: "domcontentloaded" });
   return page;
 }
 

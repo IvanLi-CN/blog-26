@@ -1,3 +1,10 @@
+import * as React from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../../../src/components/ui/tooltip";
 import {
   agentVmPressureLabel,
   agentVmPressureSummary,
@@ -9,23 +16,134 @@ interface Props {
   points: AgentVmPressurePoint[];
 }
 
+interface Anchor {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const emptyAnchor: Anchor = { left: 0, top: 0, width: 0, height: 0 };
+
+function cellLabel(point: AgentVmPressurePoint) {
+  return `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
+}
+
 export default function AgentVmPressureChart({ points }: Props) {
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
+  const [anchor, setAnchor] = React.useState<Anchor>(emptyAnchor);
+  const [open, setOpen] = React.useState(false);
+  const gridRef = React.useRef<HTMLDivElement>(null);
   const summary = agentVmPressureSummary(points);
+  const activePoint = activeIndex === null ? null : points[activeIndex];
+  const anchorStyle: React.CSSProperties = {
+    left: `${anchor.left}px`,
+    top: `${anchor.top}px`,
+    width: `${anchor.width}px`,
+    height: `${anchor.height}px`,
+  };
+
+  const show = (event: React.SyntheticEvent<HTMLElement>) => {
+    const cell = (event.target as Element | null)?.closest<HTMLElement>("[data-agent-vm-pressure]");
+    const grid = gridRef.current;
+    if (!cell || !grid) return;
+    const index = Number(cell.dataset.index ?? -1);
+    if (!Number.isInteger(index) || index < 0 || !points[index]) return;
+    const gridBounds = grid.getBoundingClientRect();
+    const cellBounds = cell.getBoundingClientRect();
+    setAnchor({
+      left: Math.round(cellBounds.left - gridBounds.left + cellBounds.width / 2),
+      top: Math.round(cellBounds.top - gridBounds.top),
+      width: Math.round(cellBounds.width),
+      height: Math.round(cellBounds.height),
+    });
+    setActiveIndex(index);
+    setOpen(true);
+  };
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   return (
     <section className="agent-vm-pressure" aria-label={summary}>
       <h3 className="runtime-chart-title">Hourly pressure · last 24 h</h3>
-      <div className="agent-vm-pressure-grid" aria-hidden="true">
-        {points.map((point) => (
-          <span
-            key={point.hour}
-            className={`agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`}
-            data-agent-vm-pressure=""
-            data-level={point.level}
-            title={`${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`}
-          />
-        ))}
-      </div>
+      <TooltipProvider delayDuration={150} skipDelayDuration={100}>
+        <Tooltip open={open} onOpenChange={setOpen}>
+          <div className="runtime-grid-shell">
+            {/* biome-ignore lint/a11y/useSemanticElements: The uptime-style pressure strip is a CSS grid strip, not a form group. */}
+            <div
+              ref={gridRef}
+              className="agent-vm-pressure-grid"
+              role="group"
+              aria-label={summary}
+              onPointerOver={show}
+              onFocus={show}
+              onPointerLeave={() => setOpen(false)}
+              onBlur={() => setOpen(false)}
+            >
+              {points.map((point, index) => (
+                <button
+                  type="button"
+                  key={point.hour}
+                  className={`agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`}
+                  data-agent-vm-pressure=""
+                  data-index={index}
+                  data-level={point.level}
+                  title={cellLabel(point)}
+                  tabIndex={index === 0 ? 0 : -1}
+                  aria-label={cellLabel(point)}
+                  onClick={(event) => show(event)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setOpen(false);
+                      return;
+                    }
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      show(event);
+                      return;
+                    }
+                    const offset =
+                      event.key === "ArrowRight" || event.key === "ArrowDown"
+                        ? 1
+                        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                          ? -1
+                          : 0;
+                    if (offset === 0 || !points[index + offset]) return;
+                    event.preventDefault();
+                    event.currentTarget.tabIndex = -1;
+                    const nextCell = gridRef.current?.querySelector<HTMLElement>(
+                      `[data-agent-vm-pressure][data-index="${index + offset}"]`
+                    );
+                    if (!nextCell) return;
+                    nextCell.tabIndex = 0;
+                    nextCell.focus();
+                  }}
+                ></button>
+              ))}
+            </div>
+          </div>
+          <TooltipTrigger asChild>
+            <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />
+          </TooltipTrigger>
+          <TooltipContent side="top" align="center" sideOffset={8}>
+            {activePoint ? cellLabel(activePoint) : ""}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       <div className="agent-vm-pressure-axis" aria-hidden="true">
         <span>24h ago</span>
         <span>12h ago</span>

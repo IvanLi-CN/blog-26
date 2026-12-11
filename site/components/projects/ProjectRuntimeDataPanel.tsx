@@ -105,7 +105,11 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                   return (
                     <div className="agent-vm-resource-row" data-agent-vm-resource={key} key={key}>
                       <span className="runtime-metric-label">{label}</span>
-                      <span className="agent-vm-resource-cell">
+                      <span
+                        className="agent-vm-resource-cell"
+                        role="img"
+                        aria-label={`${label} virtual usage`}
+                      >
                         <span data-agent-vm-resource-value="virtual">
                           {formatAgentVmResource(virtualUsage, virtualUnit)}
                         </span>
@@ -117,7 +121,11 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                           {virtualUnitLabel}
                         </span>
                       </span>
-                      <span className="agent-vm-resource-cell">
+                      <span
+                        className="agent-vm-resource-cell"
+                        role="img"
+                        aria-label={`${label} physical usage`}
+                      >
                         <span data-agent-vm-resource-value="physical">
                           {formatAgentVmResource(physicalUsage, physicalUnit)}
                         </span>
@@ -155,7 +163,11 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                     key={key}
                   >
                     <span className="runtime-metric-label">{label}</span>
-                    <span className="agent-vm-resource-cell agent-vm-resource-cell--wide">
+                    <span
+                      className="agent-vm-resource-cell agent-vm-resource-cell--wide"
+                      role="img"
+                      aria-label={`${label} usage`}
+                    >
                       <span data-agent-vm-resource-value="used">
                         {formatAgentVmResource(usage, "bytes")}
                       </span>

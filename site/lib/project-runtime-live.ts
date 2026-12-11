@@ -128,15 +128,17 @@ function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics)
     bar.dataset.level = point.level;
     bar.className = `agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`;
     bar.title = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
+    bar.setAttribute("aria-label", bar.title);
   });
   const pressureSection = panel.querySelector<HTMLElement>(".agent-vm-pressure");
   if (pressureSection) {
     pressureSection.setAttribute("aria-label", agentVmPressureSummary(metrics.pressure24h));
   }
   const sessions = panel.querySelector<HTMLElement>("[data-agent-vm-sessions-value]");
-  if (sessions)
+  if (sessions) {
     sessions.textContent =
       metrics.activeSessions === null ? "No data" : metrics.activeSessions.toLocaleString("en-US");
+  }
   const observed = panel.querySelector<HTMLElement>("[data-agent-vm-observed-value]");
   if (observed) {
     observed.textContent = formatAgentVmObservationAge(metrics.observedAt);

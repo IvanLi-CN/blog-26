@@ -852,6 +852,23 @@ html[data-ui-theme="dark"] .project-poster {
   color: var(--runtime-text-soft);
 }
 
+.agent-vm-resource-cell [data-runtime-cell-significand] {
+  vertical-align: super;
+  font-size: 0.68em;
+  line-height: 0;
+  margin-left: 0.06em;
+}
+
+.agent-vm-resource-cell [data-runtime-cell-exponent] {
+  font-size: 0.72em;
+  margin-left: 0.04em;
+}
+
+.agent-vm-footer [data-runtime-cell-exponent] {
+  font-size: 0.72em;
+  margin-left: 0.04em;
+}
+
 .agent-vm-primary-hint {
   color: var(--runtime-text-soft);
   font-size: clamp(0.68rem, 1.8vw, 0.8rem);
@@ -941,6 +958,10 @@ html[data-ui-theme="dark"] .project-poster {
   min-height: 0;
 }
 
+.agent-vm-pressure > .runtime-grid-shell {
+  display: grid;
+}
+
 .agent-vm-pressure-grid {
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));
@@ -953,8 +974,23 @@ html[data-ui-theme="dark"] .project-poster {
 .agent-vm-pressure-cell {
   display: block;
   min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
   border-radius: 0.14rem;
   background: rgba(var(--runtime-accent-rgb), 0.75);
+  appearance: none;
+  cursor: pointer;
+}
+
+.agent-vm-pressure-cell:focus-visible {
+  outline: 2px solid rgb(var(--runtime-accent-rgb));
+  outline-offset: 1px;
+}
+
+.agent-vm-pressure-cell[data-runtime-active="true"] {
+  outline: 2px solid rgb(var(--runtime-accent-rgb));
+  outline-offset: 1px;
 }
 
 .agent-vm-pressure-cell--low {
