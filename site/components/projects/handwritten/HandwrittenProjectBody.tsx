@@ -159,6 +159,7 @@ export default function HandwrittenProjectBody({
           {section.paragraphs?.map((paragraph, paragraphIndex) => (
             <p key={`p-${paragraphIndex}`}>{paragraph}</p>
           ))}
+          {section.custom}
           {section.facts && (
             <div className="hand-facts">
               {section.facts.map((fact, factIndex) => (

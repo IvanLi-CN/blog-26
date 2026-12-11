@@ -32,8 +32,8 @@
   </defs>
 
   <g class="sketch">
-    <rect x="20" y="60" width="960" height="210" rx="12" class="group"/>
-    <rect x="20" y="290" width="960" height="240" rx="12" class="group"/>
+    <rect x="20" y="60" width="970" height="210" rx="12" class="group"/>
+    <rect x="20" y="290" width="970" height="240" rx="12" class="group"/>
 
     <rect x="35" y="100" width="160" height="90" rx="9" class="box"/>
     <rect x="235" y="100" width="160" height="90" rx="9" class="box"/>

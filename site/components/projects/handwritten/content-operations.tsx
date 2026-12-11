@@ -9,7 +9,7 @@ export const dockrevContent: HandwrittenProjectContent = {
       title: "容器更新的发现与执行",
       paragraphs: [
         <>
-          Dockrev 面向 Docker/Compose 自托管环境的更新与运维工作台，从实际容器、Compose
+          Dockrev 是面向 Docker/Compose 自托管环境的更新与运维工作台，从实际容器、Compose
           标签和配置文件发现 stack 与 service。用户可以先查看 active、stopped、invalid、archived
           状态，再执行版本检查、dry-run、更新、日志观察和备份恢复。
         </>,
@@ -54,7 +54,7 @@ export const dockrevContent: HandwrittenProjectContent = {
       principles: [
         "从实际 Docker 环境发现 stack 与 service",
         "状态区分 active、stopped、invalid、archived",
-        "检查只消费已确认的目标",
+        "执行只消费已确认的目标",
         "写操作先 dry-run，再创建 update job",
         "每个动作都有状态、事件和日志",
       ],
@@ -128,11 +128,8 @@ export const dockrevContent: HandwrittenProjectContent = {
           切换；Compose V1 或关键路径不可用时不执行写操作， self-upgrade 也不交给普通服务更新。
         </>,
         <>
-          代价是普通 recreate 仍可能中断服务；Compose 文件、healthcheck
-          和外部入口的边界需要运维者自己维护。Dockrev 自身通过独立的 Supervisor 控制台执行
-          apply、状态观察和 rollback。webhook 使用 secret 触发；生产环境由 Dockrev
-          自己划分匿名健康接口与受保护业务面；API、内嵌 Web UI、Supervisor
-          和外部入口可以按部署拓扑分别配置。
+          Dockrev 自身通过独立的 Supervisor 控制台执行 apply、状态观察和 rollback；API、内嵌 Web
+          UI、Supervisor 和外部入口可以按部署拓扑分别配置。
         </>,
       ],
       boundary: {
@@ -280,12 +277,6 @@ export const oidruneContent: HandwrittenProjectContent = {
           webhook，也不把控制台和事件入口混成同一条访问路径；它不依赖自托管中继服务，也不把 202
           当作最终投递成功。
         </>,
-        <>
-          代价是服务依赖 Cloudflare Worker、D1、Queues 和 Access；OIDC、workflow SHA 与 runner
-          约束也要求调用方使用固定版本的 workflow。公共入口只接受 GitHub 签名的 OIDC token，并结合
-          owner/repository allowlist、可信 workflow SHA 和 GitHub-hosted runner；Cloudflare Access
-          只保护控制台与管理员 API。
-        </>,
       ],
       boundary: {
         no: [
@@ -386,8 +377,8 @@ export const xpContent: HandwrittenProjectContent = {
         </>,
         <>
           订阅服务从用户的有效授权生成 Raw URI、Base64 或 Clash YAML。配额执行器读取 Xray
-          StatsService 的累计流量，通过本地游标计算增量；达到配额阈值时先在本机移除
-          client，再把禁用状态写回 Raft，其他节点随后同步禁用状态。
+          StatsService 的累计流量，通过本地游标计算增量；达到配额阈值时在本节点写入 Quota Ban 并移除
+          client；封禁状态不进入 Raft，其他节点按各自的用量独立判定。
         </>,
       ],
     },
@@ -396,9 +387,10 @@ export const xpContent: HandwrittenProjectContent = {
       title: "配额与部署",
       paragraphs: [
         <>
-          配额判定、实际断流和其它节点的授权视图最终回到同一条状态链路。XP 将“配置写入”和“Xray
-          完成”分开记录：通过 Xray gRPC API 创建或删除 inbound，再按授权状态添加或移除
-          client；reconcile 在启动、Raft 状态应用和 Xray 恢复等时机运行。
+          配额判定、实际断流和授权视图分开记录：封禁在本节点生效，集群只保存 Grant 的期望状态。XP
+          将“配置写入”和“Xray 完成”分开记录：通过 Xray gRPC API 创建或删除
+          inbound，再按授权状态添加或移除 client；reconcile 在启动、Raft 状态应用和 Xray
+          恢复等时机运行。
         </>,
         <>
           <span className="hand-mono">xp-ops</span>
@@ -414,7 +406,7 @@ export const xpContent: HandwrittenProjectContent = {
         },
         {
           label: "配额达到阈值",
-          body: "先在本机移除 client，再把禁用状态写回 Raft。",
+          body: "在本节点写入 Quota Ban 并移除 client；封禁状态不进入 Raft。",
         },
         {
           label: "节点重启或重新加入",
@@ -430,11 +422,6 @@ export const xpContent: HandwrittenProjectContent = {
         <>
           XP 不做 Xray 的完整图形化管理器，不在离线界面里提交写操作，也不把流量累计和健康状态写进
           Raft；它不做多租户计费系统，也不承诺所有协议和所有 Xray 能力。
-        </>,
-        <>
-          代价是 Raft leader、reconcile 和本地运行态带来多节点一致性成本；节点加入、Xray
-          重启和端点参数变化都需要按同一套状态模型处理。订阅只从仍然有效的 Grant
-          生成；配额执行先在本机断流，再写回集群禁用状态；节点默认只监听本机回环地址，外部入口由反向代理、隧道或组网提供。
         </>,
         <>
           PWA
@@ -459,8 +446,8 @@ export const xpContent: HandwrittenProjectContent = {
         security: (
           <>
             <strong>安全边界</strong>
-            ：订阅只从仍然有效的 Grant
-            生成；配额执行先在本机断流，再写回集群禁用状态；节点默认只监听本机回环地址，外部入口由反向代理、隧道或组网提供。
+            ：订阅只从仍然有效的 Grant 生成；配额执行在本节点断流并写入本地 Quota Ban，不写回
+            Raft；节点默认只监听本机回环地址，外部入口由反向代理、隧道或组网提供。
           </>
         ),
         status: (

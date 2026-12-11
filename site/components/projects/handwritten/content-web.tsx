@@ -124,12 +124,6 @@ export const kaisoumailContent: HandwrittenProjectContent = {
           KaisouMail 不做独立邮件服务器，不把整封邮件塞进
           D1，也不把域名接入当成同步保存；清理任务必须可观察，Demo 也不要求访客先准备真实域名。
         </>,
-        <>
-          代价是产品与 Cloudflare 的 Email Routing、D1、R2、Workers AI
-          绑定较深；索引与正文分离增加了对象键和清理路径的维护成本。Passkey
-          负责浏览器登录和设备管理，API Key 库与受保护的 API
-          参考文档位于同一套身份认证区域；邮件正文按对象键读取，不把整封邮件暴露在列表接口里。
-        </>,
       ],
       boundary: {
         no: [
@@ -388,10 +382,6 @@ export const pastePresetContent: HandwrittenProjectContent = {
           PastePreset
           不上传图片到服务端，不做服务端渲染或云端队列，也不替用户把原始照片保存到远端；它不承诺所有浏览器都支持全部格式，也不把离线缓存当成完整能力。
         </>,
-        <>
-          代价是能力取决于浏览器、codec
-          和内存；大批量或特殊格式会触发回退路径，处理速度和可用功能会随环境变化。图片只在本地处理，预设保存在浏览器本地；没有上传接口，也没有服务端保存原始输入的路径。
-        </>,
       ],
       boundary: {
         no: [
@@ -589,11 +579,6 @@ export const spotiBindContent: HandwrittenProjectContent = {
         <>
           SpotiBind 不替代播放器本身，不做无限重试，也不经过 shell
           调用播放器；它不保存原始输入内容，也不让核心策略依赖真实桌面环境。
-        </>,
-        <>
-          代价是每个播放器需要独立适配；辅助功能权限是硬前提，权限变化会直接影响路由是否可用。Fastpotify
-          调用使用 URL 和参数数组，不经过 shell
-          展开；核心只维护事件解码、路由策略和交付意图，系统集成失败以普通状态返回 UI。
         </>,
       ],
       boundary: {

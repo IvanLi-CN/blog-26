@@ -171,13 +171,6 @@ export const tavilyHikariContent: HandwrittenProjectContent = {
           socket、发布宿主端口，或把控制台暴露成匿名入口。客户端 UA
           与未知请求头默认不透传，高匿模式依赖严格白名单，而不是“未知头默认透传”。
         </>,
-        <>
-          代价是 control / core 拆分、Caddy 加权路由、Docker socket proxy 与 fleet
-          生命周期都增加了部署和排障成本；PostgreSQL 成为唯一数据层，split
-          部署还必须固定镜像版本并管理每个 core 的状态目录。安全边界上，真实 Key
-          只在管理员接口可见，对外使用 4 位短 ID；Caddy 只监听 loopback，fleet token 只由 control
-          持有，core 只拿到与 control 共享的内部 bearer。
-        </>,
       ],
       boundary: {
         no: [
@@ -339,12 +332,6 @@ export const octoRillContent: HandwrittenProjectContent = {
           OctoRill 不做完整 GitHub 客户端，也不在站内承接评论、合并或通知已读；SQLite
           只保存缓存、会话和派生数据，不替代 GitHub 作为事实源。生成内容只用于阅读，不当作 Release
           事实。
-        </>,
-        <>
-          代价是阅读体验依赖 GitHub API、AI provider
-          和后台调度；外部服务的限流、延迟和失败都会影响润色与日报的时效。身份上，GitHub OAuth
-          负责登录与首次绑定，Passkey 是补充登录方式，LinuxDO 是可选绑定来源；GitHub PAT 只用于
-          Release feedback 写操作。管理员页面与普通阅读路径分开。
         </>,
       ],
       boundary: {

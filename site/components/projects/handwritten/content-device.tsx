@@ -111,12 +111,6 @@ export const tuckmarkContent: HandwrittenProjectContent = {
           Tuckmark 不解析私有订单文件，不在产品内部托管 LLM，也不让 Agent 直接写库存；设备协议不放进
           Web / CLI / Agent 上层，未确认的批量写入也不会执行。
         </>,
-        <>
-          代价是浏览器直连与服务 API 两条打印路径需要分别维护运行时依赖；模板
-          schema、版本和确认流程也增加了自动化接入成本。安全边界上，Agent 只能生成
-          proposal；模板补全、冲突检查、用户确认和最终库存写入由 DEVD 确定性处理。浏览器直连路径需要
-          Web Bluetooth 的安全上下文。
-        </>,
       ],
       boundary: {
         no: [
@@ -427,11 +421,7 @@ export const isoUsbHubContent: HandwrittenProjectContent = {
       paragraphs: [
         <>
           IsolaRail 不通过端口门控改变 USB 数据拓扑，也不把 replug 描述成 USB 拓扑变化；LAN HTTP
-          不是完整控制面，Wi-Fi 凭据写入不绕过 USB 设备路径， hardware.snapshot 只读。
-        </>,
-        <>
-          代价是四阶段启动、sideband、过流 latch 和前面板状态增加了固件与硬件验证成本；LAN HTTP
-          只提供有限维护动作。端口请求由电源资格、sideband、过流 latch 和用户状态共同决定。
+          不是完整控制面，Wi-Fi 凭据写入不绕过 USB 设备路径，hardware.snapshot 只读。
         </>,
       ],
       boundary: {

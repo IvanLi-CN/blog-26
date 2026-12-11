@@ -54,7 +54,7 @@
     <path d="M316 268V286" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
     <path d="M105 468V486" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M295 468V486" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
-    <path d="M295 562V580" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
+    <path d="M295 562V572H105V580" class="wire wire-blue" marker-end="url(#arrow-secondary)"/>
     <path d="M105 650V668" class="wire wire-dash" marker-end="url(#arrow-primary)"/>
     <path d="M380 430H392V615H380" class="wire wire-dash wire-blue" marker-end="url(#arrow-secondary)"/>
   </g>

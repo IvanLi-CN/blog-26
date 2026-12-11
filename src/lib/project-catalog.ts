@@ -255,7 +255,7 @@ export const projectCatalog: ProjectCatalog = [
     domain: "developer-tools",
     summary: "Tavily 代理、Key 池与审计控制台。",
     description:
-      "Tavily Hikari 是面向 Tavily 流量的 Rust + Axum 代理层，统一提供 MCP、HTTP API 与 tvly-hikari CLI 接入。控制面与数据面分开：Caddy 边缘把流量交给版本化 core 池，control 通过 Docker socket proxy 管理实例与加权路由，PostgreSQL 18 保存 Key、审计和配额。",
+      "Tavily Hikari 是面向 Tavily 流量的 Rust + Axum 代理层，统一提供 MCP、HTTP API 与 tvly-hikari CLI 接入。控制面与数据面分开：Caddy 边缘把流量交给版本化 core 池，control 通过 Docker socket proxy 创建核心实例，并通过 Caddy admin Unix socket 加载加权路由，PostgreSQL 18 保存 Key、审计和配额。",
     poster: {
       eyebrow: "搜索代理",
       strapline: "额度、审计与团队入口",

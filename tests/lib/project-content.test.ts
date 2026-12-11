@@ -9,6 +9,10 @@ import {
 } from "../../site/components/projects/handwritten/artifacts";
 import { handwrittenProjectContent } from "../../site/components/projects/handwritten/content";
 import {
+  agentVmSectionIds,
+  tokenNeSectionIds,
+} from "../../site/components/projects/handwritten/section-ids";
+import {
   extractProjectDetailSummary,
   extractProjectToc,
   resolveProjectBody,
@@ -44,14 +48,22 @@ describe("project content contracts", () => {
   });
 
   test("handwritten bodies keep section ids aligned with their MDX TOC", () => {
-    for (const [slug, content] of Object.entries(handwrittenProjectContent)) {
+    const sectionIds = {
+      ...Object.fromEntries(
+        Object.entries(handwrittenProjectContent).map(([slug, content]) => [
+          slug,
+          content.sections.map((section) => section.id),
+        ])
+      ),
+      "agent-vm": Object.values(agentVmSectionIds),
+      "token-ne": Object.values(tokenNeSectionIds),
+    };
+    for (const [slug, ids] of Object.entries(sectionIds)) {
       const source = readFileSync(
         join(process.cwd(), "site/content/projects", `${slug}.mdx`),
         "utf8"
       );
-      expect(content.sections.map((section) => section.id)).toEqual(
-        extractProjectToc(source).map((item) => item.slug)
-      );
+      expect(ids).toEqual(extractProjectToc(source).map((item) => item.slug));
     }
   });
 

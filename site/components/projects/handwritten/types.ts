@@ -51,6 +51,7 @@ export interface HandwrittenSection {
   title: ReactNode;
   diagram?: HandwrittenDiagram;
   paragraphs?: ReactNode[];
+  custom?: ReactNode;
   accents?: HandwrittenAccent[];
   facts?: ReactNode[];
   sticky?: { title: ReactNode; body: ReactNode };

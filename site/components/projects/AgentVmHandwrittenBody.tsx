@@ -1,5 +1,6 @@
 import "./project-handwritten.css";
 import { toPublicSitePath } from "../../lib/runtime-urls";
+import { agentVmSectionIds } from "./handwritten/section-ids";
 
 /**
  * The visible Agent VM body. Section ids must stay aligned with the headings in
@@ -36,7 +37,7 @@ export default function AgentVmHandwrittenBody() {
         <p className="hand-subtitle">租约、蓝绿，以及“不确定就 fail closed”</p>
       </header>
 
-      <section className="hand-section" id="一台按租约交付的-linux-工作区">
+      <section className="hand-section" id={agentVmSectionIds.workspace}>
         <h2>一台按租约交付的 Linux 工作区</h2>
         <aside className="hand-margin-note">不是长期机器；租约结束就回收。</aside>
         <p>
@@ -54,7 +55,7 @@ export default function AgentVmHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="租约是一等公民">
+      <section className="hand-section" id={agentVmSectionIds.lease}>
         <h2>租约是一等公民</h2>
         <p>
           Agent VM
@@ -77,7 +78,7 @@ export default function AgentVmHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="一条请求怎么走">
+      <section className="hand-section" id={agentVmSectionIds.request}>
         <h2>一条请求怎么走</h2>
         <div className="hand-diagram-scroll">
           <picture>
@@ -127,7 +128,7 @@ export default function AgentVmHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="先证据后动作">
+      <section className="hand-section" id={agentVmSectionIds.evidence}>
         <h2>先证据，后动作</h2>
         <p>
           每个写操作以{" "}
@@ -156,7 +157,7 @@ export default function AgentVmHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="不接管宿主机">
+      <section className="hand-section" id={agentVmSectionIds.boundary}>
         <h2>不接管宿主机</h2>
         <p>
           Agent VM 不做宿主机或虚拟化平台管理，不做 Web

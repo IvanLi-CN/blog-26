@@ -1,5 +1,6 @@
 import "./project-handwritten.css";
 import { toPublicSitePath } from "../../lib/runtime-urls";
+import { tokenNeSectionIds } from "./handwritten/section-ids";
 
 /**
  * The visible Token ne body. Section ids must stay aligned with the headings in
@@ -36,15 +37,12 @@ export default function TokenNeHandwrittenBody() {
         <p className="hand-subtitle">网关、用量，以及“提交之后不重试”</p>
       </header>
 
-      <section className="hand-section" id="放在-llm-网关层的用量计量">
+      <section className="hand-section" id={tokenNeSectionIds.metering}>
         <h2>放在 LLM 网关层的用量计量</h2>
         <p>
           Codex、omp 这类 Agent 客户端不会在一个地方暴露实际支出：缓存输入、输出和推理 Token
           分散在不同上游响应里，本地 session JSONL
           又会对分叉会话重复计数，订阅套餐更让“每次任务花了多少”难以归因。
-        </p>
-        <p className="hand-footnote">
-          分叉会话会在本地 JSONL 里重复计数，订阅账单又拆不到单次任务。
         </p>
         <p>
           Token ne 把计量放在<span className="hand-highlight">LLM 网关层</span>
@@ -58,7 +56,7 @@ export default function TokenNeHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="网关是计量的唯一事实入口">
+      <section className="hand-section" id={tokenNeSectionIds.gateway}>
         <h2>网关是计量的唯一事实入口</h2>
         <p>
           Token ne 的核心判断是：Agent
@@ -81,7 +79,7 @@ export default function TokenNeHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="一条请求怎么走">
+      <section className="hand-section" id={tokenNeSectionIds.request}>
         <h2>一条请求怎么走</h2>
         <div className="hand-diagram-scroll">
           <picture>
@@ -124,7 +122,6 @@ export default function TokenNeHandwrittenBody() {
           Rust 核心池，<span className="hand-mono">/api/*</span> 与静态站点由 Go
           控制面提供；PostgreSQL 保存业务事实，Prometheus 与 Grafana 负责指标和时序。
         </p>
-        <p className="hand-annotation">Caddy 是唯一公开入口；核心容器不发布宿主端口。</p>
         <p>
           Caddy 是唯一公开入口。核心容器不发布端口，只加入内部网络，Caddy 通过容器 DNS
           名访问它们。Rust 核心负责认证、模型映射、上游候选、会话亲和、出站代理、提交前重试、SSE
@@ -140,7 +137,7 @@ export default function TokenNeHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="从请求到用量">
+      <section className="hand-section" id={tokenNeSectionIds.usage}>
         <h2>从请求到用量</h2>
         <p>
           非流式请求先读取有界请求体并建立一次性快照（上限 32
@@ -179,7 +176,7 @@ export default function TokenNeHandwrittenBody() {
         </p>
       </section>
 
-      <section className="hand-section" id="不保留请求正文">
+      <section className="hand-section" id={tokenNeSectionIds.boundary}>
         <h2>不保留请求正文</h2>
         <p>
           Token ne 不保留 prompt / response 正文，不做多租户或多节点高可用，不做上游 OAuth

@@ -1,3 +1,5 @@
+import { IsolapurrArchitectureFlow } from "../../../../src/components/IsolapurrArchitectureFlow";
+import { toPublicSitePath } from "../../../lib/runtime-urls";
 import {
   isolappurrModelArtifacts,
   mainsAegisGerberArtifacts,
@@ -121,15 +123,6 @@ export const loadlynxContent: HandwrittenProjectContent = {
           热降额联动已经完成，也不把独立诊断和升级帧写成已交付功能；不承诺所有 USB-C Source
           都通过验证，更不把命令发送当作设备状态确认。
         </>,
-        <>
-          代价是双 MCU 和自定义协议增加了固件、验证和调试成本；外部 USB-C Source
-          的兼容性需要逐台验证，保护链也需要硬件与固件共同确认。烧录、reset 和 monitor
-          前要确认设备身份与 artifact hash；保护链在输入合同、故障或过温时关闭或限制输出。
-        </>,
-        <>
-          当前外部 USB-C Source 仍在验证中：LoadLynx 作为通用 Sink 产生 PD
-          请求和受控负载刺激，端电压、电流、功率和 PD contract 用于补充记录。
-        </>,
       ],
       boundary: {
         no: [
@@ -223,8 +216,8 @@ export const mainsAegisContent: HandwrittenProjectContent = {
         </>,
         <>
           INA3221 负责输入和输出电压、电流监测，TMP112A 负责温度监测，ESP32-S3
-          则读取这些状态并决定系统是否可以继续运行。USB-C 与 DC IN 在 BQ25792 的输入管理处汇合，UPS
-          OUT 是唯一的对外输出接口。
+          则读取这些状态并决定系统是否可以继续运行。USB-C 与 DC IN 在 BQ25792 的输入管理处汇合；UPS
+          OUT 是受输出资格门控的主输出接口，主 USB-C 接口按 PD 充放电路径独立工作。
         </>,
       ],
     },
@@ -270,10 +263,6 @@ export const mainsAegisContent: HandwrittenProjectContent = {
           Mains Aegis
           不做并网逆变，不承诺超出额定范围的持续输出，也不把规划中的能力写成已经交付；它不替代 BMS
           的电池保护，也不把高功率装配与测试当成无门槛操作。
-        </>,
-        <>
-          代价是 4S
-          电池与高电流输出带来装配、散热和验证成本；硬件保护、固件状态机和外壳结构必须一起迭代。电池和高功率电路的装配、测试与改造边界记录在项目文档中；自检、保护和输出门控共同决定是否允许继续出力。项目仍处于持续验证和迭代阶段，已经完成的设计、样机实测结果和待验证事项分开记录。
         </>,
       ],
       boundary: {
@@ -339,7 +328,7 @@ export const isolappurrContent: HandwrittenProjectContent = {
         </>,
         <>
           非隔离域提供一个用于连接主机 USB-C 上行端口和一个用户连接其他设备的 USB-C
-          下行接口。隔离域提供一个 USB A 型下行接口与一个 USB-C PD 下行接口。硬件自带 1.47
+          下行接口。隔离域提供一个 USB A 型下行接口与一个 USB-C PD 接口。硬件自带 1.47
           英寸彩屏，左右两侧各有一个微动按钮。
         </>,
       ],
@@ -356,13 +345,14 @@ export const isolappurrContent: HandwrittenProjectContent = {
         title: "独立电源才算隔离",
         body: "隔离域必须使用独立的隔离电源。与主机共用同一路 DC 电源，会让 2 kV 隔离失去意义。",
       },
+      custom: <IsolapurrArchitectureFlow diagramId="power" />,
       paragraphs: [
         <>
           非隔离域电源来自主机，下行接口电流能力受主机提供的能力限制，最大额定
           5V/1.8A。隔离域电源来自 DC5525 或 USB-C PD 输入，额定 9V-28V、1A-10A。
         </>,
         <>
-          隔离域的 USB-C PD 电源还同时连接着一对 2mm 香蕉插座，支持提供 3V-21V、最高 5A
+          隔离域的 PD 输入还同时连接着一对 2mm 香蕉插座，支持提供 3V-21V、最高 5A
           的可调电源输出能力，支持 CC、CV 模式，电压步长 20mV、电流步长 50mA。若希望 USB-C 接口提供
           PD 电源能力，建议按至少 120% 的功率连接足额输入电源。
         </>,
@@ -370,7 +360,7 @@ export const isolappurrContent: HandwrittenProjectContent = {
       principles: [
         "非隔离域由主机供电",
         "隔离域使用独立 DC5525 或 USB-C PD 输入",
-        "PD 输出预留至少 120% 功率余量",
+        "USB-C PD 路径预留至少 120% 功率余量",
         "三种连接路径共享同一套控制面",
         "当前版本只描述 tps-sw 的隔离与端口控制",
       ],
@@ -385,11 +375,13 @@ export const isolappurrContent: HandwrittenProjectContent = {
           content: "数据可以隔离，电源不能共用；两条边界要一起看。",
         },
       ],
+      custom: <IsolapurrArchitectureFlow diagramId="isolation" />,
       flow: ["主机 USB-C", "非隔离域", "2 kV 隔离", "隔离域", "USB-A / USB-C PD"],
       paragraphs: [
         <>
-          数据面从主机 USB-C 上行进入非隔离域，经过 2 kV 隔离后到达隔离域的 USB-A 与 USB-C PD
-          下行。电源面则由 DC5525 或 USB-C PD 输入进入隔离域，为主控和下行端口供电。
+          数据面从主机 USB-C 上行进入非隔离域；非隔离域的下行 USB-C 直接复用主机链路，隔离域则经过 2
+          kV 隔离后到达 USB-A 与 USB-C PD 接口。电源面则由 DC5525 或 USB-C PD
+          输入进入隔离域，为主控和下行端口供电。
         </>,
         <>
           ESP32-S3 作为主控制器，提供 USB 和 Wi-Fi 连接硬件的能力。设备可以通过 Wi-Fi/LAN、Web
@@ -415,6 +407,18 @@ export const isolappurrContent: HandwrittenProjectContent = {
           的策略控制，但目前仍处于网表归档和验证前阶段。
         </>,
       ],
+      custom: (
+        <>
+          <IsolapurrArchitectureFlow diagramId="control" />
+          <p>
+            不同图形表达方式可在{" "}
+            <a href={toPublicSitePath("/projects/isolappurr-usb-hub/diagram-comparison.html")}>
+              对比页
+            </a>{" "}
+            查看。
+          </p>
+        </>
+      ),
       failures: [
         {
           label: "隔离域接非隔离电源",
@@ -422,7 +426,7 @@ export const isolappurrContent: HandwrittenProjectContent = {
         },
         {
           label: "PD 输入功率不足",
-          body: "USB-C PD 输出能力受限；建议至少 120% 的功率余量。",
+          body: "USB-C PD 供电能力受限；建议至少 120% 的功率余量。",
         },
         {
           label: "tps-fusb 尚未验证",
@@ -436,20 +440,14 @@ export const isolappurrContent: HandwrittenProjectContent = {
       title: "不在设备内部生成隔离电源",
       paragraphs: [
         <>
-          IsolaPurr 不在设备内部生成隔离电源，不在当前版本实现主动 PD 策略，也不宣称 tps-fusb
-          已经完成验证；它不做 USB 3.x 数据链路，也不把 Web Serial 当成唯一控制路径。
-        </>,
-        <>
-          代价是隔离电源、PD 输入和 2 kV
-          隔离增加了电源设计与验证成本；三种连接路径也需要分别维护生命周期。2 kV
-          电气隔离依赖独立隔离电源；USB-C PD 输出按至少 120% 功率余量配置。当前正文只描述 tps-sw
-          的隔离、端口控制、设备身份和连接路径；tps-fusb、主动协议档位配置和未完成的实物验证仍属于后续工程。
+          IsolaPurr 不在设备内部生成隔离电源，不在当前版本实现 MCU 主动 PPS/档位策略，也不宣称
+          tps-fusb 已经完成验证；它不做 USB 3.x 数据链路，也不把 Web Serial 当成唯一控制路径。
         </>,
       ],
       boundary: {
         no: [
           "不在设备内部生成隔离电源",
-          "不在当前版本实现主动 PD 策略",
+          "不在当前版本实现 MCU 主动 PPS/档位策略",
           "不宣称 tps-fusb 已经完成验证",
           "不做 USB 3.x 数据链路",
           "不把 Web Serial 当成唯一控制路径",
@@ -464,7 +462,7 @@ export const isolappurrContent: HandwrittenProjectContent = {
         security: (
           <>
             <strong>安全边界</strong>
-            ：2 kV 电气隔离依赖独立隔离电源；USB-C PD 输出按至少 120% 功率余量配置。当前正文只描述
+            ：2 kV 电气隔离依赖独立隔离电源；USB-C PD 路径按至少 120% 功率余量配置。当前正文只描述
             tps-sw 的隔离、端口控制、设备身份和连接路径。
           </>
         ),
