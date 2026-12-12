@@ -6,6 +6,19 @@ import {
   type WebDemoStateChangeDetail,
 } from "../../src/lib/web-demo-runtime";
 import {
+  type AgentVmResourceKey,
+  agentVmPressureLabel,
+  agentVmPressureSummary,
+  agentVmPrimaryHint,
+  agentVmPrimaryLabel,
+  agentVmResourceAriaLabel,
+  agentVmUsagePercent,
+  formatAgentVmHour,
+  formatAgentVmObservationAbsolute,
+  formatAgentVmObservationAge,
+  formatAgentVmResource,
+} from "./agent-vm-display";
+import {
   clearProjectRuntimeChannel,
   isProjectRuntimeRendered,
   markProjectRuntimeRendered,
@@ -14,7 +27,12 @@ import {
   publishProjectRuntimeMetrics,
   readLatestProjectRuntimeMetrics,
 } from "./project-runtime-channel";
-import type { ProjectRuntimeMetrics, RuntimeStat } from "./project-runtime-metrics";
+import type {
+  AgentVmResourceUsage,
+  AgentVmRuntimeMetrics,
+  ProjectRuntimeMetrics,
+  RuntimeStat,
+} from "./project-runtime-metrics";
 import { createProjectRuntimeMotion } from "./project-runtime-motion";
 import {
   getProjectRuntimeRefreshInterval,
@@ -24,9 +42,6 @@ import {
 import { formatRuntimeValue, getRuntimeValueCandidates } from "./runtime-format";
 import { calculateFreshnessLayout } from "./runtime-freshness-layout";
 
-const isProjectRuntimeSlug = (value: string): value is ProjectRuntimeSlug =>
-  value === "token-ne" || value === "tavily-hikari" || value === "octo-rill";
-
 type MotionGroup = {
   motion: ReturnType<typeof createProjectRuntimeMotion>;
   panels: Set<HTMLElement>;
@@ -34,62 +49,145 @@ type MotionGroup = {
 const groups = new WeakMap<HTMLElement, MotionGroup>();
 const panelGroups = new WeakMap<HTMLElement, MotionGroup>();
 
-function formatMetricValue(key: string, value: number) {
-  return key === "pressure" ? value.toFixed(2) : formatRuntimeValue(value);
-}
+const isRuntimeSlug = (value: string): value is ProjectRuntimeSlug =>
+  value === "agent-vm" ||
+  value === "token-ne" ||
+  value === "tavily-hikari" ||
+  value === "octo-rill";
 
 function metricStats(metrics: ProjectRuntimeMetrics): Record<string, RuntimeStat> {
-  if (metrics.kind === "token-ne") {
+  if (metrics.kind === "agent-vm") return {};
+  if (metrics.kind === "token-ne")
     return {
       tokensPerMinute: metrics.tokensPerMinute,
       parallelCalls: metrics.parallelCalls,
       todayTokens: metrics.todayTokens,
     };
-  }
-  if (metrics.kind === "tavily-hikari") {
+  if (metrics.kind === "tavily-hikari")
     return {
       todayRequests: metrics.todayRequests,
       todayCredits: metrics.todayCredits,
       monthCredits: metrics.monthCredits,
       totalCredits: metrics.totalCredits,
     };
-  }
-  return {
-    deduplicatedRepositories: metrics.deduplicatedRepositories,
-    pressure: metrics.pressure,
+  return { deduplicatedRepositories: metrics.deduplicatedRepositories, pressure: metrics.pressure };
+}
+
+function applyAgentVmMetrics(panel: HTMLElement, metrics: AgentVmRuntimeMetrics) {
+  panel.dataset.runtimeState = "ready";
+  panel.dataset.agentVmLevel = metrics.primary.level;
+  const primary = panel.querySelector<HTMLElement>("[data-agent-vm-primary-value]");
+  if (primary) primary.textContent = agentVmPrimaryLabel(metrics.primary);
+  const hint = panel.querySelector<HTMLElement>("[data-agent-vm-primary-hint]");
+  if (hint) hint.textContent = agentVmPrimaryHint(metrics.primary);
+  const setResourceValue = (
+    row: HTMLElement,
+    kind: "virtual" | "physical" | "used",
+    usage: AgentVmResourceUsage,
+    unit: "vcpu" | "bytes" | "cores"
+  ) => {
+    const value = row.querySelector<HTMLElement>(`[data-agent-vm-resource-value="${kind}"]`);
+    const unitLabel = row.querySelector<HTMLElement>(`[data-agent-vm-resource-unit="${kind}"]`);
+    const unitText = unitLabel?.textContent?.trim() ?? "";
+    if (value) value.textContent = formatAgentVmResource(usage, unit);
+    if (unitLabel) unitLabel.hidden = usage.total === null || usage.used === null;
+    const key = row.dataset.agentVmResource as AgentVmResourceKey | undefined;
+    const cell = value?.closest<HTMLElement>(".agent-vm-resource-cell");
+    if (cell && key) {
+      cell.setAttribute("aria-label", agentVmResourceAriaLabel(key, kind, usage, unit, unitText));
+    }
   };
+  const setResourceBar = (row: HTMLElement, usage: AgentVmResourceUsage) => {
+    const fill = row.querySelector<HTMLElement>("[data-agent-vm-usage-fill]");
+    if (!fill) return;
+    const percent = agentVmUsagePercent(usage);
+    fill.style.setProperty("--agent-vm-usage", `${percent ?? 0}%`);
+    fill.dataset.empty = String(percent === null);
+  };
+  for (const [key, virtualUsage, physicalUsage, virtualUnit, physicalUnit] of [
+    ["cpu", metrics.resources.cpu.virtual, metrics.resources.cpu.physical, "vcpu", "cores"],
+    [
+      "memory",
+      metrics.resources.memory.virtual,
+      metrics.resources.memory.physical,
+      "bytes",
+      "bytes",
+    ],
+  ] as const) {
+    const row = panel.querySelector<HTMLElement>(`[data-agent-vm-resource="${key}"]`);
+    if (!row) continue;
+    setResourceValue(row, "virtual", virtualUsage, virtualUnit);
+    setResourceValue(row, "physical", physicalUsage, physicalUnit);
+    setResourceBar(row, virtualUsage);
+  }
+  for (const [key, usage] of [
+    ["swap", metrics.resources.swap],
+    ["disk", metrics.resources.disk],
+  ] as const) {
+    const row = panel.querySelector<HTMLElement>(`[data-agent-vm-resource="${key}"]`);
+    if (!row) continue;
+    setResourceValue(row, "used", usage, "bytes");
+    setResourceBar(row, usage);
+  }
+  const bars = panel.querySelectorAll<HTMLElement>("[data-agent-vm-pressure]");
+  metrics.pressure24h.forEach((point, index) => {
+    const bar = bars[index];
+    if (!bar) return;
+    const label = `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
+    bar.dataset.level = point.level;
+    bar.className = `agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`;
+    bar.dataset.label = label;
+    bar.removeAttribute("title");
+    bar.setAttribute("aria-label", label);
+  });
+  const pressureSummary = agentVmPressureSummary(metrics.pressure24h);
+  panel
+    .querySelectorAll<HTMLElement>(".agent-vm-pressure, .agent-vm-pressure-grid")
+    .forEach((element) => {
+      element.setAttribute("aria-label", pressureSummary);
+    });
+  const sessions = panel.querySelector<HTMLElement>("[data-agent-vm-sessions-value]");
+  if (sessions) {
+    sessions.textContent =
+      metrics.activeSessions === null ? "No data" : metrics.activeSessions.toLocaleString("en-US");
+  }
+  const observed = panel.querySelector<HTMLElement>("[data-agent-vm-observed-value]");
+  if (observed) {
+    observed.textContent = formatAgentVmObservationAge(metrics.observedAt);
+    observed.title = formatAgentVmObservationAbsolute(metrics.observedAt);
+    if (metrics.observedAt) {
+      observed.setAttribute("datetime", metrics.observedAt);
+    } else {
+      observed.removeAttribute("datetime");
+    }
+  }
+  delete panel.dataset.runtimeError;
+  publishProjectRuntimeMetrics(panel, metrics);
+  panelGroups.get(panel)?.motion.request(panel, "panel");
 }
 
 function updateMetricElements(panel: HTMLElement, metrics: ProjectRuntimeMetrics) {
-  Object.entries(metricStats(metrics)).forEach(([key, stat]) => {
+  for (const [key, stat] of Object.entries(metricStats(metrics))) {
     const metric = panel.querySelector<HTMLElement>(`[data-runtime-stat-key="${key}"]`);
-    if (!metric) return;
-
+    if (!metric) continue;
     const value = metric.querySelector<HTMLElement>("[data-runtime-value]");
     if (value) {
-      const fullValue = formatMetricValue(key, stat.value);
-      const options = key === "pressure" ? [fullValue] : getRuntimeValueCandidates(stat.value);
+      const fullValue = key === "pressure" ? stat.value.toFixed(2) : formatRuntimeValue(stat.value);
       value.dataset.runtimeValueFull = fullValue;
-      value.dataset.runtimeValueOptions = JSON.stringify(options);
+      value.dataset.runtimeValueOptions = JSON.stringify(
+        key === "pressure" ? [fullValue] : getRuntimeValueCandidates(stat.value)
+      );
       value.setAttribute("aria-label", fullValue);
     }
-
     const sparkline = metric.querySelector<HTMLElement>("[data-runtime-sparkline]");
-    if (!sparkline) return;
+    if (!sparkline) continue;
     sparkline.dataset.runtimeTrend = JSON.stringify(stat.trend);
     sparkline.dataset.runtimeRange = stat.trend.range;
     sparkline.dataset.runtimePointCount = String(stat.trend.points.length);
     sparkline.dataset.runtimeFutureCount = String(
       stat.trend.points.filter((point) => point.value === null).length
     );
-  });
-}
-
-function applyMetrics(panel: HTMLElement, metrics: ProjectRuntimeMetrics) {
-  updateMetricElements(panel, metrics);
-  delete panel.dataset.runtimeError;
-  panel.dataset.runtimeState = "ready";
-  publishProjectRuntimeMetrics(panel, metrics);
+  }
 }
 
 async function refreshPanel(
@@ -100,8 +198,7 @@ async function refreshPanel(
   if (panel.dataset.runtimeFetching === "true") return;
   const sourceUrl = panel.dataset.runtimeSourceUrl;
   const slug = panel.dataset.runtimeKind;
-  if (!sourceUrl || !slug || !isProjectRuntimeSlug(slug)) return;
-
+  if (!sourceUrl || !slug) return;
   panel.dataset.runtimeFetching = "true";
   try {
     const response = await webDemoFetch(sourceUrl, {
@@ -110,12 +207,18 @@ async function refreshPanel(
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error(`runtime metrics request failed: ${response.status}`);
+    if (!response.ok) throw new Error(`public status request failed: ${response.status}`);
     const payload: unknown = await response.json();
-    const metrics = parseProjectRuntimeMetrics(slug, payload);
-    if (!metrics) throw new Error("runtime metrics response failed validation");
-    if (!isCurrent()) return;
-    applyMetrics(panel, metrics);
+    const metrics = isRuntimeSlug(slug) ? parseProjectRuntimeMetrics(slug, payload) : null;
+    if (!metrics || !isCurrent()) throw new Error("project runtime response failed validation");
+    if (metrics.kind === "agent-vm") {
+      applyAgentVmMetrics(panel, metrics);
+      return;
+    }
+    updateMetricElements(panel, metrics);
+    delete panel.dataset.runtimeError;
+    panel.dataset.runtimeState = "ready";
+    publishProjectRuntimeMetrics(panel, metrics);
   } catch (error) {
     if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) {
       panel.dataset.runtimeError = "true";
@@ -132,8 +235,7 @@ function bindPanel(panel: HTMLElement) {
   if (panel.dataset.runtimeLiveBound === "true") return;
   const sourceUrl = panel.dataset.runtimeSourceUrl;
   const slug = panel.dataset.runtimeKind;
-  if (!sourceUrl || !slug || !isProjectRuntimeSlug(slug)) return;
-
+  if (!sourceUrl || !slug || !isRuntimeSlug(slug)) return;
   panel.dataset.runtimeLiveBound = "true";
   const controller = new AbortController();
   let timer: number | undefined;
@@ -143,56 +245,57 @@ function bindPanel(panel: HTMLElement) {
   let freshnessGrid: HTMLElement | null = null;
   const fitFreshness = () => {
     fitFrame = undefined;
+    if (slug === "agent-vm") return;
     const metrics = readLatestProjectRuntimeMetrics(panel);
     if (!metrics || !isProjectRuntimeRendered(panel, "grid")) return;
     const freshnessSection = panel.querySelector<HTMLElement>(".runtime-freshness");
-    const freshnessTitle = freshnessSection?.querySelector<HTMLElement>(".runtime-chart-title");
-    const currentGrid = freshnessSection?.querySelector<HTMLElement>(".runtime-freshness-grid");
-    if (!currentGrid || !freshnessSection) {
+    const title = freshnessSection?.querySelector<HTMLElement>(".runtime-chart-title");
+    const grid = freshnessSection?.querySelector<HTMLElement>(".runtime-freshness-grid");
+    if (!grid || !freshnessSection) {
       markProjectRuntimeRendered(panel, metrics, "layout");
       return;
     }
-    freshnessGrid = currentGrid;
-    const sectionBounds = freshnessSection.getBoundingClientRect();
-    const sectionStyle = getComputedStyle(freshnessSection);
-    const titleBounds = freshnessTitle?.getBoundingClientRect();
-    const pixelValue = (value: string) => Number.parseFloat(value) || 0;
+    freshnessGrid = grid;
+    const bounds = freshnessSection.getBoundingClientRect();
+    const style = getComputedStyle(freshnessSection);
+    const titleHeight = title?.getBoundingClientRect().height ?? 0;
+    const num = (value: string) => Number.parseFloat(value) || 0;
     const width = Math.max(
       0,
-      sectionBounds.width -
-        pixelValue(sectionStyle.paddingLeft) -
-        pixelValue(sectionStyle.paddingRight) -
-        pixelValue(sectionStyle.borderLeftWidth) -
-        pixelValue(sectionStyle.borderRightWidth)
+      bounds.width -
+        num(style.paddingLeft) -
+        num(style.paddingRight) -
+        num(style.borderLeftWidth) -
+        num(style.borderRightWidth)
     );
-    const gap = currentGrid.childElementCount > 0 ? pixelValue(sectionStyle.rowGap) : 0;
+    const gap = grid.childElementCount > 0 ? num(style.rowGap) : 0;
     const height = Math.max(
       0,
-      sectionBounds.height -
-        pixelValue(sectionStyle.paddingTop) -
-        pixelValue(sectionStyle.paddingBottom) -
-        pixelValue(sectionStyle.borderTopWidth) -
-        pixelValue(sectionStyle.borderBottomWidth) -
-        (titleBounds?.height ?? 0) -
+      bounds.height -
+        num(style.paddingTop) -
+        num(style.paddingBottom) -
+        num(style.borderTopWidth) -
+        num(style.borderBottomWidth) -
+        titleHeight -
         gap
     );
-    const designGap = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.18;
+    const fontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const layout = calculateFreshnessLayout(
-      currentGrid.querySelectorAll<HTMLElement>(".runtime-freshness-cell").length,
+      grid.querySelectorAll<HTMLElement>(".runtime-freshness-cell").length,
       width,
       height,
-      designGap
+      fontSize * 0.18
     );
     if (!layout) return;
-    freshnessSection.dataset.runtimeEmpty = layout.rows === 0 ? "true" : "false";
-    currentGrid.style.setProperty("--runtime-freshness-columns", String(layout.columns));
-    currentGrid.style.setProperty("--runtime-freshness-rows", String(layout.rows));
-    currentGrid.style.setProperty("--runtime-freshness-gap", `${layout.gap}px`);
-    currentGrid.style.setProperty("--runtime-freshness-cell-size", `${layout.cellSize}px`);
-    currentGrid.style.setProperty("--runtime-freshness-grid-height", `${layout.gridHeight}px`);
-    currentGrid.dataset.runtimeFreshnessColumns = String(layout.columns);
-    currentGrid.dataset.runtimeFreshnessRows = String(layout.rows);
-    currentGrid.dispatchEvent(new CustomEvent("runtime-freshness-layout"));
+    freshnessSection.dataset.runtimeEmpty = String(layout.rows === 0);
+    grid.style.setProperty("--runtime-freshness-columns", String(layout.columns));
+    grid.style.setProperty("--runtime-freshness-rows", String(layout.rows));
+    grid.style.setProperty("--runtime-freshness-gap", `${layout.gap}px`);
+    grid.style.setProperty("--runtime-freshness-cell-size", `${layout.cellSize}px`);
+    grid.style.setProperty("--runtime-freshness-grid-height", `${layout.gridHeight}px`);
+    grid.dataset.runtimeFreshnessColumns = String(layout.columns);
+    grid.dataset.runtimeFreshnessRows = String(layout.rows);
+    grid.dispatchEvent(new CustomEvent("runtime-freshness-layout"));
     markProjectRuntimeRendered(panel, metrics, "layout");
   };
   const scheduleFitFreshness = () => {
@@ -202,7 +305,15 @@ function bindPanel(panel: HTMLElement) {
   const onMetricsUpdated = (event: Event) => {
     const detail = (event as CustomEvent<ProjectRuntimeMetricsUpdatedDetail>).detail;
     if (detail?.panel !== panel) return;
-    if (detail.metrics && detail.source !== "adapter") applyMetrics(panel, detail.metrics);
+    if (detail.metrics && detail.source !== "adapter") {
+      if (detail.metrics.kind === "agent-vm") applyAgentVmMetrics(panel, detail.metrics);
+      else {
+        updateMetricElements(panel, detail.metrics);
+        delete panel.dataset.runtimeError;
+        publishProjectRuntimeMetrics(panel, detail.metrics);
+      }
+      panel.dataset.runtimeState = "ready";
+    }
     scheduleFitFreshness();
   };
   const onRenderProgress = (event: Event) => {
@@ -234,9 +345,8 @@ function bindPanel(panel: HTMLElement) {
   };
   const onDemoState = (event: Event) => {
     const detail = (event as CustomEvent<WebDemoStateChangeDetail>).detail;
-    if (detail?.changed.some((key) => ["data", "connection", "delay"].includes(key))) {
+    if (detail?.changed.some((key) => ["data", "connection", "delay"].includes(key)))
       refreshFromDemo();
-    }
   };
   const resizeObserver = new ResizeObserver(scheduleFitFreshness);
   resizeObserver.observe(panel);
@@ -245,8 +355,8 @@ function bindPanel(panel: HTMLElement) {
   window.addEventListener(WEB_DEMO_ACTION_EVENT, onDemoAction);
   window.addEventListener(WEB_DEMO_STATE_EVENT, onDemoState);
   const mutationObserver = new MutationObserver(() => {
-    const currentGrid = panel.querySelector<HTMLElement>(".runtime-freshness-grid");
-    if (currentGrid && currentGrid !== freshnessGrid) resizeObserver.observe(currentGrid);
+    const grid = panel.querySelector<HTMLElement>(".runtime-freshness-grid");
+    if (grid && grid !== freshnessGrid) resizeObserver.observe(grid);
     scheduleFitFreshness();
   });
   mutationObserver.observe(panel, { childList: true, subtree: true });
@@ -270,7 +380,7 @@ function bindPanel(panel: HTMLElement) {
     panelGroups.delete(panel);
     clearProjectRuntimeChannel(panel);
     delete panel.dataset.runtimeLiveBound;
-    resizeObserver?.disconnect();
+    resizeObserver.disconnect();
     mutationObserver.disconnect();
     window.removeEventListener("project-runtime-metrics-updated", onMetricsUpdated);
     window.removeEventListener("project-runtime-render-progress", onRenderProgress);
@@ -290,11 +400,8 @@ function bindPanel(panel: HTMLElement) {
     if (document.hidden) {
       if (timer !== undefined) window.clearInterval(timer);
       timer = undefined;
-    } else {
-      start();
-    }
+    } else start();
   };
-
   start();
   panel.addEventListener("runtime:stop", stop, { once: true });
   window.addEventListener("pagehide", stop, { once: true });
@@ -318,4 +425,8 @@ export function initializeProjectRuntimeLiveData() {
     group.motion.register(panel);
   });
   panels.forEach(bindPanel);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pageshow", () => initializeProjectRuntimeLiveData());
 }

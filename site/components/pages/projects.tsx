@@ -52,6 +52,7 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
                   const runtimeMetrics = getProjectRuntimeMetrics(project.slug);
                   const runtimeSourceUrl = getProjectRuntimeEndpoint(project.slug);
                   const runtimePanelEnabled = Boolean(runtimeMetrics && runtimeSourceUrl);
+                  const detailUrl = toPublicSitePath(getProjectDetailPath(project.slug));
 
                   return (
                     <article
@@ -63,7 +64,7 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
                           {runtimePanelEnabled ? (
                             <>
                               <a
-                                href={toPublicSitePath(getProjectDetailPath(project.slug))}
+                                href={detailUrl}
                                 className="projects-poster-link projects-poster-poster-link"
                                 data-runtime-fallback-poster=""
                                 aria-label={`查看 ${project.title} 项目案例`}
@@ -77,15 +78,17 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
                                   }
                                 />
                               </a>
-                              <ProjectRuntimeDataPanel
-                                metrics={runtimeMetrics!}
-                                sourceUrl={runtimeSourceUrl}
-                                detailUrl={toPublicSitePath(getProjectDetailPath(project.slug))}
-                              />
+                              {runtimeMetrics && runtimeSourceUrl && (
+                                <ProjectRuntimeDataPanel
+                                  metrics={runtimeMetrics}
+                                  sourceUrl={runtimeSourceUrl}
+                                  detailUrl={detailUrl}
+                                />
+                              )}
                             </>
                           ) : (
                             <a
-                              href={toPublicSitePath(getProjectDetailPath(project.slug))}
+                              href={detailUrl}
                               className="projects-poster-link projects-poster-poster-link"
                               aria-label={`查看 ${project.title} 项目案例`}
                             >
@@ -101,10 +104,7 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
                       </div>
                       <div className="projects-poster-copy">
                         <div className="projects-poster-heading">
-                          <a
-                            href={toPublicSitePath(getProjectDetailPath(project.slug))}
-                            className="projects-poster-title-link"
-                          >
+                          <a href={detailUrl} className="projects-poster-title-link">
                             <h3 className="projects-poster-title">{project.title}</h3>
                           </a>
                           <ProjectExternalLinks
@@ -115,7 +115,7 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
                           />
                         </div>
                         <a
-                          href={toPublicSitePath(getProjectDetailPath(project.slug))}
+                          href={detailUrl}
                           className="projects-poster-summary-link"
                           title={project.summary}
                         >

@@ -1,4 +1,15 @@
+import {
+  agentVmPrimaryHint,
+  agentVmPrimaryLabel,
+  agentVmResourceAriaLabel,
+  agentVmUsagePercent,
+  formatAgentVmObservationAbsolute,
+  formatAgentVmObservationAge,
+  formatAgentVmResource,
+} from "../../lib/agent-vm-display";
 import type { ProjectRuntimeMetrics } from "../../lib/project-runtime-metrics";
+import { cssStyle } from "../../lib/react-template";
+import AgentVmPressureChart from "./AgentVmPressureChart";
 import RuntimeCellGrid from "./RuntimeCellGrid";
 import RuntimeMetricValue from "./RuntimeMetricValue";
 import RuntimePanelAtmosphere from "./RuntimePanelAtmosphere";
@@ -12,6 +23,7 @@ interface Props {
 }
 export default function ProjectRuntimeDataPanel(props: Props) {
   const { metrics, sourceUrl = "", detailUrl = "" } = props;
+  const detailLabel = metrics.kind === "agent-vm" ? "View project details" : "查看项目详情";
   return (
     <div
       className={`project-runtime-panel project-runtime-panel--${metrics.kind}`}
@@ -20,15 +32,16 @@ export default function ProjectRuntimeDataPanel(props: Props) {
       data-runtime-source-url={sourceUrl || undefined}
       data-runtime-state={sourceUrl ? "pending" : "ready"}
       data-runtime-detail-link={detailUrl ? "true" : undefined}
+      data-agent-vm-level={metrics.kind === "agent-vm" ? metrics.primary.level : undefined}
     >
       {detailUrl && (
         <a
           className="runtime-panel-detail-link"
           href={detailUrl}
           tabIndex={-1}
-          aria-label="查看项目详情"
+          aria-label={detailLabel}
         >
-          <span className="sr-only">查看项目详情</span>
+          <span className="sr-only">{detailLabel}</span>
         </a>
       )}
       <div className="runtime-panel-body">
@@ -36,6 +49,188 @@ export default function ProjectRuntimeDataPanel(props: Props) {
           <RuntimePanelAtmosphere kind={metrics.kind} />
         </div>
         <RuntimeProjectLogo kind={metrics.kind} />
+
+        {metrics.kind === "agent-vm" && (
+          <>
+            <div className="agent-vm-primary">
+              <strong className="agent-vm-primary-value" data-agent-vm-primary-value="">
+                {agentVmPrimaryLabel(metrics.primary)}
+              </strong>
+              <span className="agent-vm-primary-hint" data-agent-vm-primary-hint="">
+                {agentVmPrimaryHint(metrics.primary)}
+              </span>
+            </div>
+            <div className="agent-vm-resource-table" data-runtime-motion-layer="metrics">
+              <div className="agent-vm-resource-head">
+                <span />
+                <span>Virtual</span>
+                <span>Physical</span>
+              </div>
+              {(
+                [
+                  [
+                    "cpu",
+                    "CPU",
+                    metrics.resources.cpu.virtual,
+                    metrics.resources.cpu.physical,
+                    "vcpu",
+                    "cores",
+                    "vCPU",
+                    "cores",
+                  ],
+                  [
+                    "memory",
+                    "Memory",
+                    metrics.resources.memory.virtual,
+                    metrics.resources.memory.physical,
+                    "bytes",
+                    "bytes",
+                    "GiB",
+                    "GiB",
+                  ],
+                ] as const
+              ).map(
+                ([
+                  key,
+                  label,
+                  virtualUsage,
+                  physicalUsage,
+                  virtualUnit,
+                  physicalUnit,
+                  virtualUnitLabel,
+                  physicalUnitLabel,
+                ]) => {
+                  const percent = agentVmUsagePercent(virtualUsage);
+                  const virtualEmpty = virtualUsage.total === null || virtualUsage.used === null;
+                  const physicalEmpty = physicalUsage.total === null || physicalUsage.used === null;
+                  return (
+                    <div className="agent-vm-resource-row" data-agent-vm-resource={key} key={key}>
+                      <span className="runtime-metric-label">{label}</span>
+                      <span
+                        className="agent-vm-resource-cell"
+                        role="img"
+                        aria-label={agentVmResourceAriaLabel(
+                          key,
+                          "virtual",
+                          virtualUsage,
+                          virtualUnit,
+                          virtualUnitLabel
+                        )}
+                      >
+                        <span data-agent-vm-resource-value="virtual">
+                          {formatAgentVmResource(virtualUsage, virtualUnit)}
+                        </span>
+                        <span
+                          className="agent-vm-resource-unit"
+                          data-agent-vm-resource-unit="virtual"
+                          hidden={virtualEmpty}
+                        >
+                          {virtualUnitLabel}
+                        </span>
+                      </span>
+                      <span
+                        className="agent-vm-resource-cell"
+                        role="img"
+                        aria-label={agentVmResourceAriaLabel(
+                          key,
+                          "physical",
+                          physicalUsage,
+                          physicalUnit,
+                          physicalUnitLabel
+                        )}
+                      >
+                        <span data-agent-vm-resource-value="physical">
+                          {formatAgentVmResource(physicalUsage, physicalUnit)}
+                        </span>
+                        <span
+                          className="agent-vm-resource-unit"
+                          data-agent-vm-resource-unit="physical"
+                          hidden={physicalEmpty}
+                        >
+                          {physicalUnitLabel}
+                        </span>
+                      </span>
+                      <span className="agent-vm-usage" aria-hidden="true">
+                        <span
+                          className="agent-vm-usage-fill"
+                          data-agent-vm-usage-fill=""
+                          style={cssStyle(`--agent-vm-usage:${percent ?? 0}%`)}
+                        />
+                      </span>
+                    </div>
+                  );
+                }
+              )}
+              {(
+                [
+                  ["swap", "Swap", metrics.resources.swap],
+                  ["disk", "Disk", metrics.resources.disk],
+                ] as const
+              ).map(([key, label, usage]) => {
+                const percent = agentVmUsagePercent(usage);
+                const empty = usage.total === null || usage.used === null;
+                return (
+                  <div
+                    className="agent-vm-resource-row agent-vm-resource-row--wide"
+                    data-agent-vm-resource={key}
+                    key={key}
+                  >
+                    <span className="runtime-metric-label">{label}</span>
+                    <span
+                      className="agent-vm-resource-cell agent-vm-resource-cell--wide"
+                      role="img"
+                      aria-label={agentVmResourceAriaLabel(key, "used", usage, "bytes", "GiB")}
+                    >
+                      <span data-agent-vm-resource-value="used">
+                        {formatAgentVmResource(usage, "bytes")}
+                      </span>
+                      <span
+                        className="agent-vm-resource-unit"
+                        data-agent-vm-resource-unit="used"
+                        hidden={empty}
+                      >
+                        GiB
+                      </span>
+                    </span>
+                    <span className="agent-vm-usage" aria-hidden="true">
+                      <span
+                        className="agent-vm-usage-fill"
+                        data-agent-vm-usage-fill=""
+                        style={cssStyle(`--agent-vm-usage:${percent ?? 0}%`)}
+                      />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <AgentVmPressureChart points={metrics.pressure24h} detailUrl={detailUrl} />
+            <div className="agent-vm-footer">
+              <span>
+                Active sessions{" "}
+                <strong data-agent-vm-sessions-value="">
+                  {metrics.activeSessions === null
+                    ? "No data"
+                    : metrics.activeSessions.toLocaleString("en-US")}
+                </strong>
+              </span>
+              <span>
+                Observed{" "}
+                {metrics.observedAt ? (
+                  <time
+                    data-agent-vm-observed-value=""
+                    dateTime={metrics.observedAt}
+                    title={formatAgentVmObservationAbsolute(metrics.observedAt)}
+                    suppressHydrationWarning
+                  >
+                    {formatAgentVmObservationAge(metrics.observedAt)}
+                  </time>
+                ) : (
+                  <strong data-agent-vm-observed-value="">No data</strong>
+                )}
+              </span>
+            </div>
+          </>
+        )}
 
         {metrics.kind === "token-ne" && (
           <>

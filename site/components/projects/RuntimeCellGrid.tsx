@@ -498,10 +498,11 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
         clearActiveCell();
         return;
       }
+      const value = element.dataset.value;
       const cell: RuntimeCellData = {
         index: Number(element.dataset.runtimeCellIndex ?? 0),
         date: element.dataset.date,
-        value: element.dataset.value === undefined ? undefined : Number(element.dataset.value),
+        value: value === undefined ? undefined : Number(value),
         statusCode:
           element.dataset.statusCode === undefined ? undefined : Number(element.dataset.statusCode),
         week: element.dataset.week === undefined ? undefined : Number(element.dataset.week),
@@ -801,6 +802,10 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
         })()
       : {};
 
+  const renderCellText = (cell: RuntimeCellData) => ({
+    "aria-label": formatRuntimeCellText(kind, cell),
+  });
+
   const renderCell = (cell: RuntimeCellData) => {
     const isEmptyActivity = !isFreshness && (cell.value === undefined || cell.value === null);
     if (isEmptyActivity) {
@@ -846,7 +851,7 @@ function RuntimeCellGrid({ kind, label, points = [], freshness = [], navigationU
           } as React.CSSProperties),
       role: "gridcell" as const,
       tabIndex,
-      "aria-label": formatRuntimeCellText(kind, cell),
+      ...renderCellText(cell),
       "aria-colindex": isFreshness ? (cell.index % freshnessColumns) + 1 : cell.week,
       "aria-rowindex": isFreshness ? Math.floor(cell.index / freshnessColumns) + 1 : cell.weekday,
     };

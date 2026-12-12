@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { projectRuntimeMetricsBySlug } from "../../site/lib/project-runtime-metrics";
 import {
   getProjectRuntimeBaseUrl,
   getProjectRuntimeEndpoint,
+  getProjectRuntimeRefreshInterval,
   parseProjectRuntimeMetrics,
 } from "../../site/lib/project-runtime-sources";
 
@@ -10,6 +11,7 @@ const envNames = [
   "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
+  "PUBLIC_AGENT_VM_METRICS_BASE_URL",
 ] as const;
 
 const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
@@ -22,7 +24,18 @@ afterEach(() => {
   });
 });
 
-function asTokenNePayload() {
+type WirePoint = { timestamp: string; value: number | null };
+type WireTrend = { range: string; points: WirePoint[] };
+type WireStat = { value: number; trend: WireTrend };
+type WireTokenNePayload = {
+  kind: string;
+  tokensPerMinute: WireStat;
+  parallelCalls: WireStat;
+  todayTokens: WireStat;
+  tokenActivity90d: unknown;
+};
+
+function asTokenNePayload(): WireTokenNePayload {
   const metrics = structuredClone(projectRuntimeMetricsBySlug["token-ne"]);
   return {
     kind: metrics.kind,
@@ -63,17 +76,52 @@ function asOctoPayload() {
 }
 
 describe("project runtime sources", () => {
-  test("keeps all three sources disabled when BaseURLs are empty", () => {
+  const pressureHours = (offsetHours = 0) => {
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    return Array.from({ length: 24 }, (_, index) =>
+      new Date(base - (23 - index) * 3_600_000 + offsetHours * 3_600_000).toISOString()
+    );
+  };
+
+  function asAgentVmPayload() {
+    return {
+      primary: { level: "available", reason: "capacity" },
+      resources: {
+        cpu: {
+          virtual_total_vcpu: 16,
+          virtual_used_vcpu: 9.5,
+          physical_total_cores: 8,
+          physical_used_cores: 3.4,
+        },
+        memory: {
+          virtual_total_bytes: 64 * 1024 ** 3,
+          virtual_used_bytes: 48 * 1024 ** 3,
+          physical_total_bytes: 128 * 1024 ** 3,
+          physical_used_bytes: 61 * 1024 ** 3,
+        },
+        swap: { total_bytes: 4 * 1024 ** 3, used_bytes: 1.2 * 1024 ** 3 },
+        disk: { total_bytes: 500 * 1024 ** 3, used_bytes: 200 * 1024 ** 3 },
+      },
+      pressure_24h: pressureHours().map((hour) => ({
+        hour,
+        level: "low",
+      })),
+      active_sessions: 3,
+      observed_at: new Date(Date.now() - 5_000).toISOString(),
+      observation_state: "available",
+      stale_after_seconds: 90,
+    };
+  }
+
+  test("keeps every source disabled when BaseURLs are empty", () => {
     envNames.forEach((name) => {
       delete process.env[name];
     });
 
-    expect(getProjectRuntimeBaseUrl("token-ne")).toBe("");
-    expect(getProjectRuntimeBaseUrl("tavily-hikari")).toBe("");
-    expect(getProjectRuntimeBaseUrl("octo-rill")).toBe("");
-    expect(getProjectRuntimeEndpoint("token-ne")).toBe("");
-    expect(getProjectRuntimeEndpoint("tavily-hikari")).toBe("");
-    expect(getProjectRuntimeEndpoint("octo-rill")).toBe("");
+    for (const slug of ["agent-vm", "token-ne", "tavily-hikari", "octo-rill"]) {
+      expect(getProjectRuntimeBaseUrl(slug)).toBe("");
+      expect(getProjectRuntimeEndpoint(slug)).toBe("");
+    }
   });
 
   test("normalizes an enabled BaseURL and appends the shared endpoint path", () => {
@@ -83,6 +131,306 @@ describe("project runtime sources", () => {
     expect(getProjectRuntimeEndpoint("token-ne")).toBe(
       "https://metrics.example.test/api/public/metrics/v1/token-ne"
     );
+  });
+
+  test("normalizes the anonymous Agent VM metrics endpoint independently", () => {
+    process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL = " https://agent-vm.example.test/// ";
+
+    expect(getProjectRuntimeBaseUrl("agent-vm")).toBe("https://agent-vm.example.test");
+    expect(getProjectRuntimeEndpoint("agent-vm")).toBe(
+      "https://agent-vm.example.test/api/v1/public/metrics"
+    );
+    expect(getProjectRuntimeRefreshInterval("agent-vm")).toBe(30_000);
+  });
+
+  test("adapts the Agent VM public metrics contract", () => {
+    const parsed = parseProjectRuntimeMetrics("agent-vm", asAgentVmPayload());
+
+    expect(parsed).toMatchObject({
+      kind: "agent-vm",
+      primary: { level: "available", reason: "capacity" },
+      activeSessions: 3,
+      observationState: "available",
+      staleAfterSeconds: 90,
+    });
+    expect(parsed?.kind === "agent-vm" ? parsed.resources.cpu : null).toEqual({
+      virtual: { total: 16, used: 9.5 },
+      physical: { total: 8, used: 3.4 },
+    });
+    expect(parsed?.kind === "agent-vm" ? parsed.resources.memory.virtual.used : null).toBe(
+      48 * 1024 ** 3
+    );
+    expect(parsed?.kind === "agent-vm" ? parsed.resources.swap.used : null).toBe(1.2 * 1024 ** 3);
+    expect(parsed?.kind === "agent-vm" ? parsed.pressure24h : []).toHaveLength(24);
+  });
+
+  test("downgrades expired or untrusted Agent VM observations to unknown", () => {
+    const now = Date.now();
+    const payloads = [
+      { ...asAgentVmPayload(), observed_at: new Date(now - 91_000).toISOString() },
+      { ...asAgentVmPayload(), observed_at: new Date(now + 60_000).toISOString() },
+      { ...asAgentVmPayload(), observation_state: "stale" },
+      { ...asAgentVmPayload(), observation_state: "missing" },
+      { ...asAgentVmPayload(), observation_state: "unverified" },
+      { ...asAgentVmPayload(), observed_at: null },
+    ];
+
+    for (const payload of payloads) {
+      expect(parseProjectRuntimeMetrics("agent-vm", payload)).toMatchObject({
+        kind: "agent-vm",
+        primary: { level: "unknown", reason: "observation" },
+        activeSessions: null,
+        resources: {
+          cpu: {
+            virtual: { total: null, used: null },
+            physical: { total: null, used: null },
+          },
+          memory: {
+            virtual: { total: null, used: null },
+            physical: { total: null, used: null },
+          },
+          swap: { total: null, used: null },
+          disk: { total: null, used: null },
+        },
+      });
+    }
+  });
+
+  test("applies a bounded grace to the Agent VM pressure tail", () => {
+    const endingAt = (endMs: number) =>
+      Array.from({ length: 24 }, (_, index) => ({
+        hour: new Date(endMs - (23 - index) * 3_600_000).toISOString(),
+        level: "low",
+      }));
+    setSystemTime(new Date("2026-12-12T13:02:00Z"));
+    try {
+      const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+      const previousHour = endingAt(base - 3_600_000);
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: previousHour,
+        })
+      ).toMatchObject({ kind: "agent-vm" });
+      const currentHour = endingAt(base);
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: currentHour,
+        })
+      ).toMatchObject({ kind: "agent-vm" });
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base - 3_600_000 + 30 * 60_000),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base + 3_600_000),
+        })
+      ).toBeNull();
+      // Late in the hour the next hour's bucket is only 2 min ahead, so it is accepted.
+      setSystemTime(new Date("2026-12-12T13:58:00Z"));
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base + 3_600_000),
+        })
+      ).toMatchObject({ kind: "agent-vm" });
+      setSystemTime(new Date("2026-12-12T13:10:00Z"));
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: previousHour,
+        })
+      ).toBeNull();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("keeps a verified failed observation and nullable sessions", () => {
+    const stillUp = parseProjectRuntimeMetrics("agent-vm", {
+      ...asAgentVmPayload(),
+      observation_state: "failed",
+    });
+    expect(stillUp).toMatchObject({
+      kind: "agent-vm",
+      primary: { level: "available", reason: "capacity" },
+      observationState: "failed",
+    });
+    expect(stillUp && "activeSessions" in stillUp ? stillUp.activeSessions : undefined).toBe(3);
+
+    const stale = parseProjectRuntimeMetrics("agent-vm", {
+      ...asAgentVmPayload(),
+      observation_state: "stale",
+      active_sessions: null,
+    });
+    expect(stale).toMatchObject({
+      kind: "agent-vm",
+      primary: { level: "unknown", reason: "observation" },
+      activeSessions: null,
+    });
+
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), active_sessions: -1 })
+    ).toBeNull();
+  });
+
+  test("preserves a fresh zero Agent VM session count", () => {
+    const payload = asAgentVmPayload();
+    payload.active_sessions = 0;
+    const parsed = parseProjectRuntimeMetrics("agent-vm", payload);
+    expect(parsed?.kind).toBe("agent-vm");
+    expect(parsed && "activeSessions" in parsed ? parsed.activeSessions : -1).toBe(0);
+  });
+
+  test("rejects an off-anchor Hikari today window", () => {
+    const payload = asHikariPayload();
+    payload.todayRequests.trend.points = payload.todayRequests.trend.points.map((point) => ({
+      ...point,
+      timestamp: new Date(Date.parse(point.timestamp) + 3 * 3_600_000).toISOString(),
+    }));
+    expect(parseProjectRuntimeMetrics("tavily-hikari", payload)).toBeNull();
+  });
+
+  test("rejects an interior misaligned trend point", () => {
+    const shifted = asHikariPayload();
+    shifted.todayRequests.trend.points = shifted.todayRequests.trend.points.map((point, index) =>
+      index === 1
+        ? { ...point, timestamp: new Date(Date.parse(point.timestamp) + 30 * 60_000).toISOString() }
+        : point
+    );
+    expect(parseProjectRuntimeMetrics("tavily-hikari", shifted)).toBeNull();
+
+    const businessDay = asTokenNePayload();
+    businessDay.todayTokens.trend.range = "local-business-day";
+    businessDay.todayTokens.trend.points = businessDay.todayTokens.trend.points.map(
+      (point, index) =>
+        index === 1
+          ? {
+              ...point,
+              timestamp: new Date(Date.parse(point.timestamp) + 30 * 60_000).toISOString(),
+            }
+          : point
+    );
+    expect(parseProjectRuntimeMetrics("token-ne", businessDay)).toBeNull();
+  });
+
+  test("preserves null and zero Agent VM resource values", () => {
+    const nulls = asAgentVmPayload();
+    nulls.resources.cpu = {
+      virtual_total_vcpu: null,
+      virtual_used_vcpu: null,
+      physical_total_cores: null,
+      physical_used_cores: null,
+    };
+    nulls.resources.memory = {
+      virtual_total_bytes: null,
+      virtual_used_bytes: null,
+      physical_total_bytes: null,
+      physical_used_bytes: null,
+    };
+    nulls.resources.swap = { total_bytes: null, used_bytes: null };
+    nulls.resources.disk = { total_bytes: null, used_bytes: null };
+    const parsedNulls = parseProjectRuntimeMetrics("agent-vm", nulls);
+    expect(parsedNulls?.kind === "agent-vm" ? parsedNulls.resources.cpu : null).toEqual({
+      virtual: { total: null, used: null },
+      physical: { total: null, used: null },
+    });
+
+    const zeros = asAgentVmPayload();
+    zeros.resources.cpu = {
+      virtual_total_vcpu: 16,
+      virtual_used_vcpu: 0,
+      physical_total_cores: 8,
+      physical_used_cores: 0,
+    };
+    zeros.resources.memory = {
+      virtual_total_bytes: 64 * 1024 ** 3,
+      virtual_used_bytes: 0,
+      physical_total_bytes: 128 * 1024 ** 3,
+      physical_used_bytes: 0,
+    };
+    zeros.resources.swap = { total_bytes: 4 * 1024 ** 3, used_bytes: 0 };
+    zeros.resources.disk = { total_bytes: 500 * 1024 ** 3, used_bytes: 0 };
+    const parsedZeros = parseProjectRuntimeMetrics("agent-vm", zeros);
+    expect(parsedZeros?.kind === "agent-vm" ? parsedZeros.resources.cpu.virtual.used : null).toBe(
+      0
+    );
+    expect(parsedZeros?.kind === "agent-vm" ? parsedZeros.resources.cpu.physical.used : null).toBe(
+      0
+    );
+    expect(
+      parsedZeros?.kind === "agent-vm" ? parsedZeros.resources.memory.virtual.used : null
+    ).toBe(0);
+    expect(parsedZeros?.kind === "agent-vm" ? parsedZeros.resources.swap.used : null).toBe(0);
+  });
+
+  test("rejects Agent VM payloads outside the public metrics contract", () => {
+    expect(parseProjectRuntimeMetrics("agent-vm", null)).toBeNull();
+    expect(parseProjectRuntimeMetrics("agent-vm", [])).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), host: "vm-1" })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        primary: { level: "healthy", reason: "capacity" },
+      })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), pressure_24h: [] })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: Array.from({ length: 24 }, () => ({ hour: "2026", level: "low" })),
+      })
+    ).toBeNull();
+    const reversed = pressureHours();
+    [reversed[0], reversed[1]] = [reversed[1], reversed[0]];
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: reversed.map((hour) => ({ hour, level: "low" })),
+      })
+    ).toBeNull();
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const gapped = Array.from({ length: 24 }, (_, index) => ({
+      hour: new Date(base - (index <= 5 ? 24 - index : 23 - index) * 3_600_000).toISOString(),
+      level: "low",
+    }));
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: gapped,
+      })
+    ).toBeNull();
+    const outdated = pressureHours(-2).map((hour) => ({ hour, level: "low" }));
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        pressure_24h: outdated,
+      })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), active_sessions: -1 })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), stale_after_seconds: 0 })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), observed_at: "2026" })
+    ).toBeNull();
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", {
+        ...asAgentVmPayload(),
+        resources: { cpu: { total_vcpu: 16, used_vcpu: 9.5 } },
+      })
+    ).toBeNull();
   });
 
   test("adapts the three approved response shapes without reordering data", () => {
@@ -129,18 +477,33 @@ describe("project runtime sources", () => {
     expect(parseProjectRuntimeMetrics("octo-rill", oversized)).toBeNull();
   });
 
-  test("accepts missing historical token-ne values but rejects missing current trend values", () => {
+  test("accepts missing recent token-ne samples but requires the stat to match the last observed value", () => {
     const payload = asTokenNePayload();
     payload.tokenActivity90d.points[0] = {
       date: payload.tokenActivity90d.points[0].date,
       value: null,
     };
+    payload.tokensPerMinute.trend.points[0] = {
+      ...payload.tokensPerMinute.trend.points[0],
+      value: null,
+    };
     expect(parseProjectRuntimeMetrics("token-ne", payload)).not.toBeNull();
 
-    const currentTrend = payload.tokensPerMinute.trend.points;
-    const latestIndex = currentTrend.findLastIndex((point) => point.value !== null);
-    currentTrend[latestIndex] = { ...currentTrend[latestIndex], value: null };
+    payload.tokensPerMinute.value += 1;
     expect(parseProjectRuntimeMetrics("token-ne", payload)).toBeNull();
+  });
+
+  test("normalizes token-ne live trend ranges", () => {
+    const payload = asTokenNePayload();
+    payload.tokensPerMinute.trend.range = "60m";
+    payload.parallelCalls.trend.range = "60m";
+    payload.todayTokens.trend.range = "local-business-day";
+    const parsed = parseProjectRuntimeMetrics("token-ne", payload);
+    expect(parsed?.kind).toBe("token-ne");
+    expect(parsed?.kind === "token-ne" ? parsed.tokensPerMinute.trend.range : null).toBe(
+      "recent-hours"
+    );
+    expect(parsed?.kind === "token-ne" ? parsed.todayTokens.trend.range : null).toBe("today");
   });
 
   test("accepts zero metrics and empty OctoRill repositories", () => {

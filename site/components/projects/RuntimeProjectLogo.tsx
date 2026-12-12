@@ -1,4 +1,6 @@
 import type { ImageMetadata } from "astro";
+import agentVmMark from "../../assets/projects/logos/agent-vm-product-mark.svg";
+import agentVmMarkDark from "../../assets/projects/logos/agent-vm-product-mark-dark.svg";
 import octoRillDark from "../../assets/projects/logos/octo-rill-wordmark-dark.svg";
 import octoRillLight from "../../assets/projects/logos/octo-rill-wordmark-light.svg";
 import tavilyHikariDark from "../../assets/projects/logos/tavily-hikari-lockup-dark.svg";
@@ -7,7 +9,7 @@ import tokenNeMark from "../../assets/projects/logos/token-ne-product-mark.svg";
 import tokenNeMarkDark from "../../assets/projects/logos/token-ne-product-mark-dark.svg";
 import { classList } from "../../lib/react-template";
 
-type PanelKind = "token-ne" | "tavily-hikari" | "octo-rill";
+type PanelKind = "agent-vm" | "token-ne" | "tavily-hikari" | "octo-rill";
 interface Props {
   kind: PanelKind;
 }
@@ -18,6 +20,11 @@ export default function RuntimeProjectLogo(props: Props) {
     dark: ImageMetadata;
   }
   const logos: Record<Exclude<PanelKind, "token-ne">, LogoPair> = {
+    "agent-vm": {
+      label: "Agent VM Logo",
+      light: agentVmMark,
+      dark: agentVmMarkDark,
+    },
     "tavily-hikari": {
       label: "Tavily Hikari Logo",
       light: tavilyHikariLight,
@@ -42,7 +49,21 @@ export default function RuntimeProjectLogo(props: Props) {
       role="img"
       aria-label={logo?.label ?? "Token ne Logo"}
     >
-      {kind === "token-ne" ? (
+      {kind === "agent-vm" ? (
+        <span className="runtime-project-logo-lockup">
+          <img
+            className="runtime-project-logo-mark runtime-project-logo-mark--light"
+            src={agentVmMark.src}
+            alt=""
+          />
+          <img
+            className="runtime-project-logo-mark runtime-project-logo-mark--dark"
+            src={agentVmMarkDark.src}
+            alt=""
+          />
+          <span className="runtime-project-logo-name">Agent VM</span>
+        </span>
+      ) : kind === "token-ne" ? (
         <span className="runtime-project-logo-lockup">
           <img
             className="runtime-project-logo-mark runtime-project-logo-mark--light"

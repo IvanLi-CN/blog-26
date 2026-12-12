@@ -92,6 +92,7 @@ export async function prepareWebDemoInputs() {
     PUBLIC_TOKEN_NE_METRICS_BASE_URL: "https://metrics.example.test",
     PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL: "https://metrics.example.test",
     PUBLIC_OCTO_RILL_METRICS_BASE_URL: "https://metrics.example.test",
+    PUBLIC_AGENT_VM_METRICS_BASE_URL: "https://metrics.example.test",
   };
 
   await run("prepare deterministic local content", ["run", "migrate"], env);

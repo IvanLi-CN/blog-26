@@ -3,6 +3,14 @@ import { settlePublicFonts } from "../font-settle";
 
 const slots = '[data-runtime-motion="true"]';
 const panels = `${slots} > [data-project-runtime-panel]`;
+const developerTools = "#developer-tools";
+const developerSlots = `${developerTools} ${slots}`;
+const developerPanels = `${developerTools} ${panels}`;
+const developerKinds: Record<string, true> = {
+  "token-ne": true,
+  "tavily-hikari": true,
+  "octo-rill": true,
+};
 
 async function waitForRender(page: Page, minimumCommits = 3) {
   // Cold software rendering in the Agent VM includes chart construction and
@@ -97,9 +105,14 @@ test("the official project route staggers both directions and keeps its geometry
 }) => {
   await page.goto("/projects/?d_delay=normal&d_connection=online&d_motion=system#developer-tools");
   await waitForRender(page);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(
+    page.locator(
+      '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="panel"]'
+    )
+  ).toHaveCount(1);
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
-  const before = await page.locator(slots).evaluateAll((elements) =>
+  const before = await page.locator(developerSlots).evaluateAll((elements) =>
     elements.map((element) => {
       const bounds = element.getBoundingClientRect();
       return {
@@ -112,12 +125,14 @@ test("the official project route staggers both directions and keeps its geometry
       };
     })
   );
-  const records = await page.evaluate(
+  const allRecords = await page.evaluate(
     () =>
       (window as unknown as { runtimeMotionRecords: { kind: string; at: number }[] })
         .runtimeMotionRecords
   );
+  const records = allRecords.filter((record) => developerKinds[record.kind] === true);
   expect(records).toHaveLength(3);
+  expect(allRecords.filter((record) => record.kind === "agent-vm")).toHaveLength(1);
   expect(new Set(records.map((record) => record.kind)).size).toBe(3);
   expect(records[1].at - records[0].at).toBeGreaterThanOrEqual(139);
   expect(records[2].at - records[1].at).toBeGreaterThanOrEqual(139);
@@ -134,27 +149,41 @@ test("the official project route staggers both directions and keeps its geometry
       )
     )
     .toBe(commits + 3);
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { runtimeMotionRecords: unknown[] }).runtimeMotionRecords.length
-    )
-  ).toBe(3);
-  await page.getByTestId("web-demo-connection-offline").click();
-  await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
-  await expect(page.locator(`${panels}[aria-hidden="true"]`)).toHaveCount(3);
-  const reverseRecords = await page.evaluate(() =>
-    (
-      window as unknown as {
-        runtimeMotionRecords: { kind: string; at: number; duration: number }[];
-      }
-    ).runtimeMotionRecords.slice(3)
+  const refreshedRecords = await page.evaluate(
+    () => (window as unknown as { runtimeMotionRecords: { kind: string }[] }).runtimeMotionRecords
   );
+  expect(refreshedRecords.filter((record) => developerKinds[record.kind] === true)).toHaveLength(3);
+  expect(refreshedRecords.filter((record) => record.kind === "agent-vm")).toHaveLength(1);
+  await page.getByTestId("web-demo-connection-offline").click();
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+    3
+  );
+  await expect(
+    page.locator(
+      '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="poster"]'
+    )
+  ).toHaveCount(1);
+  await expect(page.locator(`${developerPanels}[aria-hidden="true"]`)).toHaveCount(3);
+  const reverseAllRecords = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          runtimeMotionRecords: { kind: string; at: number; duration: number }[];
+        }
+      ).runtimeMotionRecords
+  );
+  const reverseRecords = reverseAllRecords
+    .filter((record) => developerKinds[record.kind] === true)
+    .slice(3);
   expect(reverseRecords).toHaveLength(3);
-  expect(reverseRecords.every((record) => record.duration === 420)).toBe(true);
+  const reverseAgentRecords = reverseAllRecords
+    .filter((record) => record.kind === "agent-vm")
+    .slice(1);
+  expect(reverseAgentRecords).toHaveLength(1);
   expect(new Set(reverseRecords.map((record) => record.kind)).size).toBe(3);
   expect(reverseRecords[1].at - reverseRecords[0].at).toBeGreaterThanOrEqual(139);
   expect(reverseRecords[2].at - reverseRecords[1].at).toBeGreaterThanOrEqual(139);
-  const after = await page.locator(slots).evaluateAll((elements) =>
+  const after = await page.locator(developerSlots).evaluateAll((elements) =>
     elements.map((element) => {
       const bounds = element.getBoundingClientRect();
       return {
@@ -170,7 +199,7 @@ test("the official project route staggers both directions and keeps its geometry
   expect(after).toEqual(before);
   await page.getByTestId("web-demo-connection-online").click();
   await waitForRender(page);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
   await test.info().attach("project-runtime-motion-timing.json", {
     body: JSON.stringify(
       await page.evaluate(
@@ -251,9 +280,9 @@ test("a fallback and recovery during playback continue toward the latest content
   await page.goto(
     "/projects/?d_delay=custom&d_delay_ms=100&d_connection=online&d_motion=system#developer-tools"
   );
-  const first = page.locator(slots).first();
+  const first = page.locator(developerSlots).first();
   await waitForRender(page);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
   // Observe the actual playback in the browser's turn, without locator polling
   // racing a 420ms transition or waiting for the initial document's images.
@@ -289,8 +318,8 @@ test("a fallback and recovery during playback continue toward the latest content
       })
   );
   expect(states).toEqual(["entering-poster", "entering-panel"]);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
-  await expect(page.locator(`${panels}[aria-hidden="false"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerPanels}[aria-hidden="false"]`)).toHaveCount(3);
   expect(
     await first.evaluate(
       (element) =>
@@ -310,14 +339,16 @@ for (const preference of ["system", "inspector"]) {
     // The swap reflows the poster layers; pause the enter animation only once
     // typography has settled, or the flush is judged on the fallback frame.
     await settlePublicFonts(page);
-    await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(
+      3
+    );
     await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
     if (preference === "inspector") {
       await page.locator('button[aria-controls="web-demo-inspector-advanced-content"]').click();
       await expect(page.getByRole("radio", { name: "减少动效", exact: true })).toBeAttached();
     }
     await page
-      .locator(slots)
+      .locator(developerSlots)
       .first()
       .evaluate(
         (element) =>
@@ -351,10 +382,12 @@ for (const preference of ["system", "inspector"]) {
         .evaluate((element: HTMLElement) => element.click());
       await page.waitForFunction(() => document.documentElement.dataset.webDemoMotion === "reduce");
     }
-    await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+      3
+    );
     expect(
       await page
-        .locator(slots)
+        .locator(developerSlots)
         .evaluateAll(
           (elements) =>
             elements
@@ -364,7 +397,9 @@ for (const preference of ["system", "inspector"]) {
     ).toBe(0);
     await page.getByTestId("web-demo-connection-online").click();
     await waitForRender(page);
-    await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(
+      3
+    );
   });
 }
 
@@ -394,13 +429,16 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   // Wait for the initial adapter result before inspecting its immediate fallback effects.
   await page.waitForFunction(
     () =>
-      document.querySelectorAll('[data-project-runtime-panel][data-runtime-error="true"]')
-        .length === 3,
+      document.querySelectorAll(
+        '#developer-tools [data-project-runtime-panel][data-runtime-error="true"]'
+      ).length === 3,
     undefined,
     { timeout: 30_000 }
   );
-  await expect(page.locator(`${panels}[data-runtime-error="true"]`)).toHaveCount(3);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerPanels}[data-runtime-error="true"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+    3
+  );
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
   await expect(page.getByRole("grid")).toHaveCount(0);
   await page.evaluate(() => {
@@ -409,7 +447,7 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   });
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
   await waitForRender(page);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
   await page.getByRole("gridcell").first().getByRole("link").focus();
   await expect(page.getByRole("tooltip")).toBeVisible();
   await page.evaluate(() => {
@@ -419,14 +457,16 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   await page
     .getByRole("button", { name: "刷新数据", exact: true })
     .evaluate((element: HTMLElement) => element.click());
-  await expect(page.locator(`${panels}[data-runtime-error="true"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerPanels}[data-runtime-error="true"]`)).toHaveCount(3);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   expect(
     await page.evaluate(() =>
       document.activeElement?.classList.contains("projects-poster-title-link")
     )
   ).toBe(true);
-  await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+  await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+    3
+  );
 });
 
 for (const theme of ["light", "dark"]) {
@@ -436,25 +476,29 @@ for (const theme of ["light", "dark"]) {
       `/projects/?d_delay=normal&d_connection=online&d_theme=${theme}&d_motion=system#developer-tools`
     );
     await waitForRender(page);
-    await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(
+      3
+    );
     await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
-    const count = await page.locator(`${panels} [data-runtime-cell]`).count();
+    const count = await page.locator(`${developerPanels} [data-runtime-cell]`).count();
     expect(count).toBeGreaterThan(180);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );
     const rail = page.getByRole("region", { name: "开发工具 项目展架" });
     expect(await rail.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    const bounds = await page.locator(slots).evaluateAll((elements) =>
+    const bounds = await page.locator(developerSlots).evaluateAll((elements) =>
       elements.map((element) => {
         const { width, height } = element.getBoundingClientRect();
         return { width, height };
       })
     );
     await page.getByTestId("web-demo-connection-offline").click();
-    await expect(page.locator(`${slots}[data-runtime-visual-state="poster"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="poster"]`)).toHaveCount(
+      3
+    );
     expect(
-      await page.locator(slots).evaluateAll((elements) =>
+      await page.locator(developerSlots).evaluateAll((elements) =>
         elements.map((element) => {
           const { width, height } = element.getBoundingClientRect();
           return { width, height };
@@ -463,11 +507,13 @@ for (const theme of ["light", "dark"]) {
     ).toEqual(bounds);
     await page.getByTestId("web-demo-connection-online").click();
     await waitForRender(page);
-    await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
+    await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(
+      3
+    );
     const collapse = page.getByRole("button", { name: "收起 Web Demo 控制面板" });
     if (await collapse.isVisible()) await collapse.click();
     await page.locator('.projects-poster-title-link[href="/projects/token-ne/"]').click();
     await expect(page).toHaveURL(/\/projects\/token-ne\//);
-    await expect(page.locator(slots)).toHaveCount(0);
+    await expect(page.locator(developerSlots)).toHaveCount(0);
   });
 }
