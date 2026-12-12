@@ -220,6 +220,14 @@ describe("project runtime sources", () => {
           pressure_24h: endingAt(base + 3_600_000),
         })
       ).toBeNull();
+      // Late in the hour the next hour's bucket is only 2 min ahead, so it is accepted.
+      setSystemTime(new Date("2026-12-12T13:58:00Z"));
+      expect(
+        parseProjectRuntimeMetrics("agent-vm", {
+          ...asAgentVmPayload(),
+          pressure_24h: endingAt(base + 3_600_000),
+        })
+      ).toMatchObject({ kind: "agent-vm" });
       setSystemTime(new Date("2026-12-12T13:10:00Z"));
       expect(
         parseProjectRuntimeMetrics("agent-vm", {

@@ -451,7 +451,8 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
   const observedAtMs = payload.observed_at === null ? null : Date.parse(payload.observed_at);
   const lastHourMs = Date.parse(pressure24h[23].hour);
   const bucketGraceMs = 5 * 60_000;
-  if (lastHourMs < now - 3_600_000 - bucketGraceMs || lastHourMs > now + bucketGraceMs) return null;
+  // Accept the previous hour up to 5 min into the current one and the next hour from 5 min before it.
+  if (lastHourMs < now - 65 * 60_000 || lastHourMs > now + bucketGraceMs) return null;
   const isStale =
     payload.observation_state === "stale" ||
     payload.observation_state === "missing" ||

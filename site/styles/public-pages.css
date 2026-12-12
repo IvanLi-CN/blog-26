@@ -976,7 +976,9 @@ html[data-ui-theme="dark"] .project-poster {
   border-radius: 0.14rem;
   background: rgba(var(--runtime-accent-rgb), 0.75);
   appearance: none;
+  color: inherit;
   cursor: pointer;
+  text-decoration: none;
 }
 
 .agent-vm-pressure-cell:focus-visible {

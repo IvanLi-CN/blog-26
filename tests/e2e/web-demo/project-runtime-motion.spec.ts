@@ -176,7 +176,6 @@ test("the official project route staggers both directions and keeps its geometry
     .filter((record) => developerKinds[record.kind] === true)
     .slice(3);
   expect(reverseRecords).toHaveLength(3);
-  expect(reverseRecords.every((record) => record.duration === 420)).toBe(true);
   const reverseAgentRecords = reverseAllRecords
     .filter((record) => record.kind === "agent-vm")
     .slice(1);

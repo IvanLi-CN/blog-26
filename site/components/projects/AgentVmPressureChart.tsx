@@ -51,6 +51,18 @@ export default function AgentVmPressureChart({ points, detailUrl = "" }: Props) 
     activeCellRef.current = null;
   }, []);
 
+  const leave = (event: React.PointerEvent<HTMLElement>) => {
+    const related = event.relatedTarget as Element | null;
+    if (related?.closest("[data-agent-vm-pressure], [data-radix-tooltip-content]")) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const inside =
+      event.clientX >= bounds.left &&
+      event.clientX <= bounds.right &&
+      event.clientY >= bounds.top &&
+      event.clientY <= bounds.bottom;
+    if (!inside) close();
+  };
+
   const show = (event: React.SyntheticEvent<HTMLElement>) => {
     const cell = (event.target as Element | null)?.closest<HTMLElement>("[data-agent-vm-pressure]");
     const grid = gridRef.current;
@@ -133,64 +145,62 @@ export default function AgentVmPressureChart({ points, detailUrl = "" }: Props) 
               className="agent-vm-pressure-grid"
               role="group"
               aria-label={summary}
-              data-runtime-navigation-url={detailUrl || undefined}
               onPointerOver={show}
               onFocus={show}
-              onPointerLeave={close}
+              onPointerOut={leave}
               onBlur={close}
-              onClick={(event) => {
-                if (!detailUrl) return;
-                const cell = (event.target as Element | null)?.closest("[data-agent-vm-pressure]");
-                if (!cell || !event.currentTarget.contains(cell)) return;
-                window.location.assign(detailUrl);
-              }}
             >
-              {points.map((point, index) => (
-                <button
-                  type="button"
-                  key={point.hour}
-                  className={`agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`}
-                  data-agent-vm-pressure=""
-                  data-index={index}
-                  data-level={point.level}
-                  data-label={cellLabel(point)}
-                  data-runtime-active={activeIndex === index ? "true" : undefined}
-                  tabIndex={index === 0 ? 0 : -1}
-                  aria-label={cellLabel(point)}
-                  onClick={(event) => show(event)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      close();
-                      return;
-                    }
-                    if (event.key === "Enter" && detailUrl) {
-                      event.preventDefault();
-                      window.location.assign(detailUrl);
-                      return;
-                    }
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
+              {points.map((point, index) => {
+                const label = cellLabel(point);
+                return (
+                  <a
+                    key={point.hour}
+                    href={detailUrl || undefined}
+                    role={detailUrl ? undefined : "button"}
+                    className={`agent-vm-pressure-cell agent-vm-pressure-cell--${point.level}`}
+                    data-agent-vm-pressure=""
+                    data-index={index}
+                    data-level={point.level}
+                    data-label={label}
+                    data-runtime-active={activeIndex === index ? "true" : undefined}
+                    tabIndex={index === 0 ? 0 : -1}
+                    aria-label={label}
+                    onClick={(event) => {
+                      if (!detailUrl) event.preventDefault();
                       show(event);
-                      return;
-                    }
-                    const offset =
-                      event.key === "ArrowRight" || event.key === "ArrowDown"
-                        ? 1
-                        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-                          ? -1
-                          : 0;
-                    if (offset === 0 || !points[index + offset]) return;
-                    event.preventDefault();
-                    event.currentTarget.tabIndex = -1;
-                    const nextCell = gridRef.current?.querySelector<HTMLElement>(
-                      `[data-agent-vm-pressure][data-index="${index + offset}"]`
-                    );
-                    if (!nextCell) return;
-                    nextCell.tabIndex = 0;
-                    nextCell.focus();
-                  }}
-                ></button>
-              ))}
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        close();
+                        return;
+                      }
+                      if (event.key === "Enter" && detailUrl) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        show(event);
+                        return;
+                      }
+                      const offset =
+                        event.key === "ArrowRight" || event.key === "ArrowDown"
+                          ? 1
+                          : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                            ? -1
+                            : 0;
+                      if (offset === 0 || !points[index + offset]) return;
+                      event.preventDefault();
+                      event.currentTarget.tabIndex = -1;
+                      const nextCell = gridRef.current?.querySelector<HTMLElement>(
+                        `[data-agent-vm-pressure][data-index="${index + offset}"]`
+                      );
+                      if (!nextCell) return;
+                      nextCell.tabIndex = 0;
+                      nextCell.focus();
+                    }}
+                  >
+                    <span className="sr-only">{label}</span>
+                  </a>
+                );
+              })}
             </div>
             <TooltipTrigger asChild>
               <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />

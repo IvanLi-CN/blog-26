@@ -133,7 +133,10 @@ async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
       await route.fulfill({ json: { primary: { level: "available" } } });
       return;
     }
-    await route.fulfill({ json: agentVmPayload(mode, options.getAgentVmNowMs?.() ?? Date.now()) });
+    const nowMs =
+      options.getAgentVmNowMs?.() ??
+      (options.installClock ? await page.evaluate(() => Date.now()) : Date.now());
+    await route.fulfill({ json: agentVmPayload(mode, nowMs) });
   });
   await page.route(`${sourceBaseUrl}/api/public/metrics/v1/*`, async (route) => {
     const slug = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
@@ -371,7 +374,13 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
           const disk = card.locator('[data-agent-vm-resource="disk"]');
           const pressure = card.locator(".agent-vm-pressure");
           const [fits, diskBox, pressureBox] = await Promise.all([
-            primary.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+            primary.evaluate((element) => {
+              const container = element.closest<HTMLElement>(".agent-vm-primary");
+              if (!container) return false;
+              const value = element.getBoundingClientRect();
+              const bounds = container.getBoundingClientRect();
+              return value.left >= bounds.left - 1 && value.right <= bounds.right + 1;
+            }),
             disk.boundingBox(),
             pressure.boundingBox(),
           ]);
@@ -421,6 +430,68 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
   } finally {
     await page.close();
   }
+});
+
+test("@targeted Agent VM pressure strip navigates to the project detail route", async ({
+  context,
+}) => {
+  const page = await openProjectPage(context, "dark", {
+    getAgentVmMode: () => "available",
+    getHikariMode: () => "valid",
+    getOctoMode: () => "valid",
+  });
+  const card = projectCard(page, "agent-vm");
+  const cells = card.locator("[data-agent-vm-pressure]");
+  await expect(cells).toHaveCount(24);
+  await expect(
+    card.locator('[data-project-runtime-panel][data-runtime-state="ready"]')
+  ).toBeVisible();
+  await expect(cells.first()).toHaveAttribute("href", "/projects/agent-vm/");
+
+  const readGap = async () => {
+    await expect(
+      card.locator('[data-project-runtime-panel][data-runtime-state="ready"]')
+    ).toBeVisible();
+    await card.locator(".agent-vm-pressure").scrollIntoViewIfNeeded();
+    return card.locator(".agent-vm-pressure-grid").evaluate((grid) => {
+      const first = grid.querySelector<HTMLElement>("[data-agent-vm-pressure]");
+      const second = grid.querySelectorAll<HTMLElement>("[data-agent-vm-pressure]")[1];
+      if (!first || !second) throw new Error("pressure cells are missing");
+      const left = first.getBoundingClientRect();
+      const right = second.getBoundingClientRect();
+      const x = (left.right + right.left) / 2;
+      const y = left.top + left.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {
+        x,
+        y,
+        hitsCell: Boolean(hit?.closest("[data-agent-vm-pressure]")),
+        hitsDetailLink: Boolean(hit?.closest(".runtime-panel-detail-link")),
+      };
+    });
+  };
+
+  const initial = await readGap();
+  expect(initial.hitsCell).toBe(false);
+  expect(initial.hitsDetailLink).toBe(true);
+
+  await cells.nth(1).click();
+  await page.waitForURL("**/projects/agent-vm/**");
+  await page.goBack();
+
+  const gap = await readGap();
+  expect(gap.hitsCell).toBe(false);
+  expect(gap.hitsDetailLink).toBe(true);
+  await page.mouse.click(gap.x, gap.y);
+  await page.waitForURL("**/projects/agent-vm/**");
+  await page.goBack();
+
+  await expect(
+    card.locator('[data-project-runtime-panel][data-runtime-state="ready"]')
+  ).toBeVisible();
+  await cells.nth(2).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/projects/agent-vm/**");
 });
 
 test("@targeted OctoRill freshness density keeps every repository in the fixed panel", async ({
