@@ -53,13 +53,21 @@ export default function AgentVmPressureChart({ points, detailUrl = "" }: Props) 
 
   const leave = (event: React.PointerEvent<HTMLElement>) => {
     const related = event.relatedTarget as Element | null;
-    if (related?.closest("[data-agent-vm-pressure], [data-radix-tooltip-content]")) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
+    if (related?.closest("[data-agent-vm-pressure], [data-agent-vm-tooltip-content]")) return;
+    const cells = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>("[data-agent-vm-pressure]")
+    );
+    if (cells.length === 0) {
+      close();
+      return;
+    }
+    const first = cells[0].getBoundingClientRect();
+    const last = cells[cells.length - 1].getBoundingClientRect();
     const inside =
-      event.clientX >= bounds.left &&
-      event.clientX <= bounds.right &&
-      event.clientY >= bounds.top &&
-      event.clientY <= bounds.bottom;
+      event.clientX >= first.left &&
+      event.clientX <= last.right &&
+      event.clientY >= first.top &&
+      event.clientY <= last.bottom;
     if (!inside) close();
   };
 
@@ -206,7 +214,7 @@ export default function AgentVmPressureChart({ points, detailUrl = "" }: Props) 
               <span aria-hidden="true" className="runtime-tooltip-anchor" style={anchorStyle} />
             </TooltipTrigger>
           </div>
-          <TooltipContent side="top" align="center" sideOffset={8}>
+          <TooltipContent side="top" align="center" sideOffset={8} data-agent-vm-tooltip-content="">
             {activeLabel}
           </TooltipContent>
         </Tooltip>

@@ -494,6 +494,42 @@ test("@targeted Agent VM pressure strip navigates to the project detail route", 
   await page.waitForURL("**/projects/agent-vm/**");
 });
 
+test("@targeted Agent VM tooltip closes only after leaving the pressure strip", async ({
+  context,
+}) => {
+  const page = await openProjectPage(context, "dark", {
+    getAgentVmMode: () => "available",
+    getHikariMode: () => "valid",
+    getOctoMode: () => "valid",
+    installClock: true,
+  });
+  const card = projectCard(page, "agent-vm");
+  await expect(
+    card.locator('[data-project-runtime-panel][data-runtime-state="ready"]')
+  ).toBeVisible();
+  await card.locator(".agent-vm-pressure").scrollIntoViewIfNeeded();
+
+  const cell = card.locator('[data-agent-vm-pressure][data-index="6"]');
+  const tooltip = page.getByRole("tooltip");
+  const box = await cell.boundingBox();
+  if (!box) throw new Error("pressure cell is missing");
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(tooltip).toBeVisible();
+  const tipBox = await tooltip.boundingBox();
+  if (tipBox) {
+    await page.mouse.move(tipBox.x + tipBox.width / 2, tipBox.y + tipBox.height / 2);
+    await expect(tooltip).toBeVisible();
+  }
+
+  const grid = await card.locator(".agent-vm-pressure-grid").boundingBox();
+  if (!grid) throw new Error("pressure grid is missing");
+  // Enter the grid's top padding (inside its box, above the cells), then leave sideways.
+  await page.mouse.move(box.x + box.width / 2, grid.y + 1);
+  await page.mouse.move(grid.x - 40, grid.y + 1);
+  await expect(tooltip).toBeHidden();
+});
+
 test("@targeted OctoRill freshness density keeps every repository in the fixed panel", async ({
   context,
 }) => {

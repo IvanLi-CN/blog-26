@@ -24,7 +24,18 @@ afterEach(() => {
   });
 });
 
-function asTokenNePayload() {
+type WirePoint = { timestamp: string; value: number | null };
+type WireTrend = { range: string; points: WirePoint[] };
+type WireStat = { value: number; trend: WireTrend };
+type WireTokenNePayload = {
+  kind: string;
+  tokensPerMinute: WireStat;
+  parallelCalls: WireStat;
+  todayTokens: WireStat;
+  tokenActivity90d: unknown;
+};
+
+function asTokenNePayload(): WireTokenNePayload {
   const metrics = structuredClone(projectRuntimeMetricsBySlug["token-ne"]);
   return {
     kind: metrics.kind,
