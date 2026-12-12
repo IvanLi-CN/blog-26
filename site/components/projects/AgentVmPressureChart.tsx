@@ -14,6 +14,7 @@ import type { AgentVmPressurePoint } from "../../lib/project-runtime-metrics";
 
 interface Props {
   points: AgentVmPressurePoint[];
+  detailUrl?: string;
 }
 
 interface Anchor {
@@ -29,7 +30,7 @@ function cellLabel(point: AgentVmPressurePoint) {
   return `${formatAgentVmHour(point.hour)} · ${agentVmPressureLabel(point.level)} pressure`;
 }
 
-export default function AgentVmPressureChart({ points }: Props) {
+export default function AgentVmPressureChart({ points, detailUrl = "" }: Props) {
   const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
   const [activeLabel, setActiveLabel] = React.useState("");
   const [anchor, setAnchor] = React.useState<Anchor>(emptyAnchor);
@@ -132,10 +133,17 @@ export default function AgentVmPressureChart({ points }: Props) {
               className="agent-vm-pressure-grid"
               role="group"
               aria-label={summary}
+              data-runtime-navigation-url={detailUrl || undefined}
               onPointerOver={show}
               onFocus={show}
               onPointerLeave={close}
               onBlur={close}
+              onClick={(event) => {
+                if (!detailUrl) return;
+                const cell = (event.target as Element | null)?.closest("[data-agent-vm-pressure]");
+                if (!cell || !event.currentTarget.contains(cell)) return;
+                window.location.assign(detailUrl);
+              }}
             >
               {points.map((point, index) => (
                 <button
@@ -153,6 +161,11 @@ export default function AgentVmPressureChart({ points }: Props) {
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       close();
+                      return;
+                    }
+                    if (event.key === "Enter" && detailUrl) {
+                      event.preventDefault();
+                      window.location.assign(detailUrl);
                       return;
                     }
                     if (event.key === "Enter" || event.key === " ") {

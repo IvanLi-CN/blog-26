@@ -160,6 +160,7 @@ describe("project runtime sources", () => {
       { ...asAgentVmPayload(), observed_at: new Date(now + 60_000).toISOString() },
       { ...asAgentVmPayload(), observation_state: "stale" },
       { ...asAgentVmPayload(), observation_state: "missing" },
+      { ...asAgentVmPayload(), observation_state: "unverified" },
       { ...asAgentVmPayload(), observed_at: null },
     ];
 
@@ -231,6 +232,34 @@ describe("project runtime sources", () => {
     }
   });
 
+  test("keeps a verified failed observation and nullable sessions", () => {
+    const stillUp = parseProjectRuntimeMetrics("agent-vm", {
+      ...asAgentVmPayload(),
+      observation_state: "failed",
+    });
+    expect(stillUp).toMatchObject({
+      kind: "agent-vm",
+      primary: { level: "available", reason: "capacity" },
+      observationState: "failed",
+    });
+    expect(stillUp && "activeSessions" in stillUp ? stillUp.activeSessions : undefined).toBe(3);
+
+    const stale = parseProjectRuntimeMetrics("agent-vm", {
+      ...asAgentVmPayload(),
+      observation_state: "stale",
+      active_sessions: null,
+    });
+    expect(stale).toMatchObject({
+      kind: "agent-vm",
+      primary: { level: "unknown", reason: "observation" },
+      activeSessions: null,
+    });
+
+    expect(
+      parseProjectRuntimeMetrics("agent-vm", { ...asAgentVmPayload(), active_sessions: -1 })
+    ).toBeNull();
+  });
+
   test("preserves a fresh zero Agent VM session count", () => {
     const payload = asAgentVmPayload();
     payload.active_sessions = 0;
@@ -239,13 +268,36 @@ describe("project runtime sources", () => {
     expect(parsed && "activeSessions" in parsed ? parsed.activeSessions : -1).toBe(0);
   });
 
-  test("rejects a misaligned Hikari today window", () => {
+  test("rejects an off-anchor Hikari today window", () => {
     const payload = asHikariPayload();
     payload.todayRequests.trend.points = payload.todayRequests.trend.points.map((point) => ({
       ...point,
       timestamp: new Date(Date.parse(point.timestamp) + 3 * 3_600_000).toISOString(),
     }));
     expect(parseProjectRuntimeMetrics("tavily-hikari", payload)).toBeNull();
+  });
+
+  test("rejects an interior misaligned trend point", () => {
+    const shifted = asHikariPayload();
+    shifted.todayRequests.trend.points = shifted.todayRequests.trend.points.map((point, index) =>
+      index === 1
+        ? { ...point, timestamp: new Date(Date.parse(point.timestamp) + 30 * 60_000).toISOString() }
+        : point
+    );
+    expect(parseProjectRuntimeMetrics("tavily-hikari", shifted)).toBeNull();
+
+    const businessDay = asTokenNePayload();
+    businessDay.todayTokens.trend.range = "local-business-day";
+    businessDay.todayTokens.trend.points = businessDay.todayTokens.trend.points.map(
+      (point, index) =>
+        index === 1
+          ? {
+              ...point,
+              timestamp: new Date(Date.parse(point.timestamp) + 30 * 60_000).toISOString(),
+            }
+          : point
+    );
+    expect(parseProjectRuntimeMetrics("token-ne", businessDay)).toBeNull();
   });
 
   test("preserves null and zero Agent VM resource values", () => {

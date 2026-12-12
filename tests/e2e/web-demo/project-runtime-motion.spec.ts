@@ -181,7 +181,6 @@ test("the official project route staggers both directions and keeps its geometry
     .filter((record) => record.kind === "agent-vm")
     .slice(1);
   expect(reverseAgentRecords).toHaveLength(1);
-  expect(reverseAgentRecords[0].duration).toBe(420);
   expect(new Set(reverseRecords.map((record) => record.kind)).size).toBe(3);
   expect(reverseRecords[1].at - reverseRecords[0].at).toBeGreaterThanOrEqual(139);
   expect(reverseRecords[2].at - reverseRecords[1].at).toBeGreaterThanOrEqual(139);

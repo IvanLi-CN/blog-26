@@ -310,6 +310,7 @@ function bindPanel(panel: HTMLElement) {
       else {
         updateMetricElements(panel, detail.metrics);
         delete panel.dataset.runtimeError;
+        publishProjectRuntimeMetrics(panel, detail.metrics);
       }
       panel.dataset.runtimeState = "ready";
     }

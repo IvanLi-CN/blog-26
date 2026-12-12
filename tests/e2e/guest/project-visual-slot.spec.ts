@@ -12,7 +12,7 @@ const sourceEnvNames = [
 
 type Theme = "light" | "dark";
 type ResponseMode = "valid" | "error" | "invalid";
-type AgentVmMode = "available" | "degraded" | "empty" | ResponseMode;
+type AgentVmMode = "available" | "degraded" | "empty" | "capacity" | ResponseMode;
 
 interface RouteOptions {
   getOctoCount?: () => number;
@@ -87,10 +87,13 @@ function agentVmPayload(mode: AgentVmMode, nowMs: number) {
     };
   }
   const degraded = mode === "degraded";
+  const capacity = mode === "capacity";
   return {
-    primary: degraded
-      ? { level: "degraded", reason: "memory_pressure" }
-      : { level: "available", reason: "capacity" },
+    primary: capacity
+      ? { level: "degraded", reason: "capacity" }
+      : degraded
+        ? { level: "degraded", reason: "memory_pressure" }
+        : { level: "available", reason: "capacity" },
     resources: {
       cpu: {
         virtual_total_vcpu: 16,
@@ -323,7 +326,8 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("5");
     const pressureCell = card.locator('[data-agent-vm-pressure][data-index="0"]');
     await pressureCell.hover();
-    await expect(page.getByRole("tooltip")).toContainText("Elevated pressure");
+    await expect(page.getByRole("tooltip")).toContainText("01:00 UTC · Elevated pressure");
+    await expect(pressureCell).toHaveAttribute("aria-label", "01:00 UTC · Elevated pressure");
     await expect(pressureCell).toHaveAttribute("data-runtime-active", "true");
     const bounds = await readVisualBounds(page, "agent-vm");
     expect(Math.abs(bounds.slotHeight - bounds.slotWidth * 1.25)).toBeLessThanOrEqual(1);
@@ -353,9 +357,42 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("9");
     await expect(page.getByRole("tooltip")).toContainText("High pressure");
 
+    mode = "capacity";
+    await advance();
+    await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Capacity constrained");
+    for (const width of [1048, 320]) {
+      await page.setViewportSize({ width, height: 933 });
+      await card.evaluate((element) => {
+        element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      });
+      await expect
+        .poll(async () => {
+          const primary = card.locator("[data-agent-vm-primary-value]");
+          const disk = card.locator('[data-agent-vm-resource="disk"]');
+          const pressure = card.locator(".agent-vm-pressure");
+          const [fits, diskBox, pressureBox] = await Promise.all([
+            primary.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+            disk.boundingBox(),
+            pressure.boundingBox(),
+          ]);
+          const result = {
+            fits,
+            diskBox: diskBox && { y: Math.round(diskBox.y), h: Math.round(diskBox.height) },
+            pressureBox: pressureBox && { y: Math.round(pressureBox.y) },
+            width,
+          };
+          return fits && diskBox && pressureBox && diskBox.y + diskBox.height <= pressureBox.y + 1
+            ? true
+            : JSON.stringify(result);
+        })
+        .toBe(true);
+    }
+    await page.setViewportSize({ width: 1780, height: 1071 });
+
     mode = "empty";
     await advance();
     await expect(card.locator("[data-agent-vm-primary-value]")).toHaveText("Unknown");
+    await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("No data");
     await expect(
       card.locator('[data-agent-vm-resource="cpu"] [data-agent-vm-resource-value="virtual"]')
     ).toHaveText("No data");
@@ -368,7 +405,8 @@ test("@targeted Agent VM panel shows resources, primary status and 24h pressure"
       "Hourly pressure over the last 24 hours: 0 low, 0 elevated, 0 high, 24 unknown"
     );
     await expect(card.locator("[data-agent-vm-sessions-value]")).toHaveText("No data");
-    await expect(page.getByRole("tooltip")).toContainText("Unknown pressure");
+    await card.locator('[data-agent-vm-pressure][data-index="0"]').hover();
+    await expect(page.getByRole("tooltip")).toContainText(/Unknown pressure/i);
 
     mode = "invalid";
     await advance();

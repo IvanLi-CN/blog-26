@@ -462,10 +462,11 @@ describe("webDemoFetch", () => {
     installBrowser("?d_connection=online");
     const currentHour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const payload = await (await webDemoFetch("/api/v1/public/metrics")).json();
+    const servedHour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const hours = payload.pressure_24h.map((point: { hour: string }) => Date.parse(point.hour));
 
     expect(hours).toHaveLength(24);
-    expect(hours[23] === currentHour || hours[23] === currentHour + 3_600_000).toBe(true);
+    expect([currentHour, servedHour]).toContain(hours[23]);
     expect(
       hours.every(
         (hour: number, index: number) => index === 0 || hour - hours[index - 1] === 3_600_000

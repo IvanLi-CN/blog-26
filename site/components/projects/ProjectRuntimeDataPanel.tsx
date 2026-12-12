@@ -203,7 +203,7 @@ export default function ProjectRuntimeDataPanel(props: Props) {
                 );
               })}
             </div>
-            <AgentVmPressureChart points={metrics.pressure24h} />
+            <AgentVmPressureChart points={metrics.pressure24h} detailUrl={detailUrl} />
             <div className="agent-vm-footer">
               <span>
                 Active sessions{" "}

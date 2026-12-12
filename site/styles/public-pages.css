@@ -836,7 +836,7 @@ html[data-ui-theme="dark"] .project-poster {
 
 .agent-vm-primary-value {
   color: rgb(var(--runtime-accent-rgb));
-  font-size: clamp(1.35rem, 4.2vw, 1.9rem);
+  font-size: clamp(1.05rem, 7cqw, 1.9rem);
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -951,6 +951,10 @@ html[data-ui-theme="dark"] .project-poster {
   position: relative;
   z-index: 1;
   display: grid;
+  pointer-events: none;
+}
+
+.agent-vm-pressure-cell {
   pointer-events: auto;
 }
 
@@ -1047,6 +1051,52 @@ html[data-ui-theme="dark"] .project-poster {
   }
 }
 
+@container (max-width: 340px) {
+  .agent-vm-resource-table {
+    gap: 0.12rem;
+  }
+
+  .agent-vm-resource-head,
+  .agent-vm-resource-row {
+    grid-template-columns: minmax(2.4rem, auto) minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 0.3rem;
+  }
+
+  .agent-vm-resource-head {
+    font-size: 0.46rem;
+    line-height: 1;
+  }
+
+  .agent-vm-resource-row {
+    grid-template-columns: minmax(2.3rem, auto) minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.12rem;
+    padding: 0;
+  }
+
+  .agent-vm-resource-row .runtime-metric-label {
+    font-size: 0.56rem;
+    line-height: 1;
+  }
+
+  .agent-vm-resource-cell {
+    font-size: 0.6rem;
+    line-height: 1;
+  }
+
+  .agent-vm-resource-unit {
+    margin-left: 0.15rem;
+  }
+
+  .agent-vm-usage {
+    height: 0.16rem;
+  }
+
+  .agent-vm-pressure {
+    gap: 0.22rem;
+  }
+}
+
 .runtime-panel-detail-link {
   position: absolute;
   inset: 0;
@@ -1086,6 +1136,7 @@ html[data-ui-theme="dark"] .project-poster {
 }
 
 .project-runtime-panel--agent-vm {
+  container-type: inline-size;
   --runtime-panel-rgb: 20, 44, 40;
   --runtime-accent-rgb: 124, 205, 158;
   --runtime-secondary-rgb: 143, 185, 163;

@@ -432,9 +432,10 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
     pressure24h.push({ hour: point.hour, level: point.level as AgentVmPressureLevel });
   }
   if (
-    typeof payload.active_sessions !== "number" ||
-    !Number.isSafeInteger(payload.active_sessions) ||
-    payload.active_sessions < 0 ||
+    (payload.active_sessions !== null &&
+      (typeof payload.active_sessions !== "number" ||
+        !Number.isSafeInteger(payload.active_sessions) ||
+        payload.active_sessions < 0)) ||
     (payload.observed_at !== null && !isDateTime(payload.observed_at)) ||
     !agentVmObservationStates.includes(
       payload.observation_state as AgentVmRuntimeMetrics["observationState"]
@@ -452,7 +453,9 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
   const bucketGraceMs = 5 * 60_000;
   if (lastHourMs < now - 3_600_000 - bucketGraceMs || lastHourMs > now + bucketGraceMs) return null;
   const isStale =
-    payload.observation_state !== "available" ||
+    payload.observation_state === "stale" ||
+    payload.observation_state === "missing" ||
+    payload.observation_state === "unverified" ||
     observedAtMs === null ||
     observedAtMs > now ||
     now - observedAtMs > payload.stale_after_seconds * 1000;
@@ -479,7 +482,7 @@ function parseAgentVmMetrics(payload: JsonRecord): AgentVmRuntimeMetrics | null 
         }
       : { cpu, memory, swap, disk },
     pressure24h,
-    activeSessions: isStale ? null : payload.active_sessions,
+    activeSessions: isStale ? null : (payload.active_sessions as number | null),
     observedAt: payload.observed_at as string | null,
     observationState: payload.observation_state as AgentVmRuntimeMetrics["observationState"],
     staleAfterSeconds: payload.stale_after_seconds,
