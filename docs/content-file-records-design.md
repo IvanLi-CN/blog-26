@@ -1,6 +1,6 @@
 # 不可变文件记录与固定引用
 
-> 设计分析备忘录。结论用于 [ADR 0058](./adr/0058-immutable-file-records-and-derived-reference-index.md) 与 [内容文件记录契约](./specs/content-file-records/SPEC.md)。实现尚未开始；本文件不修改代码、迁移或运行时配置。内容修订历史契约（`docs/specs/content-revision-history/SPEC.md` 与 `docs/adr/0057-content-revision-history-in-database.md`）当前位于父工作区且未提交，本工作树中的交叉引用以合入后的路径为准。
+> 设计分析备忘录。结论用于 [ADR 0058](./adr/0058-immutable-file-records-and-derived-reference-index.md) 与 [内容文件记录契约](./specs/content-file-records/SPEC.md)；实现状态见 [IMPLEMENTATION](./specs/content-file-records/IMPLEMENTATION.md)。本文件只记录设计与取舍，不修改代码、迁移或运行时配置。内容修订历史契约（`docs/specs/content-revision-history/SPEC.md` 与 `docs/adr/0057-content-revision-history-in-database.md`）当前位于父工作区且未提交，本工作树中的交叉引用以合入后的路径为准。
 
 ## 结论
 
@@ -271,7 +271,7 @@ roots =
 ### 阶段
 
 1. **扩展**：新增 `content_files`、`content_file_refs`（以及修订历史落地后的 `content_revision_files`）；保留 `content_media`。
-2. **回填**：按 `content_media` 与内容扫描建立文件记录与内容媒体清单；为每个内容写入固定引用；报告缺失与不符。
+2. **回填**：由 `bun run migrate` 在 DDL 后自动执行；按 `content_media` 与内容扫描建立文件记录与内容媒体清单，为每个内容写入固定引用，报告缺失与不符。
 3. **双写**：内容保存同时写清单与引用；读取优先引用，缺失时回退 `content_media`。
 4. **切换**：读取全部走引用与文件记录；停止写 `content_media`；保留旧表一个发布周期用于回滚。
 5. **回收**：先 dry-run，再启用每日回收；回收排在修订清理之后。
@@ -279,6 +279,7 @@ roots =
 
 ### 回填细节
 
+- **执行入口**：DDL 与一次性回填都由 `bun run migrate` 完成；`data_migrations` 记录 `content-files-v1` 的 `applied`/`partial`。无问题时再次执行会跳过；`partial` 会在下次 `bun run migrate` 重试。`scripts/content-files-migrate.ts` 只用于干跑和诊断，不是常规部署步骤。
 - `content_media` 的 `path` 可能是本地内容路径（`blog/assets/...`、`Memos/assets/...`），也可能是 Playbook 逻辑媒体路径（`<kind>/<slug>/<sha256>`）。回填必须按来源选择读取根：本地内容用 `getLocalPath(path)`，Playbook 用 `playbook-media/<path>`。
 - 对每个内容，扫描正文、封面、附件与 Playbook payload，建立 `(path, role, sha256)` 清单；sha 优先取 `content_media`，缺失时读取文件并计算。
 - 缺失文件：记录为不可用，不建立文件记录；清单可以保留空 sha，由读取面报告不可用。

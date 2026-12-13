@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { ensureContentFile } from "./content-files";
 
 export const MEDIA_ALLOWED_TYPES = [
   "image/jpeg",
@@ -47,6 +48,7 @@ export type MediaUploadResult = {
   url: string;
   size: number;
   type: string;
+  sha256: string;
 };
 
 export type MediaListItem = {
@@ -134,12 +136,18 @@ export async function uploadMedia(input: {
   const directory = uploadDirectory();
   await mkdir(directory, { recursive: true });
   const safeFilename = `${Date.now()}-${randomUUID()}.${MEDIA_TYPE_EXTENSIONS[type]}`;
+  const record = await ensureContentFile({
+    bytes: buffer,
+    mime: type,
+    retentionClass: "upload-library",
+  });
   await writeFile(join(directory, safeFilename), buffer, { flag: "wx" });
   return {
     filename: safeFilename,
     url: `/uploads/images/${safeFilename}`,
     size: buffer.length,
     type,
+    sha256: record.sha256,
   };
 }
 

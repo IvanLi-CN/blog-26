@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+  buildInternalAssetSourcePath,
+  buildPublicAssetPath,
   buildPublicMediaAssetUrl,
   buildPublicMediaPresentations,
   getPublicMediaCardFallbackUrl,
@@ -12,6 +14,32 @@ import {
 } from "@/lib/public-media";
 
 describe("public-media", () => {
+  describe("file version", () => {
+    it("adds the pinned sha prefix to public and internal asset URLs", () => {
+      const sha256 = "a".repeat(64);
+      const publicUrl = buildPublicAssetPath({
+        kind: "post",
+        slug: "post-a",
+        mediaHash: "deadbeef",
+        variant: "cover",
+        ext: "webp",
+        sha256,
+      });
+      expect(publicUrl).toBe("/api/public/assets/post/post-a/deadbeef/cover.webp?v=aaaaaaaaaaaa");
+
+      const internalUrl = buildInternalAssetSourcePath({
+        kind: "post",
+        slug: "post-a",
+        mediaHash: "deadbeef",
+        scope: "admin-preview",
+        sha256,
+      });
+      expect(internalUrl).toBe(
+        "/_internal/assets/source/post/post-a/deadbeef?scope=admin-preview&v=aaaaaaaaaaaa"
+      );
+    });
+  });
+
   describe("resolveContentMediaPath", () => {
     it("decodes encoded path segments before resolving local media paths", () => {
       expect(
@@ -47,6 +75,12 @@ describe("public-media", () => {
       expect(resolveContentMediaPath("assets/../secret.png", "blog/post.md")).toBe(
         "blog/secret.png"
       );
+      expect(
+        resolveContentMediaPath(
+          "api/public/assets/memo/62570257-c8d8-4d55-b034-3de3c73a311c/9b8d6f41/wm-b-v2/content.webp",
+          "Memos/demo.md"
+        )
+      ).toBeNull();
       expect(resolveContentMediaPath("../../secret.png", "blog/post.md")).toBeNull();
       expect(resolveContentMediaPath("/../secret.png", "blog/post.md")).toBeNull();
     });

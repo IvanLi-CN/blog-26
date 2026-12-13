@@ -40,6 +40,8 @@ import {
 } from "@/lib/public-media";
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
 import { posts } from "@/lib/schema";
+import { readContentFileRefMap } from "@/server/services/content-file-index";
+import { readContentFileBytes, readContentFileRecord } from "@/server/services/content-files";
 import {
   accumulateWatermarkInkScore,
   chooseWatermarkInkFromScores,
@@ -63,6 +65,7 @@ type MediaReference = {
   alt: string | null;
   sourcePath: string;
   mimeType: string;
+  sha256: string | null;
 };
 
 type MediaVariantRecipe = {
@@ -277,6 +280,7 @@ function buildMediaReference(params: {
     alt: params.alt?.trim() || null,
     sourcePath,
     mimeType: inferPublicMediaMimeType(sourcePath),
+    sha256: null,
   };
 }
 
@@ -358,7 +362,11 @@ function buildContentMediaReferences(kind: PublicContentKind, row: ContentRow) {
     }
   }
 
-  return dedupeMediaReferences(refs);
+  const pinned = readContentFileRefMap(kind, row.id);
+  return dedupeMediaReferences(refs).map((ref) => ({
+    ...ref,
+    sha256: pinned.get(ref.sourcePath) ?? null,
+  }));
 }
 
 function pickRasterFallbackExt(ref: MediaReference) {
@@ -389,17 +397,31 @@ function getPublicMediaSourceRenderId(
   return getDefaultPublicMediaRenderId(variant, context.watermarkRenderVersion ?? "v5");
 }
 
+function refAssetPath(
+  context: PublicMediaContext,
+  ref: MediaReference,
+  params: Omit<
+    Parameters<typeof buildPublicAssetPath>[0],
+    "scope" | "kind" | "slug" | "mediaHash" | "sha256"
+  >
+) {
+  return buildPublicAssetPath({
+    scope: context.assetScope,
+    kind: context.kind,
+    slug: context.slug,
+    mediaHash: ref.hash,
+    sha256: ref.sha256,
+    ...params,
+  });
+}
+
 function buildSourceDescriptors(context: PublicMediaContext, ref: MediaReference) {
   const descriptors: PublicMediaSourceDescriptor[] = [];
 
   if (ref.kind === "video") {
     for (const variant of VIDEO_DISPLAY_VARIANTS) {
       for (const format of ["avif", "webp", "jpg"]) {
-        const url = buildPublicAssetPath({
-          scope: context.assetScope,
-          kind: context.kind,
-          slug: context.slug,
-          mediaHash: ref.hash,
+        const url = refAssetPath(context, ref, {
           renderId: getPublicMediaSourceRenderId(context, variant),
           variant,
           ext: format,
@@ -422,11 +444,7 @@ function buildSourceDescriptors(context: PublicMediaContext, ref: MediaReference
 
   for (const variant of IMAGE_DISPLAY_VARIANTS) {
     for (const format of rasterFormats) {
-      const url = buildPublicAssetPath({
-        scope: context.assetScope,
-        kind: context.kind,
-        slug: context.slug,
-        mediaHash: ref.hash,
+      const url = refAssetPath(context, ref, {
         renderId: getPublicMediaSourceRenderId(context, variant),
         variant,
         ext: format,
@@ -450,11 +468,7 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
   const presentations: NonNullable<PublicMediaItem["presentations"]> = {};
   if (ref.kind === "video") {
     for (const variant of VIDEO_DISPLAY_VARIANTS) {
-      variants[variant] = buildPublicAssetPath({
-        scope: context.assetScope,
-        kind: context.kind,
-        slug: context.slug,
-        mediaHash: ref.hash,
+      variants[variant] = refAssetPath(context, ref, {
         renderId: getPublicMediaRenderId(context, variant, ref.role),
         variant,
         ext: variant === "social" ? "jpg" : pickPublicMediaExt("video", ref.sourcePath, variant),
@@ -465,16 +479,13 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
         sourcePath: ref.sourcePath,
         role: ref.role,
         variant,
+        sha256: ref.sha256,
       });
       if (candidate) presentations[variant] = candidate;
     }
   } else {
     for (const variant of IMAGE_DISPLAY_VARIANTS) {
-      variants[variant] = buildPublicAssetPath({
-        scope: context.assetScope,
-        kind: context.kind,
-        slug: context.slug,
-        mediaHash: ref.hash,
+      variants[variant] = refAssetPath(context, ref, {
         renderId: getPublicMediaRenderId(context, variant, ref.role),
         variant,
         ext: pickPublicMediaExt(ref.kind, ref.sourcePath, variant),
@@ -485,6 +496,7 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
         sourcePath: ref.sourcePath,
         role: ref.role,
         variant,
+        sha256: ref.sha256,
       });
       if (candidate) presentations[variant] = candidate;
     }
@@ -492,11 +504,7 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
 
   const playback =
     ref.kind === "video"
-      ? buildPublicAssetPath({
-          scope: context.assetScope,
-          kind: context.kind,
-          slug: context.slug,
-          mediaHash: ref.hash,
+      ? refAssetPath(context, ref, {
           variant: "play",
           ext: normalizePublicMediaExt(ref.sourcePath) || "mp4",
         })
@@ -504,11 +512,7 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
 
   const poster =
     ref.kind === "video"
-      ? buildPublicAssetPath({
-          scope: context.assetScope,
-          kind: context.kind,
-          slug: context.slug,
-          mediaHash: ref.hash,
+      ? refAssetPath(context, ref, {
           renderId: getPublicMediaRenderId(context, "poster", ref.role),
           variant: "poster",
           ext: "jpg",
@@ -517,6 +521,7 @@ function buildPublicMediaItem(context: PublicMediaContext, ref: MediaReference):
 
   return {
     hash: ref.hash,
+    sha256: ref.sha256,
     kind: ref.kind,
     role: ref.role,
     alt: ref.alt,
@@ -613,9 +618,38 @@ export function pickLegacyPublicImage(
   );
 }
 
-async function readImageDimensions(sourcePath: string) {
+type ResolvedMediaSource =
+  | { bytes: Uint8Array; size: number; mtime: Date }
+  | { path: string; size: number; mtime: Date };
+
+async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSource> {
+  if (ref.sha256) {
+    const record = readContentFileRecord(ref.sha256);
+    if (record) {
+      const bytes = await readContentFileBytes(ref.sha256);
+      return { bytes, size: bytes.byteLength, mtime: new Date(record.createdAt) };
+    }
+  }
+  if (!isLocalContentEnabled()) throw new Error("Local content source is disabled");
+  const path = getLocalPath(ref.sourcePath);
+  const info = await stat(path);
+  return { path, size: info.size, mtime: info.mtime };
+}
+
+async function mediaSourceStat(ref: MediaReference) {
+  if (ref.sha256) {
+    const record = readContentFileRecord(ref.sha256);
+    if (record) return { size: record.bytes, mtime: new Date(record.createdAt) };
+  }
+  const info = await stat(getLocalPath(ref.sourcePath));
+  return { size: info.size, mtime: info.mtime };
+}
+
+async function readImageDimensions(ref: MediaReference) {
   try {
-    const metadata = await sharp(getLocalPath(sourcePath), { animated: true }).metadata();
+    const source = await resolveMediaSource(ref);
+    const input = "bytes" in source ? source.bytes : source.path;
+    const metadata = await sharp(input, { animated: true }).metadata();
     return {
       width: metadata.width ?? 0,
       height: metadata.height ?? 0,
@@ -638,7 +672,7 @@ async function shouldApplyLegacyWatermark(
     );
   }
 
-  const dimensions = await readImageDimensions(ref.sourcePath);
+  const dimensions = await readImageDimensions(ref);
   if (!dimensions) return true;
   const width = dimensions.width || IMAGE_VARIANT_RECIPES[variant].width;
   const height =
@@ -668,7 +702,9 @@ async function readDerivedDimensions(
   }
 
   try {
-    const metadata = await sharp(getLocalPath(ref.sourcePath), {
+    const source = await resolveMediaSource(ref);
+    const input = "bytes" in source ? source.bytes : source.path;
+    const metadata = await sharp(input, {
       animated: ref.kind === "gif",
       limitInputPixels: false,
     }).metadata();
@@ -840,6 +876,7 @@ function buildImagorSourceUrl(request: Request, context: PublicMediaContext, ref
         slug: context.slug,
         mediaHash: ref.hash,
         scope: context.assetScope,
+        sha256: ref.sha256,
       })}`
     )
   );
@@ -891,10 +928,11 @@ async function scoreLocalWatermarkFrames(params: {
   mask: { width: number; height: number };
   signal: AbortSignal;
 }) {
-  const sourcePath = getLocalPath(params.ref.sourcePath);
+  const source = await resolveMediaSource(params.ref);
+  const input = "bytes" in source ? source.bytes : source.path;
   const animated =
     params.ref.kind === "gif" && (params.variant === "content" || params.variant === "full");
-  const metadata = await sharp(sourcePath, {
+  const metadata = await sharp(input, {
     animated,
     limitInputPixels: false,
   }).metadata();
@@ -906,7 +944,7 @@ async function scoreLocalWatermarkFrames(params: {
 
   for (let page = 0; page < pageCount; page += 1) {
     if (params.signal.aborted) throw new Error("watermark analysis aborted");
-    const result = await sharp(sourcePath, {
+    const result = await sharp(input, {
       animated,
       page,
       pages: 1,
@@ -1031,12 +1069,12 @@ async function chooseAdaptiveWatermarkInk(params: {
 }) {
   const composition = getWatermarkComposition(params.renderId);
   const version = getWatermarkVersion(params.renderId);
-  const info = await stat(getLocalPath(params.ref.sourcePath));
+  const info = await mediaSourceStat(params.ref);
   const key = watermarkCacheKey({
     sourcePath: params.ref.sourcePath,
     size: info.size,
-    mtimeMs: info.mtimeMs,
-    ctimeMs: info.ctimeMs,
+    mtimeMs: info.mtime.getTime(),
+    ctimeMs: info.mtime.getTime(),
     variant: params.variant,
     composition,
     version,
@@ -1214,12 +1252,14 @@ function createRangeResponseHeaders(params: {
   start?: number;
   end?: number;
   partial: boolean;
+  etag?: string;
+  cacheControl?: string;
 }) {
   const headers = new Headers({
     "content-type": params.mimeType,
     "accept-ranges": "bytes",
     "last-modified": params.lastModified.toUTCString(),
-    "cache-control": "public, max-age=31536000, immutable",
+    "cache-control": params.cacheControl ?? "public, max-age=31536000, immutable",
   });
 
   const contentLength =
@@ -1230,6 +1270,7 @@ function createRangeResponseHeaders(params: {
   if (params.partial && params.start !== undefined && params.end !== undefined) {
     headers.set("content-range", `bytes ${params.start}-${params.end}/${params.size}`);
   }
+  if (params.etag) headers.set("etag", params.etag);
   return headers;
 }
 
@@ -1245,6 +1286,33 @@ function parseRangeHeader(rangeHeader: string | null, size: number) {
 }
 
 async function streamLocalMediaFile(request: Request, ref: MediaReference) {
+  const requestedVersion = new URL(request.url).searchParams.get("v");
+  const versioned = Boolean(ref.sha256 && requestedVersion === ref.sha256.slice(0, 12));
+  if (ref.sha256) {
+    const record = readContentFileRecord(ref.sha256);
+    if (record) {
+      const bytes = await readContentFileBytes(ref.sha256);
+      const range = parseRangeHeader(request.headers.get("range"), bytes.byteLength);
+      const body = range ? bytes.slice(range.start, range.end + 1) : bytes;
+      const responseBody = request.method === "HEAD" ? null : (body as unknown as BodyInit);
+      return new Response(responseBody, {
+        status: range ? 206 : 200,
+        headers: createRangeResponseHeaders({
+          mimeType: record.mime ?? ref.mimeType,
+          size: bytes.byteLength,
+          lastModified: new Date(record.createdAt),
+          start: range?.start,
+          end: range?.end,
+          partial: Boolean(range),
+          etag: `"${record.sha256}"`,
+          cacheControl: versioned
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=0, must-revalidate",
+        }),
+      });
+    }
+  }
+
   if (!isLocalContentEnabled()) {
     return Response.json({ error: "Local content source is disabled" }, { status: 503 });
   }
@@ -1253,6 +1321,7 @@ async function streamLocalMediaFile(request: Request, ref: MediaReference) {
   const info = await stat(absolutePath);
   const file = Bun.file(absolutePath);
   const range = parseRangeHeader(request.headers.get("range"), info.size);
+  const cacheControl = ref.sha256 ? "public, max-age=0, must-revalidate" : undefined;
 
   if (request.method === "HEAD") {
     return new Response(null, {
@@ -1264,6 +1333,7 @@ async function streamLocalMediaFile(request: Request, ref: MediaReference) {
         start: range?.start,
         end: range?.end,
         partial: Boolean(range),
+        cacheControl,
       }),
     });
   }
@@ -1282,6 +1352,7 @@ async function streamLocalMediaFile(request: Request, ref: MediaReference) {
       start: range?.start,
       end: range?.end,
       partial: Boolean(range),
+      cacheControl,
     }),
   });
 }
@@ -1295,14 +1366,21 @@ async function renderLocalMediaVariant(
     renderId?: PublicMediaRenderId;
   }
 ) {
-  if (!isLocalContentEnabled() || resolved.ref.kind === "video") return null;
+  if (resolved.ref.kind === "video") return null;
+  let source: ResolvedMediaSource;
+  try {
+    source = await resolveMediaSource(resolved.ref);
+  } catch {
+    return null;
+  }
+  const input = "bytes" in source ? source.bytes : source.path;
 
   const recipe = IMAGE_VARIANT_RECIPES[params.variant];
   const format = normalizePublicMediaExt(params.ext) || "webp";
   const animated =
     resolved.ref.kind === "gif" && (params.variant === "content" || params.variant === "full");
   const sourceMetadata = animated
-    ? await sharp(getLocalPath(resolved.ref.sourcePath), {
+    ? await sharp(input, {
         animated: true,
         limitInputPixels: false,
       }).metadata()
@@ -1313,7 +1391,7 @@ async function renderLocalMediaVariant(
         delay: sourceMetadata?.delay?.length ? sourceMetadata.delay : 100,
       }
     : undefined;
-  let pipeline = sharp(getLocalPath(resolved.ref.sourcePath), {
+  let pipeline = sharp(input, {
     animated,
     limitInputPixels: false,
   })

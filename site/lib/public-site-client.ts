@@ -67,6 +67,8 @@ export function appendPublicAssetVersion(
   try {
     const parsed = new URL(url, "https://public.invalid");
     if (!parsed.pathname.startsWith("/api/public/assets/")) return url;
+    const existing = parsed.searchParams.get("v");
+    if (existing && /^[0-9a-f]{12}$/u.test(existing)) return url;
     parsed.searchParams.set("v", version);
     return url.startsWith("/")
       ? `${parsed.pathname}${parsed.search}${parsed.hash}`

@@ -8,7 +8,7 @@
  * `memo_clippings` stays the clipping projection, so repository sync and the
  * clipping runtime keep observing the same shapes as the local file flow.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import {
   buildCanonicalDocument,
@@ -23,8 +23,9 @@ import {
   MEMO_EXCERPT_MAX_LENGTH,
 } from "@/lib/markdown-utils";
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
-import { contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
+import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
+import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 
 export type AuthoredKind = "post" | "project" | "memo";
 export type ContentRow = typeof posts.$inferSelect;
@@ -300,18 +301,30 @@ export async function saveAuthoredContent(
   const document = buildCanonicalDocument(toContentRecord(row), {
     clipping: input.kind === "memo" ? memoClippingFrontmatter(id) : null,
   });
-  db.update(posts)
-    .set({ contentHash: document.contentHash, lastModified: Date.now() })
-    .where(eq(posts.id, id))
-    .run();
+  const prepared = await prepareContentFileRefs(row);
+  db.transaction((tx) => {
+    tx.update(posts)
+      .set({ contentHash: document.contentHash, lastModified: Date.now() })
+      .where(eq(posts.id, id))
+      .run();
+    applyContentFileRefs(tx, row, prepared);
+  });
   clearSearchCache();
-  const persisted = db.select().from(posts).where(eq(posts.id, id)).get() ?? row;
-  return { row: persisted, contentHash: document.contentHash };
+  const synced = db.select().from(posts).where(eq(posts.id, id)).get() ?? row;
+  return { row: synced, contentHash: document.contentHash };
 }
 
 /** Remove the authored row and every database projection that points at it. */
 export async function deleteAuthoredContent(id: string): Promise<void> {
   db.transaction((tx) => {
+    const existing = tx.select({ type: posts.type }).from(posts).where(eq(posts.id, id)).get();
+    if (existing) {
+      tx.delete(contentFileRefs)
+        .where(
+          and(eq(contentFileRefs.contentKind, existing.type), eq(contentFileRefs.contentId, id))
+        )
+        .run();
+    }
     // Keep the clipping row as a tombstone. The clipping runtime resolves the
     // manifest id from this row after the authored document is gone, which is
     // how the file flow retired a deleted Memo's manifest; deleting the row

@@ -4,6 +4,9 @@ import { decideMediaIdentity } from "@/lib/content-repo/media-identity";
 import { db } from "@/lib/db";
 import { contentMedia } from "@/lib/schema";
 
+// Compatibility writer for the legacy path identity. New content reads pin a
+// sha256 in `content_file_refs`; this remains for rollback and migration.
+
 export interface MediaIdentity {
   sha256: string;
   bytes: number;

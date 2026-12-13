@@ -47,6 +47,8 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
     if (!version || !url.includes("/api/public/assets/")) return url;
     try {
       const parsed = new URL(url, "https://public.invalid");
+      const existing = parsed.searchParams.get("v");
+      if (existing && /^[0-9a-f]{12}$/u.test(existing)) return url;
       parsed.searchParams.set("v", version);
       return url.startsWith("/")
         ? `${parsed.pathname}${parsed.search}${parsed.hash}`

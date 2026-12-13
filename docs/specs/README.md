@@ -65,4 +65,4 @@
 | Memo 排版规范 | active | in progress | [memo-typography/SPEC.md](memo-typography/SPEC.md) | - | 以 Memo 卡片为锚点的共享字号、字重、行高与间距；卡片、阅读面、WYSIWYG 共用单一 token 源，文章与剪藏原文保持 article 尺度。 |
 | 管理端共享文档工作区 | active | in progress | [admin-document-workspace/SPEC.md](admin-document-workspace/SPEC.md) | - | 文章编辑与 Playbook 共用文档工作区壳、标签、脏状态、保存流水线与编辑器；路由、数据与公开投影保持独立。 |
 | 公共站点自托管字体载荷 | active | in progress | [public-fonts/SPEC.md](public-fonts/SPEC.md) | - | 静态界面使用 LXGW WenKai（正文/导航/品牌）、Noto Sans SC（标题）与 M PLUS 1 Code（代码）；文章、Memo、剪藏、评论、搜索摘要与助手回答使用读者浏览器字体栈；EdgeOne preview/ZIP gate pending. |
-| 内容文件记录与固定引用 | active | in progress | [content-file-records/SPEC.md](content-file-records/SPEC.md) | - | 不可变文件记录、内容媒体清单、固定引用索引、回收根与修订集成；不建路径绑定表；ADR 0058 为 proposed，实施前需确认决策项。 |
+| 内容文件记录与固定引用 | active | in progress | [content-file-records/SPEC.md](content-file-records/SPEC.md) | - | 不可变文件记录、内容媒体清单、固定引用索引、回收根与修订集成；不建路径绑定表；`bun run migrate` 内置回填；ADR 0058 为 proposed，公开 URL/保留期/退役节奏待确认。 |

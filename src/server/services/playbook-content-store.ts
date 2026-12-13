@@ -17,6 +17,8 @@ import {
   playbookSnapshots,
   playbookSyncBaselines,
 } from "@/lib/schema";
+import { replacePlaybookFileRefs } from "./content-file-index";
+import { recordExistingContentFileSync } from "./content-files";
 import { recordMediaIdentity } from "./media-identity";
 
 export interface PlaybookContentObjectRecord {
@@ -102,6 +104,14 @@ function encodeFileV3(
   mkdirSync(dirname(absolute), { recursive: true });
   writeFileSync(absolute, file.bytes);
   recordMediaIdentity(media, file.bytes);
+  if (db) {
+    recordExistingContentFileSync({
+      bytes: file.bytes,
+      storageKey: media,
+      storageClass: "playbook-legacy",
+      mime: null,
+    });
+  }
   return { ...identity, media };
 }
 
@@ -176,6 +186,22 @@ export function encodePlaybookObjectPayload(
     ),
     objects: [{ kind: object.kind, ref: encodeObjectRefV3(object, encodedFiles) }],
   };
+  if (db) {
+    const entries = new Map<string, { path: string; sha256: string; originalName: string }>();
+    for (const file of [...payload.files, ...payload.artifacts]) {
+      if (!file.media) continue;
+      entries.set(file.media, {
+        path: file.media,
+        sha256: file.sha256,
+        originalName: file.path.split("/").pop() ?? file.path,
+      });
+    }
+    replacePlaybookFileRefs({
+      contentKind: `playbook_${object.kind}`,
+      contentId: playbookObjectKey(object.kind, object.slug),
+      entries: [...entries.values()],
+    });
+  }
   return JSON.stringify(payload);
 }
 

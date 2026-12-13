@@ -14,7 +14,7 @@
 - **内容媒体清单**：内容自身保存的 `(path, role, sha256, originalName, mime)` 列表；它是引用的真相源，随内容仓库与修订 payload 保存。
 - **固定引用**：`content_file_refs` 中的一行，表示某个内容在某个路径与角色上固定使用某个 `sha256`；它不是读取时解析的“当前文件”。
 - **修订根**：`content_revision_files` 中的行，把未过期内容修订引用的 `path + sha256` 登记为回收根。
-- **文件版本段**：公开门面 URL 中由文件 `sha256` 派生的版本标识；它使同一路径的新引用获得新 URL。
+- **文件版本标识**：公开门面 URL 中由文件 `sha256` 派生的版本标识；v1 使用查询参数 `v=<sha 前 12 位>`，也可改为路径段。它使同一路径的新引用获得新 URL。
 - **保留类**：上传库等不被内容引用但仍需保留的文件类别。
 - Interface: 文件记录服务、内容媒体清单、引用索引重建命令、回收命令、公开门面路由、内容仓库同步、Playbook 资源读写。
 
@@ -24,7 +24,7 @@
 
 - 每个被内容引用或由上传产生的唯一字节序列 MUST 在 `content_files` 中有一条不可变记录；记录 MUST 以 `sha256` 标识字节，MUST NOT 保存文件字节或内容路径。
 - 系统 MUST NOT 建立按媒体类型划分的独立身份表，也 MUST NOT 建立路径到文件的当前绑定表；`content_media` MUST 退役。
-- 文件记录 MUST 保存摘要算法、字节数、字节级 MIME、相对存储键、存储类别与创建时间；存储键 MUST NOT 进入公开响应或普通日志。
+- 文件记录 MUST 保存摘要算法、字节数、字节级 MIME、相对存储键、存储类别与保留类；存储键 MUST NOT 进入公开响应或普通日志。
 - Inputs: 上传、内容写入、仓库拉取、Playbook 资源写入、迁移。
 - Outputs: 可校验的文件记录与 blob。
 
@@ -95,7 +95,7 @@
 ### REQ-CFR-009 — 公开门面
 
 - 公开门面 MUST 按内容身份、媒体哈希与角色解析固定引用，再经文件记录读取 blob；MUST NOT 按路径解析当前文件，MUST NOT 暴露存储键、绝对路径、宿主路径或数据库内部 id。
-- 门面 URL MUST 包含由固定 `sha256` 派生的文件版本段；无法包含时 MUST 使用 `ETag` 与重新验证，MUST NOT 声明长期 immutable 缓存。
+- 门面 URL MUST 包含由固定 `sha256` 派生的文件版本标识（v1 为 `v=<sha 前 12 位>`）；版本匹配时 MAY 声明长期 immutable，不匹配或缺失时 MUST 使用 `ETag` 与重新验证。
 - 文件缺失、引用缺失或 `sha256` 不符时 MUST 返回受控 404 或不可用标记，MUST NOT 以其他字节替代。
 - 门面 MUST 继续遵守公开内容可见性；草稿、私有与归档内容 MUST NOT 因文件记录而进入公开读取。
 - Inputs: 公开请求。
@@ -130,6 +130,8 @@
 
 ### REQ-CFR-013 — 迁移
 
+- 迁移 MUST 由仓库内置迁移入口 `bun run migrate` 执行：Drizzle DDL 完成后自动运行一次性数据回填，并用 `data_migrations` 记录状态；常规部署 MUST NOT 要求额外的回填命令。
+- 缺失或不符的文件 MUST 使迁移状态为 `partial` 并保留报告；修复后重跑 `bun run migrate` MUST 重试。
 - 迁移 MUST 把 `content_media` 的路径与 `sha256`、内容扫描结果回填为文件记录、内容媒体清单与固定引用；MUST 校验实际字节。
 - 缺失或不符的文件 MUST 记录为不可用，MUST NOT 建立虚假文件记录或虚假固定引用。
 - 迁移 MUST 保留 `content_media` 直到新读写路径验证完成；回滚 MUST 保留旧表与旧路径文件。
@@ -158,7 +160,7 @@
 
 ### REQ-CFR-016 — 元数据分层
 
-- `content_files` MUST 保存字节固有元数据：`sha256`、摘要算法、字节数、字节级 MIME、存储键、存储类别与创建时间；MUST NOT 保存路径、展示名、角色、alt、caption 或上传者。
+- `content_files` MUST 保存字节固有元数据：`sha256`、摘要算法、字节数、字节级 MIME、存储键、存储类别与创建时间；保留类用于区分内容文件与上传库，不随内容引用变化。MUST NOT 保存随引用变化的展示名、角色、alt、caption 或上传者。
 - `content_file_refs` MUST 保存引用级元数据：路径、角色、固定 `sha256`、原始文件名、路径服务 MIME 与索引时间；同一 `sha256` 可以被多个内容、路径与角色引用。
 - 尺寸、时长、完整性检查与回收状态 MUST 存放在任务报告、检查记录或按需派生结果中，MUST NOT 更新不可变文件记录。
 - Inputs: 上传、内容引用、媒体探针与完整性检查。
@@ -216,9 +218,9 @@
 
 ### VER-CFR-009 — 公开门面
 
-- Method: 请求带版本段与旧 URL 的文章封面、正文图片、Memo 附件与 Playbook 资源；覆盖同一路径后再次请求；检查响应头。
+- Method: 请求带版本标识与旧 URL 的文章封面、正文图片、Memo 附件与 Playbook 资源；覆盖同一路径后再次请求；检查响应头。
 - covers: `REQ-CFR-009`
-- Pass condition: 新 URL 含 sha 版本段并可长期缓存；旧 URL 使用 ETag 重新验证；响应不含存储键或宿主路径；缺失返回 404；草稿不公开。
+- Pass condition: 新 URL 含 sha 版本标识并可长期缓存；旧 URL 使用 ETag 重新验证；响应不含存储键或宿主路径；缺失返回 404；草稿不公开。
 
 ### VER-CFR-010 — 内容仓库同步
 
@@ -240,9 +242,9 @@
 
 ### VER-CFR-013 — 迁移
 
-- Method: 用包含本地路径、Playbook 路径、缺失文件与 sha 不符的 `content_media` 样本执行回填；再执行回滚。
+- Method: 用包含本地路径、Playbook 路径、缺失文件与 sha 不符的 `content_media` 样本执行 `bun run migrate`；再次执行同一命令；修复缺失后重跑；再执行回滚。
 - covers: `REQ-CFR-013`
-- Pass condition: 正确行生成文件记录、清单与引用；缺失与不符进入报告；`content_media` 保留到验证完成；回滚保留旧表与旧路径文件。
+- Pass condition: 一次 `bun run migrate` 完成 DDL 与回填，无额外命令；无问题时 `data_migrations` 为 `applied` 且下次为 `skipped`；缺失或不符为 `partial` 并可重试；`content_media` 保留到验证完成；回滚保留旧表与旧路径文件。
 
 ### VER-CFR-014 — 上传与保留类
 

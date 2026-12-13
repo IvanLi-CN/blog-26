@@ -60,6 +60,8 @@ import {
   postEmbeddings,
   posts,
 } from "@/lib/schema";
+import { syncContentFileRefsForContent } from "./content-file-index";
+import { ensureContentFile } from "./content-files";
 import {
   beginContentTask,
   type ContentTask,
@@ -216,6 +218,7 @@ export async function loadContentRepoEntries(
         );
       if (identity.status === "record" && options.recordIdentity !== false)
         recordMediaIdentity(path, bytes);
+      await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
       media.push({ path, bytes, sha256: identity.sha256 });
     }
     if (missing.length) missingMedia.set(document.path, missing);
@@ -1035,6 +1038,7 @@ async function runPullTask(
           .set({ ...updated, contentHash: document.contentHash })
           .where(eq(posts.id, row.id))
           .run();
+        await syncContentFileRefsForContent(row.id);
         const remoteBlobs: Record<string, string> = { [item.path]: item.remoteSha };
         for (const [mediaPath, recorded] of Object.entries(baseline.media))
           remoteBlobs[mediaPath] = recorded.remoteSha;
@@ -1278,6 +1282,10 @@ export async function adoptRemoteMedia(input: {
     await writeFile(temporary, bytes);
     await rename(temporary, target);
     recordMediaIdentity(input.mediaPath, bytes, inferPublicMediaMimeType(input.mediaPath));
+    await ensureContentFile({
+      bytes,
+      mime: inferPublicMediaMimeType(input.mediaPath),
+    });
     return { status: "saved", path: input.path, mediaPath: input.mediaPath };
   } catch (caught) {
     return {

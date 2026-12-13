@@ -12,6 +12,7 @@ import {
   resolveRequestOrigin,
 } from "@/lib/public-cors";
 import { sanitizePublicErrorBody } from "@/lib/public-error-presets";
+import { ensureContentFile } from "@/server/services/content-files";
 import { recordMediaIdentity } from "@/server/services/media-identity";
 
 const FILES_API_ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "OPTIONS"] as const;
@@ -205,9 +206,14 @@ export async function handleFilesApiRequest(
       const buffer = Buffer.from(body);
       await uploadLocalFile(filePath, buffer);
       recordMediaIdentity(filePath, buffer, request.headers.get("content-type"));
+      const record = await ensureContentFile({
+        bytes: buffer,
+        mime: request.headers.get("content-type"),
+        retentionClass: "content",
+      });
       return json(
         request,
-        { ok: true, success: true, source: "local", path: filePath },
+        { ok: true, success: true, source: "local", path: filePath, sha256: record.sha256 },
         { status: 200 }
       );
     }

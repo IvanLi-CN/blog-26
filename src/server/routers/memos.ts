@@ -56,6 +56,7 @@ import {
   deleteAuthoredContent,
   saveAuthoredContent,
 } from "@/server/services/content-authority-writer";
+import { ensureContentFile } from "@/server/services/content-files";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
 import { isDatabaseContentAuthority } from "../../lib/content-authority";
@@ -1889,6 +1890,11 @@ export const memosRouter = router({
       const fullPath = join(basePath, fileRelPath);
       await mkdir(dirname(fullPath), { recursive: true });
       await writeFile(fullPath, bytes);
+      const record = await ensureContentFile({
+        bytes,
+        mime: contentType,
+        retentionClass: "content",
+      });
 
       return {
         filename,
@@ -1896,6 +1902,7 @@ export const memosRouter = router({
         contentType,
         size: bytes.length,
         isImage: contentType?.startsWith("image/") || false,
+        sha256: record.sha256,
       };
     } catch (error) {
       console.error("上传附件失败:", error);

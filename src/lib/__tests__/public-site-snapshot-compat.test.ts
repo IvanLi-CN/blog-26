@@ -284,6 +284,12 @@ describe("public snapshot compatibility", () => {
     ).toBe(
       "https://ivanli.cc/api/public/assets/post/demo/hash1234/cover.webp?fit=contain&v=2026-06-18T19%3A32%3A50.122Z"
     );
+    expect(
+      appendPublicAssetVersion(
+        "/api/public/assets/post/demo/hash1234/card.webp?v=aaaaaaaaaaaa",
+        version
+      )
+    ).toBe("/api/public/assets/post/demo/hash1234/card.webp?v=aaaaaaaaaaaa");
     expect(appendPublicAssetVersion("/images/demo.webp", version)).toBe("/images/demo.webp");
   });
 
