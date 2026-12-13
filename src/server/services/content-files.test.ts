@@ -7,9 +7,17 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs, contentFiles, contentMedia, dataMigrations, posts } from "@/lib/schema";
+import {
+  contentFileRefs,
+  contentFiles,
+  contentMedia,
+  dataMigrations,
+  playbookContentObjects,
+  posts,
+} from "@/lib/schema";
 import { runContentFileGc } from "./content-file-gc";
 import {
+  prepareContentFileRefs,
   rebuildContentFileRefs,
   replacePlaybookFileRefs,
   syncContentFileRefsForContent,
@@ -121,6 +129,33 @@ describe("immutable content files", () => {
     await db.delete(contentFileRefs);
     await deleteContentFile(record.sha256);
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
+  });
+
+  test("upgrades an existing content record when an upload reuses its bytes", async () => {
+    const bytes = new TextEncoder().encode("shared-upload");
+    await ensureContentFile({ bytes, mime: "image/png" });
+    const upload = await ensureContentFile({
+      bytes,
+      mime: "image/png",
+      retentionClass: "upload-library",
+    });
+    expect(upload.retentionClass).toBe("upload-library");
+    expect(db.select().from(contentFiles).all()).toHaveLength(1);
+  });
+
+  test("promotes a Playbook-backed record to the canonical blob store", async () => {
+    const bytes = new TextEncoder().encode("playbook-shared");
+    const sha256 = sha256Hex(bytes);
+    const media = `topic/a/${sha256}`;
+    const absolute = join(root, "playbook-media", media);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, bytes);
+    recordExistingContentFileSync({ bytes, storageKey: media, storageClass: "playbook-legacy" });
+
+    const promoted = await ensureContentFile({ bytes });
+    expect(promoted.storageClass).toBe("blob");
+    rmSync(absolute, { force: true });
+    expect(await readContentFileBytes(sha256)).toEqual(bytes);
   });
 });
 
@@ -242,6 +277,47 @@ describe("content media manifests and refs", () => {
     const strip = (rows: Array<{ indexedAt: number }>) =>
       rows.map(({ indexedAt: _indexedAt, ...rest }) => rest);
     expect(strip(db.select().from(contentFileRefs).all())).toEqual(strip(before));
+  });
+
+  test("rebuild removes stale content refs and accepts custom content kinds", async () => {
+    await db.insert(posts).values(postFixture({ id: "page-a", type: "page" }));
+    writeContentFile("blog/assets/pic.png", "page-bytes");
+    await syncContentFileRefsForContent("page-a");
+    expect(db.select().from(contentFileRefs).all()).toHaveLength(1);
+
+    await db.delete(posts).where(eq(posts.id, "page-a"));
+    const report = rebuildContentFileRefs();
+    expect(report.entries).toBe(0);
+    expect(db.select().from(contentFileRefs).all()).toHaveLength(0);
+  });
+
+  test("repins a replaced path only when explicitly requested", async () => {
+    await db.insert(posts).values(postFixture());
+    writeContentFile("blog/assets/pic.png", "before");
+    await syncContentFileRefsForContent("post-a");
+    const first = db.select().from(contentFileRefs).all()[0]?.sha256;
+
+    writeContentFile("blog/assets/pic.png", "after");
+    await syncContentFileRefsForContent("post-a", {
+      repinPaths: new Set(["blog/assets/pic.png"]),
+    });
+    const next = db.select().from(contentFileRefs).all()[0]?.sha256;
+    expect(next).not.toBe(first);
+    expect(next).toBe(sha256Hex(new TextEncoder().encode("after")));
+  });
+
+  test("keeps a previous pin when the incoming row omits its media manifest", async () => {
+    await db.insert(posts).values(postFixture());
+    writeContentFile("blog/assets/pic.png", "pinned");
+    const first = await syncContentFileRefsForContent("post-a");
+    expect(first.resolved).toBe(1);
+    const row = db.select().from(posts).where(eq(posts.id, "post-a")).get();
+    if (!row) throw new Error("post fixture missing");
+    const prepared = await prepareContentFileRefs(
+      { ...row, metadata: JSON.stringify({ content: "no media" }) },
+      { previousMetadata: row?.metadata }
+    );
+    expect(prepared.entries[0]?.sha256).toBe(sha256Hex(new TextEncoder().encode("pinned")));
   });
 });
 
@@ -368,6 +444,21 @@ describe("legacy media backfill", () => {
       mime: null,
       updatedAt: Date.now(),
     });
+    await db.insert(playbookContentObjects).values({
+      key: "topic:a",
+      kind: "topic",
+      slug: "a",
+      path: "topics/a.md",
+      contentHash: "hash",
+      revision: 1,
+      payload: JSON.stringify({
+        version: 3,
+        files: [{ media, sha256 }],
+        artifacts: [],
+        objects: [],
+      }),
+      updatedAt: Date.now(),
+    });
 
     const report = await backfillContentFiles({ apply: true });
     expect(report.playbookRefs).toBe(1);
@@ -388,10 +479,12 @@ describe("legacy media backfill", () => {
       updatedAt: Date.now(),
     });
     writeContentFile("blog/assets/mismatch.png", "actual-bytes");
+    await db.insert(posts).values(postFixture({ body: "![mismatch](./assets/mismatch.png)" }));
 
     const report = await backfillContentFiles({ apply: true });
     expect(report.issues[0]?.reason).toBe("mismatch");
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
+    expect(db.select().from(contentFileRefs).all()).toHaveLength(0);
   });
 });
 

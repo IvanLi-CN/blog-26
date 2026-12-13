@@ -105,6 +105,20 @@ describe("public-media", () => {
       expect(rewritten).not.toContain("/api/files/");
     });
 
+    it("carries the pinned sha version into rewritten content urls", () => {
+      const sha256 = "abcdef123456".padEnd(64, "0");
+      const rewritten = rewritePublicContentMediaUrls(
+        "![inline](/api/files/webdav/Memos/assets/inline-123.png)",
+        {
+          kind: "memo",
+          slug: "demo-memo",
+          filePath: "Memos/demo.md",
+          pinnedShaByPath: new Map([["Memos/assets/inline-123.png", sha256]]),
+        }
+      );
+      expect(rewritten).toContain("?v=abcdef123456");
+    });
+
     it("rewrites legacy files-api html video and poster urls to facade urls", () => {
       const content =
         '<video controls src="/api/files/webdav/Memos/assets/clip.mp4" poster="/api/files/webdav/Memos/assets/poster.png"></video>';

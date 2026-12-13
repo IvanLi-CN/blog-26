@@ -6,9 +6,9 @@
  * tool result never exposes an absolute host path.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { ensureContentFile } from "./content-files";
+import { type ContentFileRecord, ensureContentFile } from "./content-files";
 
 export const MEDIA_ALLOWED_TYPES = [
   "image/jpeg",
@@ -136,12 +136,19 @@ export async function uploadMedia(input: {
   const directory = uploadDirectory();
   await mkdir(directory, { recursive: true });
   const safeFilename = `${Date.now()}-${randomUUID()}.${MEDIA_TYPE_EXTENSIONS[type]}`;
-  const record = await ensureContentFile({
-    bytes: buffer,
-    mime: type,
-    retentionClass: "upload-library",
-  });
-  await writeFile(join(directory, safeFilename), buffer, { flag: "wx" });
+  const target = join(directory, safeFilename);
+  await writeFile(target, buffer, { flag: "wx" });
+  let record: ContentFileRecord;
+  try {
+    record = await ensureContentFile({
+      bytes: buffer,
+      mime: type,
+      retentionClass: "upload-library",
+    });
+  } catch (error) {
+    await rm(target, { force: true });
+    throw error;
+  }
   return {
     filename: safeFilename,
     url: `/uploads/images/${safeFilename}`,

@@ -7,7 +7,12 @@
  */
 import { db, initializeDB } from "@/lib/db";
 import { contentFileRefs } from "@/lib/schema";
-import { type ContentFileRecord, deleteContentFile, listContentFileRecords } from "./content-files";
+import {
+  ContentFileError,
+  type ContentFileRecord,
+  deleteContentFile,
+  listContentFileRecords,
+} from "./content-files";
 
 export const CONTENT_FILE_GC_GRACE_MS = 24 * 60 * 60 * 1000;
 
@@ -24,6 +29,7 @@ export interface ContentFileGcReport {
   candidates: ContentFileGcCandidate[];
   deleted: ContentFileGcCandidate[];
   skippedReferenced: ContentFileGcCandidate[];
+  failed: Array<{ sha256: string; message: string }>;
   missingRefs: string[];
   releasedBytes: number;
 }
@@ -34,6 +40,8 @@ export interface ContentFileGcOptions {
   graceMs?: number;
   /** Unexpired content-revision roots, supplied by the revision cleanup job. */
   revisionRoots?: Iterable<string>;
+  /** Files observed before roots are computed, so a concurrent upload is not treated as old. */
+  files?: Iterable<ContentFileRecord>;
 }
 
 function collectPinnedRoots(): Set<string> {
@@ -46,14 +54,14 @@ function collectPinnedRoots(): Set<string> {
 }
 
 export function contentFileGcRoots(
-  options: Pick<ContentFileGcOptions, "now" | "graceMs" | "revisionRoots"> = {}
+  options: Pick<ContentFileGcOptions, "now" | "graceMs" | "revisionRoots" | "files"> = {}
 ): Set<string> {
   if (!db) throw new Error("Database is not initialized");
   const now = options.now ?? Date.now();
   const graceMs = options.graceMs ?? CONTENT_FILE_GC_GRACE_MS;
   const roots = collectPinnedRoots();
   for (const sha of options.revisionRoots ?? []) if (sha) roots.add(sha);
-  for (const file of listContentFileRecords()) {
+  for (const file of options.files ?? listContentFileRecords()) {
     if (file.retentionClass === "upload-library") roots.add(file.sha256);
     else if (file.createdAt >= now - graceMs) roots.add(file.sha256);
   }
@@ -75,15 +83,19 @@ export async function runContentFileGc(
   if (!db) await initializeDB();
   const dryRun = options.dryRun ?? true;
   const now = options.now ?? Date.now();
+  // Snapshot files first: anything created after this point must not be
+  // eligible for deletion based on an older root snapshot.
+  const files = listContentFileRecords();
   const roots = contentFileGcRoots({
     now,
     graceMs: options.graceMs,
     revisionRoots: options.revisionRoots,
+    files,
   });
-  const files = listContentFileRecords();
   const candidates: ContentFileGcCandidate[] = [];
   const deleted: ContentFileGcCandidate[] = [];
   const skippedReferenced: ContentFileGcCandidate[] = [];
+  const failed: Array<{ sha256: string; message: string }> = [];
   const missingRefs = new Set<string>();
   let releasedBytes = 0;
 
@@ -96,9 +108,16 @@ export async function runContentFileGc(
       await deleteContentFile(file.sha256);
       deleted.push(candidate);
       releasedBytes += file.bytes;
-    } catch {
-      skippedReferenced.push(candidate);
-      missingRefs.add(file.sha256);
+    } catch (error) {
+      if (error instanceof ContentFileError && error.code === "VALIDATION") {
+        skippedReferenced.push(candidate);
+        missingRefs.add(file.sha256);
+      } else {
+        failed.push({
+          sha256: file.sha256,
+          message: error instanceof Error ? error.message : "Content file deletion failed",
+        });
+      }
     }
   }
 
@@ -108,6 +127,7 @@ export async function runContentFileGc(
     candidates,
     deleted,
     skippedReferenced,
+    failed,
     missingRefs: [...missingRefs],
     releasedBytes,
   };

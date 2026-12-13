@@ -9,10 +9,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs, contentFiles } from "@/lib/schema";
+import { contentFiles } from "@/lib/schema";
 
 export type ContentFileStorageClass = "blob" | "playbook-legacy" | "local-legacy";
 export type ContentFileRetentionClass = "content" | "upload-library";
@@ -31,9 +31,10 @@ export interface ContentFileRecord {
 export class ContentFileError extends Error {
   constructor(
     readonly code: "VALIDATION" | "NOT_FOUND" | "INTEGRITY" | "IO",
-    message: string
+    message: string,
+    options?: ErrorOptions
   ) {
-    super(message);
+    super(message, options);
     this.name = "ContentFileError";
   }
 }
@@ -86,7 +87,7 @@ export function contentStoragePath(
  * authored content and Playbook media live under their configured roots.
  */
 export function resolveLegacyContentPath(relativePath: string): string {
-  const clean = relativePath.replace(/\\/gu, "/").replace(/^\/+/u, "");
+  const clean = assertSafeStorageKey(relativePath);
   if (clean.startsWith("uploads/")) {
     const configured = process.env.MEDIA_UPLOAD_DIR?.trim();
     if (configured) return join(configured, clean.replace(/^uploads\/images\//u, ""));
@@ -103,16 +104,6 @@ export function readContentFileRecord(sha256: string): ContentFileRecord | null 
   if (!db) return null;
   const row = db.select().from(contentFiles).where(eq(contentFiles.sha256, sha256)).get();
   return row ? (row as ContentFileRecord) : null;
-}
-
-export function countContentFileRefs(sha256: string): number {
-  if (!db) return 0;
-  const row = db
-    .select({ count: sql<number>`count(*)` })
-    .from(contentFileRefs)
-    .where(eq(contentFileRefs.sha256, sha256))
-    .get();
-  return Number(row?.count ?? 0);
 }
 
 async function writeBlob(storageKey: string, bytes: Uint8Array, sha256: string) {
@@ -148,8 +139,34 @@ export async function ensureContentFile(input: {
   const sha256 = sha256Hex(input.bytes);
   const existing = readContentFileRecord(sha256);
   if (existing) {
-    if (existing.storageClass === "blob") await writeBlob(existing.storageKey, input.bytes, sha256);
-    return existing;
+    const retentionClass =
+      input.retentionClass === "upload-library" ? "upload-library" : existing.retentionClass;
+    if (existing.storageClass === "blob") {
+      await writeBlob(existing.storageKey, input.bytes, sha256);
+      if (retentionClass !== existing.retentionClass) {
+        db.update(contentFiles)
+          .set({ retentionClass })
+          .where(eq(contentFiles.sha256, sha256))
+          .run();
+      }
+      return readContentFileRecord(sha256) ?? existing;
+    }
+    // A record may first appear through a Playbook or legacy path. Content
+    // readers must not depend on that path staying alive, so promote the bytes
+    // to the canonical blob store before returning the shared record.
+    const storageKey = `${sha256.slice(0, 2)}/${sha256}`;
+    await writeBlob(storageKey, input.bytes, sha256);
+    db.update(contentFiles)
+      .set({
+        storageKey,
+        storageClass: "blob",
+        bytes: input.bytes.byteLength,
+        mime: existing.mime ?? input.mime ?? null,
+        retentionClass,
+      })
+      .where(eq(contentFiles.sha256, sha256))
+      .run();
+    return readContentFileRecord(sha256) ?? existing;
   }
 
   const storageKey = `${sha256.slice(0, 2)}/${sha256}`;
@@ -217,7 +234,12 @@ export function recordExistingContentFileSync(input: {
   const existing = readContentFileRecord(sha256);
   if (existing) return existing;
   const absolute = contentStoragePath(input.storageKey, input.storageClass);
-  const onDisk = readFileSync(absolute);
+  let onDisk: Uint8Array;
+  try {
+    onDisk = readFileSync(absolute);
+  } catch {
+    throw new ContentFileError("NOT_FOUND", "Content file is unavailable");
+  }
   if (sha256Hex(onDisk) !== sha256)
     throw new ContentFileError("INTEGRITY", `Content file digest mismatch: ${input.storageKey}`);
   const values: ContentFileRecord = {
@@ -247,13 +269,27 @@ export async function readContentFileBytes(sha256: string): Promise<Uint8Array> 
 
 export async function deleteContentFile(sha256: string): Promise<void> {
   if (!db) await initializeDB();
-  if (countContentFileRefs(sha256) > 0)
-    throw new ContentFileError("VALIDATION", `Content file is still referenced: ${sha256}`);
   const record = readContentFileRecord(sha256);
   if (!record) return;
-  db.delete(contentFiles).where(eq(contentFiles.sha256, sha256)).run();
+  const deleted = db
+    .delete(contentFiles)
+    .where(
+      and(
+        eq(contentFiles.sha256, sha256),
+        sql`not exists (select 1 from content_file_refs where sha256 = ${sha256})`
+      )
+    )
+    .returning({ sha256: contentFiles.sha256 })
+    .get();
+  if (!deleted)
+    throw new ContentFileError("VALIDATION", `Content file is still referenced: ${sha256}`);
   const absolute = contentStoragePath(record.storageKey, record.storageClass);
-  await rm(absolute, { force: true });
+  try {
+    await rm(absolute, { force: true });
+  } catch (error) {
+    db.insert(contentFiles).values(record).onConflictDoNothing().run();
+    throw new ContentFileError("IO", `Failed to remove content file: ${sha256}`, { cause: error });
+  }
 }
 
 export function listContentFileRecords(): ContentFileRecord[] {

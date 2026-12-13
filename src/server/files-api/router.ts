@@ -12,6 +12,7 @@ import {
   resolveRequestOrigin,
 } from "@/lib/public-cors";
 import { sanitizePublicErrorBody } from "@/lib/public-error-presets";
+import { inferPublicMediaMimeType } from "@/lib/public-media";
 import { ensureContentFile } from "@/server/services/content-files";
 import { recordMediaIdentity } from "@/server/services/media-identity";
 
@@ -183,7 +184,8 @@ export async function handleFilesApiRequest(
         }
       }
       const content = await readLocalFile(filePath);
-      return new Response(request.method === "HEAD" ? null : content, {
+      const body = request.method === "HEAD" ? null : new Uint8Array(content);
+      return new Response(body, {
         status: 200,
         headers: withCors(
           {
@@ -205,10 +207,11 @@ export async function handleFilesApiRequest(
       const body = await request.arrayBuffer();
       const buffer = Buffer.from(body);
       await uploadLocalFile(filePath, buffer);
-      recordMediaIdentity(filePath, buffer, request.headers.get("content-type"));
+      const mime = inferPublicMediaMimeType(filePath);
+      recordMediaIdentity(filePath, buffer, mime);
       const record = await ensureContentFile({
         bytes: buffer,
-        mime: request.headers.get("content-type"),
+        mime,
         retentionClass: "content",
       });
       return json(

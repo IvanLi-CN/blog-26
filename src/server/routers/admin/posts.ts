@@ -334,13 +334,18 @@ export const adminPostsRouter = createTRPCRouter({
       };
       const contentHash = computePostContentHash(updatedData);
       const nextRow = { ...existingPost, ...updatedData, contentHash } as PostRow;
-      const prepared = await prepareContentFileRefs(nextRow);
+      const prepared = await prepareContentFileRefs(nextRow, {
+        previousMetadata: existingPost.metadata,
+      });
 
       await db.transaction((tx) => {
-        tx.update(posts)
+        const updated = tx
+          .update(posts)
           .set({ ...updatedData, contentHash })
           .where(eq(posts.id, id))
-          .run();
+          .returning({ id: posts.id })
+          .get();
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
         applyContentFileRefs(tx, nextRow, prepared);
       });
       clearSearchCache();
@@ -438,7 +443,20 @@ export const adminPostsRouter = createTRPCRouter({
 
           case "delete":
             _result = await db.transaction((tx) => {
-              tx.delete(contentFileRefs).where(inArray(contentFileRefs.contentId, ids)).run();
+              const rows = tx
+                .select({ id: posts.id, type: posts.type })
+                .from(posts)
+                .where(inArray(posts.id, ids))
+                .all();
+              for (const row of rows)
+                tx.delete(contentFileRefs)
+                  .where(
+                    and(
+                      eq(contentFileRefs.contentKind, row.type),
+                      eq(contentFileRefs.contentId, row.id)
+                    )
+                  )
+                  .run();
               return tx
                 .delete(posts)
                 .where(or(...ids.map((id) => eq(posts.id, id))))

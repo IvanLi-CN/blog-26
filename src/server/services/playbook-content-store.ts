@@ -1,17 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { type PlaybookObjectKind, playbookObjectKey } from "@/lib/playbook/authoring";
 import { sha256 } from "@/lib/playbook/manifest";
 import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
 import { computePlaybookSourceContentHash } from "@/lib/playbook/source-snapshot";
-import {
-  decodePlaybookSourceSnapshot,
-  encodePlaybookSourceSnapshot,
-} from "@/lib/playbook/source-snapshot-codec";
+import { decodePlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot-codec";
 import type { PlaybookGitHubSourceRevision } from "@/lib/playbook/types";
 import {
+  contentFileRefs,
   playbookContentObjects,
   playbookContentRevisions,
   playbookSnapshots,
@@ -165,7 +163,8 @@ function encodeObjectRefV3(
 export function encodePlaybookObjectPayload(
   object: PlaybookSourceObject,
   sourceRevision: PlaybookGitHubSourceRevision,
-  tree: string
+  tree: string,
+  options: { syncRefs?: boolean } = {}
 ) {
   const fileMap = new Map<string, PlaybookSourceSnapshot["files"][number]>();
   for (const file of object.files) fileMap.set(file.path, file);
@@ -186,7 +185,7 @@ export function encodePlaybookObjectPayload(
     ),
     objects: [{ kind: object.kind, ref: encodeObjectRefV3(object, encodedFiles) }],
   };
-  if (db) {
+  if (db && options.syncRefs !== false) {
     const entries = new Map<string, { path: string; sha256: string; originalName: string }>();
     for (const file of [...payload.files, ...payload.artifacts]) {
       if (!file.media) continue;
@@ -450,7 +449,7 @@ export function writePlaybookContentImport(
       .run();
   }
 
-  const removed = tx
+  const removedRows = tx
     .delete(playbookContentObjects)
     .where(
       keys.size === 0
@@ -460,8 +459,17 @@ export function writePlaybookContentImport(
             sql`, `
           )})`
     )
-    .returning({ key: playbookContentObjects.key })
-    .all().length;
+    .returning({ key: playbookContentObjects.key, kind: playbookContentObjects.kind })
+    .all();
+  for (const row of removedRows)
+    tx.delete(contentFileRefs)
+      .where(
+        and(
+          eq(contentFileRefs.contentKind, `playbook_${row.kind}`),
+          eq(contentFileRefs.contentId, row.key)
+        )
+      )
+      .run();
 
   if (options.recordBaseline) {
     writePlaybookSyncBaselinesTx(tx, snapshot, now);
@@ -473,7 +481,7 @@ export function writePlaybookContentImport(
     revision,
     snapshotFingerprint,
     imported: objects.length,
-    removed,
+    removed: removedRows.length,
     unchanged: Boolean(existing),
   };
 }
@@ -491,7 +499,9 @@ export function writePlaybookSyncBaselinesTx(
     if (preserveKeys?.has(key)) continue;
     const baseline = {
       objectKey: key,
-      files: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree),
+      files: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree, {
+        syncRefs: false,
+      }),
       remoteCommit: snapshot.sourceRevision.commit,
       updatedAt: now,
     };

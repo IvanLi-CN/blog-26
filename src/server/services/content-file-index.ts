@@ -7,7 +7,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import {
   buildCanonicalDocument,
   type ContentRecord,
@@ -51,6 +51,13 @@ export interface ContentFileSyncReport {
   entries: number;
   resolved: number;
   unresolved: string[];
+}
+
+class StaleContentFileSync extends Error {
+  constructor() {
+    super("Content changed while syncing file references; retry");
+    this.name = "StaleContentFileSync";
+  }
 }
 
 export interface PreparedContentFileRefs {
@@ -221,7 +228,7 @@ export function readContentMediaManifest(metadata: string | null | undefined): C
     const candidate = item as Record<string, unknown>;
     if (typeof candidate.path !== "string" || !candidate.path.trim()) continue;
     if (typeof candidate.role !== "string" || !candidate.role.trim()) continue;
-    if (!CONTENT_FILE_ROLES[candidate.role as ContentFileRole]) continue;
+    if (!Object.hasOwn(CONTENT_FILE_ROLES, candidate.role)) continue;
     const path = normalizeMediaPath(candidate.path);
     if (!path) continue;
     entries.push({
@@ -280,15 +287,25 @@ async function resolveEntrySha(path: string): Promise<string | null> {
  * Pin the content's current media references and replace its derived index
  * rows. Unchanged paths keep their previous sha; only new paths read the file.
  */
-export async function prepareContentFileRefs(row: ContentRow): Promise<PreparedContentFileRefs> {
-  const previous = readContentMediaManifest(row.metadata);
+export async function prepareContentFileRefs(
+  row: ContentRow,
+  options: {
+    /** Metadata before the current write; lets unchanged paths keep their pin. */
+    previousMetadata?: string | null;
+    /** Paths whose bytes were replaced and must be re-resolved. */
+    repinPaths?: ReadonlySet<string>;
+  } = {}
+): Promise<PreparedContentFileRefs> {
+  const previous = readContentMediaManifest(options.previousMetadata ?? row.metadata);
   const previousByPath = new Map(previous.map((entry) => [entry.path, entry]));
   const collected = collectContentMediaEntries(row);
   const entries: ContentMediaEntry[] = [];
   const unresolved: string[] = [];
 
   for (const entry of collected) {
-    const previousSha = previousByPath.get(entry.path)?.sha256 ?? null;
+    const previousSha = options.repinPaths?.has(entry.path)
+      ? null
+      : (previousByPath.get(entry.path)?.sha256 ?? null);
     let sha256 = previousSha;
     if (sha256 && !readContentFileRecord(sha256)) sha256 = null;
     if (!sha256) sha256 = await resolveEntrySha(entry.path);
@@ -343,21 +360,40 @@ export function applyContentFileRefs(
  * rows. Unchanged paths keep their previous sha; only new paths read the file.
  */
 export async function syncContentFileRefsForContent(
-  contentId: string
+  contentId: string,
+  options: { repinPaths?: ReadonlySet<string> } = {}
 ): Promise<ContentFileSyncReport> {
   if (!db) await initializeDB();
-  const row = db.select().from(posts).where(eq(posts.id, contentId)).get();
-  if (!row) throw new Error(`Content not found: ${contentId}`);
-  const prepared = await prepareContentFileRefs(row);
-  db.transaction((tx) => applyContentFileRefs(tx, row, prepared));
-
-  return {
-    contentId,
-    contentKind: row.type,
-    entries: prepared.entries.length,
-    resolved: prepared.entries.filter((entry) => entry.sha256 !== null).length,
-    unresolved: prepared.unresolved,
-  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const row = db.select().from(posts).where(eq(posts.id, contentId)).get();
+    if (!row) throw new Error(`Content not found: ${contentId}`);
+    const prepared = await prepareContentFileRefs(row, { repinPaths: options.repinPaths });
+    try {
+      db.transaction((tx) => {
+        const current = tx.select().from(posts).where(eq(posts.id, contentId)).get();
+        if (
+          !current ||
+          current.body !== row.body ||
+          current.metadata !== row.metadata ||
+          current.image !== row.image ||
+          current.title !== row.title ||
+          current.filePath !== row.filePath
+        )
+          throw new StaleContentFileSync();
+        applyContentFileRefs(tx, row, prepared);
+      });
+      return {
+        contentId,
+        contentKind: row.type,
+        entries: prepared.entries.length,
+        resolved: prepared.entries.filter((entry) => entry.sha256 !== null).length,
+        unresolved: prepared.unresolved,
+      };
+    } catch (error) {
+      if (!(error instanceof StaleContentFileSync) || attempt === 2) throw error;
+    }
+  }
+  throw new StaleContentFileSync();
 }
 
 /**
@@ -368,16 +404,17 @@ export async function syncContentFileRefsForContent(
  */
 export function rebuildContentFileRefs(): ContentFileRebuildReport {
   if (!db) throw new Error("Database is not initialized");
-  const rows = db.select().from(posts).all();
   let contents = 0;
   let entries = 0;
   let skipped = 0;
   const missingFiles = new Set<string>();
 
   db.transaction((tx) => {
-    tx.delete(contentFileRefs)
-      .where(inArray(contentFileRefs.contentKind, ["post", "memo", "project"]))
-      .run();
+    const rows = tx.select().from(posts).all();
+    // Playbook payloads own their `playbook_resource` rows. Every other row is
+    // a content manifest projection, including stale rows whose content row
+    // was deleted.
+    tx.delete(contentFileRefs).where(ne(contentFileRefs.role, "playbook_resource")).run();
     for (const row of rows) {
       const manifest = readContentMediaManifest(row.metadata);
       if (manifest.length === 0) {

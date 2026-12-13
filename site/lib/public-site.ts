@@ -174,6 +174,14 @@ function normalizeSnapshotPaths(
   snapshot: PublicSnapshot,
   preserveSourceDescriptors: boolean
 ): PublicSnapshot {
+  const pinnedMediaMap = (media: PublicMediaCollection) => {
+    const pins = new Map<string, string | null>();
+    const items = [media.primary, media.cover, ...media.content, ...media.attachments];
+    for (const item of items) {
+      if (item?.sourcePath && item.sha256) pins.set(item.sourcePath, item.sha256);
+    }
+    return pins;
+  };
   const posts = snapshot.posts.map((post) => {
     const media = normalizeSnapshotMedia(post.media, preserveSourceDescriptors);
     const watermarkRenderVersion = getPublicMediaWatermarkVersion(media);
@@ -187,6 +195,7 @@ function normalizeSnapshotPaths(
           kind: "post",
           slug: post.slug,
           filePath: getSnapshotRecordPath(post),
+          pinnedShaByPath: pinnedMediaMap(media),
           supportsResponsiveWatermark: watermarkRenderVersion !== null,
           watermarkRenderVersion: watermarkRenderVersion ?? undefined,
         })
@@ -212,6 +221,7 @@ function normalizeSnapshotPaths(
           kind: "memo",
           slug: memo.slug,
           filePath: getSnapshotRecordPath(memo),
+          pinnedShaByPath: pinnedMediaMap(media),
           supportsResponsiveWatermark: watermarkRenderVersion !== null,
           watermarkRenderVersion: watermarkRenderVersion ?? undefined,
         })

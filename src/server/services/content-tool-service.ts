@@ -509,7 +509,9 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
       lastModified: Date.now(),
     };
     const nextRow = { ...row, ...patch } as Post;
-    const prepared = await prepareContentFileRefs(nextRow);
+    const prepared = await prepareContentFileRefs(nextRow, {
+      previousMetadata: row.metadata,
+    });
     await db.transaction((tx) => {
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
       applyContentFileRefs(tx, nextRow, prepared);

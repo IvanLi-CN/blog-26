@@ -60,7 +60,7 @@ import {
   postEmbeddings,
   posts,
 } from "@/lib/schema";
-import { syncContentFileRefsForContent } from "./content-file-index";
+import { readContentMediaManifest, syncContentFileRefsForContent } from "./content-file-index";
 import { ensureContentFile } from "./content-files";
 import {
   beginContentTask,
@@ -218,7 +218,8 @@ export async function loadContentRepoEntries(
         );
       if (identity.status === "record" && options.recordIdentity !== false)
         recordMediaIdentity(path, bytes);
-      await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
+      if (options.recordIdentity !== false)
+        await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
       media.push({ path, bytes, sha256: identity.sha256 });
     }
     if (missing.length) missingMedia.set(document.path, missing);
@@ -1286,6 +1287,15 @@ export async function adoptRemoteMedia(input: {
       bytes,
       mime: inferPublicMediaMimeType(input.mediaPath),
     });
+    const affected = db
+      .select()
+      .from(posts)
+      .all()
+      .filter((row) =>
+        readContentMediaManifest(row.metadata).some((entry) => entry.path === input.mediaPath)
+      );
+    const repinPaths = new Set([input.mediaPath]);
+    for (const row of affected) await syncContentFileRefsForContent(row.id, { repinPaths });
     return { status: "saved", path: input.path, mediaPath: input.mediaPath };
   } catch (caught) {
     return {

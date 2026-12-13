@@ -39,6 +39,8 @@ export interface PublicMediaContext {
   slug: string;
   filePath: string;
   assetScope?: PublicMediaAssetScope;
+  /** Pinned sha256 by normalized source path, when the caller has the manifest index. */
+  pinnedShaByPath?: ReadonlyMap<string, string | null>;
   /** Whether the bound snapshot provides complete responsive watermark candidates. */
   supportsResponsiveWatermark?: boolean;
   /** The candidate version carried by a complete bound snapshot. */
@@ -445,7 +447,7 @@ export function buildPublicMediaAssetUrl(params: {
     renderId,
     variant: params.variant,
     ext,
-    sha256: params.sha256,
+    sha256: params.sha256 ?? params.context.pinnedShaByPath?.get(sourcePath) ?? null,
   });
 }
 

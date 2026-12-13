@@ -81,9 +81,10 @@ async function runMigrations() {
       );
     }
     if ((dataMigration.report?.issues.length ?? 0) > 0) {
-      throw new Error(
-        "Content file data migration found missing or mismatched legacy media; see data_migrations.detail"
-      );
+      const detail =
+        "Content file data migration is partial; see data_migrations.detail for missing or mismatched media.";
+      if (process.env.CONTENT_FILE_MIGRATION_STRICT === "1") throw new Error(detail);
+      console.warn(`⚠️  ${detail}`);
     }
 
     console.log("🎉 Migrations finished successfully.");

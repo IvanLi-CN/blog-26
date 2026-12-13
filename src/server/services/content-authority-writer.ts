@@ -25,7 +25,11 @@ import {
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
 import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
-import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
+import {
+  applyContentFileRefs,
+  prepareContentFileRefs,
+  syncContentFileRefsForContent,
+} from "./content-file-index";
 
 export type AuthoredKind = "post" | "project" | "memo";
 export type ContentRow = typeof posts.$inferSelect;
@@ -278,8 +282,20 @@ export async function saveAuthoredContent(
     source,
     filePath,
   };
-  const { id: _id, ...updateValues } = values;
-  db.insert(posts).values(values).onConflictDoUpdate({ target: posts.id, set: updateValues }).run();
+  const prospectiveRow = { ...(existing ?? {}), ...values } as ContentRow;
+  const prepared = await prepareContentFileRefs(prospectiveRow, {
+    previousMetadata: existing?.metadata ?? null,
+  });
+  const persistedMetadata = prepared.metadata ?? values.metadata;
+  const persistedValues = { ...values, metadata: persistedMetadata };
+  const { id: _persistedId, ...persistedUpdateValues } = persistedValues;
+  db.transaction((tx) => {
+    tx.insert(posts)
+      .values(persistedValues)
+      .onConflictDoUpdate({ target: posts.id, set: persistedUpdateValues })
+      .run();
+    applyContentFileRefs(tx, { ...prospectiveRow, metadata: persistedMetadata }, prepared);
+  });
 
   if (input.kind === "memo" && recognition) {
     await syncMemoClippingRow(id, recognition, frontmatter);
@@ -293,6 +309,7 @@ export async function saveAuthoredContent(
         })
         .where(eq(posts.id, id))
         .run();
+      await syncContentFileRefsForContent(id);
     }
   }
 
@@ -301,14 +318,10 @@ export async function saveAuthoredContent(
   const document = buildCanonicalDocument(toContentRecord(row), {
     clipping: input.kind === "memo" ? memoClippingFrontmatter(id) : null,
   });
-  const prepared = await prepareContentFileRefs(row);
-  db.transaction((tx) => {
-    tx.update(posts)
-      .set({ contentHash: document.contentHash, lastModified: Date.now() })
-      .where(eq(posts.id, id))
-      .run();
-    applyContentFileRefs(tx, row, prepared);
-  });
+  db.update(posts)
+    .set({ contentHash: document.contentHash, lastModified: Date.now() })
+    .where(eq(posts.id, id))
+    .run();
   clearSearchCache();
   const synced = db.select().from(posts).where(eq(posts.id, id)).get() ?? row;
   return { row: synced, contentHash: document.contentHash };

@@ -23,6 +23,7 @@ const baseMemo: MemoRow = {
   title: "base title",
   excerpt: "base excerpt",
   body: "base body",
+  createdVia: null,
   publishDate: Date.now(),
   updateDate: null,
   draft: false,
@@ -69,7 +70,7 @@ describe("buildSafeMemoResponse", () => {
   it("returns degraded timestamps when forced and keeps memo content", () => {
     const memo: MemoRow = {
       ...baseMemo,
-      publishDate: null,
+      publishDate: null as unknown as number,
       updateDate: null,
       lastModified: null as unknown as number,
     };

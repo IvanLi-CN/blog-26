@@ -22,9 +22,9 @@
 
 ### REQ-CFR-001 — 统一文件记录
 
-- 每个被内容引用或由上传产生的唯一字节序列 MUST 在 `content_files` 中有一条不可变记录；记录 MUST 以 `sha256` 标识字节，MUST NOT 保存文件字节或内容路径。
+- 每个被内容引用或由上传产生的唯一字节序列 MUST 在 `content_files` 中有一条不可变身份记录；记录 MUST 以 `sha256` 标识字节，MUST NOT 保存文件字节或内容路径。
 - 系统 MUST NOT 建立按媒体类型划分的独立身份表，也 MUST NOT 建立路径到文件的当前绑定表；`content_media` MUST 退役。
-- 文件记录 MUST 保存摘要算法、字节数、字节级 MIME、相对存储键、存储类别与保留类；存储键 MUST NOT 进入公开响应或普通日志。
+- 文件记录 MUST 保存摘要算法、字节数、字节级 MIME、相对存储键、存储类别与保留类；`sha256`、字节数与 MIME MUST NOT 改变；存储键与存储类别 MAY 在相同字节重定位到 canonical blob 时单向更新；保留类 MAY 升级。存储键 MUST NOT 进入公开响应或普通日志。
 - Inputs: 上传、内容写入、仓库拉取、Playbook 资源写入、迁移。
 - Outputs: 可校验的文件记录与 blob。
 
@@ -67,8 +67,8 @@
 
 ### REQ-CFR-006 — 重建
 
-- 系统 MUST 提供从内容媒体清单重建 `content_file_refs` 的命令；重建 MUST 分批扫描文章、Memo、项目与 Playbook 对象。
-- 重建 MUST 使用影子表或等价机制原子替换；重建期间的内容写入 MUST 通过维护标记、租约或等价机制串行化，MUST NOT 丢失。
+- 系统 MUST 提供从内容媒体清单重建 `content_file_refs` 的命令；重建 MUST 单趟扫描文章、Memo 与项目，并保留 Playbook payload 拥有的 `playbook_resource` 行。
+- 重建 MUST 在单个数据库事务内读取内容快照并原子替换索引；SQLite 事务串行化并发写入，重建 MUST NOT 丢失已提交的内容。
 - 重建 MUST 直接使用清单中的 `sha256`，MUST NOT 读取路径当前字节或查询路径绑定。
 - 未解析引用 MUST 以空 `sha256` 记录并计入报告；重建 MUST NOT 伪造文件记录或引用。
 - 重建结果 MUST 与增量索引按内容身份、角色、路径与 `sha256` 比对，并报告差异与未解析数。
@@ -85,8 +85,8 @@
 
 ### REQ-CFR-008 — 回收执行
 
-- 回收 MUST 支持 dry-run 与分批执行，并记录候选、删除、跳过、失败与释放字节数。
-- 回收 MUST 先删除无引用文件记录，再删除 blob；每批 MUST 在事务内复核根。
+- 回收 MUST 支持 dry-run 与单趟执行，并记录候选、删除、跳过、失败与释放字节数。
+- 回收 MUST 先删除无引用文件记录，再删除 blob；每个文件删除前 MUST 用条件语句复核引用。
 - 文件缺失 MUST 记录并继续；`sha256` 不符 MUST 隔离并报告，MUST NOT 直接删除。
 - 回收 MUST NOT 删除仍被未过期修订引用或保留类引用的字节。
 - Inputs: 根集合与候选集合。
@@ -160,7 +160,7 @@
 
 ### REQ-CFR-016 — 元数据分层
 
-- `content_files` MUST 保存字节固有元数据：`sha256`、摘要算法、字节数、字节级 MIME、存储键、存储类别与创建时间；保留类用于区分内容文件与上传库，不随内容引用变化。MUST NOT 保存随引用变化的展示名、角色、alt、caption 或上传者。
+- `content_files` MUST 保存字节固有元数据：`sha256`、摘要算法、字节数、字节级 MIME、存储键、存储类别与创建时间；保留类用于区分内容文件与上传库，不随内容引用变化。存储键与存储类别 MAY 在相同字节重定位时单向更新；MUST NOT 保存随引用变化的展示名、角色、alt、caption 或上传者。
 - `content_file_refs` MUST 保存引用级元数据：路径、角色、固定 `sha256`、原始文件名、路径服务 MIME 与索引时间；同一 `sha256` 可以被多个内容、路径与角色引用。
 - 尺寸、时长、完整性检查与回收状态 MUST 存放在任务报告、检查记录或按需派生结果中，MUST NOT 更新不可变文件记录。
 - Inputs: 上传、内容引用、媒体探针与完整性检查。

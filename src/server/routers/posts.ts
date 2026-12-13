@@ -6,7 +6,11 @@ import { extractPostDraftFields, normalizePostBody } from "@/lib/post-body-contr
 import { buildLegacyPublicMediaUrl, rewritePublicContentMediaUrls } from "@/lib/public-media";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isSearchQueryWithinBudget } from "@/lib/search/query";
-import { buildPublicMediaCollection, pickLegacyPublicImage } from "@/server/public-media";
+import {
+  buildPublicMediaCollection,
+  pickLegacyPublicImage,
+  publicMediaPinMap,
+} from "@/server/public-media";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../lib/db";
 import { posts } from "../../lib/schema";
@@ -257,7 +261,10 @@ export const postsRouter = router({
         // 解析 metadata 字段
         if (processedPost.metadata) {
           console.log("🔍 [posts.get] 尝试解析 metadata...");
-          processedPost.metadata = JSON.parse(processedPost.metadata);
+          processedPost.metadata =
+            typeof processedPost.metadata === "string"
+              ? JSON.parse(processedPost.metadata)
+              : processedPost.metadata;
           console.log("🔍 [posts.get] metadata 解析成功");
         } else {
           processedPost.metadata = {};
@@ -329,6 +336,7 @@ export const postsRouter = router({
         slug: processedPost.slug,
         filePath: processedPost.filePath || processedPost.id,
         assetScope: isAdminPreview ? ("admin-preview" as const) : ("public" as const),
+        pinnedShaByPath: publicMediaPinMap("post", mediaPost as typeof posts.$inferSelect),
       };
       processedPost.image =
         pickLegacyPublicImage(media, "cover", previewMediaContext.assetScope) ??

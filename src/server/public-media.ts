@@ -41,7 +41,12 @@ import {
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
 import { posts } from "@/lib/schema";
 import { readContentFileRefMap } from "@/server/services/content-file-index";
-import { readContentFileBytes, readContentFileRecord } from "@/server/services/content-files";
+import {
+  ContentFileError,
+  contentStoragePath,
+  readContentFileBytes,
+  readContentFileRecord,
+} from "@/server/services/content-files";
 import {
   accumulateWatermarkInkScore,
   chooseWatermarkInkFromScores,
@@ -51,6 +56,7 @@ import {
   renderWatermarkMask,
   type WatermarkInk,
   type WatermarkInkScores,
+  type WatermarkMask,
   type WatermarkPlan,
   watermarkAssetName,
   watermarkCacheKey,
@@ -565,6 +571,11 @@ export function buildPublicMediaCollection(
   };
 }
 
+/** Pinned sha256 by source path for a content row, used by URL rewriting. */
+export function publicMediaPinMap(kind: PublicContentKind, row: ContentRow) {
+  return readContentFileRefMap(kind, row.id);
+}
+
 export function rewritePublicMemoAttachments(row: ContentRow, media: PublicMediaCollection) {
   if (!shouldUsePublicMediaFacadeForRow(row)) {
     return parseAttachments(row).map((attachment) => ({
@@ -626,8 +637,12 @@ async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSou
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
     if (record) {
-      const bytes = await readContentFileBytes(ref.sha256);
-      return { bytes, size: bytes.byteLength, mtime: new Date(record.createdAt) };
+      try {
+        const bytes = await readContentFileBytes(ref.sha256);
+        return { bytes, size: bytes.byteLength, mtime: new Date(record.createdAt) };
+      } catch (error) {
+        if (!(error instanceof ContentFileError) || error.code !== "NOT_FOUND") throw error;
+      }
     }
   }
   if (!isLocalContentEnabled()) throw new Error("Local content source is disabled");
@@ -639,10 +654,15 @@ async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSou
 async function mediaSourceStat(ref: MediaReference) {
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
-    if (record) return { size: record.bytes, mtime: new Date(record.createdAt) };
+    if (record)
+      return {
+        size: record.bytes,
+        mtime: new Date(record.createdAt),
+        ctime: new Date(record.createdAt),
+      };
   }
   const info = await stat(getLocalPath(ref.sourcePath));
-  return { size: info.size, mtime: info.mtime };
+  return { size: info.size, mtime: info.mtime, ctime: info.ctime };
 }
 
 async function readImageDimensions(ref: MediaReference) {
@@ -925,7 +945,7 @@ async function scoreLocalWatermarkFrames(params: {
   ref: MediaReference;
   variant: keyof typeof IMAGE_VARIANT_RECIPES;
   dimensions: DerivedDimensions;
-  mask: { width: number; height: number };
+  mask: WatermarkMask;
   signal: AbortSignal;
 }) {
   const source = await resolveMediaSource(params.ref);
@@ -1021,7 +1041,7 @@ async function scoreVideoWatermarkFrame(params: {
   ref: MediaReference;
   variant: keyof typeof IMAGE_VARIANT_RECIPES;
   dimensions: DerivedDimensions;
-  mask: { width: number; height: number };
+  mask: WatermarkMask;
   signal: AbortSignal;
 }) {
   const recipe = IMAGE_VARIANT_RECIPES[params.variant];
@@ -1074,7 +1094,7 @@ async function chooseAdaptiveWatermarkInk(params: {
     sourcePath: params.ref.sourcePath,
     size: info.size,
     mtimeMs: info.mtime.getTime(),
-    ctimeMs: info.mtime.getTime(),
+    ctimeMs: info.ctime.getTime(),
     variant: params.variant,
     composition,
     version,
@@ -1291,25 +1311,33 @@ async function streamLocalMediaFile(request: Request, ref: MediaReference) {
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
     if (record) {
-      const bytes = await readContentFileBytes(ref.sha256);
-      const range = parseRangeHeader(request.headers.get("range"), bytes.byteLength);
-      const body = range ? bytes.slice(range.start, range.end + 1) : bytes;
-      const responseBody = request.method === "HEAD" ? null : (body as unknown as BodyInit);
-      return new Response(responseBody, {
-        status: range ? 206 : 200,
-        headers: createRangeResponseHeaders({
-          mimeType: record.mime ?? ref.mimeType,
-          size: bytes.byteLength,
-          lastModified: new Date(record.createdAt),
-          start: range?.start,
-          end: range?.end,
-          partial: Boolean(range),
-          etag: `"${record.sha256}"`,
-          cacheControl: versioned
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate",
-        }),
+      let absolute: string;
+      try {
+        absolute = contentStoragePath(record.storageKey, record.storageClass);
+      } catch {
+        return new Response("Not Found", { status: 404 });
+      }
+      const info = await stat(absolute).catch(() => null);
+      if (!info?.isFile()) return new Response("Not Found", { status: 404 });
+      const size = record.bytes > 0 ? record.bytes : info.size;
+      const range = parseRangeHeader(request.headers.get("range"), size);
+      const headers = createRangeResponseHeaders({
+        mimeType: record.mime ?? ref.mimeType,
+        size,
+        lastModified: new Date(record.createdAt),
+        start: range?.start,
+        end: range?.end,
+        partial: Boolean(range),
+        etag: `"${record.sha256}"`,
+        cacheControl: versioned
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=0, must-revalidate",
       });
+      if (request.method === "HEAD")
+        return new Response(null, { status: range ? 206 : 200, headers });
+      const file = Bun.file(absolute);
+      const body = range ? file.slice(range.start, range.end + 1) : file;
+      return new Response(body, { status: range ? 206 : 200, headers });
     }
   }
 
@@ -1321,7 +1349,7 @@ async function streamLocalMediaFile(request: Request, ref: MediaReference) {
   const info = await stat(absolutePath);
   const file = Bun.file(absolutePath);
   const range = parseRangeHeader(request.headers.get("range"), info.size);
-  const cacheControl = ref.sha256 ? "public, max-age=0, must-revalidate" : undefined;
+  const cacheControl = "public, max-age=0, must-revalidate";
 
   if (request.method === "HEAD") {
     return new Response(null, {

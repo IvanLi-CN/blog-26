@@ -5,19 +5,21 @@
  * pins content manifests. It never invents bytes: missing files and digest
  * mismatches are reported and skipped.
  */
-import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { eq } from "drizzle-orm";
+import { readFile, stat } from "node:fs/promises";
+import { and, eq } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { inferPublicMediaMimeType } from "@/lib/public-media";
-import { contentFileRefs, contentMedia, dataMigrations, posts } from "@/lib/schema";
+import { contentMedia, dataMigrations, playbookContentObjects, posts } from "@/lib/schema";
 import {
   collectContentMediaEntries,
   readContentMediaManifest,
+  replacePlaybookFileRefs,
   syncContentFileRefsForContent,
 } from "./content-file-index";
 import {
+  contentStoragePath,
   ensureContentFile,
+  readContentFileRecord,
   recordExistingContentFile,
   resolveLegacyContentPath,
   sha256Hex,
@@ -57,8 +59,7 @@ function isPlaybookMediaPath(path: string): boolean {
 async function readLegacyMedia(path: string): Promise<Uint8Array | null> {
   try {
     if (isPlaybookMediaPath(path)) {
-      const root = join(dirname(resolve(process.env.DB_PATH || "./sqlite.db")), "playbook-media");
-      return await readFile(join(root, path));
+      return await readFile(contentStoragePath(path, "playbook-legacy"));
     }
     return await readFile(resolveLegacyContentPath(path));
   } catch {
@@ -81,6 +82,7 @@ export async function backfillContentFiles(
     issues: [],
     unresolvedRefs: [],
   };
+  const processedPlaybookObjects = new Set<string>();
 
   for (const row of db.select().from(contentMedia).all()) {
     report.mediaRows += 1;
@@ -110,20 +112,39 @@ export async function backfillContentFiles(
       });
       const match = /^(topic|project|policy)\/([^/]+)\//u.exec(row.path);
       if (match) {
-        db.insert(contentFileRefs)
-          .values({
-            contentKind: `playbook_${match[1]}`,
-            contentId: `${match[1]}:${match[2]}`,
-            role: "playbook_resource",
-            path: row.path,
-            sha256: row.sha256,
-            originalName: null,
-            mime: null,
-            indexedAt: Date.now(),
-          })
-          .onConflictDoNothing()
-          .run();
-        report.playbookRefs += 1;
+        const kind = match[1] as "topic" | "project" | "policy";
+        const slug = match[2];
+        const key = `${kind}:${slug}`;
+        if (!processedPlaybookObjects.has(key)) {
+          processedPlaybookObjects.add(key);
+          const object = db
+            .select()
+            .from(playbookContentObjects)
+            .where(
+              and(eq(playbookContentObjects.kind, kind), eq(playbookContentObjects.slug, slug))
+            )
+            .get();
+          if (object) {
+            const payload = JSON.parse(object.payload) as {
+              files?: Array<{ media?: unknown; sha256?: unknown }>;
+              artifacts?: Array<{ media?: unknown; sha256?: unknown }>;
+            };
+            const entries = [...(payload.files ?? []), ...(payload.artifacts ?? [])].flatMap(
+              (file) =>
+                typeof file.media === "string" &&
+                typeof file.sha256 === "string" &&
+                readContentFileRecord(file.sha256)
+                  ? [{ path: file.media, sha256: file.sha256 }]
+                  : []
+            );
+            replacePlaybookFileRefs({
+              contentKind: `playbook_${kind}`,
+              contentId: key,
+              entries,
+            });
+            report.playbookRefs += entries.length;
+          }
+        }
       }
     } else {
       await ensureContentFile({ bytes, mime, retentionClass: "content" });
@@ -133,11 +154,23 @@ export async function backfillContentFiles(
 
   const rows = db.select().from(posts).all();
   report.contentRows = rows.length;
+  const mismatchedPaths = new Set(
+    report.issues.filter((issue) => issue.reason === "mismatch").map((issue) => issue.path)
+  );
   for (const row of rows) {
-    const hasMedia =
-      collectContentMediaEntries(row).length > 0 ||
-      readContentMediaManifest(row.metadata).length > 0;
-    if (!apply) {
+    const entries = collectContentMediaEntries(row);
+    const hasMedia = entries.length > 0 || readContentMediaManifest(row.metadata).length > 0;
+    const hasMismatch = entries.some((entry) => mismatchedPaths.has(entry.path));
+    if (!apply || hasMismatch) {
+      if (!apply) {
+        for (const entry of entries) {
+          try {
+            await stat(resolveLegacyContentPath(entry.path));
+          } catch {
+            report.unresolvedRefs.push(entry.path);
+          }
+        }
+      }
       if (hasMedia) report.manifests += 1;
       continue;
     }

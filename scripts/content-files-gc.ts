@@ -5,10 +5,12 @@
  *
  *   bun scripts/content-files-gc.ts              # dry run
  *   bun scripts/content-files-gc.ts --apply      # delete unreferenced files
+ *   bun scripts/content-files-gc.ts --apply --allow-unrooted
  *   bun scripts/content-files-gc.ts --grace-hours=48
  *
- * Run after content revision cleanup so unexpired revision roots can be passed
- * by that job; this CLI has no revision table to read yet.
+ * The CLI cannot read the content-revision table yet. Applying deletion without
+ * revision roots could remove bytes still pinned by an unexpired revision, so
+ * `--apply` additionally requires `--allow-unrooted`.
  */
 import { initializeDB } from "@/lib/db";
 import { CONTENT_FILE_GC_GRACE_MS, runContentFileGc } from "@/server/services/content-file-gc";
@@ -16,11 +18,21 @@ import { CONTENT_FILE_GC_GRACE_MS, runContentFileGc } from "@/server/services/co
 const args = new Set(process.argv.slice(2));
 const dryRun = !args.has("--apply");
 const graceArg = [...args].find((arg) => arg.startsWith("--grace-hours="));
-const graceHours = graceArg ? Number(graceArg.split("=")[1]) : NaN;
-const graceMs =
-  Number.isFinite(graceHours) && graceHours >= 0
-    ? graceHours * 60 * 60 * 1000
-    : CONTENT_FILE_GC_GRACE_MS;
+let graceMs = CONTENT_FILE_GC_GRACE_MS;
+if (graceArg) {
+  const raw = graceArg.slice("--grace-hours=".length);
+  if (!/^\d+$/u.test(raw)) {
+    console.error("Invalid --grace-hours value; expected a non-negative integer.");
+    process.exit(2);
+  }
+  graceMs = Number(raw) * 60 * 60 * 1000;
+}
+if (!dryRun && !args.has("--allow-unrooted")) {
+  console.error(
+    "Refusing --apply without revision roots. Use --allow-unrooted only after confirming no unexpired content revision pins files."
+  );
+  process.exit(2);
+}
 
 await initializeDB();
 const report = await runContentFileGc({ dryRun, graceMs });
