@@ -85,8 +85,9 @@ export interface PlaybookFileRefEntry {
 type ContentRow = typeof posts.$inferSelect;
 
 const MARKDOWN_TARGET_PATTERN = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/gu;
-const HTML_MEDIA_TARGET_PATTERN =
-  /<(?:img|video|source|a)\b[^>]*?\s(?:src|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
+const HTML_MEDIA_TAG_PATTERN = /<(?:img|video|source|a)\b[^>]*>/giu;
+const HTML_MEDIA_ATTRIBUTE_PATTERN =
+  /\s(?:src|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
 const VIDEO_EXTENSION_PATTERN = /\.(?:mp4|mov|m4v|webm|ogv)$/iu;
 
 function parseMetadataObject(raw: string | null | undefined): Record<string, unknown> {
@@ -211,8 +212,15 @@ export function collectContentMediaEntries(row: ContentRow): ContentMediaEntry[]
     }
   }
 
-  for (const match of row.body.matchAll(HTML_MEDIA_TARGET_PATTERN)) {
-    addEntry(entries, match[1] ?? match[2] ?? match[3] ?? null, "content", markdownFilePath);
+  for (const tag of row.body.matchAll(HTML_MEDIA_TAG_PATTERN)) {
+    for (const attribute of tag[0].matchAll(HTML_MEDIA_ATTRIBUTE_PATTERN)) {
+      addEntry(
+        entries,
+        attribute[1] ?? attribute[2] ?? attribute[3] ?? null,
+        "content",
+        markdownFilePath
+      );
+    }
   }
 
   for (const attachment of collectAttachments(row.metadata)) {

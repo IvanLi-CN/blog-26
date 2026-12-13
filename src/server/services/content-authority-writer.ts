@@ -25,11 +25,7 @@ import {
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
 import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
-import {
-  applyContentFileRefs,
-  prepareContentFileRefs,
-  syncContentFileRefsForContent,
-} from "./content-file-index";
+import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 
 export type AuthoredKind = "post" | "project" | "memo";
 export type ContentRow = typeof posts.$inferSelect;
@@ -301,15 +297,29 @@ export async function saveAuthoredContent(
     await syncMemoClippingRow(id, recognition, frontmatter);
     const projection = recognition.enabled ? await projectClippingMemo(id) : null;
     if (projection) {
-      db.update(posts)
-        .set({
-          body: projection.content,
-          title: projection.title ?? "",
-          excerpt: buildMemoExcerpt(projection.content, projection.title ?? title),
-        })
-        .where(eq(posts.id, id))
-        .run();
-      await syncContentFileRefsForContent(id);
+      const current = db.select().from(posts).where(eq(posts.id, id)).get();
+      if (!current) throw new Error("Content was not persisted.");
+      const projectedRow = {
+        ...current,
+        body: projection.content,
+        title: projection.title ?? "",
+        excerpt: buildMemoExcerpt(projection.content, projection.title ?? title),
+      } as ContentRow;
+      const preparedProjection = await prepareContentFileRefs(projectedRow, {
+        previousMetadata: current.metadata,
+      });
+      db.transaction((tx) => {
+        tx.update(posts)
+          .set({
+            body: projectedRow.body,
+            title: projectedRow.title,
+            excerpt: projectedRow.excerpt,
+            metadata: preparedProjection.metadata,
+          })
+          .where(eq(posts.id, id))
+          .run();
+        applyContentFileRefs(tx, projectedRow, preparedProjection);
+      });
     }
   }
 

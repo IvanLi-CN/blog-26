@@ -517,7 +517,7 @@ export function buildPublicMediaPresentations(params: {
         renderId,
         variant: params.variant,
         ext: pickPublicMediaExt(mediaKind, params.sourcePath, params.variant),
-        sha256: params.sha256,
+        sha256: params.sha256 ?? params.context.pinnedShaByPath?.get(params.sourcePath) ?? null,
       });
     }
     return buildPublicMediaAssetUrl({ ...params, renderId });

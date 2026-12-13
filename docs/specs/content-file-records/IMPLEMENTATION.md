@@ -18,7 +18,7 @@
 - Write paths: `saveAuthoredContent`、管理端文章创建/更新/删除、内容工具项目写入，以及仓库拉取/合并/解析/远程新增都会刷新固定引用；管理端/MCP 上传、Memo 附件上传与 `files-api` 写入会建立文件记录。
 - Playbook: `encodeFileV3` 为内容寻址二进制建立 `playbook-legacy` 文件记录；`replacePlaybookFileRefs` 按对象写入 `playbook_resource` 引用。同步基线编码使用 `syncRefs:false`，不会覆盖 live payload 的引用；删除对象时同步删除其引用。回填脚本从当前 payload 解码 `media`/`sha256`，不再追加历史路径。
 - Public facade: `src/server/public-media.ts` 按 `content_file_refs` 的固定 sha 读取 blob；公开与内部 source URL 带 `?v=<sha 前 12 位>`，版本匹配时使用长期 immutable，未匹配或缺失时使用 `ETag` 与 `must-revalidate`。原始文件、变体与本地派生回退共用同一版本判断；固定记录存在但 blob 缺失时返回受控不可用，不回退到可变路径。
-- Verification commands: 已运行核心文件记录/清单/Playbook/公开门面/Memo 测试（199 项：196 pass / 3 skip）、仓库同步测试（20 pass）与 authority 测试（11 pass），覆盖删除保护、路径校验、完整性、HTML 媒体、repin 规范化、多资源 Playbook 回填与变体缓存；`bun run check`、`bun run db:migrations:validate` 通过。`spec_contract_check.ts` 在当前工作树不可用，未运行。
+- Verification commands: 已运行 11 个相关测试文件（224 项：221 pass / 3 skip），覆盖删除保护与 cutoff、路径校验、完整性、HTML 多属性媒体、repin 规范化、多资源与重复媒体 Playbook 回填、变体缓存、仓库同步与 Memo authority；`bun run check`、`bun run db:migrations:validate` 通过。`spec_contract_check.ts` 在当前工作树不可用，未运行。
 - Production-copy verification (2026-12-13): 344 posts / 149 `content_media` rows; `bun run migrate` produced 166 file records and 123 refs with 0 sha issues; 3 refs unresolved because their PDFs are absent from both `content_media` and `contents`; `content-files-rebuild` matched the incremental refs exactly; GC dry-run had no candidates. No production data was modified.
 - Migration finding: memo attachments containing relative `api/public/assets/...` facade URLs were being treated as file paths; `resolveContentMediaPath` and `addResolvedEntry` now reject them, with regression coverage.
 - Public URL version: `appendPublicAssetVersion` now preserves an existing 12-hex `v` (pinned sha prefix) instead of overwriting it with the snapshot timestamp; legacy URLs still receive the snapshot version.
@@ -41,7 +41,7 @@
 - 内容写入与引用写入的原子性：`saveAuthoredContent`、管理端增改、内容工具项目写入、仓库拉取/合并/解析/远程新增与回填都会先准备引用，再把内容行与 refs 放在同一事务。`rebuildContentFileRefs()` 只从已提交的媒体清单重建，不负责补写缺失清单。
 - 生产 `bun run migrate` 尚未执行；执行后检查日志与 `data_migrations` 的 `status/detail`，`partial` 修复后重跑同一命令即可。
 - `VER-CFR-001` 至 `VER-CFR-016` 的完整定向测试尚未全部补齐；当前覆盖文件记录、清单/引用、GC、内容写入与公开门面回归。
-- ADR 0058 的公开 URL、上传库保留期、Memo 附件路径与 `content_media` 退役节奏仍需主人确认。
+- ADR 0058 的上传库保留期与 `content_media` 退役节奏仍需主人确认；公开 URL 的 `?v=` 查询参数与 Memo 附件唯一文件名已采用。
 
 ## Related Changes
 

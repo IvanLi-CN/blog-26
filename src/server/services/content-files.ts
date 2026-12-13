@@ -12,7 +12,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { db, initializeDB } from "@/lib/db";
-import { contentFiles } from "@/lib/schema";
+import { contentFileRefs, contentFiles } from "@/lib/schema";
 
 export type ContentFileStorageClass = "blob" | "playbook-legacy" | "local-legacy";
 export type ContentFileRetentionClass = "content" | "upload-library";
@@ -157,6 +157,7 @@ export async function ensureContentFile(input: {
         .values({ ...existing, retentionClass, createdAt: Date.now() })
         .onConflictDoNothing()
         .run();
+      await writeBlob(existing.storageKey, input.bytes, sha256);
       return readContentFileRecord(sha256) ?? existing;
     }
     // A record may first appear through a Playbook or legacy path. Content
@@ -186,6 +187,7 @@ export async function ensureContentFile(input: {
       })
       .onConflictDoNothing()
       .run();
+    await writeBlob(storageKey, input.bytes, sha256);
     return readContentFileRecord(sha256) ?? existing;
   }
 
@@ -294,6 +296,20 @@ export async function deleteContentFile(
   if (!db) await initializeDB();
   const record = readContentFileRecord(sha256);
   if (!record) return;
+  const pinned = db
+    .select({ sha256: contentFileRefs.sha256 })
+    .from(contentFileRefs)
+    .where(eq(contentFileRefs.sha256, sha256))
+    .get();
+  if (
+    pinned ||
+    record.retentionClass === "upload-library" ||
+    (options.createdBefore !== undefined && record.createdAt >= options.createdBefore)
+  )
+    throw new ContentFileError(
+      "VALIDATION",
+      `Content file is still referenced or protected: ${sha256}`
+    );
   const absolute = contentStoragePath(record.storageKey, record.storageClass);
   const tombstone = `${absolute}.deleting-${process.pid}-${Date.now()}`;
   let moved = false;
@@ -324,13 +340,29 @@ export async function deleteContentFile(
       .returning({ sha256: contentFiles.sha256 })
       .get();
   } catch (error) {
-    if (moved) await rename(tombstone, absolute).catch(() => undefined);
+    if (moved) {
+      try {
+        await rename(tombstone, absolute);
+      } catch (restoreError) {
+        throw new ContentFileError("IO", `Failed to restore content file: ${sha256}`, {
+          cause: restoreError,
+        });
+      }
+    }
     throw new ContentFileError("IO", `Failed to delete content file record: ${sha256}`, {
       cause: error,
     });
   }
   if (!deleted) {
-    if (moved) await rename(tombstone, absolute).catch(() => undefined);
+    if (moved) {
+      try {
+        await rename(tombstone, absolute);
+      } catch (restoreError) {
+        throw new ContentFileError("IO", `Failed to restore content file: ${sha256}`, {
+          cause: restoreError,
+        });
+      }
+    }
     throw new ContentFileError(
       "VALIDATION",
       `Content file is still referenced or protected: ${sha256}`

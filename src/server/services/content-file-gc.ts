@@ -6,7 +6,7 @@
  * only when none of those roots name its sha256.
  */
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs } from "@/lib/schema";
+import { contentFileRefs, contentFiles } from "@/lib/schema";
 import {
   ContentFileError,
   type ContentFileRecord,
@@ -25,6 +25,7 @@ export interface ContentFileGcCandidate {
 
 export interface ContentFileGcReport {
   dryRun: boolean;
+  graceMs: number;
   roots: number;
   candidates: ContentFileGcCandidate[];
   deleted: ContentFileGcCandidate[];
@@ -113,7 +114,6 @@ export async function runContentFileGc(
     } catch (error) {
       if (error instanceof ContentFileError && error.code === "VALIDATION") {
         skippedReferenced.push(candidate);
-        missingRefs.add(file.sha256);
       } else {
         failed.push({
           sha256: file.sha256,
@@ -123,8 +123,20 @@ export async function runContentFileGc(
     }
   }
 
+  const fileShas = new Set(
+    db
+      .select({ sha256: contentFiles.sha256 })
+      .from(contentFiles)
+      .all()
+      .map((row) => row.sha256)
+  );
+  for (const row of db.select({ sha256: contentFileRefs.sha256 }).from(contentFileRefs).all()) {
+    if (row.sha256 && !fileShas.has(row.sha256)) missingRefs.add(row.sha256);
+  }
+
   return {
     dryRun,
+    graceMs: options.graceMs ?? CONTENT_FILE_GC_GRACE_MS,
     roots: roots.size,
     candidates,
     deleted,

@@ -83,6 +83,7 @@ export async function backfillContentFiles(
     unresolvedRefs: [],
   };
   const mismatchedPaths = new Set<string>();
+  const verifiedShas = new Set<string>();
 
   for (const row of db.select().from(contentMedia).all()) {
     report.mediaRows += 1;
@@ -102,6 +103,7 @@ export async function backfillContentFiles(
       });
       continue;
     }
+    verifiedShas.add(actual);
     if (!apply) continue;
     const mime = row.mime ?? inferPublicMediaMimeType(row.path);
     if (isPlaybookMediaPath(row.path)) {
@@ -125,15 +127,24 @@ export async function backfillContentFiles(
       files?: Array<{ media?: unknown; sha256?: unknown }>;
       artifacts?: Array<{ media?: unknown; sha256?: unknown }>;
     };
-    const entries = [...(payload.files ?? []), ...(payload.artifacts ?? [])].flatMap((file) => {
-      if (typeof file.media !== "string" || typeof file.sha256 !== "string") return [];
-      if (!apply) return [{ path: file.media, sha256: file.sha256 }];
+    const entriesByPath = new Map<string, { path: string; sha256: string }>();
+    for (const file of [...(payload.files ?? []), ...(payload.artifacts ?? [])]) {
+      if (typeof file.media !== "string" || typeof file.sha256 !== "string") continue;
+      if (!apply) {
+        if (!verifiedShas.has(file.sha256) && !readContentFileRecord(file.sha256)) {
+          report.unresolvedRefs.push(file.media);
+          continue;
+        }
+        entriesByPath.set(file.media, { path: file.media, sha256: file.sha256 });
+        continue;
+      }
       if (!readContentFileRecord(file.sha256)) {
         report.unresolvedRefs.push(file.media);
-        return [];
+        continue;
       }
-      return [{ path: file.media, sha256: file.sha256 }];
-    });
+      entriesByPath.set(file.media, { path: file.media, sha256: file.sha256 });
+    }
+    const entries = [...entriesByPath.values()];
     if (apply) {
       replacePlaybookFileRefs({
         contentKind: `playbook_${object.kind}`,

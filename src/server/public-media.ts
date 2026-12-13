@@ -1706,7 +1706,10 @@ async function proxyResolvedMediaVariant(
   return new Response(request.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
-    headers: forwardProxyHeaders(upstream, cacheControl),
+    headers: forwardProxyHeaders(
+      upstream,
+      upstream.ok || upstream.status === 304 ? cacheControl : "no-store"
+    ),
   });
 }
 

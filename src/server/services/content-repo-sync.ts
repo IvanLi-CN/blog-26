@@ -53,6 +53,7 @@ import {
 } from "@/lib/markdown-utils";
 import { inferPublicMediaMimeType } from "@/lib/public-media";
 import {
+  contentFileRefs,
   contentRepoBaselines,
   contentTaskItems,
   contentTasks,
@@ -209,7 +210,17 @@ export async function loadContentRepoEntries(
       let bytes: Uint8Array;
       const pinnedSha = pinned.get(path);
       if (pinnedSha) {
-        bytes = await readContentFileBytes(pinnedSha);
+        try {
+          bytes = await readContentFileBytes(pinnedSha);
+        } catch (error) {
+          if (options.tolerateMissingMedia) {
+            missing.push(path);
+            continue;
+          }
+          throw new ContentRepoError("failed", `Attachment is unavailable: ${path}`, {
+            cause: error,
+          });
+        }
       } else {
         if (!isLocalContentEnabled())
           throw new ContentRepoError("failed", "Media storage is not configured");
@@ -1703,6 +1714,11 @@ export async function removeRemoteDeleted(
         continue;
       }
       db.transaction((tx) => {
+        tx.delete(contentFileRefs)
+          .where(
+            and(eq(contentFileRefs.contentKind, row.type), eq(contentFileRefs.contentId, row.id))
+          )
+          .run();
         tx.delete(posts).where(eq(posts.id, row.id)).run();
         tx.delete(contentRepoBaselines).where(eq(contentRepoBaselines.path, item.path)).run();
       });

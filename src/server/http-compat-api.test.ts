@@ -2228,6 +2228,18 @@ public: false
         pathName
       );
       expect(unpinned.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+
+      globalThis.fetch = (async () =>
+        new Response("processor failed", {
+          status: 500,
+          headers: { "content-type": "text/plain" },
+        })) as typeof fetch;
+      const failed = await handlePublicApiRequest(
+        buildRequest(`/api/public${pathName}?v=${ref.sha256.slice(0, 12)}`),
+        pathName
+      );
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("cache-control")).toBe("no-store");
     } finally {
       delete process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL;
       delete process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL;

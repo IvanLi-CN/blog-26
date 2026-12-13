@@ -2,7 +2,7 @@ export const filesApiRuntime = "nodejs";
 export const filesApiDynamic = "force-dynamic";
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
@@ -118,7 +118,16 @@ async function uploadLocalFile(filePath: string, buffer: Buffer): Promise<void> 
     await mkdir(dirPath, { recursive: true });
   }
 
-  await writeFile(fullPath, buffer);
+  const temporary = `${fullPath}.tmp-${process.pid}-${Date.now()}-${Math.random()
+    .toString(16)
+    .slice(2)}`;
+  try {
+    await writeFile(temporary, buffer, { flag: "wx" });
+    await rename(temporary, fullPath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 function validateFileRequest(source: string, filePath: string) {
@@ -209,10 +218,10 @@ export async function handleFilesApiRequest(
       const localPath = getLocalPath(filePath);
       const existed = existsSync(localPath);
       const previous = existed ? await readFile(localPath).catch(() => null) : null;
-      await uploadLocalFile(filePath, buffer);
       const mime = inferPublicMediaMimeType(filePath);
       let record: ContentFileRecord;
       try {
+        await uploadLocalFile(filePath, buffer);
         record = await ensureContentFile({
           bytes: buffer,
           mime,

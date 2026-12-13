@@ -15,9 +15,16 @@
 import { initializeDB } from "@/lib/db";
 import { CONTENT_FILE_GC_GRACE_MS, runContentFileGc } from "@/server/services/content-file-gc";
 
-const args = new Set(process.argv.slice(2));
-const dryRun = !args.has("--apply");
-const graceArg = [...args].find((arg) => arg.startsWith("--grace-hours="));
+const args = process.argv.slice(2);
+const unknown = args.filter(
+  (arg) => arg !== "--apply" && arg !== "--allow-unrooted" && !arg.startsWith("--grace-hours=")
+);
+if (unknown.length > 0) {
+  console.error(`Unrecognized arguments: ${unknown.join(", ")}`);
+  process.exit(2);
+}
+const dryRun = !args.includes("--apply");
+const graceArg = args.find((arg) => arg.startsWith("--grace-hours="));
 let graceMs = CONTENT_FILE_GC_GRACE_MS;
 if (graceArg) {
   const raw = graceArg.slice("--grace-hours=".length);
@@ -27,7 +34,7 @@ if (graceArg) {
   }
   graceMs = Number(raw) * 60 * 60 * 1000;
 }
-if (!dryRun && !args.has("--allow-unrooted")) {
+if (!dryRun && !args.includes("--allow-unrooted")) {
   console.error(
     "Refusing --apply without revision roots. Use --allow-unrooted only after confirming no unexpired content revision pins files."
   );

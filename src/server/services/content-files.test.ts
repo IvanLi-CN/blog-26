@@ -176,6 +176,16 @@ describe("immutable content files", () => {
     expect(existsSync(join(root, "blobs", record.storageKey))).toBe(true);
   });
 
+  test("refuses to delete a file newer than the cutoff", async () => {
+    const record = await ensureContentFile({ bytes: new TextEncoder().encode("fresh-cutoff") });
+    const blob = join(root, "blobs", record.storageKey);
+    await expect(
+      deleteContentFile(record.sha256, { createdBefore: Date.now() - 60_000 })
+    ).rejects.toBeInstanceOf(ContentFileError);
+    expect(readContentFileRecord(record.sha256)).not.toBeNull();
+    expect(existsSync(blob)).toBe(true);
+  });
+
   test("promotes a Playbook-backed record to the canonical blob store", async () => {
     const bytes = new TextEncoder().encode("playbook-shared");
     const sha256 = sha256Hex(bytes);
@@ -262,17 +272,25 @@ describe("content media manifests and refs", () => {
   });
 
   test("collects HTML media targets alongside Markdown links", async () => {
-    await db
-      .insert(posts)
-      .values(postFixture({ body: '<figure><img src="./assets/html.png" alt="html"></figure>' }));
+    await db.insert(posts).values(
+      postFixture({
+        body: '<figure><img src="./assets/html.png" alt="html"><video src="./assets/clip.mp4" poster="./assets/poster.png"></video></figure>',
+      })
+    );
     writeContentFile("blog/assets/html.png", "html-bytes");
+    writeContentFile("blog/assets/clip.mp4", "video-bytes");
+    writeContentFile("blog/assets/poster.png", "poster-bytes");
 
     const report = await syncContentFileRefsForContent("post-a");
     expect(report.unresolved).toEqual([]);
-    expect(db.select().from(contentFileRefs).all()[0]).toMatchObject({
-      path: "blog/assets/html.png",
-      sha256: sha256Hex(new TextEncoder().encode("html-bytes")),
-    });
+    expect(
+      db
+        .select()
+        .from(contentFileRefs)
+        .all()
+        .map((ref) => ref.path)
+        .sort()
+    ).toEqual(["blog/assets/clip.mp4", "blog/assets/html.png", "blog/assets/poster.png"]);
   });
 
   test("normalizes repin paths before comparing them", async () => {
@@ -592,6 +610,50 @@ describe("legacy media backfill", () => {
         .where(eq(contentFileRefs.contentKind, "playbook_topic"))
         .all()
     ).toHaveLength(2);
+  });
+
+  test("deduplicates byte-identical playbook payload entries", async () => {
+    const bytes = new TextEncoder().encode("duplicate-playbook");
+    const sha256 = sha256Hex(bytes);
+    const media = `topic/a/${sha256}`;
+    const absolute = join(root, "playbook-media", media);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, bytes);
+    await db.insert(contentMedia).values({
+      path: media,
+      sha256,
+      bytes: bytes.byteLength,
+      mime: null,
+      updatedAt: Date.now(),
+    });
+    await db.insert(playbookContentObjects).values({
+      key: "topic:a",
+      kind: "topic",
+      slug: "a",
+      path: "topics/a.md",
+      contentHash: "hash",
+      revision: 1,
+      payload: JSON.stringify({
+        version: 3,
+        files: [
+          { media, sha256, path: "a.bin" },
+          { media, sha256, path: "b.bin" },
+        ],
+        artifacts: [],
+        objects: [],
+      }),
+      updatedAt: Date.now(),
+    });
+
+    const report = await backfillContentFiles({ apply: true });
+    expect(report.playbookRefs).toBe(1);
+    expect(
+      db
+        .select()
+        .from(contentFileRefs)
+        .where(eq(contentFileRefs.contentKind, "playbook_topic"))
+        .all()
+    ).toHaveLength(1);
   });
 });
 

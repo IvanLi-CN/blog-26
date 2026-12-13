@@ -19,4 +19,4 @@ if (process.argv.includes("--apply")) {
 await initializeDB();
 const report = await backfillContentFiles({ apply: false });
 console.log(JSON.stringify(report, null, 2));
-if (report.issues.length > 0) process.exitCode = 1;
+if (report.issues.length > 0 || report.unresolvedRefs.length > 0) process.exitCode = 1;

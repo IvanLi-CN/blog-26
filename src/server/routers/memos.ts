@@ -61,6 +61,7 @@ import {
   deleteAuthoredContent,
   saveAuthoredContent,
 } from "@/server/services/content-authority-writer";
+import { syncContentFileRefsForContent } from "@/server/services/content-file-index";
 import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
@@ -70,7 +71,7 @@ import { getContentSourceManager } from "../../lib/content-sources";
 import { ensureContentSourcesRegistered } from "../../lib/content-sources/register";
 import { generateMemoFilename, generateSlugFromPath } from "../../lib/content-sources/utils";
 import { db } from "../../lib/db";
-import { postEmbeddings, posts, systemShareSubmissions } from "../../lib/schema";
+import { contentFileRefs, postEmbeddings, posts, systemShareSubmissions } from "../../lib/schema";
 import { buildContentSearchCondition } from "../../lib/search/content-search";
 import { isSearchQueryWithinBudget } from "../../lib/search/query";
 import { toMsTimestamp } from "../../lib/utils";
@@ -1818,7 +1819,14 @@ export const memosRouter = router({
           }
 
           try {
-            await db.delete(posts).where(eq(posts.id, id));
+            await db.transaction((tx) => {
+              tx.delete(contentFileRefs)
+                .where(
+                  and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id))
+                )
+                .run();
+              tx.delete(posts).where(eq(posts.id, id)).run();
+            });
             if (!isTestEnv) await triggerIncrementalSync({ throwOnError: true });
           } catch (error) {
             if (previousRaw !== null) {
@@ -1834,6 +1842,11 @@ export const memosRouter = router({
               } catch (rollbackError) {
                 console.error("删除 memo 失败后恢复索引记录失败:", rollbackError);
               }
+            }
+            try {
+              await syncContentFileRefsForContent(id);
+            } catch (rollbackError) {
+              console.error("删除 memo 失败后恢复文件引用失败:", rollbackError);
             }
             try {
               if (!isTestEnv) await triggerIncrementalSync({ throwOnError: true });
@@ -1856,8 +1869,12 @@ export const memosRouter = router({
             message: "Memo 不存在",
           });
         }
-        // 从数据库删除
-        await db.delete(posts).where(eq(posts.id, id));
+        await db.transaction((tx) => {
+          tx.delete(contentFileRefs)
+            .where(and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id)))
+            .run();
+          tx.delete(posts).where(eq(posts.id, id)).run();
+        });
       }
       notifyClippingChange(id);
       clearSearchCache();

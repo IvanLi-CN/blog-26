@@ -219,7 +219,7 @@ test("sync baselines do not replace live playbook refs", () => {
   const baseline = snapshot();
   const resource = baseline.topics[0]?.resources[0];
   if (!resource) throw new Error("expected resource");
-  resource.file = file(resource.path, Uint8Array.from([9, 9, 9, 9]));
+  resource.file = file(resource.path, Uint8Array.from([0, 255, 1, 129]));
   writePlaybookSyncBaselines(baseline);
   const baselineSha = createHash("sha256").update(resource.file.bytes).digest("hex");
   expect(
