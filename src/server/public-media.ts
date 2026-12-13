@@ -44,7 +44,6 @@ import { readContentFileRefMap } from "@/server/services/content-file-index";
 import {
   ContentFileError,
   contentStoragePath,
-  readContentFileBytes,
   readContentFileRecord,
 } from "@/server/services/content-files";
 import {
@@ -637,12 +636,11 @@ async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSou
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
     if (record) {
-      try {
-        const bytes = await readContentFileBytes(ref.sha256);
-        return { bytes, size: bytes.byteLength, mtime: new Date(record.createdAt) };
-      } catch (error) {
-        if (!(error instanceof ContentFileError) || error.code !== "NOT_FOUND") throw error;
-      }
+      const absolute = contentStoragePath(record.storageKey, record.storageClass);
+      const info = await stat(absolute).catch(() => null);
+      if (!info?.isFile())
+        throw new ContentFileError("NOT_FOUND", `Content blob is unavailable: ${ref.sha256}`);
+      return { path: absolute, size: info.size, mtime: new Date(record.createdAt) };
     }
   }
   if (!isLocalContentEnabled()) throw new Error("Local content source is disabled");
@@ -1244,7 +1242,7 @@ async function buildImagorPath(params: {
   return `${resizeSegment}${filterSegment}/${sourceUrl}`;
 }
 
-function forwardProxyHeaders(upstream: Response) {
+function forwardProxyHeaders(upstream: Response, cacheControl: string) {
   const headers = new Headers();
   const allow = [
     "cache-control",
@@ -1259,9 +1257,7 @@ function forwardProxyHeaders(upstream: Response) {
     const value = upstream.headers.get(key);
     if (value) headers.set(key, value);
   }
-  if (!headers.has("cache-control")) {
-    headers.set("cache-control", "public, max-age=31536000, immutable");
-  }
+  headers.set("cache-control", cacheControl);
   return headers;
 }
 
@@ -1392,6 +1388,7 @@ async function renderLocalMediaVariant(
     variant: Exclude<keyof typeof VARIANT_RECIPES, "play">;
     ext: string;
     renderId?: PublicMediaRenderId;
+    cacheControl: string;
   }
 ) {
   if (resolved.ref.kind === "video") return null;
@@ -1518,7 +1515,7 @@ async function renderLocalMediaVariant(
   return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
     headers: {
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": params.cacheControl,
       "content-length": String(body.byteLength),
       "content-type": inferPublicMediaMimeType(`asset.${format}`),
     },
@@ -1610,6 +1607,14 @@ async function proxyResolvedMediaVariant(
     return new Response("Not Found", { status: 404 });
   }
 
+  const requestedVersion = new URL(request.url).searchParams.get("v");
+  const versioned = Boolean(
+    resolved.ref.sha256 && requestedVersion === resolved.ref.sha256.slice(0, 12)
+  );
+  const cacheControl = versioned
+    ? "public, max-age=31536000, immutable"
+    : "public, max-age=0, must-revalidate";
+
   if (params.variant === "play") {
     if (resolved.ref.kind !== "video") {
       return new Response("Not Found", { status: 404 });
@@ -1622,6 +1627,7 @@ async function proxyResolvedMediaVariant(
       variant: params.variant as Exclude<keyof typeof VARIANT_RECIPES, "play">,
       ext: params.ext,
       renderId: params.renderId,
+      cacheControl,
     });
     if (localFallback) return localFallback;
   }
@@ -1685,6 +1691,7 @@ async function proxyResolvedMediaVariant(
           variant: params.variant as Exclude<keyof typeof VARIANT_RECIPES, "play">,
           ext: params.ext,
           renderId: params.renderId,
+          cacheControl,
         });
         if (fallback) return fallback;
       } catch (error) {
@@ -1699,7 +1706,7 @@ async function proxyResolvedMediaVariant(
   return new Response(request.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
-    headers: forwardProxyHeaders(upstream),
+    headers: forwardProxyHeaders(upstream, cacheControl),
   });
 }
 

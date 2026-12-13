@@ -2,7 +2,7 @@ export const filesApiRuntime = "nodejs";
 export const filesApiDynamic = "force-dynamic";
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/public-cors";
 import { sanitizePublicErrorBody } from "@/lib/public-error-presets";
 import { inferPublicMediaMimeType } from "@/lib/public-media";
-import { ensureContentFile } from "@/server/services/content-files";
+import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
 import { recordMediaIdentity } from "@/server/services/media-identity";
 
 const FILES_API_ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "OPTIONS"] as const;
@@ -206,14 +206,24 @@ export async function handleFilesApiRequest(
 
       const body = await request.arrayBuffer();
       const buffer = Buffer.from(body);
+      const localPath = getLocalPath(filePath);
+      const existed = existsSync(localPath);
+      const previous = existed ? await readFile(localPath).catch(() => null) : null;
       await uploadLocalFile(filePath, buffer);
       const mime = inferPublicMediaMimeType(filePath);
-      recordMediaIdentity(filePath, buffer, mime);
-      const record = await ensureContentFile({
-        bytes: buffer,
-        mime,
-        retentionClass: "content",
-      });
+      let record: ContentFileRecord;
+      try {
+        record = await ensureContentFile({
+          bytes: buffer,
+          mime,
+          retentionClass: "content",
+        });
+        recordMediaIdentity(filePath, buffer, mime);
+      } catch (error) {
+        if (previous) await writeFile(localPath, previous).catch(() => undefined);
+        else if (!existed) await rm(localPath, { force: true }).catch(() => undefined);
+        throw error;
+      }
       return json(
         request,
         { ok: true, success: true, source: "local", path: filePath, sha256: record.sha256 },

@@ -37,3 +37,4 @@ if (!dryRun && !args.has("--allow-unrooted")) {
 await initializeDB();
 const report = await runContentFileGc({ dryRun, graceMs });
 console.log(JSON.stringify(report, null, 2));
+if (report.failed.length > 0) process.exitCode = 1;

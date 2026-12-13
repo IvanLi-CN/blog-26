@@ -24,8 +24,8 @@
 - Memo 附件上传使用调用方文件名写入 `Memos/assets/<filename>`，同名写入直接覆盖（`src/server/routers/memos.ts:1875`、`:1886`、`:1891`），并且上传路径没有调用 `recordMediaIdentity`；身份要等到推送时才被懒采纳（`src/server/services/content-repo-sync.ts:211`、`:218`）。从未推送过的 Memo 附件可以完全没有 `content_media` 行。
 - 管理端与 MCP 上传使用时间戳加 UUID 的唯一文件名，落在 `public/uploads/images`，同样不登记 `content_media`（`src/server/services/media-tool-service.ts:121`、`:136`、`:137`）。`listMedia` 把这个目录当作可复用上传库（`src/server/services/media-tool-service.ts:146`），因此“未被内容引用”不等于“可以删除”。
 - Playbook 二进制已经按内容寻址存放在 `playbook-media/<kind>/<slug>/<sha256>`，并把逻辑媒体路径登记进同一张 `content_media`（`src/server/services/playbook-content-store.ts:88`、`:100`、`:104`）。同一张路径表因此混合了本地内容路径与 Playbook 逻辑媒体路径。
-- 仓库推送读取内容引用的路径，按实际字节校验身份；未登记时采纳一次，sha 不符则受控失败（`src/server/services/content-repo-sync.ts:194`、`:211`、`:218`）。拉取用远端字节覆盖本地路径并刷新身份（`src/server/services/content-repo-sync.ts:1255`、`:1278`、`:1280`）。基线保存 `sha256` 与远端 blob sha（`src/server/services/content-repo-sync.ts:278`、`:279`），它是同步状态，不是内容引用。
-- 公开门面按“路径 + 角色”的哈希生成 `mediaHash`（`src/lib/public-media.ts:336`、`:397`），请求时按内容身份找到引用并直接从 `getLocalPath(sourcePath)` 读取（`src/server/public-media.ts:1460`、`:1247`）。响应声明 `cache-control: public, max-age=31536000, immutable`（`src/server/public-media.ts:1222`）。也就是说，**门面已经假设 URL 对应不可变字节，但存储层允许同名覆盖**；覆盖后同一 URL 会继续被缓存一年。
+- 仓库推送优先读取内容媒体清单的 `path + sha256` 并从文件记录读取 blob；未登记路径按实际字节校验身份并采纳一次；同一路径在不同内容中出现不同 sha 时受控失败。拉取用远端字节覆盖本地路径并刷新身份。基线保存 `sha256` 与远端 blob sha，它是同步状态，不是内容引用。
+- 改造前，公开门面按“路径 + 角色”的哈希生成 `mediaHash`，请求时按内容身份找到引用并直接从 `getLocalPath(sourcePath)` 读取。响应声明 `cache-control: public, max-age=31536000, immutable`。也就是说，**门面已经假设 URL 对应不可变字节，但存储层允许同名覆盖**；覆盖后同一 URL 会继续被缓存一年。当前实现已改为按固定 sha 读 blob，并只在 `?v=` 匹配时声明 immutable。
 - 内容修订历史要求 payload 保存 `path` 与已知 `sha256`，并要求未过期修订引用成为未来媒体回收的根（`REQ-CRH-005`、`REQ-CRH-014`）。只按路径保存“当前媒体”的实现无法满足这个要求：覆盖后旧修订只能看到新字节。
 
 ## 假设逐条分析
@@ -224,14 +224,14 @@ roots =
 - 回收直接读引用里的 sha，不解析路径，也不问“路径当前指向谁”。
 - 修订根按 `created_at >= now - 30d` 计算；修订清理先删除过期修订行，`content_revision_files` 级联删除后再回收。
 - 宽限期建议 24 小时，覆盖“上传完成但内容尚未保存”的窗口；宽限期是常量，不随请求变化。
-- 上传库是否整体保留是保留策略问题；若保留，`retention_class=upload-library` 的文件不参与回收，只按独立保留期清理。
+- 上传库是否整体保留是保留策略问题；当前实现把 `retention_class=upload-library` 的文件作为永久回收根，独立保留期尚未实现。
 
 ### 执行
 
 1. dry-run：计算候选文件、候选字节数与未解析引用，输出报告，不删除。
-2. 删除无引用文件：`content_files` 中 sha 不在根集合的文件行。
-3. 删除 blob：文件行删除后，按 `storage_key` 删除字节；删除失败时恢复文件记录并单独报告。
-4. 单趟遍历候选；每个文件用条件删除语句复核引用后再删行，随后删除 blob；新文件在快照之后创建时不进入候选。
+2. 移出 blob：按 `storage_key` 把字节原子重命名为 tombstone。
+3. 删除文件行：用条件语句复核引用、保留类与创建时间后删除记录；被拒绝时把 tombstone 恢复为原 blob。
+4. 删除 tombstone：记录删除成功后删除字节；失败时单独报告。单趟遍历候选，新文件在快照之后创建时不进入候选。
 5. 记录候选、删除、跳过、失败与释放字节数；失败项保留并在下次重试。
 
 顺序必须是“先修订清理，再文件回收”；反过来会把仍被未过期修订引用的字节删掉。字节缺失时记录并删除行；sha 不符时隔离文件并报告，不直接删除，避免把损坏当成可回收。
@@ -328,7 +328,7 @@ roots =
 1. 内容媒体清单的存放位置：`posts.metadata.media`（推荐，兼容现有 JSON）还是专用列/独立表。
 2. 文件身份：推荐 `sha256` 主键、无 uuid；若希望文件记录在哈希算法升级后保持稳定，可改为 uuid 主键 + sha 唯一索引。
 3. 公开 URL：推荐增加 sha 版本段并保留旧 URL 兼容；若不愿改变 URL 形状，则取消长期 immutable，改用 ETag 重新验证。
-4. 上传库：推荐用 `retention_class=upload-library` 保留未被内容引用的文件，使用独立保留期；若希望回收，需先取消“上传库可复用”的产品语义。
+4. 上传库：推荐用 `retention_class=upload-library` 保留未被内容引用的文件；当前实现为永久根，独立保留期尚未实现。若希望回收，需先取消“上传库可复用”的产品语义。
 5. Memo 附件路径：推荐上传时分配唯一文件名或按 Memo 分目录，避免同一路径被多个内容固定为不同 sha。
 6. `content_media` 退役节奏：推荐一个发布周期的双写与回退窗口；是否在同一发布删除旧表由主人决定。
 7. 路径文件是否继续作为兼容投影：推荐保留一个发布周期，读取与推送改走 blob；验证后移除。

@@ -80,7 +80,7 @@ async function runMigrations() {
           `unresolved=${dataMigration.report?.unresolvedRefs.length ?? 0})`
       );
     }
-    if ((dataMigration.report?.issues.length ?? 0) > 0) {
+    if (dataMigration.status === "partial") {
       const detail =
         "Content file data migration is partial; see data_migrations.detail for missing or mismatched media.";
       if (process.env.CONTENT_FILE_MIGRATION_STRICT === "1") throw new Error(detail);

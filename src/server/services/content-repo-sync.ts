@@ -60,8 +60,14 @@ import {
   postEmbeddings,
   posts,
 } from "@/lib/schema";
-import { readContentMediaManifest, syncContentFileRefsForContent } from "./content-file-index";
-import { ensureContentFile } from "./content-files";
+import {
+  applyContentFileRefs,
+  normalizeContentMediaPath,
+  prepareContentFileRefs,
+  readContentMediaManifest,
+  syncContentFileRefsForContent,
+} from "./content-file-index";
+import { ensureContentFile, readContentFileBytes } from "./content-files";
 import {
   beginContentTask,
   type ContentTask,
@@ -185,6 +191,7 @@ export async function loadContentRepoEntries(
 
   const entries: ContentRepoEntry[] = [];
   const missingMedia = new Map<string, string[]>();
+  const pathShas = new Map<string, string>();
   for (const row of rows) {
     const record = toContentRecord(row);
     const kind = record.type === "memo" ? "memo" : "post";
@@ -193,34 +200,57 @@ export async function loadContentRepoEntries(
     });
     const media: ContentRepoMediaFile[] = [];
     const missing: string[] = [];
+    const pinned = new Map(
+      readContentMediaManifest(row.metadata).flatMap((entry) =>
+        entry.sha256 ? [[entry.path, entry.sha256] as const] : []
+      )
+    );
     for (const path of document.media) {
-      if (!isLocalContentEnabled())
-        throw new ContentRepoError("failed", "Media storage is not configured");
       let bytes: Uint8Array;
-      try {
-        bytes = await readFile(getLocalPath(path));
-      } catch (error) {
-        if (options.tolerateMissingMedia) {
-          missing.push(path);
-          continue;
+      const pinnedSha = pinned.get(path);
+      if (pinnedSha) {
+        bytes = await readContentFileBytes(pinnedSha);
+      } else {
+        if (!isLocalContentEnabled())
+          throw new ContentRepoError("failed", "Media storage is not configured");
+        try {
+          bytes = await readFile(getLocalPath(path));
+        } catch (error) {
+          if (options.tolerateMissingMedia) {
+            missing.push(path);
+            continue;
+          }
+          throw new ContentRepoError("failed", `Attachment is unavailable: ${path}`, {
+            cause: error,
+          });
         }
-        throw new ContentRepoError("failed", `Attachment is unavailable: ${path}`, {
-          cause: error,
-        });
       }
       if (bytes.byteLength > FILE_LIMITS[kind])
         throw new ContentRepoError("invalid", `Attachment exceeds the size limit: ${path}`);
-      const identity = verifyMediaIdentity(path, bytes);
-      if (identity.status === "mismatch")
+      let sha256: string;
+      if (pinnedSha) {
+        sha256 = pinnedSha;
+      } else {
+        const identity = verifyMediaIdentity(path, bytes);
+        if (identity.status === "mismatch")
+          throw new ContentRepoError(
+            "invalid",
+            `Attachment changed outside the content library: ${path}`
+          );
+        if (identity.status === "record" && options.recordIdentity !== false)
+          recordMediaIdentity(path, bytes);
+        if (options.recordIdentity !== false)
+          await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
+        sha256 = identity.sha256;
+      }
+      const conflicting = pathShas.get(path);
+      if (conflicting && conflicting !== sha256)
         throw new ContentRepoError(
           "invalid",
-          `Attachment changed outside the content library: ${path}`
+          `Attachment path is pinned to different bytes: ${path}`
         );
-      if (identity.status === "record" && options.recordIdentity !== false)
-        recordMediaIdentity(path, bytes);
-      if (options.recordIdentity !== false)
-        await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
-      media.push({ path, bytes, sha256: identity.sha256 });
+      pathShas.set(path, sha256);
+      media.push({ path, bytes, sha256 });
     }
     if (missing.length) missingMedia.set(document.path, missing);
     entries.push({ contentId: record.id, document, media });
@@ -902,6 +932,27 @@ function pullResultPayload(input: {
 
 let pullFlight: Promise<ContentRepoPullOutcome> | undefined;
 
+type ContentRow = typeof posts.$inferSelect;
+
+async function writeContentRowWithRefs(
+  row: ContentRow,
+  updated: Partial<ContentRow>,
+  contentHash: string
+): Promise<void> {
+  const nextRow = { ...row, ...updated, contentHash } as ContentRow;
+  const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
+  db.transaction((tx) => {
+    const result = tx
+      .update(posts)
+      .set({ ...updated, contentHash, metadata: prepared.metadata })
+      .where(eq(posts.id, row.id))
+      .returning({ id: posts.id })
+      .get();
+    if (!result) throw new Error(`Content row disappeared during sync: ${row.id}`);
+    applyContentFileRefs(tx, nextRow, prepared);
+  });
+}
+
 async function startPullTask(
   config: ContentRepoConfig,
   input: { ids?: string[] }
@@ -1035,11 +1086,7 @@ async function runPullTask(
           { ...toContentRecord(row), ...updated },
           { clipping: kind === "memo" ? clippingFrontmatterFor(row.id) : null }
         );
-        db.update(posts)
-          .set({ ...updated, contentHash: document.contentHash })
-          .where(eq(posts.id, row.id))
-          .run();
-        await syncContentFileRefsForContent(row.id);
+        await writeContentRowWithRefs(row, updated, document.contentHash);
         const remoteBlobs: Record<string, string> = { [item.path]: item.remoteSha };
         for (const [mediaPath, recorded] of Object.entries(baseline.media))
           remoteBlobs[mediaPath] = recorded.remoteSha;
@@ -1270,33 +1317,35 @@ export async function adoptRemoteMedia(input: {
       message: "Content repository is not configured",
     };
   try {
+    const mediaPath = normalizeContentMediaPath(input.mediaPath);
+    if (!mediaPath) return { status: "failed", path: input.path, message: "Invalid media path" };
     const context = await inspectContentRepo(config);
-    const remoteSha = context.remote.get(input.mediaPath);
+    const remoteSha = context.remote.get(mediaPath);
     if (!remoteSha)
       return { status: "failed", path: input.path, message: "Remote attachment is unavailable" };
     if (!isLocalContentEnabled())
       return { status: "failed", path: input.path, message: "Media storage is not configured" };
     const bytes = await context.transport.readBlob(remoteSha);
-    const target = getLocalPath(input.mediaPath);
+    const target = getLocalPath(mediaPath);
     await mkdir(dirname(target), { recursive: true });
     const temporary = `${target}.tmp-${process.pid}-${Date.now()}`;
     await writeFile(temporary, bytes);
     await rename(temporary, target);
-    recordMediaIdentity(input.mediaPath, bytes, inferPublicMediaMimeType(input.mediaPath));
+    recordMediaIdentity(mediaPath, bytes, inferPublicMediaMimeType(mediaPath));
     await ensureContentFile({
       bytes,
-      mime: inferPublicMediaMimeType(input.mediaPath),
+      mime: inferPublicMediaMimeType(mediaPath),
     });
     const affected = db
       .select()
       .from(posts)
       .all()
       .filter((row) =>
-        readContentMediaManifest(row.metadata).some((entry) => entry.path === input.mediaPath)
+        readContentMediaManifest(row.metadata).some((entry) => entry.path === mediaPath)
       );
-    const repinPaths = new Set([input.mediaPath]);
+    const repinPaths = new Set([mediaPath]);
     for (const row of affected) await syncContentFileRefsForContent(row.id, { repinPaths });
-    return { status: "saved", path: input.path, mediaPath: input.mediaPath };
+    return { status: "saved", path: input.path, mediaPath };
   } catch (caught) {
     return {
       status: "failed",
@@ -1320,10 +1369,10 @@ export interface ContentRepoResolveOutcome {
  * The sync baseline is intentionally left untouched so the next check reports
  * `to-push`; resolution never implies publishing.
  */
-export function saveResolvedContent(input: {
+export async function saveResolvedContent(input: {
   path: string;
   text: string;
-}): ContentRepoResolveOutcome {
+}): Promise<ContentRepoResolveOutcome> {
   try {
     const bytes = new TextEncoder().encode(input.text);
     const update = toDocumentUpdate(parseRemoteDocument(bytes));
@@ -1353,8 +1402,9 @@ export function saveResolvedContent(input: {
         updateDate: update.updateDate ?? row.updateDate,
       },
     });
-    db.update(posts)
-      .set({
+    await writeContentRowWithRefs(
+      row,
+      {
         slug: update.slug,
         title: update.title,
         body: update.body,
@@ -1367,10 +1417,9 @@ export function saveResolvedContent(input: {
         publishDate: update.publishDate,
         updateDate: update.updateDate ?? row.updateDate,
         lastModified: Date.now(),
-        contentHash: document.contentHash,
-      })
-      .where(eq(posts.id, row.id))
-      .run();
+      },
+      document.contentHash
+    );
     clearSearchCache();
     return {
       status: "saved",
@@ -1549,33 +1598,40 @@ export async function acceptRemoteNew(
         metadata: null,
       });
       const now = Date.now();
-      db.insert(posts)
-        .values({
-          id: item.path,
-          type: item.kind,
-          slug: update.slug,
-          title: update.title,
-          excerpt:
-            item.kind === "memo"
-              ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
-              : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
-          body: update.body,
-          publishDate: update.publishDate,
-          updateDate: update.updateDate,
-          draft: update.draft,
-          public: update.public,
-          category: update.category,
-          tags: JSON.stringify(update.tags),
-          author: update.author,
-          image: update.image,
-          metadata: null,
-          dataSource: "content-repo",
-          contentHash: document.contentHash,
-          lastModified: now,
-          source: "content-repo",
-          filePath: item.path,
-        })
-        .run();
+      const inserted = {
+        id: item.path,
+        type: item.kind,
+        slug: update.slug,
+        title: update.title,
+        excerpt:
+          item.kind === "memo"
+            ? buildMemoExcerpt(update.body, update.title, MEMO_EXCERPT_MAX_LENGTH)
+            : extractTextSummary(update.body, MEMO_EXCERPT_MAX_LENGTH),
+        body: update.body,
+        publishDate: update.publishDate,
+        updateDate: update.updateDate,
+        draft: update.draft,
+        public: update.public,
+        archivedAt: null,
+        category: update.category,
+        tags: JSON.stringify(update.tags),
+        author: update.author,
+        image: update.image,
+        metadata: null,
+        dataSource: "content-repo",
+        createdVia: null,
+        contentHash: document.contentHash,
+        lastModified: now,
+        source: "content-repo",
+        filePath: item.path,
+      } as ContentRow;
+      const prepared = await prepareContentFileRefs(inserted, { previousMetadata: null });
+      db.transaction((tx) => {
+        tx.insert(posts)
+          .values({ ...inserted, metadata: prepared.metadata })
+          .run();
+        applyContentFileRefs(tx, inserted, prepared);
+      });
       persistBaselineRow({
         path: item.path,
         contentId: item.path,
@@ -1884,10 +1940,7 @@ async function runMergeTask(
         { ...toContentRecord(row), ...updated },
         { clipping: kind === "memo" ? clippingFrontmatterFor(row.id) : null }
       );
-      db.update(posts)
-        .set({ ...updated, contentHash: document.contentHash })
-        .where(eq(posts.id, row.id))
-        .run();
+      await writeContentRowWithRefs(row, updated, document.contentHash);
       const remoteBlobs: Record<string, string> = { [item.path]: item.remoteSha };
       for (const [mediaPath, recorded] of Object.entries(baseline.media))
         remoteBlobs[mediaPath] = recorded.remoteSha;

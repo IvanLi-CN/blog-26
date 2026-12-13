@@ -29,11 +29,13 @@ import {
 } from "./content-file-migration";
 import {
   ContentFileError,
+  contentStoragePath,
   deleteContentFile,
   ensureContentFile,
   readContentFileBytes,
   readContentFileRecord,
   recordExistingContentFileSync,
+  resolveLegacyContentPath,
   sha256Hex,
 } from "./content-files";
 import { uploadMedia } from "./media-tool-service";
@@ -88,6 +90,7 @@ beforeEach(async () => {
   await db.delete(contentMedia);
   await db.delete(dataMigrations);
   await db.delete(posts);
+  await db.delete(playbookContentObjects);
   rmSync(join(root, "local"), { recursive: true, force: true });
   rmSync(join(root, "blobs"), { recursive: true, force: true });
   rmSync(join(root, "playbook-media"), { recursive: true, force: true });
@@ -123,12 +126,30 @@ describe("immutable content files", () => {
     await db.insert(posts).values(postFixture({ body: "![pic](./assets/pic.png)" }));
     writeContentFile("blog/assets/pic.png", "referenced");
     await syncContentFileRefsForContent("post-a");
+    const blob = join(root, "blobs", record.storageKey);
+    expect(existsSync(blob)).toBe(true);
 
     await expect(deleteContentFile(record.sha256)).rejects.toBeInstanceOf(ContentFileError);
+    expect(existsSync(blob)).toBe(true);
 
     await db.delete(contentFileRefs);
     await deleteContentFile(record.sha256);
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
+    expect(existsSync(blob)).toBe(false);
+  });
+
+  test("rejects unsafe storage and legacy paths", () => {
+    expect(() => contentStoragePath("../escape", "blob")).toThrow(ContentFileError);
+    expect(() => resolveLegacyContentPath("blog/../../etc/passwd")).toThrow(ContentFileError);
+  });
+
+  test("rejects a tampered blob on read", async () => {
+    const bytes = new TextEncoder().encode("integrity");
+    const record = await ensureContentFile({ bytes, mime: "image/png" });
+    writeFileSync(join(root, "blobs", record.storageKey), "tampered");
+    await expect(readContentFileBytes(record.sha256)).rejects.toMatchObject({
+      code: "INTEGRITY",
+    });
   });
 
   test("upgrades an existing content record when an upload reuses its bytes", async () => {
@@ -141,6 +162,18 @@ describe("immutable content files", () => {
     });
     expect(upload.retentionClass).toBe("upload-library");
     expect(db.select().from(contentFiles).all()).toHaveLength(1);
+  });
+
+  test("refuses to delete an upload-library record", async () => {
+    const bytes = new TextEncoder().encode("retained-upload");
+    const record = await ensureContentFile({
+      bytes,
+      mime: "image/png",
+      retentionClass: "upload-library",
+    });
+    await expect(deleteContentFile(record.sha256)).rejects.toBeInstanceOf(ContentFileError);
+    expect(readContentFileRecord(record.sha256)).not.toBeNull();
+    expect(existsSync(join(root, "blobs", record.storageKey))).toBe(true);
   });
 
   test("promotes a Playbook-backed record to the canonical blob store", async () => {
@@ -226,6 +259,34 @@ describe("content media manifests and refs", () => {
     const ref = db.select().from(contentFileRefs).all()[0];
     expect(ref?.sha256).toBeNull();
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
+  });
+
+  test("collects HTML media targets alongside Markdown links", async () => {
+    await db
+      .insert(posts)
+      .values(postFixture({ body: '<figure><img src="./assets/html.png" alt="html"></figure>' }));
+    writeContentFile("blog/assets/html.png", "html-bytes");
+
+    const report = await syncContentFileRefsForContent("post-a");
+    expect(report.unresolved).toEqual([]);
+    expect(db.select().from(contentFileRefs).all()[0]).toMatchObject({
+      path: "blog/assets/html.png",
+      sha256: sha256Hex(new TextEncoder().encode("html-bytes")),
+    });
+  });
+
+  test("normalizes repin paths before comparing them", async () => {
+    await db.insert(posts).values(postFixture());
+    writeContentFile("blog/assets/pic.png", "before");
+    await syncContentFileRefsForContent("post-a");
+    writeContentFile("blog/assets/pic.png", "after");
+
+    await syncContentFileRefsForContent("post-a", {
+      repinPaths: new Set(["./blog/assets/pic.png"]),
+    });
+    expect(db.select().from(contentFileRefs).all()[0]?.sha256).toBe(
+      sha256Hex(new TextEncoder().encode("after"))
+    );
   });
 
   test("pins memo attachments and shares one file record across paths", async () => {
@@ -470,7 +531,7 @@ describe("legacy media backfill", () => {
     expect(refs[0]?.contentId).toBe("topic:a");
   });
 
-  test("reports a digest mismatch without inventing a record", async () => {
+  test("keeps a mismatched path unpinned without dropping sibling refs", async () => {
     await db.insert(contentMedia).values({
       path: "blog/assets/mismatch.png",
       sha256: "0".repeat(64),
@@ -484,7 +545,53 @@ describe("legacy media backfill", () => {
     const report = await backfillContentFiles({ apply: true });
     expect(report.issues[0]?.reason).toBe("mismatch");
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
-    expect(db.select().from(contentFileRefs).all()).toHaveLength(0);
+    const refs = db.select().from(contentFileRefs).all();
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.sha256).toBeNull();
+  });
+
+  test("rebuilds every resource ref for a multi-file playbook object", async () => {
+    const files = ["legacy-playbook-a", "legacy-playbook-b"].map((value) => {
+      const bytes = new TextEncoder().encode(value);
+      return { bytes, sha256: sha256Hex(bytes), media: `topic/a/${sha256Hex(bytes)}` };
+    });
+    for (const file of files) {
+      const absolute = join(root, "playbook-media", file.media);
+      mkdirSync(dirname(absolute), { recursive: true });
+      writeFileSync(absolute, file.bytes);
+      await db.insert(contentMedia).values({
+        path: file.media,
+        sha256: file.sha256,
+        bytes: file.bytes.byteLength,
+        mime: null,
+        updatedAt: Date.now(),
+      });
+    }
+    await db.insert(playbookContentObjects).values({
+      key: "topic:a",
+      kind: "topic",
+      slug: "a",
+      path: "topics/a.md",
+      contentHash: "hash",
+      revision: 1,
+      payload: JSON.stringify({
+        version: 3,
+        files: files.map((file) => ({ media: file.media, sha256: file.sha256 })),
+        artifacts: [],
+        objects: [],
+      }),
+      updatedAt: Date.now(),
+    });
+
+    const report = await backfillContentFiles({ apply: true });
+    expect(report.playbookRefs).toBe(2);
+    expect(
+      db
+        .select()
+        .from(contentFileRefs)
+        .where(eq(contentFileRefs.contentKind, "playbook_topic"))
+        .all()
+    ).toHaveLength(2);
   });
 });
 

@@ -6,11 +6,11 @@ status: proposed
 
 ## 背景
 
-内容库目前把媒体身份压缩为 `content_media` 的一行：`path → sha256`，同名写入用 upsert 覆盖（`src/server/services/media-identity.ts:27`）。读取时按路径解析“当前文件”，因此覆盖会静默改变已有内容看到的字节。这套模型不能支持三个正在出现的要求。
+改造前，内容库把媒体身份压缩为 `content_media` 的一行：`path → sha256`，同名写入用 upsert 覆盖（`src/server/services/media-identity.ts:27`）。读取时按路径解析“当前文件”，因此覆盖会静默改变已有内容看到的字节。这套模型不能支持三个正在出现的要求。
 
-第一，**覆盖没有历史**。Memo 附件上传按调用方文件名写入 `Memos/assets/<filename>`，同名直接覆盖（`src/server/routers/memos.ts:1886`、`:1891`）；仓库拉取也会用远端字节覆盖本地路径并刷新身份（`src/server/services/content-repo-sync.ts:1278`、`:1280`）。覆盖后旧字节没有任何数据库记录，内容修订历史只能保存 `path + sha256`，无法恢复或核对旧字节。
+第一，**覆盖没有历史**。改造前，Memo 附件上传按调用方文件名写入 `Memos/assets/<filename>`，同名直接覆盖（`src/server/routers/memos.ts:1886`、`:1891`）；仓库拉取也会用远端字节覆盖本地路径并刷新身份（`src/server/services/content-repo-sync.ts:1278`、`:1280`）。覆盖后旧字节没有任何数据库记录，内容修订历史只能保存 `path + sha256`，无法恢复或核对旧字节。
 
-第二，**公开缓存假设了不存在的不可变性**。公开门面按“路径 + 角色”的哈希生成 URL（`src/lib/public-media.ts:336`），响应声明 `cache-control: public, max-age=31536000, immutable`（`src/server/public-media.ts:1222`）。同一路径被覆盖后 URL 不变，客户端与 CDN 会继续使用旧字节一年。存储层允许覆盖，缓存层却承诺不可变，两者矛盾。
+第二，**公开缓存假设了不存在的不可变性**。改造前，公开门面按“路径 + 角色”的哈希生成 URL（`src/lib/public-media.ts:336`），响应声明 `cache-control: public, max-age=31536000, immutable`（`src/server/public-media.ts:1222`）。同一路径被覆盖后 URL 不变，客户端与 CDN 会继续使用旧字节一年。存储层允许覆盖，缓存层却承诺不可变，两者矛盾。
 
 第三，**没有固定引用**。内容只保存路径，读取时再解析当前文件；要回答“这份文件是否还被引用”，现在必须扫描文章正文、封面、Memo 附件、Playbook payload 与仓库基线。没有一张可重建的引用索引，也没有把未过期修订引用作为回收根的机制。内容修订历史已经明确要求未过期修订引用成为未来媒体回收的根（`REQ-CRH-014`）。
 

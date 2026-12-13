@@ -91,7 +91,8 @@ function playbookMediaRoot() {
 function encodeFileV3(
   file: PlaybookSourceSnapshot["files"][number],
   kind: PlaybookObjectKind,
-  slug: string
+  slug: string,
+  registerFile: boolean
 ): EncodedPlaybookFileV3 {
   const identity = { path: file.path, blobSha: file.blobSha, sha256: file.sha256 };
   const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
@@ -102,7 +103,7 @@ function encodeFileV3(
   mkdirSync(dirname(absolute), { recursive: true });
   writeFileSync(absolute, file.bytes);
   recordMediaIdentity(media, file.bytes);
-  if (db) {
+  if (db && registerFile) {
     recordExistingContentFileSync({
       bytes: file.bytes,
       storageKey: media,
@@ -164,8 +165,9 @@ export function encodePlaybookObjectPayload(
   object: PlaybookSourceObject,
   sourceRevision: PlaybookGitHubSourceRevision,
   tree: string,
-  options: { syncRefs?: boolean } = {}
+  options: { syncRefs?: boolean; registerFiles?: boolean } = {}
 ) {
+  const registerFiles = options.registerFiles ?? true;
   const fileMap = new Map<string, PlaybookSourceSnapshot["files"][number]>();
   for (const file of object.files) fileMap.set(file.path, file);
   for (const resource of object.resources) fileMap.set(resource.file.path, resource.file);
@@ -173,7 +175,7 @@ export function encodePlaybookObjectPayload(
   const sorted = [...fileMap.values()].sort((left, right) => (left.path < right.path ? -1 : 1));
   const encodedFiles = new Map<string, EncodedPlaybookFileV3>();
   for (const file of sorted)
-    encodedFiles.set(file.path, encodeFileV3(file, object.kind, object.slug));
+    encodedFiles.set(file.path, encodeFileV3(file, object.kind, object.slug, registerFiles));
   const payload: EncodedPlaybookObjectPayloadV3 = {
     version: 3,
     sourceRevision,
@@ -181,7 +183,7 @@ export function encodePlaybookObjectPayload(
     contentHash: computePlaybookSourceContentHash(sorted),
     files: [...encodedFiles.values()],
     artifacts: object.generatedArtifacts.map((artifact) =>
-      encodeFileV3(artifact.file, object.kind, object.slug)
+      encodeFileV3(artifact.file, object.kind, object.slug, registerFiles)
     ),
     objects: [{ kind: object.kind, ref: encodeObjectRefV3(object, encodedFiles) }],
   };
@@ -501,6 +503,7 @@ export function writePlaybookSyncBaselinesTx(
       objectKey: key,
       files: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree, {
         syncRefs: false,
+        registerFiles: false,
       }),
       remoteCommit: snapshot.sourceRevision.commit,
       updatedAt: now,

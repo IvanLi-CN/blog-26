@@ -85,6 +85,8 @@ export interface PlaybookFileRefEntry {
 type ContentRow = typeof posts.$inferSelect;
 
 const MARKDOWN_TARGET_PATTERN = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/gu;
+const HTML_MEDIA_TARGET_PATTERN =
+  /<(?:img|video|source|a)\b[^>]*?\s(?:src|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
 const VIDEO_EXTENSION_PATTERN = /\.(?:mp4|mov|m4v|webm|ogv)$/iu;
 
 function parseMetadataObject(raw: string | null | undefined): Record<string, unknown> {
@@ -99,7 +101,7 @@ function parseMetadataObject(raw: string | null | undefined): Record<string, unk
   }
 }
 
-function normalizeMediaPath(value: string): string | null {
+export function normalizeContentMediaPath(value: string): string | null {
   const clean = value
     .replace(/\\/gu, "/")
     .replace(/^\.?\//u, "")
@@ -148,7 +150,7 @@ function addResolvedEntry(
     isPublishedPublicAssetUrl(rawPath.startsWith("/") ? rawPath : `/${rawPath}`)
   )
     return;
-  const path = normalizeMediaPath(rawPath);
+  const path = normalizeContentMediaPath(rawPath);
   if (!path) return;
   if (entries.some((entry) => entry.path === path)) return;
   entries.push({
@@ -209,6 +211,10 @@ export function collectContentMediaEntries(row: ContentRow): ContentMediaEntry[]
     }
   }
 
+  for (const match of row.body.matchAll(HTML_MEDIA_TARGET_PATTERN)) {
+    addEntry(entries, match[1] ?? match[2] ?? match[3] ?? null, "content", markdownFilePath);
+  }
+
   for (const attachment of collectAttachments(row.metadata)) {
     const role: ContentFileRole = VIDEO_EXTENSION_PATTERN.test(attachment.path)
       ? "playback"
@@ -229,7 +235,7 @@ export function readContentMediaManifest(metadata: string | null | undefined): C
     if (typeof candidate.path !== "string" || !candidate.path.trim()) continue;
     if (typeof candidate.role !== "string" || !candidate.role.trim()) continue;
     if (!Object.hasOwn(CONTENT_FILE_ROLES, candidate.role)) continue;
-    const path = normalizeMediaPath(candidate.path);
+    const path = normalizeContentMediaPath(candidate.path);
     if (!path) continue;
     entries.push({
       path,
@@ -294,6 +300,8 @@ export async function prepareContentFileRefs(
     previousMetadata?: string | null;
     /** Paths whose bytes were replaced and must be re-resolved. */
     repinPaths?: ReadonlySet<string>;
+    /** Paths that must stay unpinned, for example legacy digest mismatches. */
+    unresolvedPaths?: ReadonlySet<string>;
   } = {}
 ): Promise<PreparedContentFileRefs> {
   const previous = readContentMediaManifest(options.previousMetadata ?? row.metadata);
@@ -301,14 +309,26 @@ export async function prepareContentFileRefs(
   const collected = collectContentMediaEntries(row);
   const entries: ContentMediaEntry[] = [];
   const unresolved: string[] = [];
+  const repinPaths = new Set(
+    [...(options.repinPaths ?? [])]
+      .map((path) => normalizeContentMediaPath(path))
+      .filter((path): path is string => path !== null)
+  );
+  const unresolvedPaths = new Set(
+    [...(options.unresolvedPaths ?? [])]
+      .map((path) => normalizeContentMediaPath(path))
+      .filter((path): path is string => path !== null)
+  );
 
   for (const entry of collected) {
-    const previousSha = options.repinPaths?.has(entry.path)
-      ? null
-      : (previousByPath.get(entry.path)?.sha256 ?? null);
+    const forcedUnresolved = unresolvedPaths.has(entry.path);
+    const previousSha =
+      forcedUnresolved || repinPaths.has(entry.path)
+        ? null
+        : (previousByPath.get(entry.path)?.sha256 ?? null);
     let sha256 = previousSha;
-    if (sha256 && !readContentFileRecord(sha256)) sha256 = null;
-    if (!sha256) sha256 = await resolveEntrySha(entry.path);
+    if (!forcedUnresolved && sha256 && !readContentFileRecord(sha256)) sha256 = null;
+    if (!forcedUnresolved && !sha256) sha256 = await resolveEntrySha(entry.path);
     if (!sha256) unresolved.push(entry.path);
     entries.push({
       ...entry,
@@ -361,13 +381,16 @@ export function applyContentFileRefs(
  */
 export async function syncContentFileRefsForContent(
   contentId: string,
-  options: { repinPaths?: ReadonlySet<string> } = {}
+  options: { repinPaths?: ReadonlySet<string>; unresolvedPaths?: ReadonlySet<string> } = {}
 ): Promise<ContentFileSyncReport> {
   if (!db) await initializeDB();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const row = db.select().from(posts).where(eq(posts.id, contentId)).get();
     if (!row) throw new Error(`Content not found: ${contentId}`);
-    const prepared = await prepareContentFileRefs(row, { repinPaths: options.repinPaths });
+    const prepared = await prepareContentFileRefs(row, {
+      repinPaths: options.repinPaths,
+      unresolvedPaths: options.unresolvedPaths,
+    });
     try {
       db.transaction((tx) => {
         const current = tx.select().from(posts).where(eq(posts.id, contentId)).get();

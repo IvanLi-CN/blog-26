@@ -166,12 +166,15 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
             : renderId.endsWith("-v2")
               ? ["wm-a-v2", "wm-b-v2"]
               : ["wm-a-v1", "wm-b-v1"];
+      const pinnedVersion = parsed.searchParams.get("v");
+      const versionSuffix =
+        pinnedVersion && /^[0-9a-f]{12}$/u.test(pinnedVersion) ? `?v=${pinnedVersion}` : "";
       const buildCandidate = (candidateRenderId: (typeof candidateRenderIds)[number]) => {
         if (assetPrefix === "/_content/assets") {
           return `${assetPrefix}/${kind}/${encodedSlug}/${mediaHash}/${candidateRenderId}/${targetVariant}.${ext}${parsed.search}`;
         }
 
-        return buildPublicAssetPath({
+        return `${buildPublicAssetPath({
           scope: publicMediaContext.assetScope,
           kind,
           slug: publicMediaContext.slug,
@@ -179,7 +182,7 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
           renderId: candidateRenderId,
           variant: targetVariant,
           ext,
-        });
+        })}${versionSuffix}`;
       };
 
       return { a: buildCandidate(candidateRenderIds[0]), b: buildCandidate(candidateRenderIds[1]) };

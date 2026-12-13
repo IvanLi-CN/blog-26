@@ -18,7 +18,12 @@ import {
   type PlaybookSourceSnapshot,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
-import { contentFileRefs, playbookContentObjects, playbookContentRevisions } from "@/lib/schema";
+import {
+  contentFileRefs,
+  contentFiles,
+  playbookContentObjects,
+  playbookContentRevisions,
+} from "@/lib/schema";
 import {
   buildPlaybookSourceSnapshotFromContent,
   countPlaybookContentObjects,
@@ -151,6 +156,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(contentFileRefs);
+  await db.delete(contentFiles);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
 });
@@ -215,6 +221,10 @@ test("sync baselines do not replace live playbook refs", () => {
   if (!resource) throw new Error("expected resource");
   resource.file = file(resource.path, Uint8Array.from([9, 9, 9, 9]));
   writePlaybookSyncBaselines(baseline);
+  const baselineSha = createHash("sha256").update(resource.file.bytes).digest("hex");
+  expect(
+    db.select().from(contentFiles).where(eq(contentFiles.sha256, baselineSha)).get()
+  ).toBeUndefined();
 
   const after = db
     .select({ path: contentFileRefs.path, sha256: contentFileRefs.sha256 })

@@ -112,10 +112,12 @@ async function writeBlob(storageKey: string, bytes: Uint8Array, sha256: string) 
   if (existing?.isFile()) {
     if (existing.size !== bytes.byteLength)
       throw new ContentFileError("INTEGRITY", `Blob size mismatch: ${sha256}`);
-    const current = await readFile(target);
-    if (sha256Hex(current) !== sha256)
-      throw new ContentFileError("INTEGRITY", `Blob digest mismatch: ${sha256}`);
-    return;
+    const current = await readFile(target).catch(() => null);
+    if (current) {
+      if (sha256Hex(current) !== sha256)
+        throw new ContentFileError("INTEGRITY", `Blob digest mismatch: ${sha256}`);
+      return;
+    }
   }
   await mkdir(dirname(target), { recursive: true });
   const temporary = `${target}.tmp-${process.pid}-${Date.now()}-${Math.random()
@@ -125,8 +127,8 @@ async function writeBlob(storageKey: string, bytes: Uint8Array, sha256: string) 
     await writeFile(temporary, bytes, { flag: "wx" });
     await rename(temporary, target);
   } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw new ContentFileError("IO", `Failed to write content blob: ${sha256}`, { cause: error });
   }
 }
 
@@ -149,6 +151,12 @@ export async function ensureContentFile(input: {
           .where(eq(contentFiles.sha256, sha256))
           .run();
       }
+      const current = readContentFileRecord(sha256);
+      if (current) return current;
+      db.insert(contentFiles)
+        .values({ ...existing, retentionClass, createdAt: Date.now() })
+        .onConflictDoNothing()
+        .run();
       return readContentFileRecord(sha256) ?? existing;
     }
     // A record may first appear through a Playbook or legacy path. Content
@@ -165,6 +173,18 @@ export async function ensureContentFile(input: {
         retentionClass,
       })
       .where(eq(contentFiles.sha256, sha256))
+      .run();
+    const current = readContentFileRecord(sha256);
+    if (current) return current;
+    db.insert(contentFiles)
+      .values({
+        ...existing,
+        storageKey,
+        storageClass: "blob",
+        retentionClass,
+        createdAt: Date.now(),
+      })
+      .onConflictDoNothing()
       .run();
     return readContentFileRecord(sha256) ?? existing;
   }
@@ -267,28 +287,63 @@ export async function readContentFileBytes(sha256: string): Promise<Uint8Array> 
   return bytes;
 }
 
-export async function deleteContentFile(sha256: string): Promise<void> {
+export async function deleteContentFile(
+  sha256: string,
+  options: { createdBefore?: number } = {}
+): Promise<void> {
   if (!db) await initializeDB();
   const record = readContentFileRecord(sha256);
   if (!record) return;
-  const deleted = db
-    .delete(contentFiles)
-    .where(
-      and(
-        eq(contentFiles.sha256, sha256),
-        sql`not exists (select 1 from content_file_refs where sha256 = ${sha256})`
-      )
-    )
-    .returning({ sha256: contentFiles.sha256 })
-    .get();
-  if (!deleted)
-    throw new ContentFileError("VALIDATION", `Content file is still referenced: ${sha256}`);
   const absolute = contentStoragePath(record.storageKey, record.storageClass);
+  const tombstone = `${absolute}.deleting-${process.pid}-${Date.now()}`;
+  let moved = false;
   try {
-    await rm(absolute, { force: true });
+    await rename(absolute, tombstone);
+    moved = true;
   } catch (error) {
-    db.insert(contentFiles).values(record).onConflictDoNothing().run();
-    throw new ContentFileError("IO", `Failed to remove content file: ${sha256}`, { cause: error });
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      throw new ContentFileError("IO", `Failed to stage content file deletion: ${sha256}`, {
+        cause: error,
+      });
+  }
+
+  let deleted: { sha256: string } | undefined;
+  try {
+    deleted = db
+      .delete(contentFiles)
+      .where(
+        and(
+          eq(contentFiles.sha256, sha256),
+          sql`not exists (select 1 from content_file_refs where sha256 = ${sha256})`,
+          sql`${contentFiles.retentionClass} <> 'upload-library'`,
+          options.createdBefore === undefined
+            ? undefined
+            : sql`${contentFiles.createdAt} < ${options.createdBefore}`
+        )
+      )
+      .returning({ sha256: contentFiles.sha256 })
+      .get();
+  } catch (error) {
+    if (moved) await rename(tombstone, absolute).catch(() => undefined);
+    throw new ContentFileError("IO", `Failed to delete content file record: ${sha256}`, {
+      cause: error,
+    });
+  }
+  if (!deleted) {
+    if (moved) await rename(tombstone, absolute).catch(() => undefined);
+    throw new ContentFileError(
+      "VALIDATION",
+      `Content file is still referenced or protected: ${sha256}`
+    );
+  }
+  if (moved) {
+    try {
+      await rm(tombstone, { force: true });
+    } catch (error) {
+      throw new ContentFileError("IO", `Failed to remove content file: ${sha256}`, {
+        cause: error,
+      });
+    }
   }
 }
 

@@ -105,7 +105,9 @@ export async function runContentFileGc(
     candidates.push(candidate);
     if (dryRun) continue;
     try {
-      await deleteContentFile(file.sha256);
+      await deleteContentFile(file.sha256, {
+        createdBefore: now - (options.graceMs ?? CONTENT_FILE_GC_GRACE_MS),
+      });
       deleted.push(candidate);
       releasedBytes += file.bytes;
     } catch (error) {

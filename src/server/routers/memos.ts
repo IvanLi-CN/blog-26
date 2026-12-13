@@ -1917,7 +1917,7 @@ export const memosRouter = router({
       }
 
       return {
-        filename: storedFilename,
+        filename: originalName,
         path: persistedPath,
         contentType: mime,
         size: bytes.length,

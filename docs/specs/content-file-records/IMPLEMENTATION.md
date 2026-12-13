@@ -13,17 +13,17 @@
 - Schema: `drizzle/0052_content_files.sql` 增加 `content_files` 与 `content_file_refs`；`drizzle/0053_data_migrations.sql` 增加 `data_migrations` 登记表；不新增路径绑定表。`content_revision_files` 依赖内容修订历史契约，尚未在本分支建立。
 - File records: `src/server/services/content-files.ts` 提供 `sha256` 身份、内容寻址 blob、临时文件 + rename 写入、去重、读取校验、缺失 blob 修复与引用保护删除。默认 blob 根为数据库同目录的 `content-blobs/`，可用 `CONTENT_BLOB_ROOT` 覆盖。
 - Manifest and refs: `src/server/services/content-file-index.ts` 从正文、封面、Memo 附件与项目正文收集 `path/role`，合并上一版清单保留未变化 sha，写入 `metadata.media` 并替换 `content_file_refs`；`rebuildContentFileRefs()` 只从清单重建，不读取路径字节。
-- GC: `src/server/services/content-file-gc.ts` 计算固定引用、修订根、宽限期与 `upload-library` 根；支持 dry-run 与单趟条件删除，删除前用条件语句复核引用，失败与仍被引用分开报告。`content_revision_files` 尚未落地时由调用方通过 `revisionRoots` 传入未过期修订引用；CLI 的 `--apply` 在未接入修订根时要求显式 `--allow-unrooted`。
+- GC: `src/server/services/content-file-gc.ts` 计算固定引用、修订根、宽限期与 `upload-library` 根；支持 dry-run 与单趟执行，删除时先把 blob 移为 tombstone，再用条件语句复核引用、保留类与创建时间，被拒绝时恢复，失败与仍被引用分开报告。`content_revision_files` 尚未落地时由调用方通过 `revisionRoots` 传入未过期修订引用；CLI 的 `--apply` 在未接入修订根时要求显式 `--allow-unrooted`。
 - Migration: `bun run migrate` 在 Drizzle DDL 后自动执行 `content-files-v1` 数据回填，并把 `applied`/`partial` 写入 `data_migrations`；无需额外回填命令。回填从 `content_media` 建立文件记录与引用，区分本地路径与 Playbook 逻辑媒体路径；缺失或 sha 不符使状态为 `partial` 并保留报告。`scripts/content-files-migrate.ts` 仅用于干跑/诊断。
-- Write paths: `saveAuthoredContent`、管理端文章创建/更新/删除、内容工具项目写入与仓库拉取都会刷新固定引用；管理端/MCP 上传、Memo 附件上传与 `files-api` 写入会建立文件记录。
+- Write paths: `saveAuthoredContent`、管理端文章创建/更新/删除、内容工具项目写入，以及仓库拉取/合并/解析/远程新增都会刷新固定引用；管理端/MCP 上传、Memo 附件上传与 `files-api` 写入会建立文件记录。
 - Playbook: `encodeFileV3` 为内容寻址二进制建立 `playbook-legacy` 文件记录；`replacePlaybookFileRefs` 按对象写入 `playbook_resource` 引用。同步基线编码使用 `syncRefs:false`，不会覆盖 live payload 的引用；删除对象时同步删除其引用。回填脚本从当前 payload 解码 `media`/`sha256`，不再追加历史路径。
-- Public facade: `src/server/public-media.ts` 按 `content_file_refs` 的固定 sha 读取 blob；公开与内部 source URL 带 `?v=<sha 前 12 位>`，版本匹配时使用长期 immutable，未匹配或缺失时使用 `ETag` 与 `must-revalidate`。变体渲染优先读 blob，缺失时回退路径。
-- Verification commands: 已运行 11 个相关测试文件（128 pass / 0 skip），覆盖文件记录、上传、回填、GC、清单/引用、内容写入、Playbook、公开 URL、版本保留与门面回归；`bun run check`、`bun run db:migrations:validate`、`spec_contract_check.ts` 均通过。
+- Public facade: `src/server/public-media.ts` 按 `content_file_refs` 的固定 sha 读取 blob；公开与内部 source URL 带 `?v=<sha 前 12 位>`，版本匹配时使用长期 immutable，未匹配或缺失时使用 `ETag` 与 `must-revalidate`。原始文件、变体与本地派生回退共用同一版本判断；固定记录存在但 blob 缺失时返回受控不可用，不回退到可变路径。
+- Verification commands: 已运行核心文件记录/清单/Playbook/公开门面/Memo 测试（199 项：196 pass / 3 skip）、仓库同步测试（20 pass）与 authority 测试（11 pass），覆盖删除保护、路径校验、完整性、HTML 媒体、repin 规范化、多资源 Playbook 回填与变体缓存；`bun run check`、`bun run db:migrations:validate` 通过。`spec_contract_check.ts` 在当前工作树不可用，未运行。
 - Production-copy verification (2026-12-13): 344 posts / 149 `content_media` rows; `bun run migrate` produced 166 file records and 123 refs with 0 sha issues; 3 refs unresolved because their PDFs are absent from both `content_media` and `contents`; `content-files-rebuild` matched the incremental refs exactly; GC dry-run had no candidates. No production data was modified.
 - Migration finding: memo attachments containing relative `api/public/assets/...` facade URLs were being treated as file paths; `resolveContentMediaPath` and `addResolvedEntry` now reject them, with regression coverage.
 - Public URL version: `appendPublicAssetVersion` now preserves an existing 12-hex `v` (pinned sha prefix) instead of overwriting it with the snapshot timestamp; legacy URLs still receive the snapshot version.
 - Known alias gap: some frontmatter covers use `Hardware/.../assets/...` while the manifest pins the canonical `blog/assets/...` path. The facade falls back to path reads for those aliases; they are not yet resolved to a pinned sha. This needs an explicit alias mapping before `content_media` retirement.
-- Rollout facts: 采用扩展、回填、双写、切换、回收、收尾六阶段；`content_media` 保留至少一个发布周期用于回滚；回收默认 dry-run，启用后排在每日修订清理之后；宽限期为 24 小时，保留类上传使用独立保留期。
+- Rollout facts: 采用扩展、回填、双写、切换、回收、收尾六阶段；`content_media` 保留至少一个发布周期用于回滚；回收默认 dry-run，启用后排在每日修订清理之后；宽限期为 24 小时；`upload-library` 当前是永久回收根，独立保留期尚未实现。
 
 ## Coverage / rollout summary
 
@@ -38,7 +38,7 @@
 - 既有 Playbook payload 的引用从当前 payload 回填；若 payload 本身缺少 `media` 或对应文件记录，仍会缺少引用，需要重新发布或补齐文件。
 - 公开 URL 使用查询参数 `v` 作为文件版本；若需要路径段形式，需单独确认公开 URL 兼容策略。
 - `content_media` 退役、双写切换与回滚演练尚未执行。
-- 内容写入与引用写入的原子性：`saveAuthoredContent` 先准备引用，再把内容行与 refs 放在同一事务；管理端增改与内容工具项目写入同样在事务内写内容与 refs。仓库拉取与回填仍在内容行写入后刷新 refs，崩溃窗口由 rebuild 修复。
+- 内容写入与引用写入的原子性：`saveAuthoredContent`、管理端增改、内容工具项目写入、仓库拉取/合并/解析/远程新增与回填都会先准备引用，再把内容行与 refs 放在同一事务。`rebuildContentFileRefs()` 只从已提交的媒体清单重建，不负责补写缺失清单。
 - 生产 `bun run migrate` 尚未执行；执行后检查日志与 `data_migrations` 的 `status/detail`，`partial` 修复后重跑同一命令即可。
 - `VER-CFR-001` 至 `VER-CFR-016` 的完整定向测试尚未全部补齐；当前覆盖文件记录、清单/引用、GC、内容写入与公开门面回归。
 - ADR 0058 的公开 URL、上传库保留期、Memo 附件路径与 `content_media` 退役节奏仍需主人确认。
