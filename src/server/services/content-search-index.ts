@@ -21,7 +21,21 @@ import {
 } from "@/lib/search/native-query";
 import { isClippingRowPublic } from "@/server/clipping/projection";
 
-const INDEX_VERSION = `tantivy-0.26.2:${NAME_POLICY_VERSION}:schema-v2`;
+const TANTIVY_SCHEMA = "schema-v2";
+const VERSION_HASH = "hash-v1";
+
+/**
+ * `contentVersion` hashes the whole projected row, so a generation is only valid for the exact
+ * row shape it was built from. The shape fingerprint therefore belongs in the index version:
+ * adding a `posts` column changes every hash at once, and without the fingerprint the projection
+ * keeps reporting ready while every hit fails the version guard.
+ */
+export function searchIndexVersion(shape: readonly string[]) {
+  const fingerprint = createHash("sha256").update(shape.join("|")).digest("hex").slice(0, 8);
+  return `tantivy-0.26.2:${NAME_POLICY_VERSION}:${TANTIVY_SCHEMA}:${VERSION_HASH}:shape-${fingerprint}`;
+}
+const VERSIONED_SHAPE = [...Object.keys(getTableColumns(posts)), "searchRevision"];
+export const INDEX_VERSION = searchIndexVersion(VERSIONED_SHAPE);
 function versionedRows() {
   return db
     .select({ ...getTableColumns(posts), searchRevision: searchContentVersions.version })
