@@ -1,12 +1,10 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+
 import { History, RefreshCcw } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  adminApi,
-  type ContentHistoryDetailDto,
-  type ContentHistoryItemDto,
-} from "@/lib/admin-api-client";
-import { DateRangePicker, type DateRangeValue } from "~/components/date-range-picker";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { adminApi, type ContentHistoryItemDto } from "@/lib/admin-api-client";
+import { DateRangePicker } from "~/components/date-range-picker";
 import {
   Alert,
   Badge,
@@ -16,12 +14,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  CodeBlock,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   EmptyState,
   FieldLabel,
   Input,
@@ -35,111 +27,96 @@ import {
   TableRow,
 } from "~/components/ui";
 import { formatDateTime, getErrorMessage, PageHeader } from "~/pages/helpers";
-
-const DOMAIN_LABELS: Record<string, string> = {
-  post: "文章",
-  project: "项目",
-  memo: "Memo",
-  playbook_topic: "Playbook 主题",
-  playbook_project: "Playbook 项目",
-  playbook_policy: "Playbook 策略",
-};
-
-const CHANGE_LABELS: Record<string, string> = {
-  create: "创建",
-  update: "更新",
-  publish: "发布",
-  unpublish: "取消发布",
-  archive: "归档",
-  restore: "恢复",
-  delete: "删除",
-  repo_pull: "仓库拉取",
-  repo_remote_delete: "仓库删除",
-  create_draft: "新建草稿",
-  update_draft: "更新草稿",
-  withdraw: "撤回草稿",
-  publish_batch: "批次发布",
-  pull: "拉取",
-  rollback: "回滚",
-};
-
-const ACTOR_LABELS: Record<string, string> = {
-  admin: "管理员",
-  mcp: "MCP",
-  assistant: "助手",
-  command: "命令",
-  system: "系统",
-};
+import {
+  ACTOR_LABELS,
+  CHANGE_LABELS,
+  DOMAIN_LABELS,
+  type HistorySearch,
+  historyRange,
+  historySearchKey,
+  label,
+  normalizeHistorySearch,
+  useHistorySearch,
+} from "~/pages/history-shared";
 
 const PAGE_SIZE = 30;
 
-function label(map: Record<string, string>, value: string) {
-  return map[value] ?? value;
-}
-
-function formatPayload(value: unknown) {
-  if (value === null || value === undefined) return "（无）";
-  return JSON.stringify(value, null, 2);
-}
-
 export function HistoryPage() {
-  const [domain, setDomain] = useState("all");
-  const [changeKind, setChangeKind] = useState("all");
-  const [slugInput, setSlugInput] = useState(
-    () => new URLSearchParams(window.location.search).get("slug") ?? ""
+  const navigate = useNavigate();
+  const search = useHistorySearch();
+  const [slugInput, setSlugInput] = useState(search.slug ?? "");
+  const range = historyRange(search);
+
+  const applySearch = useCallback(
+    (patch: Partial<HistorySearch>) => {
+      void navigate({
+        to: "/history",
+        search: normalizeHistorySearch({ ...search, ...patch }),
+        replace: true,
+      });
+    },
+    [navigate, search]
   );
-  const [slug, setSlug] = useState(slugInput.trim());
-  const [range, setRange] = useState<DateRangeValue | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
 
-  // The slug filter applies while typing; the URL keeps the current filter shareable.
+  // The slug filter applies while typing; the query string keeps every filter shareable.
   useEffect(() => {
-    const timer = window.setTimeout(() => setSlug(slugInput.trim()), 300);
+    const timer = window.setTimeout(() => {
+      const next = slugInput.trim();
+      if (next === (search.slug ?? "")) return;
+      applySearch({ slug: next || undefined });
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [slugInput]);
+  }, [applySearch, search.slug, slugInput]);
 
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (slug) url.searchParams.set("slug", slug);
-    else url.searchParams.delete("slug");
-    if (url.href !== window.location.href)
-      window.history.replaceState(window.history.state, "", url);
-  }, [slug]);
+  const scrollKey = `admin-history-scroll:${historySearchKey(search)}`;
+  // Save on the way out: a scroll listener would record the zero position of the next page.
+  const rememberScroll = () => {
+    window.sessionStorage.setItem(scrollKey, String(window.scrollY));
+  };
 
   const list = useInfiniteQuery({
     queryKey: [
       "content-history",
-      domain,
-      changeKind,
-      slug,
-      range?.start ?? null,
-      range?.end ?? null,
+      search.domain ?? null,
+      search.changeKind ?? null,
+      search.slug ?? null,
+      search.from ?? null,
+      search.to ?? null,
     ],
     queryFn: ({ pageParam }) =>
       adminApi.listContentHistory({
-        domain: domain === "all" ? undefined : domain,
-        changeKind: changeKind === "all" ? undefined : changeKind,
-        slug: slug || undefined,
-        from: range?.start,
-        to: range?.end,
+        domain: search.domain,
+        changeKind: search.changeKind,
+        slug: search.slug,
+        from: search.from,
+        to: search.to,
         limit: PAGE_SIZE,
         cursor: pageParam ?? undefined,
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    // Returning from a detail page must reuse the loaded pages, not refetch page one.
+    staleTime: 60_000,
   });
 
-  const detail = useQuery({
-    queryKey: ["content-history-detail", selected],
-    queryFn: () => adminApi.getContentHistoryRevision(selected as string),
-    enabled: selected !== null,
-  });
+  const restoredScroll = useRef(false);
+  useEffect(() => {
+    if (restoredScroll.current || !list.data) return;
+    restoredScroll.current = true;
+    const saved = window.sessionStorage.getItem(scrollKey);
+    if (!saved) return;
+    window.sessionStorage.removeItem(scrollKey);
+    const top = Number(saved);
+    if (!Number.isFinite(top) || top <= 0) return;
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => window.scrollTo({ top }))
+    );
+  }, [list.data, scrollKey]);
 
   const items: ContentHistoryItemDto[] = list.data?.pages.flatMap((page) => page.items) ?? [];
-  const detailData: ContentHistoryDetailDto | undefined = detail.data;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-history-search={JSON.stringify(search)}>
       <PageHeader
         title="内容修订历史"
         description="最近三十天的内容变更快照。只读，不提供删除或回滚。"
@@ -161,7 +138,13 @@ export function HistoryPage() {
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <FieldLabel>内容域</FieldLabel>
-            <Select value={domain} onValueChange={setDomain} aria-label="内容域">
+            <Select
+              value={search.domain ?? "all"}
+              onValueChange={(value) =>
+                applySearch({ domain: value === "all" ? undefined : value })
+              }
+              aria-label="内容域"
+            >
               <option value="all">全部内容域</option>
               {Object.entries(DOMAIN_LABELS).map(([value, text]) => (
                 <option key={value} value={value}>
@@ -172,7 +155,13 @@ export function HistoryPage() {
           </div>
           <div>
             <FieldLabel>变更类型</FieldLabel>
-            <Select value={changeKind} onValueChange={setChangeKind} aria-label="变更类型">
+            <Select
+              value={search.changeKind ?? "all"}
+              onValueChange={(value) =>
+                applySearch({ changeKind: value === "all" ? undefined : value })
+              }
+              aria-label="变更类型"
+            >
               <option value="all">全部变更类型</option>
               {Object.entries(CHANGE_LABELS).map(([value, text]) => (
                 <option key={value} value={value}>
@@ -183,7 +172,11 @@ export function HistoryPage() {
           </div>
           <div>
             <FieldLabel>时间范围</FieldLabel>
-            <DateRangePicker value={range} onChange={setRange} aria-label="时间范围" />
+            <DateRangePicker
+              value={range}
+              onChange={(next) => applySearch({ from: next?.start, to: next?.end })}
+              ariaLabel="时间范围"
+            />
           </div>
           <div>
             <FieldLabel>Slug</FieldLabel>
@@ -242,9 +235,16 @@ export function HistoryPage() {
                         {item.reason ?? "—"}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="outline" onClick={() => setSelected(item.id)}>
-                          <History className="size-4" />
-                          详情
+                        <Button asChild size="sm" variant="outline">
+                          <Link
+                            to="/history/$revisionId"
+                            params={{ revisionId: item.id }}
+                            search={search}
+                            onClick={rememberScroll}
+                          >
+                            <History className="size-4" />
+                            详情
+                          </Link>
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -264,93 +264,6 @@ export function HistoryPage() {
           ) : null}
         </CardContent>
       </Card>
-
-      <Dialog
-        open={selected !== null}
-        onOpenChange={(open) => (open ? undefined : setSelected(null))}
-      >
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>修订详情</DialogTitle>
-            <DialogDescription>
-              {detailData
-                ? `${label(DOMAIN_LABELS, detailData.domain)} · ${detailData.slug} · 第 ${detailData.revision} 条`
-                : "读取中"}
-            </DialogDescription>
-          </DialogHeader>
-          {detail.isPending && selected !== null ? (
-            <Skeleton className="h-40 w-full" />
-          ) : detail.isError ? (
-            <Alert tone="danger">{getErrorMessage(detail.error)}</Alert>
-          ) : detailData ? (
-            <div className="space-y-4">
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-muted-foreground">时间</dt>
-                  <dd>{formatDateTime(detailData.createdAt)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">变更</dt>
-                  <dd>{label(CHANGE_LABELS, detailData.changeKind)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">来源</dt>
-                  <dd>
-                    {label(ACTOR_LABELS, detailData.actorKind)} · {detailData.surface}
-                    {detailData.tool ? ` · ${detailData.tool}` : ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">操作者</dt>
-                  <dd>{detailData.actorId ?? "—"}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-muted-foreground">更改原因</dt>
-                  <dd className="whitespace-pre-wrap">{detailData.reason ?? "—"}</dd>
-                </div>
-              </dl>
-
-              {detailData.media.length > 0 ? (
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">媒体引用</p>
-                  <ul className="space-y-1 text-xs">
-                    {detailData.media.map((entry) => (
-                      <li key={`${entry.role}:${entry.path}`} className="flex items-center gap-2">
-                        <Badge tone={entry.available ? "success" : "danger"}>
-                          {entry.available ? "可用" : "缺失"}
-                        </Badge>
-                        <span className="font-mono">{entry.path}</span>
-                        <span className="text-muted-foreground">{entry.role}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              <div className="grid gap-3 lg:grid-cols-2">
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">变更前</p>
-                  <CodeBlock>{formatPayload(detailData.before)}</CodeBlock>
-                </div>
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">变更后</p>
-                  <CodeBlock>{formatPayload(detailData.after)}</CodeBlock>
-                </div>
-              </div>
-
-              {detailData.before || detailData.after ? (
-                <Button variant="outline" asChild>
-                  <a href={`/admin/posts/editor?revision=${encodeURIComponent(detailData.id)}`}>
-                    {detailData.before
-                      ? "以变更前快照新建未保存草稿"
-                      : "以变更后快照新建未保存草稿"}
-                  </a>
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

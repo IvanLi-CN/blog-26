@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
   type ContentRevisionChangeKind,
@@ -73,7 +74,7 @@ export const adminContentHistoryRouter = createTRPCRouter({
       };
     } catch (error) {
       if (error instanceof ContentRevisionError && error.code === "NOT_FOUND")
-        throw new Error("Revision not found");
+        throw new TRPCError({ code: "NOT_FOUND", message: "Revision not found" });
       throw error;
     }
   }),
