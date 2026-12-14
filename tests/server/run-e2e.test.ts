@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   buildSharedArtifactEnv,
@@ -108,6 +108,9 @@ describe("CI shard runtime isolation", () => {
       await mkdir(source.localContentPath);
       await writeFile(source.dbPath, "seed database bytes");
       await writeFile(join(source.localContentPath, "post.md"), "seed content");
+      const sourceBlobs = join(dirname(source.dbPath), "content-blobs");
+      await mkdir(join(sourceBlobs, "ab"), { recursive: true });
+      await writeFile(join(sourceBlobs, "ab", "abcdef"), "seed blob");
       const [a, b] = await Promise.all([
         prepareProjectRuntime(join(root, "runtimes"), "guest", 0, { index: 1, total: 2 }, source),
         prepareProjectRuntime(join(root, "runtimes"), "guest", 1, { index: 2, total: 2 }, source),
@@ -115,12 +118,20 @@ describe("CI shard runtime isolation", () => {
       const ports = [a, b].flatMap((r) => [r.port, r.sitePort, r.adminPort, r.publicMediaPort]);
       expect(new Set(ports).size).toBe(8);
       expect(a.dbPath).not.toBe(b.dbPath);
+      expect(await readFile(join(dirname(a.dbPath), "content-blobs", "ab", "abcdef"), "utf8")).toBe(
+        "seed blob"
+      );
+      expect(await readFile(join(dirname(b.dbPath), "content-blobs", "ab", "abcdef"), "utf8")).toBe(
+        "seed blob"
+      );
       await writeFile(a.dbPath, "mutated shard");
       await writeFile(join(a.localContentPath, "post.md"), "mutated content");
+      await writeFile(join(dirname(a.dbPath), "content-blobs", "ab", "abcdef"), "mutated blob");
       expect(await readFile(b.dbPath, "utf8")).toBe("seed database bytes");
       expect(await readFile(source.dbPath, "utf8")).toBe("seed database bytes");
       expect(await readFile(join(b.localContentPath, "post.md"), "utf8")).toBe("seed content");
       expect(await readFile(join(source.localContentPath, "post.md"), "utf8")).toBe("seed content");
+      expect(await readFile(join(sourceBlobs, "ab", "abcdef"), "utf8")).toBe("seed blob");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
