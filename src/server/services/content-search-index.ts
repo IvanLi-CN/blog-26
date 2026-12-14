@@ -21,10 +21,31 @@ import {
 } from "@/lib/search/native-query";
 import { isClippingRowPublic } from "@/server/clipping/projection";
 
-const INDEX_VERSION = `tantivy-0.26.2:${NAME_POLICY_VERSION}:schema-v2`;
+const TANTIVY_SCHEMA = "schema-v2";
+/**
+ * Epoch for `contentVersion` itself: bump it when the serialization changes, since key names
+ * alone cannot see a change in how a value is rendered into the hashed JSON.
+ */
+const VERSION_HASH = "hash-v1";
+
+/**
+ * `contentVersion` hashes the whole projected row, so a generation is only valid for the exact
+ * row shape it was built from. The fingerprint is read from the very selection that produces
+ * the hashed rows, so a projected field can never change the hashed bytes while the index
+ * version stays put and the projection keeps reporting ready.
+ */
+const VERSIONED_SELECTION = {
+  ...getTableColumns(posts),
+  searchRevision: searchContentVersions.version,
+};
+export function searchIndexVersion(shape: readonly string[]) {
+  const fingerprint = createHash("sha256").update(shape.join("|")).digest("hex").slice(0, 8);
+  return `tantivy-0.26.2:${NAME_POLICY_VERSION}:${TANTIVY_SCHEMA}:${VERSION_HASH}:shape-${fingerprint}`;
+}
+export const INDEX_VERSION = searchIndexVersion(Object.keys(VERSIONED_SELECTION));
 function versionedRows() {
   return db
-    .select({ ...getTableColumns(posts), searchRevision: searchContentVersions.version })
+    .select(VERSIONED_SELECTION)
     .from(posts)
     .leftJoin(searchContentVersions, eq(posts.id, searchContentVersions.contentId));
 }
