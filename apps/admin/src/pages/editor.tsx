@@ -837,7 +837,8 @@ export function EditorPage() {
     void adminApi
       .getContentHistoryRevision(queryRevision)
       .then((detail) => {
-        const snapshot = detail.before as {
+        // A create revision records the created state as `after`; before is null by contract.
+        const snapshot = (detail.before ?? detail.after) as {
           title?: unknown;
           body?: unknown;
           slug?: unknown;
@@ -877,7 +878,7 @@ export function EditorPage() {
           })
         );
         setActiveTabId(tabId);
-        setNotice("已把历史快照载入为未保存草稿；保存会生成新的修订。");
+        setNotice("已把该修订的内容状态载入为未保存草稿；保存会生成新的修订。");
       })
       .catch((error) => setErrorBanner({ message: getErrorMessage(error) }));
   }, [queryRevision]);

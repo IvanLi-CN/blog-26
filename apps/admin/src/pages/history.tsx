@@ -175,7 +175,7 @@ export function HistoryPage() {
           ) : items.length === 0 ? (
             <EmptyState title="没有匹配的修订" description="最近三十天内没有符合筛选条件的变更。" />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto admin-scrollbar">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -303,10 +303,12 @@ export function HistoryPage() {
                 </div>
               </div>
 
-              {detailData.before ? (
+              {detailData.before || detailData.after ? (
                 <Button variant="outline" asChild>
                   <a href={`/admin/posts/editor?revision=${encodeURIComponent(detailData.id)}`}>
-                    以变更前快照新建未保存草稿
+                    {detailData.before
+                      ? "以变更前快照新建未保存草稿"
+                      : "以变更后快照新建未保存草稿"}
                   </a>
                 </Button>
               ) : null}
