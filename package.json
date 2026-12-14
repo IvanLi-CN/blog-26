@@ -163,7 +163,10 @@
     "image:prepare": "bun scripts/image.ts prepare",
     "image:verify": "bun scripts/image.ts verify",
     "content:cutover": "bun ./scripts/content-cutover.ts",
-    "content:repo-seed": "bun ./scripts/content-repo-seed.ts"
+    "content:repo-seed": "bun ./scripts/content-repo-seed.ts",
+    "content:files:gc": "bun ./scripts/content-files-gc.ts",
+    "content:files:rebuild": "bun ./scripts/content-files-rebuild.ts",
+    "content:files:migrate": "bun ./scripts/content-files-migrate.ts"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.3.1",

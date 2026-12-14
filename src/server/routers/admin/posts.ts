@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
@@ -8,9 +8,10 @@ import { extractPostDraftFields } from "@/lib/post-body-contract";
 import { computePostContentHash } from "@/lib/post-body-contract-server";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isSearchQueryWithinBudget } from "@/lib/search/query";
+import { applyContentFileRefs, prepareContentFileRefs } from "@/server/services/content-file-index";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../../lib/db";
-import { type Post as PostRow, posts } from "../../../lib/schema";
+import { contentFileRefs, type Post as PostRow, posts } from "../../../lib/schema";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
 
 // 输入验证 schemas
@@ -246,13 +247,19 @@ export const adminPostsRouter = createTRPCRouter({
         filePath: `blog/${extracted.slug}.md`,
       };
 
-      await db.insert(posts).values(newPost);
+      const prepared = await prepareContentFileRefs(newPost as PostRow);
+      await db.transaction((tx) => {
+        tx.insert(posts)
+          .values({ ...newPost, metadata: prepared.metadata })
+          .run();
+        applyContentFileRefs(tx, newPost as PostRow, prepared);
+      });
       clearSearchCache();
 
       return {
         success: true,
         message: "文章创建成功",
-        post: newPost,
+        post: { ...newPost, metadata: prepared.metadata },
       };
     } catch (error) {
       if (error instanceof SlugConflictError) {
@@ -326,11 +333,21 @@ export const adminPostsRouter = createTRPCRouter({
         filePath: existingPost.filePath || `blog/${nextSlug}.md`,
       };
       const contentHash = computePostContentHash(updatedData);
+      const nextRow = { ...existingPost, ...updatedData, contentHash } as PostRow;
+      const prepared = await prepareContentFileRefs(nextRow, {
+        previousMetadata: existingPost.metadata,
+      });
 
-      await db
-        .update(posts)
-        .set({ ...updatedData, contentHash })
-        .where(eq(posts.id, id));
+      await db.transaction((tx) => {
+        const updated = tx
+          .update(posts)
+          .set({ ...updatedData, contentHash })
+          .where(eq(posts.id, id))
+          .returning({ id: posts.id })
+          .get();
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
+        applyContentFileRefs(tx, nextRow, prepared);
+      });
       clearSearchCache();
 
       return {
@@ -366,7 +383,17 @@ export const adminPostsRouter = createTRPCRouter({
       }
 
       // 删除文章
-      await db.delete(posts).where(eq(posts.id, input.id));
+      await db.transaction((tx) => {
+        tx.delete(contentFileRefs)
+          .where(
+            and(
+              eq(contentFileRefs.contentKind, existingPost.type),
+              eq(contentFileRefs.contentId, input.id)
+            )
+          )
+          .run();
+        tx.delete(posts).where(eq(posts.id, input.id)).run();
+      });
       clearSearchCache();
 
       return {
@@ -389,7 +416,7 @@ export const adminPostsRouter = createTRPCRouter({
   batchUpdate: adminProcedure
     .input(
       z.object({
-        ids: z.array(z.string()),
+        ids: z.array(z.string()).min(1),
         action: z.enum(["publish", "unpublish", "delete"]),
       })
     )
@@ -404,18 +431,34 @@ export const adminPostsRouter = createTRPCRouter({
             _result = await db
               .update(posts)
               .set({ draft: false, public: true, updateDate: Date.now() })
-              .where(or(...ids.map((id) => eq(posts.id, id))));
+              .where(inArray(posts.id, ids));
             break;
 
           case "unpublish":
             _result = await db
               .update(posts)
               .set({ draft: true, updateDate: Date.now() })
-              .where(or(...ids.map((id) => eq(posts.id, id))));
+              .where(inArray(posts.id, ids));
             break;
 
           case "delete":
-            _result = await db.delete(posts).where(or(...ids.map((id) => eq(posts.id, id))));
+            _result = await db.transaction((tx) => {
+              const rows = tx
+                .select({ id: posts.id, type: posts.type })
+                .from(posts)
+                .where(inArray(posts.id, ids))
+                .all();
+              for (const row of rows)
+                tx.delete(contentFileRefs)
+                  .where(
+                    and(
+                      eq(contentFileRefs.contentKind, row.type),
+                      eq(contentFileRefs.contentId, row.id)
+                    )
+                  )
+                  .run();
+              return tx.delete(posts).where(inArray(posts.id, ids)).run();
+            });
             break;
 
           default:

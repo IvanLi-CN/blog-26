@@ -9,6 +9,7 @@ import { Database } from "bun:sqlite";
 import path from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { runContentFileDataMigration } from "@/server/services/content-file-migration";
 
 const DB_PATH_RELATIVE = process.env.DB_PATH || "./sqlite.db";
 const DB_PATH_ABSOLUTE = path.resolve(process.cwd(), DB_PATH_RELATIVE);
@@ -60,6 +61,31 @@ async function runMigrations() {
     // List all tables for debugging (optional)
     const allTables = sqlite.query("SELECT name FROM sqlite_master WHERE type='table'").all();
     console.log(`📋 All tables in database: ${allTables.map((t: any) => t.name).join(", ")}`);
+
+    // Close the DDL connection before the data step opens the application
+    // connection; both point at the same SQLite file.
+    sqlite.close();
+    sqlite = null;
+    console.log("🔒 Database connection closed after DDL.");
+
+    const dataMigration = await runContentFileDataMigration();
+    if (dataMigration.status === "skipped") {
+      console.log("⏭️  Content file data migration already applied.");
+    } else {
+      console.log(
+        `📦 Content file data migration: ${dataMigration.status} ` +
+          `(files=${dataMigration.report?.fileRecords ?? 0}, ` +
+          `manifests=${dataMigration.report?.manifests ?? 0}, ` +
+          `issues=${dataMigration.report?.issues.length ?? 0}, ` +
+          `unresolved=${dataMigration.report?.unresolvedRefs.length ?? 0})`
+      );
+    }
+    if (dataMigration.status === "partial") {
+      const detail =
+        "Content file data migration is partial; see data_migrations.detail for missing or mismatched media.";
+      if (process.env.CONTENT_FILE_MIGRATION_STRICT === "1") throw new Error(detail);
+      console.warn(`⚠️  ${detail}`);
+    }
 
     console.log("🎉 Migrations finished successfully.");
   } catch (error) {

@@ -15,6 +15,7 @@ import {
   type PublicMediaPresentations,
   type PublicMediaRenderId,
 } from "@/lib/public-media";
+import { appendPublicAssetVersion as appendVersionedPublicAssetUrl } from "@/lib/public-runtime-url";
 import type { ImageOptimizationOptions } from "../types";
 import {
   generateOptimizedImageUrl,
@@ -44,16 +45,7 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
   } = options;
 
   function appendPublicAssetVersion(url: string, version: string | null | undefined) {
-    if (!version || !url.includes("/api/public/assets/")) return url;
-    try {
-      const parsed = new URL(url, "https://public.invalid");
-      parsed.searchParams.set("v", version);
-      return url.startsWith("/")
-        ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-        : parsed.toString();
-    } catch {
-      return url;
-    }
+    return appendVersionedPublicAssetUrl(url, version) ?? url;
   }
 
   function mapUrl(url: string) {
@@ -164,12 +156,15 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
             : renderId.endsWith("-v2")
               ? ["wm-a-v2", "wm-b-v2"]
               : ["wm-a-v1", "wm-b-v1"];
+      const pinnedVersion = parsed.searchParams.get("v");
+      const versionSuffix =
+        pinnedVersion && /^[0-9a-f]{12}$/u.test(pinnedVersion) ? `?v=${pinnedVersion}` : "";
       const buildCandidate = (candidateRenderId: (typeof candidateRenderIds)[number]) => {
         if (assetPrefix === "/_content/assets") {
           return `${assetPrefix}/${kind}/${encodedSlug}/${mediaHash}/${candidateRenderId}/${targetVariant}.${ext}${parsed.search}`;
         }
 
-        return buildPublicAssetPath({
+        return `${buildPublicAssetPath({
           scope: publicMediaContext.assetScope,
           kind,
           slug: publicMediaContext.slug,
@@ -177,7 +172,7 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
           renderId: candidateRenderId,
           variant: targetVariant,
           ext,
-        });
+        })}${versionSuffix}`;
       };
 
       return { a: buildCandidate(candidateRenderIds[0]), b: buildCandidate(candidateRenderIds[1]) };

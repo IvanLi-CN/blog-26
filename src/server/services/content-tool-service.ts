@@ -19,6 +19,7 @@ import { notifyClippingChange } from "@/server/clipping/runtime";
 import { attachClippingReference } from "@/server/clipping/store";
 import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
+import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 
 export type ContentToolKind = "post" | "project" | "memo";
 
@@ -353,7 +354,7 @@ export async function createContent(
     // Repository sync only canonicalizes posts and memos; a project row is written
     // directly with the same metadata/content projections.
     const metadata = { ...authoredMetadata, content: body, publishDate: iso(publishDate) };
-    await db.insert(posts).values({
+    const values = {
       id,
       slug,
       type: input.kind,
@@ -375,6 +376,13 @@ export async function createContent(
       lastModified: Date.now(),
       source: "database",
       filePath: id,
+    };
+    const prepared = await prepareContentFileRefs(values as Post);
+    await db.transaction((tx) => {
+      tx.insert(posts)
+        .values({ ...values, metadata: prepared.metadata })
+        .run();
+      applyContentFileRefs(tx, { ...values, metadata: prepared.metadata } as Post, prepared);
     });
     clearSearchCache();
     return toContentToolView(await requireRow(input.kind, slug));
@@ -484,25 +492,30 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
   const body = input.body ?? row.body;
   if (input.kind === "project") {
     const metadata = { ...frontmatter, content: body };
-    await db
-      .update(posts)
-      .set({
-        slug,
-        title: input.title ?? row.title,
-        excerpt: authoredExcerpt(body),
-        body,
-        category: input.category !== undefined ? input.category : row.category,
-        tags: JSON.stringify(input.tags ?? parseTags(row.tags)),
-        author: input.author !== undefined ? input.author : row.author,
-        image: input.image !== undefined ? input.image : row.image,
-        publishDate:
-          input.publishDate !== undefined ? resolvePublishDate(input.publishDate) : row.publishDate,
-        updateDate: Date.now(),
-        metadata: JSON.stringify(metadata),
-        contentHash: createHash("sha256").update(body).digest("hex"),
-        lastModified: Date.now(),
-      })
-      .where(eq(posts.id, row.id));
+    const patch = {
+      slug,
+      title: input.title ?? row.title,
+      excerpt: authoredExcerpt(body),
+      body,
+      category: input.category !== undefined ? input.category : row.category,
+      tags: JSON.stringify(input.tags ?? parseTags(row.tags)),
+      author: input.author !== undefined ? input.author : row.author,
+      image: input.image !== undefined ? input.image : row.image,
+      publishDate:
+        input.publishDate !== undefined ? resolvePublishDate(input.publishDate) : row.publishDate,
+      updateDate: Date.now(),
+      metadata: JSON.stringify(metadata),
+      contentHash: createHash("sha256").update(body).digest("hex"),
+      lastModified: Date.now(),
+    };
+    const nextRow = { ...row, ...patch } as Post;
+    const prepared = await prepareContentFileRefs(nextRow, {
+      previousMetadata: row.metadata,
+    });
+    await db.transaction((tx) => {
+      tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
+      applyContentFileRefs(tx, nextRow, prepared);
+    });
     clearSearchCache();
     return toContentToolView(await requireRow(input.kind, slug));
   }

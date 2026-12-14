@@ -20,6 +20,10 @@ import { claimSlug } from "@/lib/content-slug";
 import { buildMemoExcerpt, MEMO_EXCERPT_MAX_LENGTH } from "@/lib/markdown-utils";
 import { notifyClippingChange } from "@/server/clipping/runtime";
 import { projectClippingMemo } from "@/server/clipping/store";
+import {
+  deleteContentFileRefs,
+  syncContentFileRefsForContent,
+} from "@/server/services/content-file-index";
 import { db, initializeDB } from "../db";
 import type { ContentSyncLog } from "../schema";
 import { contentSyncLogs, contentSyncStatus, contentTasks, posts } from "../schema";
@@ -843,6 +847,10 @@ export class ContentSourceManager {
         stats = next;
         this.workCursor = index + 1;
         committed = true;
+        // Local authority writes rows through this scanner, so pinned file
+        // references are refreshed here rather than at every API call site.
+        if (operation === "delete") deleteContentFileRefs(change.item.type, change.item.id);
+        else if (operation !== "skip") await syncContentFileRefsForContent(change.item.id);
         if (change.item.type === "memo" && operation !== "skip")
           notifyClippingChange(change.item.id);
         if (this.currentSync) {

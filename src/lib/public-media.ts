@@ -39,6 +39,8 @@ export interface PublicMediaContext {
   slug: string;
   filePath: string;
   assetScope?: PublicMediaAssetScope;
+  /** Pinned sha256 by normalized source path, when the caller has the manifest index. */
+  pinnedShaByPath?: ReadonlyMap<string, string | null>;
   /** Whether the bound snapshot provides complete responsive watermark candidates. */
   supportsResponsiveWatermark?: boolean;
   /** The candidate version carried by a complete bound snapshot. */
@@ -59,6 +61,7 @@ export interface PublicMediaPresentations {
 
 export interface PublicMediaItem {
   hash: string;
+  sha256?: string | null;
   kind: PublicMediaKind;
   role: PublicMediaRole;
   alt: string | null;
@@ -298,7 +301,14 @@ export function resolveContentMediaPath(
   markdownFilePath: string
 ): string | null {
   const raw = trimAngleBrackets(mediaPath);
-  if (!raw || isExternalMediaUrl(raw) || isDataMediaUrl(raw) || isPublishedPublicAssetUrl(raw)) {
+  const rooted = raw.startsWith("/") ? raw : `/${raw}`;
+  if (
+    !raw ||
+    isExternalMediaUrl(raw) ||
+    isDataMediaUrl(raw) ||
+    isPublishedPublicAssetUrl(raw) ||
+    isPublishedPublicAssetUrl(rooted)
+  ) {
     return null;
   }
 
@@ -375,13 +385,15 @@ export function buildPublicAssetPath(params: {
   renderId?: PublicMediaRenderId;
   variant: PublicMediaVariant;
   ext: string;
+  sha256?: string | null;
 }) {
   const slug = encodeURIComponent(params.slug);
   const ext = normalizePublicMediaExt(params.ext) || "bin";
   const prefix =
     params.scope === "admin-preview" ? ADMIN_PREVIEW_ASSETS_PREFIX : PUBLIC_ASSETS_PREFIX;
   const renderSegment = params.renderId ? `/${params.renderId}` : "";
-  return `${prefix}${params.kind}/${slug}/${params.mediaHash}${renderSegment}/${params.variant}.${ext}`;
+  const version = params.sha256 ? `?v=${params.sha256.slice(0, 12)}` : "";
+  return `${prefix}${params.kind}/${slug}/${params.mediaHash}${renderSegment}/${params.variant}.${ext}${version}`;
 }
 
 export function buildInternalAssetSourcePath(params: {
@@ -389,9 +401,14 @@ export function buildInternalAssetSourcePath(params: {
   slug: string;
   mediaHash: string;
   scope?: PublicMediaAssetScope;
+  sha256?: string | null;
 }) {
   const path = `/_internal/assets/source/${params.kind}/${encodeURIComponent(params.slug)}/${params.mediaHash}`;
-  return params.scope === "admin-preview" ? `${path}?scope=admin-preview` : path;
+  const query = new URLSearchParams();
+  if (params.scope === "admin-preview") query.set("scope", "admin-preview");
+  if (params.sha256) query.set("v", params.sha256.slice(0, 12));
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return `${path}${suffix}`;
 }
 
 export function buildPublicMediaAssetUrl(params: {
@@ -400,6 +417,7 @@ export function buildPublicMediaAssetUrl(params: {
   role: PublicMediaRole;
   variant: PublicMediaVariant;
   renderId?: PublicMediaRenderId | null;
+  sha256?: string | null;
 }) {
   const sourcePath = resolveContentMediaPath(params.mediaPath, params.context.filePath);
   if (!sourcePath) return null;
@@ -429,6 +447,7 @@ export function buildPublicMediaAssetUrl(params: {
     renderId,
     variant: params.variant,
     ext,
+    sha256: params.sha256 ?? params.context.pinnedShaByPath?.get(sourcePath) ?? null,
   });
 }
 
@@ -481,6 +500,7 @@ export function buildPublicMediaPresentations(params: {
   sourcePath?: string;
   role: PublicMediaRole;
   variant: Exclude<PublicMediaVariant, "play">;
+  sha256?: string | null;
 }) {
   if (isUnwatermarkedPublicMediaVariant(params.role, params.variant, params.context.assetScope))
     return undefined;
@@ -497,6 +517,7 @@ export function buildPublicMediaPresentations(params: {
         renderId,
         variant: params.variant,
         ext: pickPublicMediaExt(mediaKind, params.sourcePath, params.variant),
+        sha256: params.sha256 ?? params.context.pinnedShaByPath?.get(params.sourcePath) ?? null,
       });
     }
     return buildPublicMediaAssetUrl({ ...params, renderId });

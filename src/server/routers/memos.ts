@@ -34,7 +34,11 @@ import {
   normalizePersistedLink,
   rewriteApiFilesUrlsToRelative,
 } from "@/lib/persisted-paths";
-import { buildLegacyPublicMediaUrl, rewritePublicContentMediaUrls } from "@/lib/public-media";
+import {
+  buildLegacyPublicMediaUrl,
+  inferPublicMediaMimeType,
+  rewritePublicContentMediaUrls,
+} from "@/lib/public-media";
 import { resolvePublicMemoTitle } from "@/public-site/snapshot";
 import {
   clippingProjectionForRow,
@@ -50,12 +54,15 @@ import {
 import {
   buildPublicMediaCollection,
   pickLegacyPublicImage,
+  publicMediaPinMap,
   rewritePublicMemoAttachments,
 } from "@/server/public-media";
 import {
   deleteAuthoredContent,
   saveAuthoredContent,
 } from "@/server/services/content-authority-writer";
+import { syncContentFileRefsForContent } from "@/server/services/content-file-index";
+import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
 import { isDatabaseContentAuthority } from "../../lib/content-authority";
@@ -64,7 +71,7 @@ import { getContentSourceManager } from "../../lib/content-sources";
 import { ensureContentSourcesRegistered } from "../../lib/content-sources/register";
 import { generateMemoFilename, generateSlugFromPath } from "../../lib/content-sources/utils";
 import { db } from "../../lib/db";
-import { postEmbeddings, posts, systemShareSubmissions } from "../../lib/schema";
+import { contentFileRefs, postEmbeddings, posts, systemShareSubmissions } from "../../lib/schema";
 import { buildContentSearchCondition } from "../../lib/search/content-search";
 import { isSearchQueryWithinBudget } from "../../lib/search/query";
 import { toMsTimestamp } from "../../lib/utils";
@@ -424,8 +431,9 @@ function withSystemShareFileCommit<T>(
           gt(systemShareSubmissions.leaseExpiresAt, Date.now())
         )
       )
-      .run();
-    if (!lease.changes) {
+      .returning({ submissionId: systemShareSubmissions.submissionId })
+      .get();
+    if (!lease) {
       throw new TRPCError({ code: "CONFLICT", message: "该分享正在处理中，请稍后重试。" });
     }
 
@@ -894,6 +902,7 @@ export const memosRouter = router({
               kind: "memo" as const,
               slug: memo.slug,
               filePath: memo.filePath || memo.id,
+              pinnedShaByPath: publicMediaPinMap(media),
             };
             const excerpt = clipping
               ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
@@ -1048,6 +1057,7 @@ export const memosRouter = router({
           slug: memo.slug,
           filePath: memo.filePath || memo.id,
           assetScope: isAdminPreview ? ("admin-preview" as const) : ("public" as const),
+          pinnedShaByPath: publicMediaPinMap(media),
         };
 
         const { publishedAt, displayTime, updatedAt, source } = resolveMemoTimestamps(memo);
@@ -1809,7 +1819,14 @@ export const memosRouter = router({
           }
 
           try {
-            await db.delete(posts).where(eq(posts.id, id));
+            await db.transaction((tx) => {
+              tx.delete(contentFileRefs)
+                .where(
+                  and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id))
+                )
+                .run();
+              tx.delete(posts).where(eq(posts.id, id)).run();
+            });
             if (!isTestEnv) await triggerIncrementalSync({ throwOnError: true });
           } catch (error) {
             if (previousRaw !== null) {
@@ -1825,6 +1842,11 @@ export const memosRouter = router({
               } catch (rollbackError) {
                 console.error("删除 memo 失败后恢复索引记录失败:", rollbackError);
               }
+            }
+            try {
+              await syncContentFileRefsForContent(id);
+            } catch (rollbackError) {
+              console.error("删除 memo 失败后恢复文件引用失败:", rollbackError);
             }
             try {
               if (!isTestEnv) await triggerIncrementalSync({ throwOnError: true });
@@ -1847,8 +1869,12 @@ export const memosRouter = router({
             message: "Memo 不存在",
           });
         }
-        // 从数据库删除
-        await db.delete(posts).where(eq(posts.id, id));
+        await db.transaction((tx) => {
+          tx.delete(contentFileRefs)
+            .where(and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id)))
+            .run();
+          tx.delete(posts).where(eq(posts.id, id)).run();
+        });
       }
       notifyClippingChange(id);
       clearSearchCache();
@@ -1873,7 +1899,7 @@ export const memosRouter = router({
 
   // 上传附件（仅管理员）
   uploadAttachment: adminProcedure.input(uploadAttachmentSchema).mutation(async ({ input }) => {
-    const { filename, content, contentType } = input;
+    const { filename, content } = input;
 
     try {
       // 将 base64 转换为 ArrayBuffer
@@ -1883,19 +1909,37 @@ export const memosRouter = router({
         bytes[i] = binaryString.charCodeAt(i);
       }
 
-      const persistedPath = `./assets/${filename}`;
+      const originalName = basename(filename);
+      const extension = originalName.includes(".")
+        ? originalName.slice(originalName.lastIndexOf("."))
+        : "";
+      const storedFilename = `${Date.now()}-${randomUUID()}${extension}`;
+      const persistedPath = `./assets/${storedFilename}`;
       const basePath = getLocalBasePathOrThrow();
-      const fileRelPath = buildMemoAssetPath(filename, getLocalMemoRootPath());
+      const fileRelPath = buildMemoAssetPath(storedFilename, getLocalMemoRootPath());
       const fullPath = join(basePath, fileRelPath);
       await mkdir(dirname(fullPath), { recursive: true });
       await writeFile(fullPath, bytes);
+      const mime = inferPublicMediaMimeType(storedFilename);
+      let record: ContentFileRecord;
+      try {
+        record = await ensureContentFile({
+          bytes,
+          mime,
+          retentionClass: "content",
+        });
+      } catch (error) {
+        await rm(fullPath, { force: true });
+        throw error;
+      }
 
       return {
-        filename,
+        filename: originalName,
         path: persistedPath,
-        contentType,
+        contentType: mime,
         size: bytes.length,
-        isImage: contentType?.startsWith("image/") || false,
+        isImage: mime.startsWith("image/"),
+        sha256: record.sha256,
       };
     } catch (error) {
       console.error("上传附件失败:", error);

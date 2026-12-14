@@ -18,7 +18,12 @@ import {
   type PlaybookSourceSnapshot,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
-import { playbookContentObjects, playbookContentRevisions } from "@/lib/schema";
+import {
+  contentFileRefs,
+  contentFiles,
+  playbookContentObjects,
+  playbookContentRevisions,
+} from "@/lib/schema";
 import {
   buildPlaybookSourceSnapshotFromContent,
   countPlaybookContentObjects,
@@ -26,6 +31,7 @@ import {
   getPlaybookContentRevision,
   importPlaybookSourceSnapshot,
   listPlaybookContentObjects,
+  writePlaybookSyncBaselines,
 } from "./playbook-content-store";
 
 const repository = "IvanLi-CN/style-playbook-skills";
@@ -149,6 +155,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(contentFileRefs);
+  await db.delete(contentFiles);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
 });
@@ -196,6 +204,47 @@ test("imports objects with files and resources", () => {
   expect(beta.object.recordMetadata).toEqual({ slug: "beta" });
 
   expect(getPlaybookContentRevision()?.snapshotFingerprint).toBe(result.snapshotFingerprint);
+});
+
+test("sync baselines do not replace live playbook refs", () => {
+  const live = snapshot();
+  importPlaybookSourceSnapshot(live, { actor: "tester", source: "test" });
+  const before = db
+    .select({ path: contentFileRefs.path, sha256: contentFileRefs.sha256 })
+    .from(contentFileRefs)
+    .where(eq(contentFileRefs.contentId, "topic:alpha"))
+    .all();
+  expect(before.length).toBeGreaterThan(0);
+
+  const baseline = snapshot();
+  const resource = baseline.topics[0]?.resources[0];
+  if (!resource) throw new Error("expected resource");
+  resource.file = file(resource.path, Uint8Array.from([0, 255, 1, 129]));
+  writePlaybookSyncBaselines(baseline);
+  const baselineSha = createHash("sha256").update(resource.file.bytes).digest("hex");
+  expect(
+    db.select().from(contentFiles).where(eq(contentFiles.sha256, baselineSha)).get()
+  ).toBeUndefined();
+
+  const after = db
+    .select({ path: contentFileRefs.path, sha256: contentFileRefs.sha256 })
+    .from(contentFileRefs)
+    .where(eq(contentFileRefs.contentId, "topic:alpha"))
+    .all();
+  expect(after).toEqual(before);
+});
+
+test("removing a playbook object deletes its refs", () => {
+  importPlaybookSourceSnapshot(snapshot(), { actor: "tester", source: "test" });
+  const withoutTopic = { ...snapshot(), topics: [], files: [] };
+  importPlaybookSourceSnapshot(withoutTopic, { actor: "tester", source: "test" });
+
+  const refs = db
+    .select()
+    .from(contentFileRefs)
+    .where(eq(contentFileRefs.contentId, "topic:alpha"))
+    .all();
+  expect(refs).toHaveLength(0);
 });
 
 test("re-importing the same snapshot is idempotent", () => {

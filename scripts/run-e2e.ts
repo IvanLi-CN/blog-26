@@ -169,6 +169,17 @@ async function ensurePathExists(target: string) {
   await stat(target);
 }
 
+/** The runtime DB resolves content blobs next to itself; copy them with it. */
+async function copyContentBlobsIfPresent(sourceDbPath: string, projectDir: string) {
+  const source = path.join(path.dirname(sourceDbPath), "content-blobs");
+  try {
+    await stat(source);
+  } catch {
+    return;
+  }
+  await cp(source, path.join(projectDir, "content-blobs"), { recursive: true });
+}
+
 export async function prepareProjectRuntime(
   rootDir: string,
   project: E2EProjectName,
@@ -191,6 +202,7 @@ export async function prepareProjectRuntime(
   await mkdir(projectDir, { recursive: true });
   await cp(source.dbPath, dbPath);
   await cp(source.localContentPath, localContentPath, { recursive: true });
+  await copyContentBlobsIfPresent(source.dbPath, projectDir);
 
   return {
     project,

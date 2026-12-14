@@ -2,7 +2,7 @@ export const filesApiRuntime = "nodejs";
 export const filesApiDynamic = "force-dynamic";
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { extractAuthFromRequest } from "@/lib/auth-utils";
@@ -12,6 +12,8 @@ import {
   resolveRequestOrigin,
 } from "@/lib/public-cors";
 import { sanitizePublicErrorBody } from "@/lib/public-error-presets";
+import { inferPublicMediaMimeType } from "@/lib/public-media";
+import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
 import { recordMediaIdentity } from "@/server/services/media-identity";
 
 const FILES_API_ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "OPTIONS"] as const;
@@ -109,14 +111,40 @@ async function uploadLocalFile(filePath: string, buffer: Buffer): Promise<void> 
     throw new Error("本地内容源未启用，请设置 LOCAL_CONTENT_BASE_PATH");
   }
 
-  const fullPath = getLocalPath(filePath);
+  await writeLocalFileAtomic(getLocalPath(filePath), buffer);
+}
+
+async function writeLocalFileAtomic(fullPath: string, buffer: Uint8Array): Promise<void> {
   const dirPath = dirname(fullPath);
 
   if (!existsSync(dirPath)) {
     await mkdir(dirPath, { recursive: true });
   }
 
-  await writeFile(fullPath, buffer);
+  const temporary = `${fullPath}.tmp-${process.pid}-${Date.now()}-${Math.random()
+    .toString(16)
+    .slice(2)}`;
+  try {
+    await writeFile(temporary, buffer, { flag: "wx" });
+    await rename(temporary, fullPath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Undo a failed upload without clobbering a concurrent write: restore only
+ * while the path still holds this request's bytes, and restore atomically.
+ */
+async function rollbackLocalFile(fullPath: string, previous: Buffer | null, written: Buffer) {
+  const current = await readFile(fullPath).catch(() => null);
+  if (!current?.equals(written)) return;
+  if (previous) {
+    await writeLocalFileAtomic(fullPath, previous).catch(() => undefined);
+    return;
+  }
+  await rm(fullPath, { force: true }).catch(() => undefined);
 }
 
 function validateFileRequest(source: string, filePath: string) {
@@ -182,7 +210,8 @@ export async function handleFilesApiRequest(
         }
       }
       const content = await readLocalFile(filePath);
-      return new Response(request.method === "HEAD" ? null : content, {
+      const body = request.method === "HEAD" ? null : content;
+      return new Response(body, {
         status: 200,
         headers: withCors(
           {
@@ -203,11 +232,26 @@ export async function handleFilesApiRequest(
 
       const body = await request.arrayBuffer();
       const buffer = Buffer.from(body);
-      await uploadLocalFile(filePath, buffer);
-      recordMediaIdentity(filePath, buffer, request.headers.get("content-type"));
+      const localPath = getLocalPath(filePath);
+      const existed = existsSync(localPath);
+      const previous = existed ? await readFile(localPath) : null;
+      const mime = inferPublicMediaMimeType(filePath);
+      let record: ContentFileRecord;
+      try {
+        await uploadLocalFile(filePath, buffer);
+        record = await ensureContentFile({
+          bytes: buffer,
+          mime,
+          retentionClass: "content",
+        });
+        recordMediaIdentity(filePath, buffer, mime);
+      } catch (error) {
+        await rollbackLocalFile(localPath, previous, buffer);
+        throw error;
+      }
       return json(
         request,
-        { ok: true, success: true, source: "local", path: filePath },
+        { ok: true, success: true, source: "local", path: filePath, sha256: record.sha256 },
         { status: 200 }
       );
     }

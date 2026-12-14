@@ -29,7 +29,11 @@ import type {
   PublicPostRecord,
 } from "@/public-site/snapshot";
 import { clippingProjectionForRow, isClippingRowPublic } from "@/server/clipping/projection";
-import { buildPublicMediaCollection, pickLegacyPublicImage } from "@/server/public-media";
+import {
+  buildPublicMediaCollection,
+  pickLegacyPublicImage,
+  publicMediaPinMap,
+} from "@/server/public-media";
 
 function normalizeMetadata(raw: string | null): Record<string, unknown> {
   if (!raw) return {};
@@ -173,6 +177,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
         kind: "post" as const,
         slug: row.slug,
         filePath,
+        pinnedShaByPath: publicMediaPinMap(media),
       };
       return {
         id: row.id,
@@ -242,6 +247,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
             kind: "memo" as const,
             slug: row.slug,
             filePath,
+            pinnedShaByPath: publicMediaPinMap(media),
           };
           const title = clipping ? clipping.title : await resolvePublicMemoTitle(row);
           const isLocalMemo = row.source === "local" && row.dataSource !== "database";

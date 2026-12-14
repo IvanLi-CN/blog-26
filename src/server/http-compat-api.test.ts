@@ -16,6 +16,8 @@ import {
   adminGithubBindingEvents,
   adminGithubBindings,
   commentMigrationState,
+  contentFileRefs,
+  contentFiles,
   llmSettings,
   postEmbeddings,
   posts,
@@ -28,6 +30,7 @@ import {
 } from "@/lib/schema";
 import { SEARCH_QUERY_LIMITS } from "@/lib/search/query";
 import { DEFAULT_SEARCH_POLICY } from "@/lib/search/settings";
+import { syncContentFileRefsForContent } from "@/server/services/content-file-index";
 import { contentSearchIndex } from "@/server/services/content-search-index";
 import { buildPublicMemoStaticPages } from "../../site/lib/memo-pagination";
 
@@ -2156,7 +2159,7 @@ public: false
 
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/webp");
-      expect(response.headers.get("cache-control")).toBe("public, max-age=600");
+      expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
       expect(response.headers.get("location")).toBeNull();
       expect(await response.text()).toBe("optimized-image");
 
@@ -2165,6 +2168,98 @@ public: false
         `/assets/post/facade-post/${mediaHash}/cover.webp`
       );
       expect(detailResponse.status).toBe(200);
+    } finally {
+      delete process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL;
+      delete process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL;
+      delete process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET;
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("keeps pinned variant URLs immutable and unpinned variants revalidating", async () => {
+    fs.mkdirSync(path.join(LOCAL_CONTENT_BASE_PATH, "blog/assets"), { recursive: true });
+    fs.writeFileSync(path.join(LOCAL_CONTENT_BASE_PATH, "blog/assets/pinned-cover.png"), "cover");
+    await seedPost({
+      id: "blog/pinned-post.md",
+      filePath: "blog/pinned-post.md",
+      slug: "pinned-post",
+      type: "post",
+      title: "Pinned Post",
+      image: "./assets/pinned-cover.png",
+      body: "Body",
+    });
+    await syncContentFileRefsForContent("blog/pinned-post.md");
+    const ref = db
+      .select()
+      .from(contentFileRefs)
+      .where(eq(contentFileRefs.contentId, "blog/pinned-post.md"))
+      .get();
+    if (!ref?.sha256) throw new Error("expected a pinned cover sha");
+
+    const originalFetch = globalThis.fetch;
+    process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL = "http://imagor.example.test";
+    process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL = "http://blog:25090";
+    process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET = "test-source-secret";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://imagor.example.test/")) {
+        return new Response("optimized-image", {
+          status: 200,
+          headers: {
+            "content-type": "image/webp",
+            "cache-control": "public, max-age=600",
+          },
+        });
+      }
+      return originalFetch(input as never);
+    }) as typeof fetch;
+
+    try {
+      const mediaHash = buildPublicMediaHash("blog/assets/pinned-cover.png", "cover");
+      const pathName = `/assets/post/pinned-post/${mediaHash}/card.webp`;
+      const versioned = await handlePublicApiRequest(
+        buildRequest(`/api/public${pathName}?v=${ref.sha256.slice(0, 12)}`),
+        pathName
+      );
+      expect(versioned.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+
+      const unpinned = await handlePublicApiRequest(
+        buildRequest(`/api/public${pathName}`),
+        pathName
+      );
+      expect(unpinned.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+
+      const internalSource = await handleInternalAssetSourceRequest(
+        new Request(
+          `http://blog:25090/_internal/assets/source/post/pinned-post/${mediaHash}?source-token=test-source-secret`,
+          { headers: { "if-none-match": `"${ref.sha256}"` } }
+        ),
+        { kind: "post", slug: "pinned-post", mediaHash }
+      );
+      expect(internalSource.status).toBe(304);
+
+      const staleSource = await handleInternalAssetSourceRequest(
+        new Request(
+          `http://blog:25090/_internal/assets/source/post/pinned-post/${mediaHash}?source-token=test-source-secret`,
+          { headers: { "if-none-match": '"stale"' } }
+        ),
+        { kind: "post", slug: "pinned-post", mediaHash }
+      );
+      expect(staleSource.status).toBe(200);
+      expect(await staleSource.text()).toBe("cover");
+
+      globalThis.fetch = (async () =>
+        new Response("processor failed", {
+          status: 500,
+          headers: { "content-type": "text/plain" },
+        })) as typeof fetch;
+      const failed = await handlePublicApiRequest(
+        buildRequest(`/api/public${pathName}?v=${ref.sha256.slice(0, 12)}`),
+        pathName
+      );
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("cache-control")).toBe("no-store");
     } finally {
       delete process.env.PUBLIC_MEDIA_IMAGOR_BASE_URL;
       delete process.env.PUBLIC_MEDIA_INTERNAL_SOURCE_BASE_URL;
@@ -3727,6 +3822,23 @@ public: false
     const uploadedFile = path.join(LOCAL_CONTENT_BASE_PATH, "Memos/uploads/http-upload.txt");
     expect(fs.existsSync(uploadedFile)).toBe(true);
     expect(fs.readFileSync(uploadedFile, "utf-8")).toBe("hello");
+
+    const firstSha = payload.sha256 as string;
+    const replaced = await handleFilesApiRequest(
+      buildRequest(pathname, { method: "PUT", headers, body: "goodbye" }, ADMIN_EMAIL),
+      params
+    );
+    expect(replaced.status).toBe(200);
+    const replacedSha = (await readJson(replaced)).sha256 as string;
+    expect(replacedSha).not.toBe(firstSha);
+    expect(fs.readFileSync(uploadedFile, "utf-8")).toBe("goodbye");
+
+    const records = db
+      .select()
+      .from(contentFiles)
+      .all()
+      .filter((record) => record.sha256 === firstSha || record.sha256 === replacedSha);
+    expect(records).toHaveLength(2);
   });
 
   it("keeps same-origin file uploads compatible without admin auth", async () => {

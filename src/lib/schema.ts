@@ -1555,6 +1555,8 @@ export const contentRepoBaselines = sqliteTable(
   })
 );
 
+// Legacy path identity. New reads resolve `content_file_refs`; this table is
+// kept for rollback and migration only until the retirement release.
 export const contentMedia = sqliteTable("content_media", {
   path: text("path").primaryKey(),
   sha256: text("sha256").notNull(),
@@ -1562,6 +1564,50 @@ export const contentMedia = sqliteTable("content_media", {
   mime: text("mime"),
   updatedAt: integer("updated_at").notNull(),
 });
+
+// Immutable file records, keyed by the bytes they describe. Paths are not
+// identity: content pins a sha256 in `content_file_refs`, and the same bytes
+// can be referenced by many paths. See ADR 0058.
+export const contentFiles = sqliteTable("content_files", {
+  sha256: text("sha256").primaryKey(),
+  hashAlgo: text("hash_algo").notNull().default("sha256"),
+  bytes: integer("bytes").notNull(),
+  mime: text("mime"),
+  storageKey: text("storage_key").notNull(),
+  storageClass: text("storage_class").notNull().default("blob"),
+  retentionClass: text("retention_class").notNull().default("content"),
+  createdAt: integer("created_at").notNull(),
+});
+
+// One row per applied one-time data migration. DDL stays in drizzle/; this
+// registry lets `bun run migrate` finish file-record backfill without a
+// separate manual command.
+export const dataMigrations = sqliteTable("data_migrations", {
+  id: text("id").primaryKey(),
+  status: text("status").notNull(),
+  appliedAt: integer("applied_at").notNull(),
+  detail: text("detail"),
+});
+
+// Derived index: content -> role/path -> pinned sha256. Rebuildable from the
+// content media manifest; never the source of truth for a content reference.
+export const contentFileRefs = sqliteTable(
+  "content_file_refs",
+  {
+    contentKind: text("content_kind").notNull(),
+    contentId: text("content_id").notNull(),
+    role: text("role").notNull(),
+    path: text("path").notNull(),
+    sha256: text("sha256").references(() => contentFiles.sha256),
+    originalName: text("original_name"),
+    mime: text("mime"),
+    indexedAt: integer("indexed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.contentKind, table.contentId, table.role, table.path] }),
+    index("content_file_refs_sha").on(table.sha256),
+  ]
+);
 
 export const contentTaskCounters = sqliteTable("content_task_counters", {
   source: text("source").primaryKey(),
