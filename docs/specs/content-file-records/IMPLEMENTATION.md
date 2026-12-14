@@ -35,7 +35,7 @@
 
 ## Remaining Gaps
 
-- `content_revision_files` 与未过期修订根：依赖 [内容修订历史](../content-revision-history/SPEC.md) 合入；当前 GC 由调用方传入 `revisionRoots`，`--apply` 需要 `--allow-unrooted`，修订历史落地后改为直接从 `content_revision_files` 取根并移除临时放行。`deleteContentFile` 的删除条件还需复核该表（`REQ-CFR-008`），否则读根之后提交的修订会失去仍要展示的字节。
+- `content_revision_files` 与未过期修订根：已接入 [内容修订历史](../content-revision-history/SPEC.md)。GC 直接从 `content_revision_files` 取根，不再接受调用方临时列表，`--apply` 不再需要临时放行；`deleteContentFile` 的删除条件同时复核固定引用与修订根（`REQ-CFR-008`）。
 - 既有 Playbook payload 的引用从当前 payload 回填；若 payload 本身缺少 `media` 或对应文件记录，仍会缺少引用，需要重新发布或补齐文件。
 - `playbook-legacy` 存储键尚未迁移到 blob 根：回填只登记原键，同一 `sha256` 在旧存储下保留一份字节，迁移完成前不得清理 `playbook-media/`。
 - 公开 URL 使用查询参数 `v` 作为文件版本；若需要路径段形式，需单独确认公开 URL 兼容策略。

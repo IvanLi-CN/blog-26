@@ -4,32 +4,36 @@
 
 ## Current Status
 
-- Implementation: 未开始。需求契约已确认；迁移、记录器、写入点、保留任务、后台读取面与 MCP 工具均尚未实现。
+- Implementation: 已实现迁移、记录器、写入点、保留任务、后台读取面、MCP 读取面与写入边界检查；尚未整理 UI 视觉证据。
 - Lifecycle: active
 - Catalog note: 新主题；与 [内容库与内容仓库双向同步](../content-git-sync/SPEC.md) 和 [内部工具层与命令框](../internal-tool-layer/SPEC.md) 互补，不替代仓库 Git 历史或工具审计。
 
 ## Implementation Coverage
 
-- Requirement coverage: 待实现。计划由 `src/server/services/content-revision-history.ts` 拥有记录、查询与回收；`src/lib/schema.ts` 增加 `content_revisions` 与 `content_revision_files`；`drizzle/0054_content_revisions.sql` 在现有 `0053_data_migrations.sql` 之后增加迁移（含 `content_revision_files` 与 `sha256` 索引）；修订写入复用 `src/server/services/content-file-index.ts` 的清单读取与 `prepareContentFileRefs` 事务边界；文件回收由 `src/server/services/content-file-gc.ts` 从修订根读取；工具目录增加 `content.history` 能力与 `revision.list` / `revision.get`；后台增加 `contentHistory` tRPC 路由与 `/history` 页面。
-- 契约形状（定稿）：`content_revision_files(revision_id, sha256)` 单主键、`sha256` 索引、随修订级联删除，表内不存 `path`/`role`；Playbook payload 超过 256 KiB 时落为一条 `content_files` 记录，修订行只存 `{kind:"blob", sha256}`，该摘要同时登记为修订根；`reason` 保持单一 input schema，在 `execute` 里按 `ctx.surface === "mcp"` 校验；后台详情把快照预填进编辑器，不新增写接口；上线不回填基线修订。
-- Verification commands: 实现后运行 `bun run check`、`bun test src/server/services src/server/tools`、`bun run test:admin-ui`、`bun run db:migrations:validate`、`bun run content:files:gc`（dry-run），并按 `VER-CRH-001` 至 `VER-CRH-014` 增加定向测试。
-- Rollout facts: 迁移编号 `0054`；保留期常量三十天；后台 `/history` 为统一入口；Playbook 对象页入口不在 v1 范围；修订清理排在每日文件回收之前；`content_revision_files` 落地后 `content:files:gc --apply` 不再需要 `--allow-unrooted`。
+- Requirement coverage: `src/server/services/content-revision-service.ts` 拥有 `content_revisions` / `content_revision_files` 的写入、读取、变更前后解析与三十天回收；`src/lib/schema.ts` 与 `drizzle/0054_content_revisions.sql` 定义表、唯一索引与查询索引。
+- 记录点: 工具层（`content-tool-service.ts`）、内容权威写入（`content-authority-writer.ts`）、后台文章（`routers/admin/posts.ts`）、后台 Memo（`routers/memos.ts` 经 `saveAuthoredContent` / `deleteAuthoredContent`）、内容仓库拉取与远端删除（`content-repo-sync.ts`）、Playbook 草稿与批次（`playbook-actions.ts`、`playbook-content-store.ts`）。
+- Playbook: 草稿每次写入保存被替换的草稿状态（`create_draft` / `update_draft`），丢弃草稿记 `withdraw`；`publish_batch` / `pull` / `rollback` 对每个实际变更的对象各记录一条变更前状态并带 `batch_id`；被批次移除的对象记 `delete`。文本文件内联，二进制只存 `sha256`；序列化 payload 超过 256 KiB 时落为不可变文件记录，修订行只存 blob 引用。
+- 原因: MCP 内容与 Playbook 变更在 `revisionActor` 处校验非空 `reason`；其他 surface 存 `null`。原因只进入修订行。
+- 回收: 每日 04:00 `content-revision-prune` 分批删除过期修订并级联删除修订根；文件回收从 `content_revision_files` 读取根，`deleteContentFile` 在删除条件中复核该表。
+- 读取面: 后台 `admin.contentHistory.list/get` tRPC 路由、`/api/admin/content-history` REST 包装与 `/history` 页；编辑器支持 `?revision=<id>` 把变更前快照载入为未保存草稿。MCP 提供只读 `revision.list` / `revision.get`，能力 `content.history`，PAT 需显式勾选。
+- 边界: `scripts/check-content-revision-writes.ts` 在 `bun run check` 中拒绝未记录或未显式豁免的内容表写入。
+- Verification commands: `bun run check`、`bun run db:migrations:validate`、`bun test src/server/services/content-revision-service.test.ts`、`bun test src/server/services/playbook-actions.test.ts`、`bun test src/server/services/content-files.test.ts`、`bun test src/server/services/playbook-content-store.test.ts`、`bun test src/server/tools`、`bunx tsc --noEmit -p apps/admin/tsconfig.json`。
+- Rollout facts: 迁移编号 `0054`；保留期常量三十天；修订清理排在每日文件回收之前；上线不回填基线修订，历史从部署后的第一次写入开始积累。
 
 ## Coverage / rollout summary
 
-- 当前尚未记录额外 rollout 事实。
+- 已覆盖 SPEC 的记录范围、修订语义、事务边界、Playbook 粒度、媒体清单、原因、保留、后台与 MCP 读取、只读边界、查询索引与修订根。
+- `/history` 与编辑器载入入口已实现；浏览器视觉证据待补。
 
 ## Remaining Gaps
 
-- 全部需求待实现。
-- 写入边界检查脚本尚未建立。
-- MCP `reason` 的执行期校验尚未实现（输入 schema 保持单一，不分叉）。
-- `content_revision_files` 与文件回收的读取顺序尚未接入；当前 `content:files:gc --apply` 需要 `--allow-unrooted`。GC 改读该表后，`deleteContentFile` 的删除条件仍要补上修订根复核（跨主题，见 `content-file-records`）。
-- 仅媒体变化的写入是否已产生修订，需要在 `saveAuthoredContent`、管理端文章写入与仓库拉取上逐点验证。
+- Playbook 对象页历史入口不在 v1 范围，统一页按 slug 过滤已可用。
+- 上线前的历史为空；没有基线回填，符合 `REQ-CRH-002`。
+- 后台 `/history` 与编辑器载入尚未留存桌面端与移动端视觉证据。
 
 ## Related Changes
 
-- None
+- 文件记录与固定引用（PR #623）提供媒体清单、固定引用与内容寻址字节；本主题只消费。
 
 ## References
 

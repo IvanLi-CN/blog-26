@@ -66,4 +66,4 @@
 | 管理端共享文档工作区 | active | in progress | [admin-document-workspace/SPEC.md](admin-document-workspace/SPEC.md) | - | 文章编辑与 Playbook 共用文档工作区壳、标签、脏状态、保存流水线与编辑器；路由、数据与公开投影保持独立。 |
 | 公共站点自托管字体载荷 | active | in progress | [public-fonts/SPEC.md](public-fonts/SPEC.md) | - | 静态界面使用 LXGW WenKai（正文/导航/品牌）、Noto Sans SC（标题）与 M PLUS 1 Code（代码）；文章、Memo、剪藏、评论、搜索摘要与助手回答使用读者浏览器字体栈；EdgeOne preview/ZIP gate pending. |
 | 内容文件记录与固定引用 | active | in progress | [content-file-records/SPEC.md](content-file-records/SPEC.md) | - | 不可变文件记录、内容媒体清单、固定引用索引、回收根与修订集成；不建路径绑定表；`bun run migrate` 内置回填；公开 URL 已用 `?v=`；ADR 0058 为 proposed，上传保留期与退役节奏待确认。 |
-| 内容修订历史 | active | in progress | [content-revision-history/SPEC.md](content-revision-history/SPEC.md) | - | 数据库内记录文章、Memo、项目与 Playbook 对象的变更前快照、媒体清单与更改原因，保留 30 天；修订根接入文件回收；后台与 MCP 只读查看，不提供删除或回滚；契约已确认，实现未开始。 |
+| 内容修订历史 | active | in progress | [content-revision-history/SPEC.md](content-revision-history/SPEC.md) | - | 数据库内记录文章、Memo、项目与 Playbook 对象的变更前快照、媒体清单与更改原因，保留 30 天；修订根接入文件回收；后台与 MCP 只读查看，不提供删除或回滚；实现已落地，浏览器视觉证据待补。 |
