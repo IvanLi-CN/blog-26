@@ -955,6 +955,7 @@ export const PopoverContent = forwardRef<
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;
 
 export const Tabs = TabsPrimitive.Root;
+
 export const TabsList = forwardRef<
   ElementRef<typeof TabsPrimitive.List>,
   ComponentPropsWithoutRef<typeof TabsPrimitive.List>

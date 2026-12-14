@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { History, RefreshCcw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   adminApi,
   type ContentHistoryDetailDto,
   type ContentHistoryItemDto,
 } from "@/lib/admin-api-client";
+import { DateRangePicker, type DateRangeValue } from "~/components/date-range-picker";
 import {
   Alert,
   Badge,
@@ -22,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  FieldLabel,
   Input,
   Select,
   Skeleton,
@@ -81,21 +83,45 @@ function formatPayload(value: unknown) {
 }
 
 export function HistoryPage() {
-  const [domain, setDomain] = useState("");
-  const [changeKind, setChangeKind] = useState("");
+  const [domain, setDomain] = useState("all");
+  const [changeKind, setChangeKind] = useState("all");
   const [slugInput, setSlugInput] = useState(
     () => new URLSearchParams(window.location.search).get("slug") ?? ""
   );
-  const [slug, setSlug] = useState(slugInput);
+  const [slug, setSlug] = useState(slugInput.trim());
+  const [range, setRange] = useState<DateRangeValue | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
+  // The slug filter applies while typing; the URL keeps the current filter shareable.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlug(slugInput.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [slugInput]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (slug) url.searchParams.set("slug", slug);
+    else url.searchParams.delete("slug");
+    if (url.href !== window.location.href)
+      window.history.replaceState(window.history.state, "", url);
+  }, [slug]);
+
   const list = useInfiniteQuery({
-    queryKey: ["content-history", domain, changeKind, slug],
+    queryKey: [
+      "content-history",
+      domain,
+      changeKind,
+      slug,
+      range?.start ?? null,
+      range?.end ?? null,
+    ],
     queryFn: ({ pageParam }) =>
       adminApi.listContentHistory({
-        domain: domain || undefined,
-        changeKind: changeKind || undefined,
+        domain: domain === "all" ? undefined : domain,
+        changeKind: changeKind === "all" ? undefined : changeKind,
         slug: slug || undefined,
+        from: range?.start,
+        to: range?.end,
         limit: PAGE_SIZE,
         cursor: pageParam ?? undefined,
       }),
@@ -128,37 +154,46 @@ export function HistoryPage() {
       <Card>
         <CardHeader className="gap-2">
           <CardTitle className="text-base">筛选</CardTitle>
-          <CardDescription>按内容域、变更类型与 slug 过滤；列表不返回正文。</CardDescription>
+          <CardDescription>
+            按内容域、变更类型、时间范围与 slug 过滤；列表不返回正文。
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Select value={domain} onValueChange={setDomain} aria-label="内容域">
-            <option value="">全部内容域</option>
-            {Object.entries(DOMAIN_LABELS).map(([value, text]) => (
-              <option key={value} value={value}>
-                {text}
-              </option>
-            ))}
-          </Select>
-          <Select value={changeKind} onValueChange={setChangeKind} aria-label="变更类型">
-            <option value="">全部变更类型</option>
-            {Object.entries(CHANGE_LABELS).map(([value, text]) => (
-              <option key={value} value={value}>
-                {text}
-              </option>
-            ))}
-          </Select>
-          <Input
-            value={slugInput}
-            onChange={(event) => setSlugInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") setSlug(slugInput.trim());
-            }}
-            placeholder="按 slug 过滤"
-            aria-label="slug"
-          />
-          <Button variant="outline" onClick={() => setSlug(slugInput.trim())}>
-            应用 slug
-          </Button>
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <FieldLabel>内容域</FieldLabel>
+            <Select value={domain} onValueChange={setDomain} aria-label="内容域">
+              <option value="all">全部内容域</option>
+              {Object.entries(DOMAIN_LABELS).map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <FieldLabel>变更类型</FieldLabel>
+            <Select value={changeKind} onValueChange={setChangeKind} aria-label="变更类型">
+              <option value="all">全部变更类型</option>
+              {Object.entries(CHANGE_LABELS).map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <FieldLabel>时间范围</FieldLabel>
+            <DateRangePicker value={range} onChange={setRange} aria-label="时间范围" />
+          </div>
+          <div>
+            <FieldLabel>Slug</FieldLabel>
+            <Input
+              value={slugInput}
+              onChange={(event) => setSlugInput(event.target.value)}
+              placeholder="按 slug 过滤，输入即生效"
+              aria-label="slug"
+            />
+          </div>
         </CardContent>
       </Card>
 

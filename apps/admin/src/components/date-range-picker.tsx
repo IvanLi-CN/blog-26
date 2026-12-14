@@ -1,0 +1,370 @@
+import { ChevronDown } from "lucide-react";
+import { type KeyboardEvent, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+import { Button, Popover, PopoverContent, PopoverTrigger } from "~/components/ui";
+
+/** Inclusive day range; both edges are whole local days. */
+export interface DateRangeValue {
+  /** Range start at 00:00 of the selected day. */
+  start: number;
+  /** Range end at 23:59:59.999 of the selected day. */
+  end: number;
+}
+
+const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+/** Half-height end spacers let the first and last wheel item sit centered. */
+const RAIL_SPACER = "block h-[3.4375rem] lg:h-[3.9375rem]";
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, index) => ({
+  value: String(index),
+  label: `${index + 1}月`,
+}));
+const MONTH_VALUES = MONTH_OPTIONS.map((option) => Number(option.value));
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function endOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999).getTime();
+}
+
+function formatShortDay(ms: number): string {
+  const date = new Date(ms);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}/${month}/${day}`;
+}
+
+/** Monday-first month grid; `day: null` pads the cells before and after the month. */
+function monthGrid(year: number, month: number): Array<{ key: string; day: number | null }> {
+  const leading = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: Array<{ key: string; day: number | null }> = [];
+  for (let slot = 0; slot < leading; slot += 1) cells.push({ key: `lead-${slot}`, day: null });
+  for (let day = 1; day <= daysInMonth; day += 1) cells.push({ key: `day-${day}`, day });
+  for (let slot = 0; cells.length % 7 !== 0; slot += 1)
+    cells.push({ key: `trail-${slot}`, day: null });
+  return cells;
+}
+
+/** Selectable years stay near the current one while keeping the shown month valid. */
+function yearOptions(year: number, value: DateRangeValue | null): number[] {
+  const currentYear = new Date().getFullYear();
+  const years = new Set<number>();
+  for (let offset = -4; offset <= 0; offset += 1) years.add(currentYear + offset);
+  years.add(year);
+  if (value) {
+    years.add(new Date(value.start).getFullYear());
+    years.add(new Date(value.end).getFullYear());
+  }
+  return [...years].sort((left, right) => left - right);
+}
+
+/** Centers one wheel item inside its rail without touching any other scroll container. */
+function centerItem(rail: HTMLElement | null, item: HTMLElement | null) {
+  if (!rail || !item) return;
+  rail.scrollTop = item.offsetTop - rail.clientHeight / 2 + item.offsetHeight / 2;
+}
+
+/** Centers a wheel rail on its active item so the selection is visible on open. */
+function centerActive(rail: HTMLElement | null) {
+  centerItem(rail, rail?.querySelector<HTMLElement>('[data-active="true"]') ?? null);
+}
+
+/**
+ * Moves a wheel rail with the arrow keys.
+ *
+ * Only the active item is a tab stop, so Tab leaves the rail instead of walking
+ * every year or month; the picked item takes focus and stays centered.
+ */
+function railKeyDown(
+  event: KeyboardEvent<HTMLFieldSetElement>,
+  items: number[],
+  current: number,
+  onPick: (next: number) => void
+) {
+  const index = items.indexOf(current);
+  const last = items.length - 1;
+  let next: number | undefined;
+  if (event.key === "ArrowDown") next = items[Math.min(index + 1, last)];
+  else if (event.key === "ArrowUp") next = items[Math.max(index - 1, 0)];
+  else if (event.key === "Home") next = items[0];
+  else if (event.key === "End") next = items[last];
+  if (next === undefined) return;
+  event.preventDefault();
+  if (next === current) return;
+  const rail = event.currentTarget;
+  onPick(next);
+  const target = rail.querySelectorAll<HTMLElement>("button")[items.indexOf(next)] ?? null;
+  target?.focus({ preventScroll: true });
+  centerItem(rail, target);
+}
+
+/**
+ * Single-month range picker for admin filters.
+ *
+ * The first click pins one day as both edges; a second click on another day moves
+ * the far edge; clicking the pinned day again clears the range. Every click is
+ * reported immediately so callers must not debounce it.
+ */
+export function DateRangePicker({
+  value,
+  onChange,
+  placeholder = "全部时间",
+  ariaLabel = "时间范围",
+  className,
+}: {
+  value: DateRangeValue | null;
+  onChange: (value: DateRangeValue | null) => void;
+  placeholder?: string;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState(() => {
+    const base = new Date(value ? value.start : Date.now());
+    return { year: base.getFullYear(), month: base.getMonth() };
+  });
+  const [focusDay, setFocusDay] = useState(() =>
+    new Date(value ? value.start : Date.now()).getDate()
+  );
+  const todayStart = startOfLocalDay(new Date());
+  const startDay = value ? startOfLocalDay(new Date(value.start)) : null;
+  const endDay = value ? startOfLocalDay(new Date(value.end)) : null;
+  const yearRail = useRef<HTMLFieldSetElement>(null);
+  const monthRail = useRef<HTMLFieldSetElement>(null);
+  const gridRef = useRef<HTMLFieldSetElement>(null);
+  const years = yearOptions(view.year, value);
+
+  function selectDay(day: number) {
+    const pickedStart = startOfLocalDay(new Date(view.year, view.month, day));
+    const pickedEnd = endOfLocalDay(new Date(view.year, view.month, day));
+
+    if (startDay === pickedStart && endDay === pickedStart) {
+      onChange(null);
+      return;
+    }
+    if (startDay !== null && endDay !== null && startDay === endDay) {
+      onChange({
+        start: Math.min(startDay, pickedStart),
+        end: Math.max(endDay, pickedEnd),
+      });
+      return;
+    }
+    onChange({ start: pickedStart, end: pickedEnd });
+  }
+
+  const rangeLabel = value
+    ? startDay === endDay
+      ? formatShortDay(value.start)
+      : `${formatShortDay(value.start)} – ${formatShortDay(value.end)}`
+    : null;
+
+  const cells = monthGrid(view.year, view.month);
+  const daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
+  const focusedDay = Math.min(focusDay, daysInMonth);
+  /** Whether the grid cell at `index` is a real day inside the selected range. */
+  const inRangeAt = (index: number) => {
+    const cell = cells[index];
+    if (!cell || cell.day === null || startDay === null || endDay === null) return false;
+    const dayStart = new Date(view.year, view.month, cell.day).getTime();
+    return dayStart >= startDay && dayStart <= endDay;
+  };
+
+  /** Arrow keys rove one day focus across weeks and month boundaries. */
+  function gridKeyDown(event: KeyboardEvent<HTMLFieldSetElement>) {
+    const anchorDay = Number(
+      gridRef.current?.querySelector<HTMLElement>("button[data-day]:focus")?.dataset.day ??
+        focusedDay
+    );
+    const current = new Date(view.year, view.month, anchorDay);
+    const weekday = (current.getDay() + 6) % 7;
+    const shift = (days: number) =>
+      new Date(current.getFullYear(), current.getMonth(), current.getDate() + days);
+    const clampToMonth = (offset: number) =>
+      new Date(
+        view.year,
+        view.month + offset,
+        Math.min(anchorDay, new Date(view.year, view.month + offset + 1, 0).getDate())
+      );
+    let target: Date;
+    if (event.key === "ArrowLeft") target = shift(-1);
+    else if (event.key === "ArrowRight") target = shift(1);
+    else if (event.key === "ArrowUp") target = shift(-7);
+    else if (event.key === "ArrowDown") target = shift(7);
+    else if (event.key === "Home") target = shift(-weekday);
+    else if (event.key === "End") target = shift(6 - weekday);
+    else if (event.key === "PageUp") target = clampToMonth(-1);
+    else if (event.key === "PageDown") target = clampToMonth(1);
+    else return;
+    event.preventDefault();
+    setFocusDay(target.getDate());
+    setView({ year: target.getFullYear(), month: target.getMonth() });
+    gridRef.current
+      ?.querySelector<HTMLElement>(`[data-day="${target.getDate()}"]`)
+      ?.focus({ preventScroll: true });
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) {
+          const base = new Date(value ? value.start : Date.now());
+          setView({ year: base.getFullYear(), month: base.getMonth() });
+          setFocusDay(base.getDate());
+        }
+        setOpen(nextOpen);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button variant="field" size="default" aria-label={ariaLabel} className={className}>
+          <span className={cn("truncate", rangeLabel === null && "text-muted-foreground")}>
+            {rangeLabel ?? placeholder}
+          </span>
+          <ChevronDown className="size-4 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="w-[24rem] max-w-[calc(100vw-2rem)]"
+        onOpenAutoFocus={() => {
+          requestAnimationFrame(() => {
+            centerActive(yearRail.current);
+            centerActive(monthRail.current);
+          });
+        }}
+      >
+        <div className="grid grid-cols-[2.75rem_2.5rem_1fr] items-start gap-2">
+          <fieldset
+            ref={yearRail}
+            aria-label="年份"
+            onKeyDown={(event) =>
+              railKeyDown(event, years, view.year, (year) =>
+                setView((current) => ({ ...current, year }))
+              )
+            }
+            className="relative h-[9.625rem] min-w-0 snap-y snap-proximity overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            <span aria-hidden className={RAIL_SPACER} />
+            {years.map((year) => (
+              <Button
+                key={year}
+                variant="bare"
+                size="sm"
+                data-active={year === view.year}
+                aria-pressed={year === view.year}
+                tabIndex={year === view.year ? 0 : -1}
+                onClick={() => setView((current) => ({ ...current, year }))}
+                className={cn(
+                  "w-full snap-start justify-center rounded-lg px-0 text-xs tabular-nums ring-inset focus-visible:ring-offset-0",
+                  year === view.year && "bg-primary/12 font-medium text-foreground"
+                )}
+              >
+                {year}
+              </Button>
+            ))}
+            <span aria-hidden className={RAIL_SPACER} />
+          </fieldset>
+          <fieldset
+            ref={monthRail}
+            aria-label="月份"
+            onKeyDown={(event) =>
+              railKeyDown(event, MONTH_VALUES, view.month, (month) =>
+                setView((current) => ({ ...current, month }))
+              )
+            }
+            className="relative h-[9.625rem] min-w-0 snap-y snap-proximity overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            <span aria-hidden className={RAIL_SPACER} />
+            {MONTH_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                variant="bare"
+                size="sm"
+                data-active={Number(option.value) === view.month}
+                aria-pressed={Number(option.value) === view.month}
+                tabIndex={Number(option.value) === view.month ? 0 : -1}
+                onClick={() => setView((current) => ({ ...current, month: Number(option.value) }))}
+                className={cn(
+                  "w-full snap-start justify-center rounded-lg px-0 text-xs tabular-nums ring-inset focus-visible:ring-offset-0",
+                  Number(option.value) === view.month && "bg-primary/12 font-medium text-foreground"
+                )}
+              >
+                {option.label}
+              </Button>
+            ))}
+            <span aria-hidden className={RAIL_SPACER} />
+          </fieldset>
+          <fieldset
+            ref={gridRef}
+            aria-label="日期"
+            onKeyDown={gridKeyDown}
+            className="min-w-0 space-y-1"
+          >
+            <div className="grid grid-cols-7 text-center text-xs text-muted-foreground">
+              {WEEKDAY_LABELS.map((label) => (
+                <span key={label} className="py-0.5">
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-y-1">
+              {cells.map(({ key, day }, index) => {
+                if (day === null) return <span key={key} />;
+                const dayStart = new Date(view.year, view.month, day).getTime();
+                const isRangeStart = startDay === dayStart;
+                const isRangeEnd = endDay === dayStart;
+                const isEdge = isRangeStart || isRangeEnd;
+                const inRange = inRangeAt(index);
+                const segmentStart = index % 7 === 0 || !inRangeAt(index - 1);
+                const segmentEnd = index % 7 === 6 || !inRangeAt(index + 1);
+                return (
+                  <div key={key} className="relative">
+                    {inRange ? (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "pointer-events-none absolute top-1/2 h-7 -translate-y-1/2 bg-primary/12",
+                          isRangeStart ? "left-1/2" : "left-0",
+                          isRangeEnd ? "right-1/2" : "right-0",
+                          !isRangeStart && segmentStart && "rounded-l-full",
+                          !isRangeEnd && segmentEnd && "rounded-r-full"
+                        )}
+                      />
+                    ) : null}
+                    <Button
+                      variant="bare"
+                      size="sm"
+                      data-day={day}
+                      tabIndex={day === focusedDay ? 0 : -1}
+                      aria-label={`${view.year}年${view.month + 1}月${day}日`}
+                      aria-pressed={isEdge}
+                      onClick={() => selectDay(day)}
+                      onFocus={() => setFocusDay(day)}
+                      className="group relative w-full rounded-full px-0 text-sm tabular-nums hover:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 active:scale-100"
+                    >
+                      <span
+                        className={cn(
+                          "grid size-7 shrink-0 place-items-center rounded-full group-focus-visible:ring-2 group-focus-visible:ring-ring/60",
+                          inRange && !isEdge && "text-foreground",
+                          isEdge && "bg-primary font-medium text-primary-foreground",
+                          !inRange && "hover:bg-muted/60",
+                          inRange && !isEdge && "hover:bg-primary/16",
+                          dayStart === todayStart && !isEdge && "ring-1 ring-primary/40"
+                        )}
+                      >
+                        {day}
+                      </span>
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
