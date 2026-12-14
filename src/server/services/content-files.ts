@@ -140,16 +140,24 @@ export async function ensureContentFile(input: {
   if (!db) await initializeDB();
   const sha256 = sha256Hex(input.bytes);
   const existing = readContentFileRecord(sha256);
+  // Retention only upgrades. Another writer may promote the row while
+  // this call still holds a `content` snapshot, so both the promotion and
+  // the insert conflict path must preserve the stronger class.
+  const promoteRetention = (retentionClass: ContentFileRetentionClass) =>
+    db
+      .update(contentFiles)
+      .set({
+        retentionClass: sql`case when ${contentFiles.retentionClass} = 'upload-library' then 'upload-library' else ${retentionClass} end`,
+      })
+      .where(eq(contentFiles.sha256, sha256))
+      .run();
   if (existing) {
     const retentionClass =
       input.retentionClass === "upload-library" ? "upload-library" : existing.retentionClass;
     if (existing.storageClass === "blob") {
       await writeBlob(existing.storageKey, input.bytes, sha256);
       if (retentionClass !== existing.retentionClass) {
-        db.update(contentFiles)
-          .set({ retentionClass })
-          .where(eq(contentFiles.sha256, sha256))
-          .run();
+        promoteRetention(retentionClass);
       }
       const current = readContentFileRecord(sha256);
       if (current) return current;
@@ -171,7 +179,7 @@ export async function ensureContentFile(input: {
         storageClass: "blob",
         bytes: input.bytes.byteLength,
         mime: existing.mime ?? input.mime ?? null,
-        retentionClass,
+        retentionClass: sql`case when ${contentFiles.retentionClass} = 'upload-library' then 'upload-library' else ${retentionClass} end`,
       })
       .where(eq(contentFiles.sha256, sha256))
       .run();
@@ -204,7 +212,12 @@ export async function ensureContentFile(input: {
     createdAt: Date.now(),
   };
   db.insert(contentFiles).values(values).onConflictDoNothing().run();
-  return readContentFileRecord(sha256) ?? values;
+  const current = readContentFileRecord(sha256) ?? values;
+  if (values.retentionClass === "upload-library" && current.retentionClass !== "upload-library") {
+    promoteRetention("upload-library");
+    return readContentFileRecord(sha256) ?? current;
+  }
+  return current;
 }
 
 /**

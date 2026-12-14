@@ -1606,7 +1606,6 @@ export const contentFileRefs = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.contentKind, table.contentId, table.role, table.path] }),
     index("content_file_refs_sha").on(table.sha256),
-    index("content_file_refs_path").on(table.path),
   ]
 );
 

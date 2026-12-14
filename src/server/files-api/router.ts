@@ -111,7 +111,10 @@ async function uploadLocalFile(filePath: string, buffer: Buffer): Promise<void> 
     throw new Error("本地内容源未启用，请设置 LOCAL_CONTENT_BASE_PATH");
   }
 
-  const fullPath = getLocalPath(filePath);
+  await writeLocalFileAtomic(getLocalPath(filePath), buffer);
+}
+
+async function writeLocalFileAtomic(fullPath: string, buffer: Uint8Array): Promise<void> {
   const dirPath = dirname(fullPath);
 
   if (!existsSync(dirPath)) {
@@ -128,6 +131,20 @@ async function uploadLocalFile(filePath: string, buffer: Buffer): Promise<void> 
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Undo a failed upload without clobbering a concurrent write: restore only
+ * while the path still holds this request's bytes, and restore atomically.
+ */
+async function rollbackLocalFile(fullPath: string, previous: Buffer | null, written: Buffer) {
+  const current = await readFile(fullPath).catch(() => null);
+  if (!current?.equals(written)) return;
+  if (previous) {
+    await writeLocalFileAtomic(fullPath, previous).catch(() => undefined);
+    return;
+  }
+  await rm(fullPath, { force: true }).catch(() => undefined);
 }
 
 function validateFileRequest(source: string, filePath: string) {
@@ -193,7 +210,7 @@ export async function handleFilesApiRequest(
         }
       }
       const content = await readLocalFile(filePath);
-      const body = request.method === "HEAD" ? null : new Uint8Array(content);
+      const body = request.method === "HEAD" ? null : content;
       return new Response(body, {
         status: 200,
         headers: withCors(
@@ -217,7 +234,7 @@ export async function handleFilesApiRequest(
       const buffer = Buffer.from(body);
       const localPath = getLocalPath(filePath);
       const existed = existsSync(localPath);
-      const previous = existed ? await readFile(localPath).catch(() => null) : null;
+      const previous = existed ? await readFile(localPath) : null;
       const mime = inferPublicMediaMimeType(filePath);
       let record: ContentFileRecord;
       try {
@@ -229,8 +246,7 @@ export async function handleFilesApiRequest(
         });
         recordMediaIdentity(filePath, buffer, mime);
       } catch (error) {
-        if (previous) await writeFile(localPath, previous).catch(() => undefined);
-        else if (!existed) await rm(localPath, { force: true }).catch(() => undefined);
+        await rollbackLocalFile(localPath, previous, buffer);
         throw error;
       }
       return json(

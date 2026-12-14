@@ -177,7 +177,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
         kind: "post" as const,
         slug: row.slug,
         filePath,
-        pinnedShaByPath: publicMediaPinMap("post", row),
+        pinnedShaByPath: publicMediaPinMap(media),
       };
       return {
         id: row.id,
@@ -247,7 +247,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
             kind: "memo" as const,
             slug: row.slug,
             filePath,
-            pinnedShaByPath: publicMediaPinMap("memo", row),
+            pinnedShaByPath: publicMediaPinMap(media),
           };
           const title = clipping ? clipping.title : await resolvePublicMemoTitle(row);
           const isLocalMemo = row.source === "local" && row.dataSource !== "database";

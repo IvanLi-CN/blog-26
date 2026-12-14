@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
@@ -416,7 +416,7 @@ export const adminPostsRouter = createTRPCRouter({
   batchUpdate: adminProcedure
     .input(
       z.object({
-        ids: z.array(z.string()),
+        ids: z.array(z.string()).min(1),
         action: z.enum(["publish", "unpublish", "delete"]),
       })
     )
@@ -431,14 +431,14 @@ export const adminPostsRouter = createTRPCRouter({
             _result = await db
               .update(posts)
               .set({ draft: false, public: true, updateDate: Date.now() })
-              .where(or(...ids.map((id) => eq(posts.id, id))));
+              .where(inArray(posts.id, ids));
             break;
 
           case "unpublish":
             _result = await db
               .update(posts)
               .set({ draft: true, updateDate: Date.now() })
-              .where(or(...ids.map((id) => eq(posts.id, id))));
+              .where(inArray(posts.id, ids));
             break;
 
           case "delete":
@@ -457,10 +457,7 @@ export const adminPostsRouter = createTRPCRouter({
                     )
                   )
                   .run();
-              return tx
-                .delete(posts)
-                .where(or(...ids.map((id) => eq(posts.id, id))))
-                .run();
+              return tx.delete(posts).where(inArray(posts.id, ids)).run();
             });
             break;
 

@@ -17,6 +17,7 @@ import {
   adminGithubBindings,
   commentMigrationState,
   contentFileRefs,
+  contentFiles,
   llmSettings,
   postEmbeddings,
   posts,
@@ -2229,6 +2230,25 @@ public: false
       );
       expect(unpinned.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
 
+      const internalSource = await handleInternalAssetSourceRequest(
+        new Request(
+          `http://blog:25090/_internal/assets/source/post/pinned-post/${mediaHash}?source-token=test-source-secret`,
+          { headers: { "if-none-match": `"${ref.sha256}"` } }
+        ),
+        { kind: "post", slug: "pinned-post", mediaHash }
+      );
+      expect(internalSource.status).toBe(304);
+
+      const staleSource = await handleInternalAssetSourceRequest(
+        new Request(
+          `http://blog:25090/_internal/assets/source/post/pinned-post/${mediaHash}?source-token=test-source-secret`,
+          { headers: { "if-none-match": '"stale"' } }
+        ),
+        { kind: "post", slug: "pinned-post", mediaHash }
+      );
+      expect(staleSource.status).toBe(200);
+      expect(await staleSource.text()).toBe("cover");
+
       globalThis.fetch = (async () =>
         new Response("processor failed", {
           status: 500,
@@ -3802,6 +3822,23 @@ public: false
     const uploadedFile = path.join(LOCAL_CONTENT_BASE_PATH, "Memos/uploads/http-upload.txt");
     expect(fs.existsSync(uploadedFile)).toBe(true);
     expect(fs.readFileSync(uploadedFile, "utf-8")).toBe("hello");
+
+    const firstSha = payload.sha256 as string;
+    const replaced = await handleFilesApiRequest(
+      buildRequest(pathname, { method: "PUT", headers, body: "goodbye" }, ADMIN_EMAIL),
+      params
+    );
+    expect(replaced.status).toBe(200);
+    const replacedSha = (await readJson(replaced)).sha256 as string;
+    expect(replacedSha).not.toBe(firstSha);
+    expect(fs.readFileSync(uploadedFile, "utf-8")).toBe("goodbye");
+
+    const records = db
+      .select()
+      .from(contentFiles)
+      .all()
+      .filter((record) => record.sha256 === firstSha || record.sha256 === replacedSha);
+    expect(records).toHaveLength(2);
   });
 
   it("keeps same-origin file uploads compatible without admin auth", async () => {

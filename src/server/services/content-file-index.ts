@@ -14,8 +14,10 @@ import {
   isMediaTargetPath,
 } from "@/lib/content-repo/canonical";
 import { db, initializeDB } from "@/lib/db";
+import { getPostCoverCandidates } from "@/lib/post-cover";
 import {
   inferPublicMediaMimeType,
+  isExternalMediaUrl,
   isPublishedPublicAssetUrl,
   resolveContentMediaPath,
 } from "@/lib/public-media";
@@ -69,6 +71,7 @@ export interface PreparedContentFileRefs {
 type ContentRefWriter = Pick<typeof db, "update" | "delete" | "insert">;
 
 export interface ContentFileRebuildReport {
+  dryRun: boolean;
   contents: number;
   entries: number;
   skipped: number;
@@ -201,8 +204,6 @@ export function collectContentMediaEntries(row: ContentRow): ContentMediaEntry[]
   const markdownFilePath = row.filePath?.trim() || row.id;
   const entries: ContentMediaEntry[] = [];
 
-  if (row.image) addEntry(entries, row.image, "cover", markdownFilePath);
-
   if (row.type === "post" || row.type === "memo") {
     const document = buildCanonicalDocument(canonicalRecord(row), { clipping: null });
     for (const path of document.media) addResolvedEntry(entries, path, "content");
@@ -228,6 +229,22 @@ export function collectContentMediaEntries(row: ContentRow): ContentMediaEntry[]
       ? "playback"
       : "attachment";
     addEntry(entries, attachment.path, role, markdownFilePath, attachment.filename);
+  }
+
+  // Cover candidates come last: addEntry keeps the first role for a path, so a
+  // body image that the facade also advertises as a cover stays content, and
+  // only covers absent from the body are pinned as cover.
+  if (row.type === "post") {
+    for (const candidate of getPostCoverCandidates({
+      image: row.image,
+      metadata: parseMetadataObject(row.metadata),
+      body: row.body,
+    })) {
+      if (isExternalMediaUrl(candidate)) continue;
+      addEntry(entries, candidate, "cover", markdownFilePath);
+    }
+  } else if (row.image) {
+    addEntry(entries, row.image, "cover", markdownFilePath);
   }
 
   return entries;
@@ -433,52 +450,67 @@ export async function syncContentFileRefsForContent(
  * reported and skipped. Playbook rows are preserved: their payload owns that
  * projection, and dropping them here would remove live GC roots.
  */
-export function rebuildContentFileRefs(): ContentFileRebuildReport {
+export function rebuildContentFileRefs(
+  options: { dryRun?: boolean } = {}
+): ContentFileRebuildReport {
   if (!db) throw new Error("Database is not initialized");
   let contents = 0;
   let entries = 0;
   let skipped = 0;
   const missingFiles = new Set<string>();
+  const plan: Array<{ row: typeof posts.$inferSelect; entries: ContentMediaEntry[] }> = [];
 
-  db.transaction((tx) => {
-    const rows = tx.select().from(posts).all();
-    // Playbook payloads own their `playbook_resource` rows. Every other row is
-    // a content manifest projection, including stale rows whose content row
-    // was deleted.
-    tx.delete(contentFileRefs).where(ne(contentFileRefs.role, "playbook_resource")).run();
-    for (const row of rows) {
-      const manifest = readContentMediaManifest(row.metadata);
-      if (manifest.length === 0) {
-        if (collectContentMediaEntries(row).length > 0) skipped += 1;
-        continue;
-      }
-      const insertable = manifest.filter((entry) => {
-        if (!entry.sha256) return true;
-        if (readContentFileRecord(entry.sha256)) return true;
-        missingFiles.add(entry.sha256);
-        return false;
-      });
-      if (insertable.length === 0) continue;
-      tx.insert(contentFileRefs)
-        .values(
-          insertable.map((entry) => ({
-            contentKind: row.type,
-            contentId: row.id,
-            role: entry.role,
-            path: entry.path,
-            sha256: entry.sha256,
-            originalName: entry.originalName ?? basename(entry.path),
-            mime: entry.mime ?? inferPublicMediaMimeType(entry.path),
-            indexedAt: Date.now(),
-          }))
-        )
-        .run();
-      contents += 1;
-      entries += insertable.length;
+  const rows = db.select().from(posts).all();
+  for (const row of rows) {
+    const manifest = readContentMediaManifest(row.metadata);
+    if (manifest.length === 0) {
+      if (collectContentMediaEntries(row).length > 0) skipped += 1;
+      continue;
     }
-  });
+    const insertable = manifest.filter((entry) => {
+      if (!entry.sha256) return true;
+      if (readContentFileRecord(entry.sha256)) return true;
+      missingFiles.add(entry.sha256);
+      return false;
+    });
+    if (insertable.length === 0) continue;
+    contents += 1;
+    entries += insertable.length;
+    plan.push({ row, entries: insertable });
+  }
 
-  return { contents, entries, skipped, missingFiles: [...missingFiles] };
+  if (!options.dryRun) {
+    db.transaction((tx) => {
+      // Playbook payloads own their `playbook_resource` rows. Every other row
+      // is a content manifest projection, including stale rows whose content
+      // row was deleted.
+      tx.delete(contentFileRefs).where(ne(contentFileRefs.role, "playbook_resource")).run();
+      for (const item of plan) {
+        tx.insert(contentFileRefs)
+          .values(
+            item.entries.map((entry) => ({
+              contentKind: item.row.type,
+              contentId: item.row.id,
+              role: entry.role,
+              path: entry.path,
+              sha256: entry.sha256,
+              originalName: entry.originalName ?? basename(entry.path),
+              mime: entry.mime ?? inferPublicMediaMimeType(entry.path),
+              indexedAt: Date.now(),
+            }))
+          )
+          .run();
+      }
+    });
+  }
+
+  return {
+    dryRun: Boolean(options.dryRun),
+    contents,
+    entries,
+    skipped,
+    missingFiles: [...missingFiles],
+  };
 }
 
 /** One query per content row for the public facade's media reference list. */
@@ -499,6 +531,16 @@ export function readContentFileRefMap(
     if (!result.has(row.path)) result.set(row.path, row.sha256 ?? null);
   }
   return result;
+}
+
+/** Drop a content's derived refs when a sync scan deletes its row. */
+export function deleteContentFileRefs(contentKind: string, contentId: string): void {
+  if (!db) return;
+  db.delete(contentFileRefs)
+    .where(
+      and(eq(contentFileRefs.contentKind, contentKind), eq(contentFileRefs.contentId, contentId))
+    )
+    .run();
 }
 
 /** Replace the `playbook_resource` refs for one Playbook object. */

@@ -902,7 +902,7 @@ export const memosRouter = router({
               kind: "memo" as const,
               slug: memo.slug,
               filePath: memo.filePath || memo.id,
-              pinnedShaByPath: publicMediaPinMap("memo", memo as MemoRow),
+              pinnedShaByPath: publicMediaPinMap(media),
             };
             const excerpt = clipping
               ? buildMemoExcerpt(clipping.content, title, MEMO_EXCERPT_MAX_LENGTH)
@@ -1057,7 +1057,7 @@ export const memosRouter = router({
           slug: memo.slug,
           filePath: memo.filePath || memo.id,
           assetScope: isAdminPreview ? ("admin-preview" as const) : ("public" as const),
-          pinnedShaByPath: publicMediaPinMap("memo", memo),
+          pinnedShaByPath: publicMediaPinMap(media),
         };
 
         const { publishedAt, displayTime, updatedAt, source } = resolveMemoTimestamps(memo);

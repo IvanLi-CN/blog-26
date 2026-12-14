@@ -382,7 +382,7 @@ export async function createContent(
       tx.insert(posts)
         .values({ ...values, metadata: prepared.metadata })
         .run();
-      applyContentFileRefs(tx, values as Post, prepared);
+      applyContentFileRefs(tx, { ...values, metadata: prepared.metadata } as Post, prepared);
     });
     clearSearchCache();
     return toContentToolView(await requireRow(input.kind, slug));

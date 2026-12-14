@@ -22,5 +22,4 @@ CREATE TABLE `content_file_refs` (
 	FOREIGN KEY (`sha256`) REFERENCES `content_files`(`sha256`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `content_file_refs_sha` ON `content_file_refs` (`sha256`);--> statement-breakpoint
-CREATE INDEX `content_file_refs_path` ON `content_file_refs` (`path`);
+CREATE INDEX `content_file_refs_sha` ON `content_file_refs` (`sha256`);

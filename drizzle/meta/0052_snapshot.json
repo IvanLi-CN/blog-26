@@ -1862,11 +1862,6 @@
           "name": "content_file_refs_sha",
           "columns": ["sha256"],
           "isUnique": false
-        },
-        "content_file_refs_path": {
-          "name": "content_file_refs_path",
-          "columns": ["path"],
-          "isUnique": false
         }
       },
       "foreignKeys": {

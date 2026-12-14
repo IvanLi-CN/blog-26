@@ -70,8 +70,8 @@
 - 系统 MUST 提供从内容媒体清单重建 `content_file_refs` 的命令；重建 MUST 单趟扫描文章、Memo 与项目，并保留 Playbook payload 拥有的 `playbook_resource` 行。
 - 重建 MUST 在单个数据库事务内读取内容快照并原子替换索引；SQLite 事务串行化并发写入，重建 MUST NOT 丢失已提交的内容。
 - 重建 MUST 直接使用清单中的 `sha256`，MUST NOT 读取路径当前字节或查询路径绑定。
-- 未解析引用 MUST 以空 `sha256` 记录并计入报告；重建 MUST NOT 伪造文件记录或引用。
-- 重建结果 MUST 与增量索引按内容身份、角色、路径与 `sha256` 比对，并报告差异与未解析数。
+- 清单条目 MUST 原样进入索引：`sha256` 为空的条目保留空值，`sha256` 指向已不存在的文件记录时 MUST 跳过并计入报告的 `missingFiles`；重建 MUST NOT 伪造文件记录或引用。
+- 重建 MUST 以单趟删除后重插替换索引，并报告内容数、条目数、丢失清单数与缺失文件数。
 - Inputs: 内容媒体清单。
 - Outputs: 与清单一致的索引与重建报告。
 
@@ -88,7 +88,7 @@
 - 回收 MUST 支持 dry-run 与单趟执行，并记录候选、删除、跳过、未被任何文件记录命名的 blob 残留、失败与释放字节数。
 - 回收 MUST 先把 blob 原子移出为 tombstone，再用条件语句复核引用并删除文件记录；记录删除被拒绝时 MUST 恢复 blob，记录删除成功后再删除 tombstone。
 - 回收 MUST 扫描 blob 根，把没有任何文件记录命名的字节（含中断删除遗留的 tombstone）记为残留；tombstone 只有在其文件记录已删除后才可清理。
-- 文件缺失 MUST 记录并继续；已检测到的 `sha256` 不符 MUST 隔离并报告，MUST NOT 直接删除。
+- 文件缺失 MUST 记录为失败项并继续，且 MUST NOT 计入释放字节；摘要校验位于读取与修复路径（`readContentFileBytes`、`recordExistingContentFile`），回收 MUST NOT 为此重算摘要。
 - 回收 MUST NOT 删除仍被未过期修订引用或保留类引用的字节。
 - Inputs: 根集合与候选集合。
 - Outputs: 有界存储与可核对报告。
@@ -138,7 +138,7 @@
 - 缺失或不符的文件 MUST 记录为不可用，MUST NOT 建立虚假文件记录或虚假固定引用。
 - 迁移 MUST 保留 `content_media` 直到新读写路径验证完成；回滚 MUST 保留旧表与旧路径文件。
 - 回填 MUST 区分本地内容路径与 Playbook 逻辑媒体路径；MUST NOT 把两者写入同一个错误的存储根。
-- 回填完成前 MAY 暂时保留旧存储键；回填完成后相同 `sha256` MUST 只有一份 blob。
+- 回填完成前 MAY 暂时保留旧存储键；回填完成后相同 `sha256` MUST 只有一份 blob 或一份 `playbook-legacy` 存储键，MUST NOT 同时存在两份。
 - Inputs: 既有媒体身份、内容与字节。
 - Outputs: 文件记录、媒体清单、固定引用与回填报告。
 
@@ -204,7 +204,7 @@
 
 - Method: 清空引用索引后从内容媒体清单重建；在重建期间并发写入内容；注入未解析引用。
 - covers: `REQ-CFR-006`
-- Pass condition: 重建结果与清单一致；并发写入不丢失；未解析引用写空 sha 并出现在报告；没有读取路径当前字节。
+- Pass condition: 重建结果与清单一致；并发写入不丢失；空 sha 条目保留；缺失文件记录的条目跳过并计入 `missingFiles`；丢失清单的内容计入 `skipped`；没有读取路径当前字节。
 
 ### VER-CFR-007 — 回收根
 
@@ -216,7 +216,7 @@
 
 - Method: 运行 dry-run 与真实回收；注入文件缺失、sha 不符与并发内容写入；检查删除顺序与报告。
 - covers: `REQ-CFR-008`
-- Pass condition: dry-run 不删除；真实回收先把 blob 移为 tombstone、再删除文件记录、最后删除 tombstone；缺失记录并继续；sha 不符被隔离；根内字节不删除；无记录的 blob 与记录已删除的 tombstone 被清理，记录仍在的 tombstone 被保留。
+- Pass condition: dry-run 不删除；真实回收先把 blob 移为 tombstone、再删除文件记录、最后删除 tombstone；文件缺失记为失败并继续，释放字节按实际删除统计；根内字节不删除；无记录的 blob 与记录已删除的 tombstone 被清理，记录仍在的 tombstone 被保留。
 
 ### VER-CFR-009 — 公开门面
 

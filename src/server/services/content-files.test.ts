@@ -21,6 +21,7 @@ import {
   rebuildContentFileRefs,
   replacePlaybookFileRefs,
   syncContentFileRefsForContent,
+  writeContentMediaManifest,
 } from "./content-file-index";
 import {
   backfillContentFiles,
@@ -38,6 +39,7 @@ import {
   resolveLegacyContentPath,
   sha256Hex,
 } from "./content-files";
+import { loadContentRepoEntries } from "./content-repo-sync";
 import { uploadMedia } from "./media-tool-service";
 
 const environment = { ...process.env };
@@ -162,6 +164,20 @@ describe("immutable content files", () => {
     });
     expect(upload.retentionClass).toBe("upload-library");
     expect(db.select().from(contentFiles).all()).toHaveLength(1);
+  });
+
+  test("keeps upload-library when a content write inserts the same bytes concurrently", async () => {
+    const bytes = new TextEncoder().encode("concurrent-retention");
+    await Promise.all([
+      ensureContentFile({ bytes, retentionClass: "upload-library" }),
+      ensureContentFile({ bytes, retentionClass: "content" }),
+    ]);
+    const record = db.select().from(contentFiles).all()[0];
+    expect(record?.retentionClass).toBe("upload-library");
+
+    // A later content write never downgrades the stored class.
+    const content = await ensureContentFile({ bytes, retentionClass: "content" });
+    expect(content.retentionClass).toBe("upload-library");
   });
 
   test("refuses to delete an upload-library record", async () => {
@@ -358,6 +374,23 @@ describe("content media manifests and refs", () => {
     expect(strip(db.select().from(contentFileRefs).all())).toEqual(strip(before));
   });
 
+  test("rebuild dry run reports the plan without touching the index", async () => {
+    await db.insert(posts).values(postFixture());
+    writeContentFile("blog/assets/pic.png", "dry-run-bytes");
+    await syncContentFileRefsForContent("post-a");
+    await db.delete(contentFileRefs);
+
+    const preview = rebuildContentFileRefs({ dryRun: true });
+    expect(preview.dryRun).toBe(true);
+    expect(preview.contents).toBe(1);
+    expect(preview.entries).toBe(1);
+    expect(db.select().from(contentFileRefs).all()).toHaveLength(0);
+
+    const applied = rebuildContentFileRefs();
+    expect(applied.dryRun).toBe(false);
+    expect(db.select().from(contentFileRefs).all()).toHaveLength(1);
+  });
+
   test("rebuild removes stale content refs and accepts custom content kinds", async () => {
     await db.insert(posts).values(postFixture({ id: "page-a", type: "page" }));
     writeContentFile("blog/assets/pic.png", "page-bytes");
@@ -457,6 +490,8 @@ describe("content file garbage collection", () => {
     writeFileSync(keptTombstone, "recoverable");
     const past = new Date(Date.now() - 48 * 60 * 60 * 1000);
     for (const path of [strayPath, orphanTombstone, keptTombstone]) utimesSync(path, past, past);
+    const freshStray = join(root, "blobs", "zz/fresh-bytes");
+    writeFileSync(freshStray, "fresh");
 
     const now = Date.now();
     const graceMs = 60 * 60 * 1000;
@@ -473,6 +508,7 @@ describe("content file garbage collection", () => {
     // The record still exists, so the tombstone holds the last copy.
     expect(existsSync(keptTombstone)).toBe(true);
     expect(existsSync(livePath)).toBe(true);
+    expect(existsSync(freshStray)).toBe(true);
   });
 });
 
@@ -733,5 +769,61 @@ describe("built-in data migration", () => {
       .get();
     expect(state?.status).toBe("partial");
     expect(state?.detail).toContain("missing");
+  });
+});
+
+describe("content repository pins", () => {
+  test("push reads the pinned blob, not the path's current bytes", async () => {
+    const pinned = new TextEncoder().encode("pinned-bytes");
+    const record = await ensureContentFile({ bytes: pinned, mime: "image/png" });
+    writeContentFile("blog/assets/pic.png", "overwritten-on-disk");
+    await db.insert(posts).values(
+      postFixture({
+        metadata: writeContentMediaManifest(null, [
+          {
+            path: "blog/assets/pic.png",
+            role: "content",
+            sha256: record.sha256,
+            originalName: "pic.png",
+            mime: "image/png",
+          },
+        ]),
+      })
+    );
+
+    const { entries, missingMedia } = await loadContentRepoEntries(["post-a"]);
+    expect(missingMedia.size).toBe(0);
+    expect(entries[0]?.media).toEqual([
+      { path: "blog/assets/pic.png", bytes: pinned, sha256: record.sha256 },
+    ]);
+  });
+
+  test("a scoped push refuses a path another content pins to different bytes", async () => {
+    const mine = await ensureContentFile({ bytes: new TextEncoder().encode("mine") });
+    const theirs = await ensureContentFile({ bytes: new TextEncoder().encode("theirs") });
+    const manifest = (sha256: string) =>
+      writeContentMediaManifest(null, [
+        {
+          path: "blog/assets/shared.png",
+          role: "content" as const,
+          sha256,
+          originalName: "shared.png",
+          mime: "image/png",
+        },
+      ]);
+    await db.insert(posts).values([
+      postFixture({
+        body: "![pic](./assets/shared.png)",
+        metadata: manifest(mine.sha256),
+      }),
+      postFixture({
+        id: "post-b",
+        slug: "post-b",
+        body: "Body",
+        metadata: manifest(theirs.sha256),
+      }),
+    ]);
+
+    await expect(loadContentRepoEntries(["post-a"])).rejects.toThrow(/pinned to different bytes/u);
   });
 });

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
+import { isLocalContentEnabled } from "@/config/paths";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { buildCanonicalDocument, type ContentRecord } from "@/lib/content-repo/canonical";
 import {
@@ -68,7 +68,7 @@ import {
   readContentMediaManifest,
   syncContentFileRefsForContent,
 } from "./content-file-index";
-import { ensureContentFile, readContentFileBytes } from "./content-files";
+import { ensureContentFile, readContentFileBytes, resolveLegacyContentPath } from "./content-files";
 import {
   beginContentTask,
   type ContentTask,
@@ -169,6 +169,27 @@ function findRowForRepoPath(path: string) {
   );
 }
 
+/**
+ * Pins for the whole library. A scoped push only plans its own rows, so it
+ * must still refuse to overwrite another content's attachment at the same path.
+ */
+function readPinnedPathShas(): Map<string, Set<string>> {
+  const pins = new Map<string, Set<string>>();
+  for (const row of db
+    .select({ metadata: posts.metadata })
+    .from(posts)
+    .where(inArray(posts.type, ["post", "memo"]))
+    .all()) {
+    for (const entry of readContentMediaManifest(row.metadata)) {
+      if (!entry.sha256) continue;
+      const shas = pins.get(entry.path) ?? new Set<string>();
+      shas.add(entry.sha256);
+      pins.set(entry.path, shas);
+    }
+  }
+  return pins;
+}
+
 export async function loadContentRepoEntries(
   ids?: string[],
   options: {
@@ -193,6 +214,7 @@ export async function loadContentRepoEntries(
   const entries: ContentRepoEntry[] = [];
   const missingMedia = new Map<string, string[]>();
   const pathShas = new Map<string, string>();
+  const libraryPins = ids?.length ? readPinnedPathShas() : null;
   for (const row of rows) {
     const record = toContentRecord(row);
     const kind = record.type === "memo" ? "memo" : "post";
@@ -209,6 +231,12 @@ export async function loadContentRepoEntries(
     const registerPathSha = (mediaPath: string, sha256: string) => {
       const conflicting = pathShas.get(mediaPath);
       if (conflicting && conflicting !== sha256)
+        throw new ContentRepoError(
+          "invalid",
+          `Attachment path is pinned to different bytes: ${mediaPath}`
+        );
+      const libraryShas = libraryPins?.get(mediaPath);
+      if (libraryShas && [...libraryShas].some((sha) => sha !== sha256))
         throw new ContentRepoError(
           "invalid",
           `Attachment path is pinned to different bytes: ${mediaPath}`
@@ -237,7 +265,7 @@ export async function loadContentRepoEntries(
         if (!isLocalContentEnabled())
           throw new ContentRepoError("failed", "Media storage is not configured");
         try {
-          bytes = await readFile(getLocalPath(path));
+          bytes = await readFile(resolveLegacyContentPath(path));
         } catch (error) {
           if (options.tolerateMissingMedia) {
             missing.push(path);
@@ -1343,7 +1371,7 @@ export async function adoptRemoteMedia(input: {
     if (!isLocalContentEnabled())
       return { status: "failed", path: input.path, message: "Media storage is not configured" };
     const bytes = await context.transport.readBlob(remoteSha);
-    const target = getLocalPath(mediaPath);
+    const target = resolveLegacyContentPath(mediaPath);
     await mkdir(dirname(target), { recursive: true });
     const temporary = `${target}.tmp-${process.pid}-${Date.now()}`;
     await writeFile(temporary, bytes);

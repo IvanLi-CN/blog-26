@@ -15,6 +15,7 @@ import {
   ContentFileError,
   type ContentFileRecord,
   contentBlobRoot,
+  contentStoragePath,
   deleteContentFile,
   listContentFileRecords,
 } from "./content-files";
@@ -174,11 +175,14 @@ export async function runContentFileGc(
     candidates.push(candidate);
     if (dryRun) continue;
     try {
+      const absolute = contentStoragePath(file.storageKey, file.storageClass);
+      const onDisk = await stat(absolute).catch(() => null);
       await deleteContentFile(file.sha256, {
         createdBefore: now - (options.graceMs ?? CONTENT_FILE_GC_GRACE_MS),
       });
       deleted.push(candidate);
-      releasedBytes += file.bytes;
+      if (onDisk?.isFile()) releasedBytes += onDisk.size;
+      else failed.push({ sha256: file.sha256, message: "Content file is missing" });
     } catch (error) {
       if (error instanceof ContentFileError && error.code === "VALIDATION") {
         skippedReferenced.push(candidate);

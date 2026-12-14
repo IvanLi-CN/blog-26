@@ -146,7 +146,7 @@ export async function uploadMedia(input: {
       retentionClass: "upload-library",
     });
   } catch (error) {
-    await rm(target, { force: true });
+    await rm(target, { force: true }).catch(() => undefined);
     throw error;
   }
   return {

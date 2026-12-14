@@ -570,9 +570,17 @@ export function buildPublicMediaCollection(
   };
 }
 
-/** Pinned sha256 by source path for a content row, used by URL rewriting. */
-export function publicMediaPinMap(kind: PublicContentKind, row: ContentRow) {
-  return readContentFileRefMap(kind, row.id);
+/** Pinned sha256 by source path for a built media collection, used by URL rewriting. */
+export function publicMediaPinMap(media: PublicMediaCollection) {
+  const pins = new Map<string, string | null>();
+  const pin = (item: PublicMediaItem | null) => {
+    if (item) pins.set(item.sourcePath, item.sha256 ?? null);
+  };
+  pin(media.primary);
+  pin(media.cover);
+  for (const item of media.content) pin(item);
+  for (const item of media.attachments) pin(item);
+  return pins;
 }
 
 export function rewritePublicMemoAttachments(row: ContentRow, media: PublicMediaCollection) {
@@ -637,13 +645,13 @@ interface ResolvedMediaSource {
 async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSource> {
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
-    if (record) {
-      const absolute = contentStoragePath(record.storageKey, record.storageClass);
-      const info = await stat(absolute).catch(() => null);
-      if (!info?.isFile())
-        throw new ContentFileError("NOT_FOUND", `Content blob is unavailable: ${ref.sha256}`);
-      return { path: absolute, size: info.size, mtime: new Date(record.createdAt) };
-    }
+    if (!record)
+      throw new ContentFileError("NOT_FOUND", `Content file record is missing: ${ref.sha256}`);
+    const absolute = contentStoragePath(record.storageKey, record.storageClass);
+    const info = await stat(absolute).catch(() => null);
+    if (!info?.isFile())
+      throw new ContentFileError("NOT_FOUND", `Content blob is unavailable: ${ref.sha256}`);
+    return { path: absolute, size: info.size, mtime: new Date(record.createdAt) };
   }
   if (!isLocalContentEnabled()) throw new Error("Local content source is disabled");
   const path = getLocalPath(ref.sourcePath);
@@ -654,12 +662,13 @@ async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSou
 async function mediaSourceStat(ref: MediaReference) {
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
-    if (record)
-      return {
-        size: record.bytes,
-        mtime: new Date(record.createdAt),
-        ctime: new Date(record.createdAt),
-      };
+    if (!record)
+      throw new ContentFileError("NOT_FOUND", `Content file record is missing: ${ref.sha256}`);
+    return {
+      size: record.bytes,
+      mtime: new Date(record.createdAt),
+      ctime: new Date(record.createdAt),
+    };
   }
   const info = await stat(getLocalPath(ref.sourcePath));
   return { size: info.size, mtime: info.mtime, ctime: info.ctime };
@@ -1303,40 +1312,58 @@ function parseRangeHeader(rangeHeader: string | null, size: number) {
   return { start, end };
 }
 
+function matchesEtag(header: string | null, etag: string) {
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((value) => value.trim().replace(/^W\//u, ""))
+    .some((value) => value === etag || value === "*");
+}
+
 async function streamLocalMediaFile(request: Request, ref: MediaReference) {
   const requestedVersion = new URL(request.url).searchParams.get("v");
   const versioned = Boolean(ref.sha256 && requestedVersion === ref.sha256.slice(0, 12));
   if (ref.sha256) {
     const record = readContentFileRecord(ref.sha256);
-    if (record) {
-      let absolute: string;
-      try {
-        absolute = contentStoragePath(record.storageKey, record.storageClass);
-      } catch {
-        return new Response("Not Found", { status: 404 });
-      }
-      const info = await stat(absolute).catch(() => null);
-      if (!info?.isFile()) return new Response("Not Found", { status: 404 });
-      const size = record.bytes > 0 ? record.bytes : info.size;
-      const range = parseRangeHeader(request.headers.get("range"), size);
-      const headers = createRangeResponseHeaders({
-        mimeType: record.mime ?? ref.mimeType,
-        size,
-        lastModified: new Date(record.createdAt),
-        start: range?.start,
-        end: range?.end,
-        partial: Boolean(range),
-        etag: `"${record.sha256}"`,
-        cacheControl: versioned
-          ? "public, max-age=31536000, immutable"
-          : "public, max-age=0, must-revalidate",
-      });
-      if (request.method === "HEAD")
-        return new Response(null, { status: range ? 206 : 200, headers });
-      const file = Bun.file(absolute);
-      const body = range ? file.slice(range.start, range.end + 1) : file;
-      return new Response(body, { status: range ? 206 : 200, headers });
+    if (!record) return new Response("Not Found", { status: 404 });
+    let absolute: string;
+    try {
+      absolute = contentStoragePath(record.storageKey, record.storageClass);
+    } catch {
+      return new Response("Not Found", { status: 404 });
     }
+    const info = await stat(absolute).catch(() => null);
+    if (!info?.isFile()) return new Response("Not Found", { status: 404 });
+    const size = record.bytes > 0 ? record.bytes : info.size;
+    const range = parseRangeHeader(request.headers.get("range"), size);
+    const etag = `"${record.sha256}"`;
+    const cacheControl = versioned
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=0, must-revalidate";
+    if (!range && matchesEtag(request.headers.get("if-none-match"), etag))
+      return new Response(null, {
+        status: 304,
+        headers: {
+          etag,
+          "cache-control": cacheControl,
+          "last-modified": new Date(record.createdAt).toUTCString(),
+        },
+      });
+    const headers = createRangeResponseHeaders({
+      mimeType: record.mime ?? ref.mimeType,
+      size,
+      lastModified: new Date(record.createdAt),
+      start: range?.start,
+      end: range?.end,
+      partial: Boolean(range),
+      etag,
+      cacheControl,
+    });
+    if (request.method === "HEAD")
+      return new Response(null, { status: range ? 206 : 200, headers });
+    const file = Bun.file(absolute);
+    const body = range ? file.slice(range.start, range.end + 1) : file;
+    return new Response(body, { status: range ? 206 : 200, headers });
   }
 
   if (!isLocalContentEnabled()) {

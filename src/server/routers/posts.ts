@@ -336,7 +336,7 @@ export const postsRouter = router({
         slug: processedPost.slug,
         filePath: processedPost.filePath || processedPost.id,
         assetScope: isAdminPreview ? ("admin-preview" as const) : ("public" as const),
-        pinnedShaByPath: publicMediaPinMap("post", mediaPost as typeof posts.$inferSelect),
+        pinnedShaByPath: publicMediaPinMap(media),
       };
       processedPost.image =
         pickLegacyPublicImage(media, "cover", previewMediaContext.assetScope) ??
