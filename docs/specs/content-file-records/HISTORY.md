@@ -21,6 +21,7 @@
 - 回收决定：以字节为单位，根集合包括活内容固定引用、未过期修订引用、宽限期新文件与保留类上传；先清理修订，再回收文件。
 - 迁移决定：扩展、回填、双写、切换、回收、收尾；`content_media` 保留一个发布周期；缺失或 sha 不符只报告，不伪造记录。
 - 硬化决定：回填在所有 `content_media` 处理完后统一重建 Playbook 引用；回收用条件删除与 tombstone 恢复避免“有记录无字节”；公开门面只对版本匹配的 URL 声明 immutable；仓库推送读固定 blob 并检测同路径不同 sha；同步基线不注册文件记录。
+- 收尾硬化：回收额外扫描 blob 根，清理没有任何记录命名的残留与中断删除遗留的 tombstone；回收与重建命令在报告缺失引用或重建丢失清单时返回非零；回填按去重 sha 计数，无法解析的 Playbook payload 记为 `unsupported`，`data_migrations.detail` 始终是有界合法 JSON。
 
 ## Related Changes
 

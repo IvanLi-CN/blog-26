@@ -175,3 +175,35 @@ export function toPublicSitePath(pathname: string | null | undefined) {
   const resolvedPath = path === "/" ? `${basePath}/` : `${basePath}${normalizedPath}`;
   return `${resolvedPath}${suffix}`;
 }
+
+const PUBLIC_ASSET_PATH = "/api/public/assets/";
+const PINNED_ASSET_VERSION_RE = /^[0-9a-f]{12}$/u;
+const ABSOLUTE_URL_RE = /^[a-z][a-z0-9+.-]*:/iu;
+
+/**
+ * Pin a public asset URL to the bytes it serves. An existing 12-hex `v` (the
+ * sha256 prefix) is preserved so a snapshot timestamp cannot replace a pin;
+ * URLs without a pin take the version they were handed.
+ */
+export function appendPublicAssetVersion(
+  url: string | null | undefined,
+  version: string | null | undefined
+) {
+  if (!url) return url ?? null;
+  if (!version || !url.includes(PUBLIC_ASSET_PATH)) return url;
+  try {
+    const parsed = new URL(url, "https://public.invalid");
+    if (!parsed.pathname.startsWith(PUBLIC_ASSET_PATH)) return url;
+    const existing = parsed.searchParams.get("v");
+    if (existing && PINNED_ASSET_VERSION_RE.test(existing)) return url;
+    parsed.searchParams.set("v", version);
+    // Callers that passed a relative URL must get a relative URL back: the
+    // placeholder origin is not a host.
+    if (!ABSOLUTE_URL_RE.test(url) && !url.startsWith("//")) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}

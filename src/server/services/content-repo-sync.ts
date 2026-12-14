@@ -206,10 +206,22 @@ export async function loadContentRepoEntries(
         entry.sha256 ? [[entry.path, entry.sha256] as const] : []
       )
     );
+    const registerPathSha = (mediaPath: string, sha256: string) => {
+      const conflicting = pathShas.get(mediaPath);
+      if (conflicting && conflicting !== sha256)
+        throw new ContentRepoError(
+          "invalid",
+          `Attachment path is pinned to different bytes: ${mediaPath}`
+        );
+      pathShas.set(mediaPath, sha256);
+    };
     for (const path of document.media) {
       let bytes: Uint8Array;
       const pinnedSha = pinned.get(path);
       if (pinnedSha) {
+        // Register the pin before reading: a missing blob must not hide a path
+        // that two contents pin to different bytes.
+        registerPathSha(path, pinnedSha);
         try {
           bytes = await readContentFileBytes(pinnedSha);
         } catch (error) {
@@ -254,13 +266,7 @@ export async function loadContentRepoEntries(
           await ensureContentFile({ bytes, mime: inferPublicMediaMimeType(path) });
         sha256 = identity.sha256;
       }
-      const conflicting = pathShas.get(path);
-      if (conflicting && conflicting !== sha256)
-        throw new ContentRepoError(
-          "invalid",
-          `Attachment path is pinned to different bytes: ${path}`
-        );
-      pathShas.set(path, sha256);
+      registerPathSha(path, sha256);
       media.push({ path, bytes, sha256 });
     }
     if (missing.length) missingMedia.set(document.path, missing);

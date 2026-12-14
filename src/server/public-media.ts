@@ -628,9 +628,11 @@ export function pickLegacyPublicImage(
   );
 }
 
-type ResolvedMediaSource =
-  | { bytes: Uint8Array; size: number; mtime: Date }
-  | { path: string; size: number; mtime: Date };
+interface ResolvedMediaSource {
+  path: string;
+  size: number;
+  mtime: Date;
+}
 
 async function resolveMediaSource(ref: MediaReference): Promise<ResolvedMediaSource> {
   if (ref.sha256) {
@@ -666,7 +668,7 @@ async function mediaSourceStat(ref: MediaReference) {
 async function readImageDimensions(ref: MediaReference) {
   try {
     const source = await resolveMediaSource(ref);
-    const input = "bytes" in source ? source.bytes : source.path;
+    const input = source.path;
     const metadata = await sharp(input, { animated: true }).metadata();
     return {
       width: metadata.width ?? 0,
@@ -721,7 +723,7 @@ async function readDerivedDimensions(
 
   try {
     const source = await resolveMediaSource(ref);
-    const input = "bytes" in source ? source.bytes : source.path;
+    const input = source.path;
     const metadata = await sharp(input, {
       animated: ref.kind === "gif",
       limitInputPixels: false,
@@ -947,7 +949,7 @@ async function scoreLocalWatermarkFrames(params: {
   signal: AbortSignal;
 }) {
   const source = await resolveMediaSource(params.ref);
-  const input = "bytes" in source ? source.bytes : source.path;
+  const input = source.path;
   const animated =
     params.ref.kind === "gif" && (params.variant === "content" || params.variant === "full");
   const metadata = await sharp(input, {
@@ -1398,7 +1400,7 @@ async function renderLocalMediaVariant(
   } catch {
     return null;
   }
-  const input = "bytes" in source ? source.bytes : source.path;
+  const input = source.path;
 
   const recipe = IMAGE_VARIANT_RECIPES[params.variant];
   const format = normalizePublicMediaExt(params.ext) || "webp";

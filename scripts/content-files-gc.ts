@@ -24,7 +24,12 @@ if (unknown.length > 0) {
   process.exit(2);
 }
 const dryRun = !args.includes("--apply");
-const graceArg = args.find((arg) => arg.startsWith("--grace-hours="));
+const graceArgs = args.filter((arg) => arg.startsWith("--grace-hours="));
+if (graceArgs.length > 1) {
+  console.error("Pass --grace-hours at most once.");
+  process.exit(2);
+}
+const graceArg = graceArgs[0];
 let graceMs = CONTENT_FILE_GC_GRACE_MS;
 if (graceArg) {
   const raw = graceArg.slice("--grace-hours=".length);
@@ -44,4 +49,6 @@ if (!dryRun && !args.includes("--allow-unrooted")) {
 await initializeDB();
 const report = await runContentFileGc({ dryRun, graceMs });
 console.log(JSON.stringify(report, null, 2));
-if (report.failed.length > 0) process.exitCode = 1;
+// A ref without a file record means the index no longer explains those
+// bytes: the same corrupted state fails `content:files:rebuild`.
+if (report.failed.length > 0 || report.missingRefs.length > 0) process.exitCode = 1;

@@ -85,8 +85,9 @@
 
 ### REQ-CFR-008 — 回收执行
 
-- 回收 MUST 支持 dry-run 与单趟执行，并记录候选、删除、跳过、失败与释放字节数。
+- 回收 MUST 支持 dry-run 与单趟执行，并记录候选、删除、跳过、未被任何文件记录命名的 blob 残留、失败与释放字节数。
 - 回收 MUST 先把 blob 原子移出为 tombstone，再用条件语句复核引用并删除文件记录；记录删除被拒绝时 MUST 恢复 blob，记录删除成功后再删除 tombstone。
+- 回收 MUST 扫描 blob 根，把没有任何文件记录命名的字节（含中断删除遗留的 tombstone）记为残留；tombstone 只有在其文件记录已删除后才可清理。
 - 文件缺失 MUST 记录并继续；已检测到的 `sha256` 不符 MUST 隔离并报告，MUST NOT 直接删除。
 - 回收 MUST NOT 删除仍被未过期修订引用或保留类引用的字节。
 - Inputs: 根集合与候选集合。
@@ -215,7 +216,7 @@
 
 - Method: 运行 dry-run 与真实回收；注入文件缺失、sha 不符与并发内容写入；检查删除顺序与报告。
 - covers: `REQ-CFR-008`
-- Pass condition: dry-run 不删除；真实回收先删文件记录再删 blob；缺失记录并继续；sha 不符被隔离；根内字节不删除。
+- Pass condition: dry-run 不删除；真实回收先把 blob 移为 tombstone、再删除文件记录、最后删除 tombstone；缺失记录并继续；sha 不符被隔离；根内字节不删除；无记录的 blob 与记录已删除的 tombstone 被清理，记录仍在的 tombstone 被保留。
 
 ### VER-CFR-009 — 公开门面
 

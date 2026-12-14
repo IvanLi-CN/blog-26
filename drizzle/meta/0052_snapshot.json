@@ -1867,11 +1867,6 @@
           "name": "content_file_refs_path",
           "columns": ["path"],
           "isUnique": false
-        },
-        "content_file_refs_content": {
-          "name": "content_file_refs_content",
-          "columns": ["content_kind", "content_id"],
-          "isUnique": false
         }
       },
       "foreignKeys": {

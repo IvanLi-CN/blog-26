@@ -23,5 +23,4 @@ CREATE TABLE `content_file_refs` (
 );
 --> statement-breakpoint
 CREATE INDEX `content_file_refs_sha` ON `content_file_refs` (`sha256`);--> statement-breakpoint
-CREATE INDEX `content_file_refs_path` ON `content_file_refs` (`path`);--> statement-breakpoint
-CREATE INDEX `content_file_refs_content` ON `content_file_refs` (`content_kind`,`content_id`);
+CREATE INDEX `content_file_refs_path` ON `content_file_refs` (`path`);

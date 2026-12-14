@@ -3,24 +3,40 @@
  *
  * Roots are pinned references, unexpired revision roots, files inside the
  * upload grace window, and retained upload-library files. A file is a candidate
- * only when none of those roots name its sha256.
+ * only when none of those roots name its sha256. The blob root is swept as well:
+ * bytes no record names are unreachable, including the tombstones an interrupted
+ * delete leaves behind.
  */
+import { readdir, rm, stat } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { db, initializeDB } from "@/lib/db";
 import { contentFileRefs, contentFiles } from "@/lib/schema";
 import {
   ContentFileError,
   type ContentFileRecord,
+  contentBlobRoot,
   deleteContentFile,
   listContentFileRecords,
 } from "./content-files";
 
 export const CONTENT_FILE_GC_GRACE_MS = 24 * 60 * 60 * 1000;
+const TOMBSTONE_MARKER = ".deleting-";
 
 export interface ContentFileGcCandidate {
   sha256: string;
   bytes: number;
   createdAt: number;
   retentionClass: string;
+}
+
+/**
+ * Bytes under the blob root that no `content_files` row names. `tombstone` means
+ * the delete removed the record but stopped before unlinking the staged file.
+ */
+export interface ContentFileGcOrphanBlob {
+  storageKey: string;
+  bytes: number;
+  reason: "unrecorded" | "tombstone";
 }
 
 export interface ContentFileGcReport {
@@ -30,6 +46,8 @@ export interface ContentFileGcReport {
   candidates: ContentFileGcCandidate[];
   deleted: ContentFileGcCandidate[];
   skippedReferenced: ContentFileGcCandidate[];
+  orphanBlobs: ContentFileGcOrphanBlob[];
+  /** `sha256` is the record sha256, or the blob storage key for a sweep failure. */
   failed: Array<{ sha256: string; message: string }>;
   missingRefs: string[];
   releasedBytes: number;
@@ -43,6 +61,8 @@ export interface ContentFileGcOptions {
   revisionRoots?: Iterable<string>;
   /** Files observed before roots are computed, so a concurrent upload is not treated as old. */
   files?: Iterable<ContentFileRecord>;
+  /** Sweep the blob root for unreferenced bytes. Defaults to true. */
+  sweepBlobs?: boolean;
 }
 
 function collectPinnedRoots(): Set<string> {
@@ -78,6 +98,53 @@ function toCandidate(file: ContentFileRecord): ContentFileGcCandidate {
   };
 }
 
+async function listBlobRootEntries(): Promise<string[]> {
+  try {
+    return await readdir(contentBlobRoot(), { recursive: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+/**
+ * Every reader resolves a sha256 through `content_files` before touching the
+ * blob root, so bytes no record names are unreachable. A tombstone is only
+ * debris once its record is gone: until then it holds the last copy.
+ */
+async function collectOrphanBlobs(
+  files: ContentFileRecord[],
+  now: number,
+  graceMs: number
+): Promise<Array<{ orphan: ContentFileGcOrphanBlob; absolute: string }>> {
+  const root = contentBlobRoot();
+  const live = new Set<string>();
+  const recordedShas = new Set<string>();
+  for (const file of files) {
+    recordedShas.add(file.sha256);
+    if (file.storageClass === "blob") live.add(file.storageKey);
+  }
+  const cutoff = now - graceMs;
+  const orphans: Array<{ orphan: ContentFileGcOrphanBlob; absolute: string }> = [];
+  for (const relativePath of await listBlobRootEntries()) {
+    const storageKey = relativePath.split(sep).join("/");
+    const markerAt = storageKey.lastIndexOf(TOMBSTONE_MARKER);
+    let reason: ContentFileGcOrphanBlob["reason"] | null;
+    if (markerAt > 0) {
+      const key = storageKey.slice(0, markerAt);
+      reason = recordedShas.has(key.slice(key.lastIndexOf("/") + 1)) ? null : "tombstone";
+    } else {
+      reason = live.has(storageKey) ? null : "unrecorded";
+    }
+    if (!reason) continue;
+    const absolute = join(root, relativePath);
+    const info = await stat(absolute).catch(() => null);
+    if (!info?.isFile() || info.mtimeMs > cutoff) continue;
+    orphans.push({ orphan: { storageKey, bytes: info.size, reason }, absolute });
+  }
+  return orphans;
+}
+
 export async function runContentFileGc(
   options: ContentFileGcOptions = {}
 ): Promise<ContentFileGcReport> {
@@ -96,6 +163,7 @@ export async function runContentFileGc(
   const candidates: ContentFileGcCandidate[] = [];
   const deleted: ContentFileGcCandidate[] = [];
   const skippedReferenced: ContentFileGcCandidate[] = [];
+  const orphanBlobs: ContentFileGcOrphanBlob[] = [];
   const failed: Array<{ sha256: string; message: string }> = [];
   const missingRefs = new Set<string>();
   let releasedBytes = 0;
@@ -123,6 +191,23 @@ export async function runContentFileGc(
     }
   }
 
+  if (options.sweepBlobs !== false) {
+    const graceMs = options.graceMs ?? CONTENT_FILE_GC_GRACE_MS;
+    for (const { orphan, absolute } of await collectOrphanBlobs(files, now, graceMs)) {
+      orphanBlobs.push(orphan);
+      if (dryRun) continue;
+      try {
+        await rm(absolute, { force: true });
+        releasedBytes += orphan.bytes;
+      } catch (error) {
+        failed.push({
+          sha256: orphan.storageKey,
+          message: error instanceof Error ? error.message : "Content blob deletion failed",
+        });
+      }
+    }
+  }
+
   const fileShas = new Set(
     db
       .select({ sha256: contentFiles.sha256 })
@@ -141,6 +226,7 @@ export async function runContentFileGc(
     candidates,
     deleted,
     skippedReferenced,
+    orphanBlobs,
     failed,
     missingRefs: [...missingRefs],
     releasedBytes,

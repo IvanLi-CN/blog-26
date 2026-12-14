@@ -58,25 +58,7 @@ export function getPublicSiteCardFallbackUrl(candidate: string) {
   }
 }
 
-export function appendPublicAssetVersion(
-  url: string | null | undefined,
-  version: string | null | undefined
-) {
-  if (!url) return url ?? null;
-  if (!version) return url;
-  try {
-    const parsed = new URL(url, "https://public.invalid");
-    if (!parsed.pathname.startsWith("/api/public/assets/")) return url;
-    const existing = parsed.searchParams.get("v");
-    if (existing && /^[0-9a-f]{12}$/u.test(existing)) return url;
-    parsed.searchParams.set("v", version);
-    return url.startsWith("/")
-      ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-      : parsed.toString();
-  } catch {
-    return url;
-  }
-}
+export { appendPublicAssetVersion } from "@/lib/public-runtime-url";
 
 export function pickTagIconSvg(
   tag: string,

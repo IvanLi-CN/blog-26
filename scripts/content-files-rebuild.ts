@@ -15,4 +15,6 @@ import { rebuildContentFileRefs } from "@/server/services/content-file-index";
 await initializeDB();
 const report = rebuildContentFileRefs();
 console.log(JSON.stringify(report, null, 2));
-if (report.missingFiles.length > 0) process.exitCode = 1;
+// `skipped` counts contents that still had media but lost their manifest: the
+// rebuild drops their refs, so the index no longer protects those bytes.
+if (report.missingFiles.length > 0 || report.skipped > 0) process.exitCode = 1;

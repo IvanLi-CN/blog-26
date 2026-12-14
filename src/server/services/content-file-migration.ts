@@ -84,6 +84,7 @@ export async function backfillContentFiles(
   };
   const mismatchedPaths = new Set<string>();
   const verifiedShas = new Set<string>();
+  const recordedShas = new Set<string>();
 
   for (const row of db.select().from(contentMedia).all()) {
     report.mediaRows += 1;
@@ -116,20 +117,34 @@ export async function backfillContentFiles(
     } else {
       await ensureContentFile({ bytes, mime, retentionClass: "content" });
     }
-    report.fileRecords += 1;
+    recordedShas.add(actual);
   }
+  // One record per sha: paths that share bytes collapse into one file record.
+  report.fileRecords = (apply ? recordedShas : verifiedShas).size;
 
   // Rebuild Playbook refs only after every `content_media` row has registered
   // its file record. Otherwise a multi-resource object keeps refs for the
   // first row only, and GC can delete the remaining live binaries.
   for (const object of db.select().from(playbookContentObjects).all()) {
-    const payload = JSON.parse(object.payload) as {
+    let payload: {
       files?: Array<{ media?: unknown; sha256?: unknown }>;
       artifacts?: Array<{ media?: unknown; sha256?: unknown }>;
     };
+    try {
+      payload = JSON.parse(object.payload) as typeof payload;
+    } catch {
+      // An unreadable payload is reported, not fatal: the rest of the
+      // database still has to migrate.
+      report.issues.push({ path: `${object.kind}/${object.key}`, reason: "unsupported" });
+      continue;
+    }
     const entriesByPath = new Map<string, { path: string; sha256: string }>();
     for (const file of [...(payload.files ?? []), ...(payload.artifacts ?? [])]) {
-      if (typeof file.media !== "string" || typeof file.sha256 !== "string") continue;
+      if (typeof file.media !== "string") continue;
+      if (typeof file.sha256 !== "string") {
+        report.issues.push({ path: file.media, reason: "unsupported" });
+        continue;
+      }
       if (!apply) {
         if (!verifiedShas.has(file.sha256) && !readContentFileRecord(file.sha256)) {
           report.unresolvedRefs.push(file.media);
@@ -185,6 +200,28 @@ export async function backfillContentFiles(
  * One-time backfill executed by `bun run migrate`. DDL remains in drizzle/;
  * this registry row makes the data step idempotent and retryable.
  */
+const MIGRATION_DETAIL_LIMIT = 8_000;
+
+/**
+ * Bounded, always-valid JSON. Truncating the serialized string would leave a
+ * `detail` column nobody can parse, so the entry lists are capped instead.
+ */
+function serializeMigrationDetail(report: ContentFileMigrationReport): string {
+  const bounded = {
+    issueCount: report.issues.length,
+    issues: report.issues.slice(0, 20),
+    unresolvedRefCount: report.unresolvedRefs.length,
+    unresolvedRefs: report.unresolvedRefs.slice(0, 20),
+  };
+  const detail = JSON.stringify(bounded);
+  if (detail.length <= MIGRATION_DETAIL_LIMIT) return detail;
+  return JSON.stringify({
+    issueCount: bounded.issueCount,
+    unresolvedRefCount: bounded.unresolvedRefCount,
+    truncated: true,
+  });
+}
+
 export async function runContentFileDataMigration(): Promise<ContentFileDataMigrationResult> {
   if (!db) await initializeDB();
   const existing = db
@@ -197,13 +234,7 @@ export async function runContentFileDataMigration(): Promise<ContentFileDataMigr
   const report = await backfillContentFiles({ apply: true });
   const status =
     report.issues.length === 0 && report.unresolvedRefs.length === 0 ? "applied" : "partial";
-  const detail =
-    status === "applied"
-      ? null
-      : JSON.stringify({
-          issues: report.issues,
-          unresolvedRefs: report.unresolvedRefs,
-        }).slice(0, 4000);
+  const detail = status === "applied" ? null : serializeMigrationDetail(report);
   db.insert(dataMigrations)
     .values({
       id: CONTENT_FILE_DATA_MIGRATION_ID,

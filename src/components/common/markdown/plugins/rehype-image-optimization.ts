@@ -15,6 +15,7 @@ import {
   type PublicMediaPresentations,
   type PublicMediaRenderId,
 } from "@/lib/public-media";
+import { appendPublicAssetVersion as appendVersionedPublicAssetUrl } from "@/lib/public-runtime-url";
 import type { ImageOptimizationOptions } from "../types";
 import {
   generateOptimizedImageUrl,
@@ -44,18 +45,7 @@ export function rehypeImageOptimization(options: ImageOptimizationOptions = {}) 
   } = options;
 
   function appendPublicAssetVersion(url: string, version: string | null | undefined) {
-    if (!version || !url.includes("/api/public/assets/")) return url;
-    try {
-      const parsed = new URL(url, "https://public.invalid");
-      const existing = parsed.searchParams.get("v");
-      if (existing && /^[0-9a-f]{12}$/u.test(existing)) return url;
-      parsed.searchParams.set("v", version);
-      return url.startsWith("/")
-        ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-        : parsed.toString();
-    } catch {
-      return url;
-    }
+    return appendVersionedPublicAssetUrl(url, version) ?? url;
   }
 
   function mapUrl(url: string) {

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -441,6 +441,38 @@ describe("content file garbage collection", () => {
     const report = await runContentFileGc({ now: Date.now(), graceMs: 24 * 60 * 60 * 1000 });
     expect(report.candidates).toEqual([]);
     expect(readContentFileRecord(fresh.sha256)).not.toBeNull();
+  });
+
+  test("sweeps blobs no record names and tombstones whose record is gone", async () => {
+    const live = await ensureContentFile({ bytes: new TextEncoder().encode("live-blob") });
+    const livePath = join(root, "blobs", live.storageKey);
+    const strayKey = "zz/stray-bytes";
+    const strayPath = join(root, "blobs", strayKey);
+    mkdirSync(dirname(strayPath), { recursive: true });
+    writeFileSync(strayPath, "stray");
+    const orphanTombstone = `${strayPath}.deleting-1-2`;
+    writeFileSync(orphanTombstone, "tomb");
+    const kept = await ensureContentFile({ bytes: new TextEncoder().encode("kept-blob") });
+    const keptTombstone = `${join(root, "blobs", kept.storageKey)}.deleting-3-4`;
+    writeFileSync(keptTombstone, "recoverable");
+    const past = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    for (const path of [strayPath, orphanTombstone, keptTombstone]) utimesSync(path, past, past);
+
+    const now = Date.now();
+    const graceMs = 60 * 60 * 1000;
+    const dry = await runContentFileGc({ now, graceMs });
+    expect(dry.orphanBlobs.map((blob) => blob.storageKey).sort()).toEqual([
+      strayKey,
+      `${strayKey}.deleting-1-2`,
+    ]);
+    expect(existsSync(strayPath)).toBe(true);
+
+    await runContentFileGc({ dryRun: false, now, graceMs });
+    expect(existsSync(strayPath)).toBe(false);
+    expect(existsSync(orphanTombstone)).toBe(false);
+    // The record still exists, so the tombstone holds the last copy.
+    expect(existsSync(keptTombstone)).toBe(true);
+    expect(existsSync(livePath)).toBe(true);
   });
 });
 
