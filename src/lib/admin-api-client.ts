@@ -1,4 +1,16 @@
+import type {
+  ContentRevisionDetail,
+  ContentRevisionListItem,
+} from "@/server/services/content-revision-service";
 import type { UnifiedContentSyncStatus } from "@/server/services/content-sync-status";
+
+/** Admin transport shape: revision timestamps are ISO strings, not epoch millis. */
+export type ContentHistoryItemDto = Omit<ContentRevisionListItem, "createdAt"> & {
+  createdAt: string;
+};
+export type ContentHistoryDetailDto = Omit<ContentRevisionDetail, "createdAt"> & {
+  createdAt: string;
+};
 
 export type { UnifiedContentSyncStatus };
 
@@ -610,6 +622,7 @@ export type PersonalAccessTokenScope =
   | "content.read"
   | "content.write"
   | "content.publish"
+  | "content.history"
   | "comment.create"
   | "comment.moderate"
   | "config.read"
@@ -1443,6 +1456,23 @@ export const adminApi = {
       body: JSON.stringify(input),
     }),
   listJobs: () => adminRequest<JobOverview[]>("/api/admin/jobs"),
+  listContentHistory: (
+    params: {
+      domain?: string;
+      changeKind?: string;
+      slug?: string;
+      actorKind?: string;
+      from?: number;
+      to?: number;
+      limit?: number;
+      cursor?: string;
+    } = {}
+  ) =>
+    adminRequest<{ items: ContentHistoryItemDto[]; nextCursor: string | null }>(
+      `/api/admin/content-history${buildSearch(params)}`
+    ),
+  getContentHistoryRevision: (id: string) =>
+    adminRequest<ContentHistoryDetailDto>(`/api/admin/content-history/get${buildSearch({ id })}`),
   triggerJob: (key: string) =>
     adminRequest<Record<string, unknown>>("/api/admin/jobs/trigger", {
       method: "POST",

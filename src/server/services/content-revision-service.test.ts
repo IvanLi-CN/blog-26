@@ -1,0 +1,190 @@
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { db, initializeDB } from "@/lib/db";
+import { contentFiles, contentRevisionFiles, contentRevisions, posts } from "@/lib/schema";
+import { deleteContentFile, ensureContentFile } from "./content-files";
+import {
+  CONTENT_REVISION_RETENTION_MS,
+  ContentRevisionError,
+  contentRevisionRootShas,
+  getContentRevision,
+  listContentRevisions,
+  normalizeContentRevisionReason,
+  pruneContentRevisions,
+  recordContentRevision,
+  recordPlaybookRevision,
+} from "./content-revision-service";
+import { transitionContent } from "./content-tool-service";
+
+const environment = { ...process.env };
+let root: string;
+
+function postFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "post-a",
+    slug: "post-a",
+    type: "post" as const,
+    title: "Post A",
+    body: "original body",
+    publishDate: 1,
+    draft: false,
+    public: true,
+    contentHash: "hash-a",
+    dataSource: "database",
+    source: "database",
+    filePath: "blog/post-a.md",
+    ...overrides,
+  };
+}
+
+function actor(reason: string | null = "因为要修正错别字") {
+  return {
+    actorKind: "mcp" as const,
+    actorId: "pat-1",
+    surface: "mcp",
+    tool: "post.update",
+    requestId: "req-1",
+    approvalId: null,
+    reason,
+  };
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), "content-revisions-"));
+  process.env.DB_PATH = join(root, "db.sqlite");
+  process.env.CONTENT_BLOB_ROOT = join(root, "blobs");
+  mkdirSync(join(root, "blobs"), { recursive: true });
+  const sqlite = new Database(process.env.DB_PATH);
+  migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
+  sqlite.close();
+  await initializeDB(true);
+});
+
+beforeEach(async () => {
+  await db.delete(contentRevisionFiles);
+  await db.delete(contentRevisions);
+  await db.delete(contentFiles);
+  await db.delete(posts);
+});
+
+afterAll(() => {
+  for (const key of Object.keys(process.env)) if (!(key in environment)) delete process.env[key];
+  Object.assign(process.env, environment);
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("content revision history", () => {
+  test("records the pre-change snapshot with an increasing per-content sequence", async () => {
+    const row = postFixture();
+    await db.insert(posts).values(row);
+
+    db.transaction((tx) =>
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor() })
+    );
+    await db.update(posts).set({ body: "changed body" }).where(eq(posts.id, row.id));
+    db.transaction((tx) =>
+      recordContentRevision(tx, {
+        row: { ...row, body: "changed body" },
+        changeKind: "update",
+        actor: actor("第二次修改"),
+      })
+    );
+
+    const list = await listContentRevisions({ domain: "post", slug: "post-a" });
+    expect(list.items).toHaveLength(2);
+    expect(list.items.map((item) => item.revision)).toEqual([2, 1]);
+    expect(list.items[0]?.reason).toBe("第二次修改");
+    expect(list.items[0]?.tool).toBe("post.update");
+
+    const oldest = list.items[1];
+    if (!oldest) throw new Error("expected two revisions");
+    const detail = await getContentRevision(oldest.id);
+    expect(detail.before).toMatchObject({ body: "original body" });
+    expect(detail.after).toMatchObject({ body: "changed body" });
+  });
+
+  test("requires a reason for MCP callers and stores null elsewhere", () => {
+    expect(() => normalizeContentRevisionReason("mcp", "   ")).toThrow(ContentRevisionError);
+    expect(normalizeContentRevisionReason("admin", undefined)).toBeNull();
+    expect(normalizeContentRevisionReason("mcp", " 修复  ")).toBe("修复");
+  });
+
+  test("records a lifecycle transition through the tool service", async () => {
+    await db.insert(posts).values(postFixture({ draft: true, public: false }));
+    await transitionContent({ kind: "post", slug: "post-a" }, "publish", {
+      actor: actor("正式发布"),
+    });
+
+    const list = await listContentRevisions({ changeKind: "publish" });
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]?.reason).toBe("正式发布");
+    expect(list.items[0]?.actorKind).toBe("mcp");
+    const remaining = db.select().from(posts).all();
+    expect(remaining[0]?.draft).toBe(false);
+  });
+
+  test("prunes only revisions older than the retention window", async () => {
+    const row = postFixture();
+    await db.insert(posts).values(row);
+    const now = Date.now();
+    const stale = db.transaction((tx) =>
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor() })
+    );
+    const fresh = db.transaction((tx) =>
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor() })
+    );
+    await db
+      .update(contentRevisions)
+      .set({ createdAt: now - CONTENT_REVISION_RETENTION_MS - 1000 })
+      .where(eq(contentRevisions.id, stale));
+
+    const result = await pruneContentRevisions({ now });
+    expect(result.deleted).toBe(1);
+    expect(
+      db
+        .select()
+        .from(contentRevisions)
+        .all()
+        .map((entry) => entry.id)
+    ).toEqual([fresh]);
+  });
+
+  test("keeps revision payloads referenced by an unexpired revision as file roots", async () => {
+    const bytes = new TextEncoder().encode("playbook binary asset");
+    const file = await ensureContentFile({ bytes, mime: "image/png" });
+    db.transaction((inner) => {
+      recordPlaybookRevision(inner, {
+        domain: "playbook_topic",
+        object: {
+          kind: "topic",
+          slug: "ai-coding",
+          path: "skills/style-playbook/references/topics/ai-coding.md",
+          contentHash: "hash-topic",
+          revision: 0,
+        },
+        files: [
+          {
+            path: "skills/style-playbook/references/topics/assets/pic.png",
+            sha256: file.sha256,
+          },
+        ],
+        changeKind: "update_draft",
+        actor: actor(),
+      });
+    });
+
+    expect(contentRevisionRootShas().has(file.sha256)).toBe(true);
+    await expect(deleteContentFile(file.sha256)).rejects.toThrow(/still referenced/u);
+
+    await pruneContentRevisions({ now: Date.now() + CONTENT_REVISION_RETENTION_MS + 1000 });
+    expect(contentRevisionRootShas().has(file.sha256)).toBe(false);
+    await deleteContentFile(file.sha256);
+    expect(db.select().from(contentFiles).all()).toHaveLength(0);
+  });
+});

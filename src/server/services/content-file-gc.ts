@@ -10,7 +10,7 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs, contentFiles } from "@/lib/schema";
+import { contentFileRefs, contentFiles, contentRevisionFiles } from "@/lib/schema";
 import {
   ContentFileError,
   type ContentFileRecord,
@@ -69,6 +69,13 @@ export interface ContentFileGcOptions {
 function collectPinnedRoots(): Set<string> {
   const roots = new Set<string>();
   for (const row of db.select({ sha256: contentFileRefs.sha256 }).from(contentFileRefs).all()) {
+    if (!row.sha256) continue;
+    roots.add(row.sha256);
+  }
+  for (const row of db
+    .select({ sha256: contentRevisionFiles.sha256 })
+    .from(contentRevisionFiles)
+    .all()) {
     if (!row.sha256) continue;
     roots.add(row.sha256);
   }

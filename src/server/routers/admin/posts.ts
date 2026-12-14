@@ -9,6 +9,10 @@ import { computePostContentHash } from "@/lib/post-body-contract-server";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isSearchQueryWithinBudget } from "@/lib/search/query";
 import { applyContentFileRefs, prepareContentFileRefs } from "@/server/services/content-file-index";
+import {
+  adminRevisionContext,
+  recordContentRevision,
+} from "@/server/services/content-revision-service";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../../lib/db";
 import { contentFileRefs, type Post as PostRow, posts } from "../../../lib/schema";
@@ -252,6 +256,11 @@ export const adminPostsRouter = createTRPCRouter({
         tx.insert(posts)
           .values({ ...newPost, metadata: prepared.metadata })
           .run();
+        recordContentRevision(tx, {
+          row: { ...newPost, metadata: prepared.metadata } as PostRow,
+          changeKind: "create",
+          actor: adminRevisionContext("post.create"),
+        });
         applyContentFileRefs(tx, newPost as PostRow, prepared);
       });
       clearSearchCache();
@@ -339,6 +348,11 @@ export const adminPostsRouter = createTRPCRouter({
       });
 
       await db.transaction((tx) => {
+        recordContentRevision(tx, {
+          row: existingPost,
+          changeKind: "update",
+          actor: adminRevisionContext("post.update"),
+        });
         const updated = tx
           .update(posts)
           .set({ ...updatedData, contentHash })
@@ -384,6 +398,11 @@ export const adminPostsRouter = createTRPCRouter({
 
       // 删除文章
       await db.transaction((tx) => {
+        recordContentRevision(tx, {
+          row: existingPost,
+          changeKind: "delete",
+          actor: adminRevisionContext("post.delete"),
+        });
         tx.delete(contentFileRefs)
           .where(
             and(
@@ -428,27 +447,48 @@ export const adminPostsRouter = createTRPCRouter({
 
         switch (action) {
           case "publish":
-            _result = await db
-              .update(posts)
-              .set({ draft: false, public: true, updateDate: Date.now() })
-              .where(inArray(posts.id, ids));
+            _result = await db.transaction((tx) => {
+              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              for (const row of rows)
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "publish",
+                  actor: adminRevisionContext("post.batchPublish"),
+                });
+              return tx
+                .update(posts)
+                .set({ draft: false, public: true, updateDate: Date.now() })
+                .where(inArray(posts.id, ids))
+                .run();
+            });
             break;
 
           case "unpublish":
-            _result = await db
-              .update(posts)
-              .set({ draft: true, updateDate: Date.now() })
-              .where(inArray(posts.id, ids));
+            _result = await db.transaction((tx) => {
+              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              for (const row of rows)
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "unpublish",
+                  actor: adminRevisionContext("post.batchUnpublish"),
+                });
+              return tx
+                .update(posts)
+                .set({ draft: true, updateDate: Date.now() })
+                .where(inArray(posts.id, ids))
+                .run();
+            });
             break;
 
           case "delete":
             _result = await db.transaction((tx) => {
-              const rows = tx
-                .select({ id: posts.id, type: posts.type })
-                .from(posts)
-                .where(inArray(posts.id, ids))
-                .all();
-              for (const row of rows)
+              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              for (const row of rows) {
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "delete",
+                  actor: adminRevisionContext("post.batchDelete"),
+                });
                 tx.delete(contentFileRefs)
                   .where(
                     and(
@@ -457,6 +497,7 @@ export const adminPostsRouter = createTRPCRouter({
                     )
                   )
                   .run();
+              }
               return tx.delete(posts).where(inArray(posts.id, ids)).run();
             });
             break;

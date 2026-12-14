@@ -32,6 +32,8 @@ import type {
   PlaybookSourceTreeEntry,
 } from "@/lib/playbook/source-snapshot-transport";
 import {
+  contentRevisionFiles,
+  contentRevisions,
   contentTasks,
   playbookActionAudits,
   playbookContentObjects,
@@ -325,6 +327,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(contentRevisionFiles);
+  await db.delete(contentRevisions);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
   await db.delete(playbookActionAudits);
@@ -342,6 +346,57 @@ afterAll(() => {
 });
 
 describe("playbook action service", () => {
+  test("records a draft revision with the MCP reason and a batch revision per changed object", async () => {
+    const { service, source } = createHarness();
+    await adoptSource(source);
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error("topic missing");
+    const revision = {
+      actorKind: "mcp" as const,
+      actorId: "pat-1",
+      surface: "mcp",
+      tool: "playbook.update_draft",
+      requestId: null,
+      approvalId: null,
+      reason: "补充正文",
+    };
+
+    const update = await service.update(
+      {
+        actor,
+        kind: "topic",
+        slug: "delivery",
+        baseHash: current.value.baseHash,
+        body: "# Topic: 可靠交付\n\n补充后的正文。\n",
+      },
+      undefined,
+      revision
+    );
+    expect(update.ok).toBe(true);
+
+    const draftRows = db.select().from(contentRevisions).all();
+    expect(draftRows).toHaveLength(1);
+    expect(draftRows[0]?.changeKind).toBe("update_draft");
+    expect(draftRows[0]?.reason).toBe("补充正文");
+    expect(draftRows[0]?.tool).toBe("playbook.update_draft");
+
+    const publish = await service.publish(
+      { actor, objects: [{ kind: "topic", slug: "delivery" }] },
+      undefined,
+      { ...revision, tool: "playbook.publish_batch", reason: "发布补充" }
+    );
+    expect(publish.status).toBe("published");
+
+    const batchRows = db
+      .select()
+      .from(contentRevisions)
+      .where(eq(contentRevisions.changeKind, "publish_batch"))
+      .all();
+    expect(batchRows).toHaveLength(1);
+    expect(batchRows[0]?.batchId).toBe(publish.batchId);
+    expect(batchRows[0]?.reason).toBe("发布补充");
+  });
+
   test("lists and reads public and private source objects without drafts", async () => {
     const { service } = createHarness();
     const listed = await service.list();

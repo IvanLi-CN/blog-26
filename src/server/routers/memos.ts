@@ -63,6 +63,7 @@ import {
 } from "@/server/services/content-authority-writer";
 import { syncContentFileRefsForContent } from "@/server/services/content-file-index";
 import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
+import { adminRevisionContext } from "@/server/services/content-revision-service";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
 import { isDatabaseContentAuthority } from "../../lib/content-authority";
@@ -1299,6 +1300,7 @@ export const memosRouter = router({
           author: ctx.user?.email || "admin@example.com",
           dataSource: "database",
           source: "database",
+          revision: { changeKind: "create", actor: adminRevisionContext("memo.create") },
         });
       });
       notifyClippingChange(memoId);
@@ -1630,6 +1632,7 @@ export const memosRouter = router({
             author: existingMemo.author ?? undefined,
             dataSource: "database",
             source: "database",
+            revision: { changeKind: "update", actor: adminRevisionContext("memo.update") },
           });
           return {
             row: saved.row,
@@ -1782,7 +1785,7 @@ export const memosRouter = router({
           if (!existingMemo) {
             throw new TRPCError({ code: "NOT_FOUND", message: "Memo 不存在" });
           }
-          await deleteAuthoredContent(id);
+          await deleteAuthoredContent(id, { actor: adminRevisionContext("memo.delete") });
         });
       } else if (isLocalContentEnabled()) {
         const basePath = getLocalBasePathOrThrow();

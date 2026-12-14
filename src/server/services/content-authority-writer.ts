@@ -26,6 +26,11 @@ import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clip
 import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
+import {
+  type ContentRevisionChangeKind,
+  type ContentRevisionContext,
+  recordContentRevision,
+} from "./content-revision-service";
 
 export type AuthoredKind = "post" | "project" | "memo";
 export type ContentRow = typeof posts.$inferSelect;
@@ -52,6 +57,8 @@ export interface SaveAuthoredContentInput {
   dataSource?: string;
   source?: string;
   lastModified?: number;
+  /** When set, record a content revision in the same transaction as the write. */
+  revision?: { changeKind: ContentRevisionChangeKind; actor: ContentRevisionContext };
 }
 
 export interface SavedAuthoredContent {
@@ -290,6 +297,16 @@ export async function saveAuthoredContent(
       .values(persistedValues)
       .onConflictDoUpdate({ target: posts.id, set: persistedUpdateValues })
       .run();
+    if (input.revision) {
+      const snapshotRow = existing
+        ? existing
+        : ({ ...prospectiveRow, metadata: persistedMetadata } as ContentRow);
+      recordContentRevision(tx, {
+        row: snapshotRow,
+        changeKind: existing ? input.revision.changeKind : "create",
+        actor: input.revision.actor,
+      });
+    }
     applyContentFileRefs(tx, { ...prospectiveRow, metadata: persistedMetadata }, prepared);
   });
 
@@ -338,10 +355,15 @@ export async function saveAuthoredContent(
 }
 
 /** Remove the authored row and every database projection that points at it. */
-export async function deleteAuthoredContent(id: string): Promise<void> {
+export async function deleteAuthoredContent(
+  id: string,
+  options: { actor?: ContentRevisionContext } = {}
+): Promise<void> {
   db.transaction((tx) => {
-    const existing = tx.select({ type: posts.type }).from(posts).where(eq(posts.id, id)).get();
+    const existing = tx.select().from(posts).where(eq(posts.id, id)).get();
     if (existing) {
+      if (options.actor)
+        recordContentRevision(tx, { row: existing, changeKind: "delete", actor: options.actor });
       tx.delete(contentFileRefs)
         .where(
           and(eq(contentFileRefs.contentKind, existing.type), eq(contentFileRefs.contentId, id))

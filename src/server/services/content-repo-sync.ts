@@ -69,6 +69,7 @@ import {
   syncContentFileRefsForContent,
 } from "./content-file-index";
 import { ensureContentFile, readContentFileBytes, resolveLegacyContentPath } from "./content-files";
+import { recordContentRevision, systemRevisionContext } from "./content-revision-service";
 import {
   beginContentTask,
   type ContentTask,
@@ -987,6 +988,11 @@ async function writeContentRowWithRefs(
   const nextRow = { ...row, ...updated, contentHash } as ContentRow;
   const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
   db.transaction((tx) => {
+    recordContentRevision(tx, {
+      row,
+      changeKind: "repo_pull",
+      actor: systemRevisionContext("repo-sync", "content-repo.pull"),
+    });
     const result = tx
       .update(posts)
       .set({ ...updated, contentHash, metadata: prepared.metadata })
@@ -1675,6 +1681,11 @@ export async function acceptRemoteNew(
         tx.insert(posts)
           .values({ ...inserted, metadata: prepared.metadata })
           .run();
+        recordContentRevision(tx, {
+          row: { ...inserted, metadata: prepared.metadata } as ContentRow,
+          changeKind: "create",
+          actor: systemRevisionContext("repo-sync", "content-repo.pull"),
+        });
         applyContentFileRefs(tx, inserted, prepared);
       });
       persistBaselineRow({
@@ -1748,6 +1759,11 @@ export async function removeRemoteDeleted(
         continue;
       }
       db.transaction((tx) => {
+        recordContentRevision(tx, {
+          row,
+          changeKind: "repo_remote_delete",
+          actor: systemRevisionContext("repo-sync", "content-repo.remoteDelete"),
+        });
         tx.delete(contentFileRefs)
           .where(
             and(eq(contentFileRefs.contentKind, row.type), eq(contentFileRefs.contentId, row.id))

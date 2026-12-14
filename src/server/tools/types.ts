@@ -9,6 +9,7 @@ export type ToolCapability =
   | "content.read"
   | "content.write"
   | "content.publish"
+  | "content.history"
   | "comment.create"
   | "comment.moderate"
   | "config.read"

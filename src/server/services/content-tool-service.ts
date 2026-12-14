@@ -20,6 +20,7 @@ import { attachClippingReference } from "@/server/clipping/store";
 import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
+import { type ContentRevisionContext, recordContentRevision } from "./content-revision-service";
 
 export type ContentToolKind = "post" | "project" | "memo";
 
@@ -321,7 +322,8 @@ function resolvePublishDate(value: string | number | undefined): number {
 /** New content is always an unpublished draft; `publish` is a separate transition. */
 export async function createContent(
   principalId: string | null,
-  input: CreateContentInput
+  input: CreateContentInput,
+  options: { actor?: ContentRevisionContext } = {}
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const body = input.body.trim();
@@ -382,6 +384,12 @@ export async function createContent(
       tx.insert(posts)
         .values({ ...values, metadata: prepared.metadata })
         .run();
+      if (options.actor)
+        recordContentRevision(tx, {
+          row: { ...values, metadata: prepared.metadata } as Post,
+          changeKind: "create",
+          actor: options.actor,
+        });
       applyContentFileRefs(tx, { ...values, metadata: prepared.metadata } as Post, prepared);
     });
     clearSearchCache();
@@ -413,6 +421,7 @@ export async function createContent(
       createdVia,
       dataSource: "database",
       source: "database",
+      revision: options.actor ? { changeKind: "create", actor: options.actor } : undefined,
     });
 
   try {
@@ -453,7 +462,10 @@ export type UpdateContentInput = {
  * Update keeps the current lifecycle: an archive/unpublish is never undone by
  * editing the body, and the draft/public flags are copied from the stored row.
  */
-export async function updateContent(input: UpdateContentInput): Promise<ContentToolView> {
+export async function updateContent(
+  input: UpdateContentInput,
+  options: { actor?: ContentRevisionContext } = {}
+): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await requireRow(input.kind, input.slug);
   if (input.body !== undefined && !input.body.trim())
@@ -513,6 +525,8 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
       previousMetadata: row.metadata,
     });
     await db.transaction((tx) => {
+      if (options.actor)
+        recordContentRevision(tx, { row, changeKind: "update", actor: options.actor });
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
       applyContentFileRefs(tx, nextRow, prepared);
     });
@@ -538,6 +552,7 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
       publishDate:
         input.publishDate !== undefined ? resolvePublishDate(input.publishDate) : row.publishDate,
       updateDate: Date.now(),
+      revision: options.actor ? { changeKind: "update", actor: options.actor } : undefined,
     });
 
   if (input.kind === "memo") {
@@ -581,12 +596,18 @@ function transitionPatch(
 
 export async function transitionContent(
   input: { kind: ContentToolKind; slug: string },
-  transition: Transition
+  transition: Transition,
+  options: { actor?: ContentRevisionContext } = {}
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await requireRow(input.kind, input.slug);
   const patch = transitionPatch(row, transition);
-  const apply = () => db.update(posts).set(patch).where(eq(posts.id, row.id)).run();
+  const apply = () =>
+    db.transaction((tx) => {
+      if (options.actor)
+        recordContentRevision(tx, { row, changeKind: transition, actor: options.actor });
+      tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
+    });
   if (input.kind === "memo") {
     await withClippingVisibilityLock(apply);
     notifyClippingChange(row.id);

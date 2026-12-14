@@ -17,6 +17,12 @@ import {
 } from "@/lib/schema";
 import { replacePlaybookFileRefs } from "./content-file-index";
 import { recordExistingContentFileSync } from "./content-files";
+import {
+  type ContentRevisionContext,
+  type ContentRevisionDomain,
+  playbookRevisionFiles,
+  recordPlaybookRevision,
+} from "./content-revision-service";
 import { recordMediaIdentity } from "./media-identity";
 
 export interface PlaybookContentObjectRecord {
@@ -385,6 +391,7 @@ export function importPlaybookSourceSnapshot(
     now?: number;
     recordBaseline?: boolean;
     forceNewRevision?: boolean;
+    revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
   }
 ): PlaybookContentImportResult {
   return db.transaction((tx) => writePlaybookContentImport(tx, snapshot, options));
@@ -400,6 +407,7 @@ export function writePlaybookContentImport(
     now?: number;
     recordBaseline?: boolean;
     forceNewRevision?: boolean;
+    revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
   }
 ): PlaybookContentImportResult {
   const now = options.now ?? Date.now();
@@ -433,6 +441,20 @@ export function writePlaybookContentImport(
     revision = revisionRow.revision;
   }
 
+  const replacedRows = new Map<string, PlaybookContentObjectRecord>();
+  if (options.revision) {
+    for (const object of objects) {
+      const key = playbookObjectKey(object.kind, object.slug);
+      const row = tx
+        .select()
+        .from(playbookContentObjects)
+        .where(eq(playbookContentObjects.key, key))
+        .get();
+      if (!row || row.contentHash === object.sourceHash) continue;
+      replacedRows.set(key, mapObjectRow(row));
+    }
+  }
+
   for (const object of objects) {
     const key = playbookObjectKey(object.kind, object.slug);
     const values = {
@@ -461,7 +483,7 @@ export function writePlaybookContentImport(
             sql`, `
           )})`
     )
-    .returning({ key: playbookContentObjects.key, kind: playbookContentObjects.kind })
+    .returning()
     .all();
   for (const row of removedRows)
     tx.delete(contentFileRefs)
@@ -472,6 +494,42 @@ export function writePlaybookContentImport(
         )
       )
       .run();
+
+  if (options.revision) {
+    const { changeKind, actor } = options.revision;
+    for (const record of replacedRows.values())
+      recordPlaybookRevision(tx, {
+        domain: `playbook_${record.kind}` as ContentRevisionDomain,
+        object: {
+          kind: record.kind,
+          slug: record.slug,
+          path: record.path,
+          contentHash: record.contentHash,
+          revision: record.revision,
+        },
+        files: objectRevisionFiles(record.object),
+        changeKind,
+        actor,
+        batchId: options.batchId ?? null,
+        createdAt: now,
+      });
+    for (const row of removedRows)
+      recordPlaybookRevision(tx, {
+        domain: `playbook_${row.kind}` as ContentRevisionDomain,
+        object: {
+          kind: row.kind,
+          slug: row.slug,
+          path: row.path,
+          contentHash: row.contentHash,
+          revision: row.revision,
+        },
+        files: objectRevisionFiles(mapObjectRow(row).object),
+        changeKind: "delete",
+        actor,
+        batchId: options.batchId ?? null,
+        createdAt: now,
+      });
+  }
 
   if (options.recordBaseline) {
     writePlaybookSyncBaselinesTx(tx, snapshot, now);
@@ -528,6 +586,17 @@ export function writePlaybookSyncBaselinesTx(
 
 export function writePlaybookSyncBaselines(snapshot: PlaybookSourceSnapshot, now = Date.now()) {
   db.transaction((tx) => writePlaybookSyncBaselinesTx(tx, snapshot, now));
+}
+
+/** Every file a stored Playbook object pins, text inline and binary by sha256. */
+function objectRevisionFiles(object: PlaybookSourceObject) {
+  const files = [...object.files, ...object.resources.map((resource) => resource.file)];
+  const record = (object as { record?: { path: string; sha256: string; text: string | null } })
+    .record;
+  if (record) files.push(record as (typeof files)[number]);
+  return playbookRevisionFiles(
+    files.map((file) => ({ path: file.path, sha256: file.sha256, text: file.text }))
+  );
 }
 
 function mapObjectRow(

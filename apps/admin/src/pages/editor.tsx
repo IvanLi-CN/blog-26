@@ -1,6 +1,15 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
-import { ArrowLeft, Code2, Columns2, Eye, FilePlus2, ImagePlus, PenSquare } from "lucide-react";
+import {
+  ArrowLeft,
+  Code2,
+  Columns2,
+  Eye,
+  FilePlus2,
+  History as HistoryIcon,
+  ImagePlus,
+  PenSquare,
+} from "lucide-react";
 import { nanoid } from "nanoid";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorChangeMeta } from "@/editor/editor-change";
@@ -812,6 +821,66 @@ export function EditorPage() {
     if (typeof queryTitle !== "string" || !queryTitle.trim()) return;
     createEmptyDraft(queryTitle);
   }, [createEmptyDraft, queryTitle]);
+
+  const queryRevision = useSearch({
+    strict: false,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("revision" in search)) return undefined;
+      return search.revision;
+    },
+  });
+  const appliedRevisionRef = useRef(false);
+  useEffect(() => {
+    if (appliedRevisionRef.current) return;
+    appliedRevisionRef.current = true;
+    if (typeof queryRevision !== "string" || !queryRevision) return;
+    void adminApi
+      .getContentHistoryRevision(queryRevision)
+      .then((detail) => {
+        const snapshot = detail.before as {
+          title?: unknown;
+          body?: unknown;
+          slug?: unknown;
+          excerpt?: unknown;
+          tags?: unknown;
+        } | null;
+        if (!snapshot || typeof snapshot.body !== "string") {
+          setErrorBanner({ message: "该修订没有可载入编辑器的正文。" });
+          return;
+        }
+        const title = typeof snapshot.title === "string" ? snapshot.title : "";
+        const slug = typeof snapshot.slug === "string" ? snapshot.slug : "";
+        const seed = Date.now();
+        const tabId = `revision:${detail.id}`;
+        setTabs((current) =>
+          insertEditorTabAtStart(current, {
+            id: tabId,
+            label: title || "历史快照",
+            kind: "database",
+            mode: "wysiwyg",
+            dirty: true,
+            database: {
+              postId: tabId,
+              slug,
+              title,
+              excerpt: typeof snapshot.excerpt === "string" ? snapshot.excerpt : "",
+              content: snapshot.body as string,
+              draft: true,
+              public: false,
+              source: "local",
+              filePath: normalizeArticlePath(undefined, slug || `revision-${seed}`),
+              isNew: true,
+              tags: Array.isArray(snapshot.tags)
+                ? snapshot.tags.filter((tag): tag is string => typeof tag === "string")
+                : [],
+            },
+          })
+        );
+        setActiveTabId(tabId);
+        setNotice("已把历史快照载入为未保存草稿；保存会生成新的修订。");
+      })
+      .catch((error) => setErrorBanner({ message: getErrorMessage(error) }));
+  }, [queryRevision]);
 
   const updateActiveTab = useCallback(
     (updater: (tab: EditorTab) => EditorTab) => {
@@ -1785,6 +1854,14 @@ export function EditorPage() {
               ) : null}
               {tab.kind === "file" && isTextFileDraft(tab.file) ? (
                 <Badge tone="outline">纯文本</Badge>
+              ) : null}
+              {tab.kind === "database" && tab.database?.slug ? (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={`/admin/history?slug=${encodeURIComponent(tab.database.slug)}`}>
+                    <HistoryIcon className="size-4" />
+                    历史
+                  </a>
+                </Button>
               ) : null}
             </>
           ),

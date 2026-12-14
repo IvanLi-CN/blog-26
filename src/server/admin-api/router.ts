@@ -34,6 +34,11 @@ import {
   resetAdminOidcSettings,
   updateAdminOidcSettings,
 } from "@/server/services/admin-oidc-settings";
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+} from "@/server/services/content-revision-service";
 import { getAdminLlmModelCatalog } from "@/server/services/llm-model-catalog";
 import {
   getAdminLlmSettingsPayload,
@@ -1113,6 +1118,38 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     if (pathname === "/content-repo/status") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       return json(await caller.admin.contentRepo.status(), { status: 200 }, resHeaders);
+    }
+    if (pathname === "/content-history") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const params = url.searchParams;
+      const numeric = (key: string) => {
+        const raw = params.get(key);
+        if (raw === null || raw === "") return undefined;
+        const value = Number(raw);
+        return Number.isFinite(value) ? value : undefined;
+      };
+      return json(
+        await caller.admin.contentHistory.list({
+          domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
+          changeKind: (params.get("changeKind") ?? undefined) as
+            | ContentRevisionChangeKind
+            | undefined,
+          slug: params.get("slug") ?? undefined,
+          actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+          from: numeric("from"),
+          to: numeric("to"),
+          limit: numeric("limit") ?? 20,
+          cursor: params.get("cursor") ?? undefined,
+        }),
+        { status: 200 },
+        resHeaders
+      );
+    }
+    if (pathname === "/content-history/get") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const id = url.searchParams.get("id");
+      if (!id) return json({ error: "id is required" }, { status: 400 }, resHeaders);
+      return json(await caller.admin.contentHistory.get({ id }), { status: 200 }, resHeaders);
     }
     if (pathname === "/content-repo/media") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
