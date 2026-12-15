@@ -2,8 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 
 import { ArrowLeft, FilePlus2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { adminApi } from "@/lib/admin-api-client";
-import { ContentRevisionDocumentSet } from "~/components/content-revision-diff";
+import { useAppShellSidebar } from "~/components/app-shell";
+import {
+  ContentRevisionDocumentView,
+  RevisionFileTree,
+  revisionDocumentStatus,
+} from "~/components/content-revision-diff";
 import {
   Alert,
   Badge,
@@ -35,6 +41,34 @@ export function HistoryRevisionPage() {
     retry: false,
   });
   const revision = detail.data;
+  const documents = useMemo(() => revision?.documents ?? [], [revision]);
+  const defaultPath = documents.find((file) => file.changed)?.path ?? documents[0]?.path ?? "";
+  const [selectedPath, setSelectedPath] = useState("");
+  const activePath = documents.some((file) => file.path === selectedPath)
+    ? selectedPath
+    : defaultPath;
+  const selected = documents.find((file) => file.path === activePath) ?? null;
+  const fallbackOnly = !documents.some((file) => file.after !== null);
+
+  const sidebarPanel = useMemo(
+    () =>
+      revision && documents.length > 0
+        ? {
+            label: "修订文件",
+            description: `${revision.slug} · 第 ${revision.revision} 条`,
+            preferredMode: "route" as const,
+            content: (
+              <RevisionFileTree
+                documents={documents}
+                selectedPath={activePath}
+                onSelect={setSelectedPath}
+              />
+            ),
+          }
+        : null,
+    [revision, documents, activePath]
+  );
+  useAppShellSidebar(sidebarPanel);
 
   return (
     <div className="space-y-4">
@@ -112,13 +146,23 @@ export function HistoryRevisionPage() {
 
           <CardContent className="space-y-5 py-5">
             <div className="space-y-2">
-              <h2 className="text-sm font-semibold">
-                {revision.documents.length > 1 ? "文件对比" : "文档对比"}
-              </h2>
-              <ContentRevisionDocumentSet
-                documents={revision.documents}
-                changeKind={revision.changeKind}
-              />
+              {selected ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="min-w-0 break-all font-mono text-xs font-medium">
+                      {selected.path}
+                    </h2>
+                    <Badge tone="outline">{revisionDocumentStatus(selected)}</Badge>
+                  </div>
+                  <ContentRevisionDocumentView
+                    file={selected}
+                    changeKind={revision.changeKind}
+                    fallbackOnly={fallbackOnly}
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">这条修订没有可比较的内容文档。</p>
+              )}
             </div>
 
             {revision.media.length > 0 ? (

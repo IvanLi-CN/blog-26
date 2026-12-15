@@ -115,7 +115,9 @@
 - `get` MUST 返回变更前状态与变更后状态；变更后状态取同内容下一条修订的变更前状态，或当前内容；`delete` 的变更后状态 MUST 为 null；`create` 的变更前状态 MUST 为 null。
 - 后台详情 MUST 以文件为单位还原修订内容：文章、Memo、项目各一份文档；Playbook 修订 MUST 按对象文件集逐文件呈现。
 - 每个文件 MUST 单独渲染一个只读文本 diff；MUST NOT 把多个文件拼接成一份文档，MUST NOT 把任何值序列化为 JSON 文本，MUST NOT 拆成字段表格。
-- 文件集 MUST 提供文件选择；二进制文件 MUST 标注为不可文本比较，MUST NOT 生成占位文档参与 diff。
+- 文件选择 MUST 由应用壳侧栏承担：详情页 MUST 把修订文件集注册为侧栏的第二模式，与内容差异与合并页一致，侧栏 MUST 保留导航与文件树双模式切换。
+- 侧栏文件树 MUST 按目录分层，标出每个文件的新增、删除、修改或未变化，并显示当前选中文件。
+- 二进制文件 MUST 标注为不可文本比较，MUST NOT 生成占位文档参与 diff。
 - `metadata` 是文档前置字段，MUST 合并进 frontmatter 且只出现一次。
 - diff MUST 使用编辑器的代码高亮，并 MUST 同时提供行内与双栏两种只读视图；MUST NOT 提供合并、采用、回退或保存操作。
 - 缺少变更前或变更后状态时 MUST 说明原因，MUST NOT 伪装成整篇删除。
