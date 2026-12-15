@@ -24,6 +24,7 @@ const FIELD_LABELS: Record<string, string> = {
   title: "标题",
   excerpt: "摘要",
   body: "正文",
+  content: "正文",
   publishDate: "发布时间",
   updateDate: "更新时间",
   draft: "草稿",
@@ -34,6 +35,8 @@ const FIELD_LABELS: Record<string, string> = {
   author: "作者",
   image: "封面图",
   metadata: "元数据",
+  media: "媒体",
+  attachments: "附件",
   kind: "类型",
   path: "路径",
   contentHash: "内容指纹",
@@ -94,6 +97,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isPrimitive(value: unknown): boolean {
+  return value === null || ["string", "number", "boolean"].includes(typeof value);
+}
+
 function fieldLabel(key: string): string {
   return FIELD_LABELS[key] ?? key;
 }
@@ -122,7 +129,20 @@ function deepEqual(left: unknown, right: unknown): boolean {
   );
 }
 
-function valueText(key: string, value: unknown): string {
+/** Metadata is stored as a JSON string; decode it so its fields compare as fields. */
+function decodeStructured(key: string, value: unknown): unknown {
+  if (key !== "metadata" || typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return value;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+function scalarText(key: string, value: unknown): string {
   if (value === null || value === undefined) return "（无）";
   if (typeof value === "boolean") {
     if (key === "draft") return value ? "草稿" : "非草稿";
@@ -132,16 +152,37 @@ function valueText(key: string, value: unknown): string {
   if (typeof value === "number") {
     return DATE_FIELDS.has(key) ? formatDateTime(value) : String(value);
   }
-  if (typeof value === "string") return value.length > 0 ? value : "（空）";
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
-    return value.length === 0 ? "（空）" : value.join("、");
+  if (typeof value === "string") {
+    if (DATE_FIELDS.has(key) && value.trim()) return formatDateTime(value);
+    return value.length > 0 ? value : "（空）";
   }
-  return JSON.stringify(value, null, 2) ?? String(value);
+  return "";
+}
+
+function primitiveKey(value: unknown): string {
+  return typeof value + ":" + String(value);
+}
+
+/** Items present in the source but not covered by the target's counts. */
+function multisetDelta(source: unknown[], target: unknown[]): unknown[] {
+  const counts = new Map<string, number>();
+  for (const item of target) {
+    const key = primitiveKey(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const delta: unknown[] = [];
+  for (const item of source) {
+    const key = primitiveKey(item);
+    const remaining = counts.get(key) ?? 0;
+    if (remaining > 0) counts.set(key, remaining - 1);
+    else delta.push(item);
+  }
+  return delta;
 }
 
 /**
- * Line diff over the two snapshots of one field. Unchanged runs far from a
- * change collapse into a counted row, so a long body stays scannable.
+ * Line diff over the two snapshots of one text field. Unchanged runs far from
+ * a change collapse into a counted row, so a long body stays scannable.
  */
 function textLines(before: string, after: string): DiffLine[] {
   const lines: DiffLine[] = [];
@@ -183,17 +224,17 @@ function textLines(before: string, after: string): DiffLine[] {
 }
 
 function mergeFields(
-  before: Record<string, unknown> | null,
-  after: Record<string, unknown> | null
+  before: Record<string, unknown>,
+  after: Record<string, unknown>
 ): FieldEntry[] {
-  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...keys]
     .sort((left, right) => fieldRank(left) - fieldRank(right) || left.localeCompare(right))
     .map((key) => {
-      const inBefore = before !== null && Object.hasOwn(before, key);
-      const inAfter = after !== null && Object.hasOwn(after, key);
-      const left = before?.[key];
-      const right = after?.[key];
+      const inBefore = Object.hasOwn(before, key);
+      const inAfter = Object.hasOwn(after, key);
+      const left = before[key];
+      const right = after[key];
       const status: FieldStatus = !inAfter
         ? "removed"
         : !inBefore
@@ -256,12 +297,256 @@ function LineDiff({ before, after, label }: { before: string; after: string; lab
   );
 }
 
-function FieldDiff({ field }: { field: FieldEntry }) {
-  const beforeText = valueText(field.key, field.before);
-  const afterText = valueText(field.key, field.after);
-  const multiline =
-    field.status === "changed" && (beforeText.includes("\n") || afterText.includes("\n"));
+/** One value as labeled rows and lists; never serialized as JSON text. */
+function StructuredValue({
+  value,
+  fieldKey,
+  depth,
+}: {
+  value: unknown;
+  fieldKey: string;
+  depth: number;
+}) {
+  if (isRecord(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 0) return <span className="text-xs text-muted-foreground">（空）</span>;
+    return (
+      <dl className="grid gap-1.5">
+        {entries.map(([key, item]) => (
+          <div key={key} className="min-w-0">
+            <dt className="text-[0.7rem] text-muted-foreground">
+              {fieldLabel(key)} <span className="font-mono">{key}</span>
+            </dt>
+            <dd className="mt-0.5 min-w-0">
+              <StructuredValue value={item} fieldKey={key} depth={depth + 1} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return <span className="text-xs text-muted-foreground">（空）</span>;
+    return (
+      <ul className="grid gap-1">
+        {value.map((item, index) => (
+          <li key={index} className="min-w-0 border-l border-border/40 pl-2">
+            <StructuredValue value={item} fieldKey={fieldKey} depth={depth + 1} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <span className="whitespace-pre-wrap break-all font-mono text-xs">
+      {scalarText(fieldKey, value)}
+    </span>
+  );
+}
 
+function ValueDiff({
+  fieldKey,
+  status,
+  before,
+  after,
+  depth,
+}: {
+  fieldKey: string;
+  status: FieldStatus;
+  before: unknown;
+  after: unknown;
+  depth: number;
+}) {
+  if (status === "added" || status === "removed") {
+    const value = decodeStructured(fieldKey, status === "added" ? after : before);
+    return (
+      <StructuredBlock
+        kind={status === "added" ? "add" : "remove"}
+        value={value}
+        fieldKey={fieldKey}
+        depth={depth}
+      />
+    );
+  }
+
+  const left = decodeStructured(fieldKey, before);
+  const right = decodeStructured(fieldKey, after);
+
+  if (isRecord(left) && isRecord(right)) {
+    return <ObjectDiff before={left} after={right} depth={depth} />;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return <ArrayDiff before={left} after={right} fieldKey={fieldKey} depth={depth} />;
+  }
+  if (isRecord(right) && left === null) {
+    return <ObjectDiff before={{}} after={right} depth={depth} />;
+  }
+  if (isRecord(left) && right === null) {
+    return <ObjectDiff before={left} after={{}} depth={depth} />;
+  }
+  if (Array.isArray(right) && left === null) {
+    return <ArrayDiff before={[]} after={right} fieldKey={fieldKey} depth={depth} />;
+  }
+  if (Array.isArray(left) && right === null) {
+    return <ArrayDiff before={left} after={[]} fieldKey={fieldKey} depth={depth} />;
+  }
+  if (isRecord(left) || isRecord(right) || Array.isArray(left) || Array.isArray(right)) {
+    return (
+      <div className="grid gap-1">
+        <StructuredBlock kind="remove" value={left} fieldKey={fieldKey} depth={depth} />
+        <StructuredBlock kind="add" value={right} fieldKey={fieldKey} depth={depth} />
+      </div>
+    );
+  }
+
+  const leftText = scalarText(fieldKey, left);
+  const rightText = scalarText(fieldKey, right);
+  if (leftText.includes("\n") || rightText.includes("\n")) {
+    return <LineDiff before={leftText} after={rightText} label={fieldLabel(fieldKey)} />;
+  }
+  return (
+    <div className="grid gap-1">
+      <ValueLine kind="remove" text={leftText} />
+      <ValueLine kind="add" text={rightText} />
+    </div>
+  );
+}
+
+function StructuredBlock({
+  kind,
+  value,
+  fieldKey,
+  depth,
+}: {
+  kind: "add" | "remove";
+  value: unknown;
+  fieldKey: string;
+  depth: number;
+}) {
+  if (isRecord(value) || Array.isArray(value)) {
+    return (
+      <div
+        className={cn("rounded-xl px-3 py-2", kind === "add" ? "bg-success/9" : "bg-destructive/9")}
+      >
+        <StructuredValue value={value} fieldKey={fieldKey} depth={depth} />
+      </div>
+    );
+  }
+  return <ValueLine kind={kind} text={scalarText(fieldKey, value)} />;
+}
+
+function ObjectDiff({
+  before,
+  after,
+  depth,
+}: {
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  depth: number;
+}) {
+  const entries = mergeFields(before, after);
+  const changed = entries.filter((entry) => entry.status !== "unchanged");
+  const unchanged = entries.length - changed.length;
+  return (
+    <div className={cn("space-y-3", depth > 0 && "border-l border-border/40 pl-3")}>
+      {changed.map((entry) => (
+        <div key={entry.key} className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium">{fieldLabel(entry.key)}</span>
+            <Badge tone={STATUS_TONES[entry.status]}>{STATUS_LABELS[entry.status]}</Badge>
+            <span className="font-mono text-[0.7rem] text-muted-foreground">{entry.key}</span>
+          </div>
+          <ValueDiff
+            fieldKey={entry.key}
+            status={entry.status}
+            before={entry.before}
+            after={entry.after}
+            depth={depth + 1}
+          />
+        </div>
+      ))}
+      {unchanged > 0 ? (
+        <p className="text-xs text-muted-foreground">另有 {unchanged} 个字段未变化</p>
+      ) : null}
+    </div>
+  );
+}
+
+function identityOf(item: unknown, index: number): string {
+  if (isRecord(item)) {
+    const raw = item.path ?? item.key ?? item.slug ?? item.id;
+    if (typeof raw === "string" && raw.length > 0) return raw;
+  }
+  return "#" + index;
+}
+
+function ArrayDiff({
+  before,
+  after,
+  fieldKey,
+  depth,
+}: {
+  before: unknown[];
+  after: unknown[];
+  fieldKey: string;
+  depth: number;
+}) {
+  const primitive = before.every(isPrimitive) && after.every(isPrimitive);
+  if (primitive) {
+    const removed = multisetDelta(before, after);
+    const added = multisetDelta(after, before);
+    if (removed.length === 0 && added.length === 0) {
+      return <p className="text-xs text-muted-foreground">条目相同，仅顺序变化。</p>;
+    }
+    return (
+      <div className="grid gap-1">
+        {removed.map((item, index) => (
+          <ValueLine key={"remove-" + index} kind="remove" text={scalarText(fieldKey, item)} />
+        ))}
+        {added.map((item, index) => (
+          <ValueLine key={"add-" + index} kind="add" text={scalarText(fieldKey, item)} />
+        ))}
+      </div>
+    );
+  }
+
+  const beforeItems = new Map(before.map((item, index) => [identityOf(item, index), item]));
+  const afterItems = new Map(after.map((item, index) => [identityOf(item, index), item]));
+  const keys = [...new Set([...beforeItems.keys(), ...afterItems.keys()])];
+  return (
+    <div className={cn("space-y-3", depth > 0 && "border-l border-border/40 pl-3")}>
+      {keys.map((key) => {
+        const left = beforeItems.get(key);
+        const right = afterItems.get(key);
+        const status: FieldStatus = !afterItems.has(key)
+          ? "removed"
+          : !beforeItems.has(key)
+            ? "added"
+            : deepEqual(left, right)
+              ? "unchanged"
+              : "changed";
+        if (status === "unchanged") return null;
+        return (
+          <div key={key} className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs">{key}</span>
+              <Badge tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</Badge>
+            </div>
+            <ValueDiff
+              fieldKey={fieldKey}
+              status={status}
+              before={left}
+              after={right}
+              depth={depth + 1}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FieldDiff({ field }: { field: FieldEntry }) {
   return (
     <section className="space-y-2 border-t border-border/50 pt-4 first:border-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -269,14 +554,13 @@ function FieldDiff({ field }: { field: FieldEntry }) {
         <Badge tone={STATUS_TONES[field.status]}>{STATUS_LABELS[field.status]}</Badge>
         <span className="font-mono text-xs text-muted-foreground">{field.key}</span>
       </div>
-      {multiline ? (
-        <LineDiff before={beforeText} after={afterText} label={fieldLabel(field.key)} />
-      ) : (
-        <div className="grid gap-1">
-          {field.status !== "added" ? <ValueLine kind="remove" text={beforeText} /> : null}
-          {field.status !== "removed" ? <ValueLine kind="add" text={afterText} /> : null}
-        </div>
-      )}
+      <ValueDiff
+        fieldKey={field.key}
+        status={field.status}
+        before={field.before}
+        after={field.after}
+        depth={0}
+      />
     </section>
   );
 }
@@ -287,8 +571,12 @@ function FieldGrid({ fields, side }: { fields: FieldEntry[]; side: "before" | "a
       {fields.map((field) => (
         <div key={field.key} className="min-w-0 rounded-xl bg-muted/40 px-3 py-2">
           <dt className="text-xs text-muted-foreground">{fieldLabel(field.key)}</dt>
-          <dd className="mt-1 whitespace-pre-wrap break-all font-mono text-xs">
-            {valueText(field.key, field[side])}
+          <dd className="mt-1 min-w-0">
+            <StructuredValue
+              value={decodeStructured(field.key, field[side])}
+              fieldKey={field.key}
+              depth={1}
+            />
           </dd>
         </div>
       ))}
@@ -297,13 +585,16 @@ function FieldGrid({ fields, side }: { fields: FieldEntry[]; side: "before" | "a
 }
 
 /**
- * Field-level comparison of two revision snapshots. A long text or structured
- * value renders as a line diff; a short scalar renders as a two-line change.
+ * Field-level comparison of two revision snapshots. Objects compare key by key
+ * and arrays item by item; only free text renders as a line diff.
  */
 export function ContentSnapshotDiff({ before, after, changeKind }: ContentSnapshotDiffProps) {
   const beforeRecord = isRecord(before) ? before : null;
   const afterRecord = isRecord(after) ? after : null;
-  const fields = useMemo(() => mergeFields(beforeRecord, afterRecord), [beforeRecord, afterRecord]);
+  const fields = useMemo(
+    () => mergeFields(beforeRecord ?? {}, afterRecord ?? {}),
+    [beforeRecord, afterRecord]
+  );
 
   if (!beforeRecord && !afterRecord) {
     return <p className="text-sm text-muted-foreground">这条修订没有可比较的内容状态。</p>;

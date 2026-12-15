@@ -113,7 +113,7 @@
 - 系统 MUST 提供仅管理员可用的 `contentHistory.list` 与 `contentHistory.get` 只读接口。
 - `list` MUST 支持按修订域、内容类型、slug、actor、变更类型与时间范围过滤，并使用稳定游标分页；列表项 MUST NOT 返回正文或 payload。
 - `get` MUST 返回变更前状态与变更后状态；变更后状态取同内容下一条修订的变更前状态，或当前内容；`delete` 的变更后状态 MUST 为 null；`create` 的变更前状态 MUST 为 null。
-- 后台详情 MUST 按字段呈现变更前与变更后的差异；长文本与结构化值 MUST 以行级差异显示，MUST NOT 把快照作为整段 JSON 直接输出；缺少变更前或变更后状态时 MUST 说明原因，MUST NOT 伪装成字段删除。
+- 后台详情 MUST 按字段呈现变更前与变更后的差异；长文本 MUST 以行级差异显示，对象与列表 MUST 按字段或条目比较，MUST NOT 把任何值序列化为 JSON 文本；缺少变更前或变更后状态时 MUST 说明原因，MUST NOT 伪装成字段删除。
 
 - 详情 MUST 能把某个快照载入编辑器作为未保存草稿；MUST NOT 通过该入口写入内容，保存仍走正常内容写入并产生新修订。
 - Playbook 对象页 MAY 在后续版本增加历史入口；v1 MUST 能通过统一页按 slug 过滤。
