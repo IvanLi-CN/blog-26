@@ -293,17 +293,19 @@ export async function saveAuthoredContent(
   const persistedValues = { ...values, metadata: persistedMetadata };
   const { id: _persistedId, ...persistedUpdateValues } = persistedValues;
   db.transaction((tx) => {
+    const current = tx.select().from(posts).where(eq(posts.id, id)).get();
     tx.insert(posts)
       .values(persistedValues)
       .onConflictDoUpdate({ target: posts.id, set: persistedUpdateValues })
       .run();
     if (input.revision) {
-      const snapshotRow = existing
-        ? existing
-        : ({ ...prospectiveRow, metadata: persistedMetadata } as ContentRow);
+      // The replaced row is read inside the transaction; a snapshot taken before it
+      // could describe a state another writer already replaced.
+      const snapshotRow =
+        current ?? ({ ...prospectiveRow, metadata: persistedMetadata } as ContentRow);
       recordContentRevision(tx, {
         row: snapshotRow,
-        changeKind: existing ? input.revision.changeKind : "create",
+        changeKind: current ? input.revision.changeKind : "create",
         actor: input.revision.actor,
       });
     }

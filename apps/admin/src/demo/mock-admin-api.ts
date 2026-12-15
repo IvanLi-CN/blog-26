@@ -2433,7 +2433,9 @@ function listDemoContentHistory(url: URL) {
   const toRaw = url.searchParams.get("to");
   const from = fromRaw ? Number(fromRaw) : Number.NaN;
   const to = toRaw ? Number(toRaw) : Number.NaN;
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 30) || 30, 1), 100);
+  const limitParam = url.searchParams.get("limit");
+  const parsedLimit = limitParam === null || limitParam === "" ? 30 : Number(limitParam);
+  const limit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 30, 1), 100);
 
   let entries = dataMode === "empty" ? [] : demoContentHistory;
   if (domain) entries = entries.filter((entry) => entry.domain === domain);

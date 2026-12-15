@@ -526,7 +526,11 @@ export async function updateContent(
     });
     await db.transaction((tx) => {
       if (options.actor)
-        recordContentRevision(tx, { row, changeKind: "update", actor: options.actor });
+        recordContentRevision(tx, {
+          row: tx.select().from(posts).where(eq(posts.id, row.id)).get() ?? row,
+          changeKind: "update",
+          actor: options.actor,
+        });
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
       applyContentFileRefs(tx, nextRow, prepared);
     });

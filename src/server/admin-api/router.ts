@@ -1125,9 +1125,23 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       const numeric = (key: string) => {
         const raw = params.get(key);
         if (raw === null || raw === "") return undefined;
-        const value = Number(raw);
-        return Number.isFinite(value) ? value : undefined;
+        // A supplied value must parse; only an omitted one falls back to the default.
+        return Number(raw);
       };
+      const from = numeric("from");
+      const to = numeric("to");
+      const limit = numeric("limit");
+      const malformed = [
+        ["from", from],
+        ["to", to],
+        ["limit", limit],
+      ].filter(([, value]) => value !== undefined && !Number.isFinite(value));
+      if (malformed.length > 0)
+        return json(
+          { error: `${malformed.map(([key]) => key).join(", ")} must be numeric` },
+          { status: 400 },
+          resHeaders
+        );
       return json(
         await caller.admin.contentHistory.list({
           domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
@@ -1136,9 +1150,9 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
             | undefined,
           slug: params.get("slug") ?? undefined,
           actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
-          from: numeric("from"),
-          to: numeric("to"),
-          limit: numeric("limit") ?? 20,
+          from,
+          to,
+          limit: limit ?? 20,
           cursor: params.get("cursor") ?? undefined,
         }),
         { status: 200 },

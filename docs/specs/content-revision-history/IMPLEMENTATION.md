@@ -12,10 +12,11 @@
 
 - Requirement coverage: `src/server/services/content-revision-service.ts` 拥有 `content_revisions` / `content_revision_files` 的写入、读取、变更前后解析与三十天回收；`src/lib/schema.ts` 与 `drizzle/0054_content_revisions.sql` 定义表、唯一索引与查询索引。
 - 记录点: 工具层（`content-tool-service.ts`）、内容权威写入（`content-authority-writer.ts`）、后台文章（`routers/admin/posts.ts`）、后台 Memo（`routers/memos.ts` 经 `saveAuthoredContent` / `deleteAuthoredContent`）、内容仓库拉取与远端删除（`content-repo-sync.ts`）、Playbook 草稿与批次（`playbook-actions.ts`、`playbook-content-store.ts`）。
+- Playbook: `create_draft` 保存创建后的草稿状态；`update_draft` 与 `withdraw` 保存被替换的草稿状态；`publish_batch` / `pull` / `rollback` 对每个实际变更的对象各记录一条变更前状态并带 `batch_id`；首次进入内容库的对象记 `create`；被批次移除的对象记 `delete`。
 - Playbook: 草稿每次写入保存被替换的草稿状态（`create_draft` / `update_draft`），丢弃草稿记 `withdraw`；`publish_batch` / `pull` / `rollback` 对每个实际变更的对象各记录一条变更前状态并带 `batch_id`；首次进入内容库的对象记 `create`；被批次移除的对象记 `delete`。
 - 超阈值 payload: 文本文件内联，二进制只存 `sha256`；序列化 payload 超过 256 KiB 时落为不可变文件记录，修订行只保存 blob 摘要与文件摘要列表，不复制字节，修订根重建据此还原而无需读取 blob。
 - 原因: MCP 内容与 Playbook 变更在 `revisionActor` 处校验非空 `reason`；其他 surface 存 `null`。原因只进入修订行。
-- 回收: 每日 04:00 `content-revision-prune` 分批删除过期修订并级联删除修订根；文件回收从 `content_revision_files` 读取根，`deleteContentFile` 在删除条件中复核该表；`content:files:gc --rebuild-roots` 先重建修订根再执行回收。
+- 回收: 每日 04:00 `content-revision-prune` 分批删除过期修订并级联删除修订根；文件回收从 `content_revision_files` 读取未过期修订的根，`deleteContentFile` 在删除条件中复核该表；`content:files:gc --apply` 总是先重建修订根，payload 无法解析时中止回收，`--rebuild-roots` 仍可用于 dry-run。
 - 读取面: 后台 `admin.contentHistory.list/get` tRPC 路由、`/api/admin/content-history` REST 包装与 `/history` 页；编辑器支持 `?revision=<id>` 把变更前快照载入为未保存草稿。MCP 提供只读 `revision.list` / `revision.get`，能力 `content.history`，PAT 需显式勾选。
 - 边界: `scripts/check-content-revision-writes.ts` 在 `bun run check` 中拒绝未记录或未显式豁免的内容表写入。
 - Verification commands: `bun run check`、`bun run db:migrations:validate`、`bun test src/server/services/content-revision-service.test.ts`、`bun test src/server/services/playbook-actions.test.ts`、`bun test src/server/services/content-files.test.ts`、`bun test src/server/services/playbook-content-store.test.ts`、`bun test src/server/tools`、`bunx tsc --noEmit -p apps/admin/tsconfig.json`。

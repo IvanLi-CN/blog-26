@@ -41,7 +41,9 @@ if (graceArg) {
 }
 
 await initializeDB();
-if (args.includes("--rebuild-roots")) {
+// Deletion never trusts a stale root set: it rebuilds roots first and aborts when a
+// payload cannot be parsed, so the bytes an unexpired revision pins are always held.
+if (!dryRun || args.includes("--rebuild-roots")) {
   console.log(JSON.stringify({ rebuiltRoots: rebuildContentRevisionFiles() }, null, 2));
 }
 const report = await runContentFileGc({ dryRun, graceMs });

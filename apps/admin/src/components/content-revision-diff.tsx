@@ -88,8 +88,12 @@ function buildRevisionTree(documents: RevisionDocumentView[]): RevisionTreeNode[
         index.set(prefix, node);
         children.push(node);
       } else if (last) {
-        node.type = "file";
         node.file = file;
+        // A path can be both a document and a directory prefix; the folder view
+        // keeps its children reachable and renders the file as its first row.
+        if (node.children.length === 0) node.type = "file";
+      } else if (node.type === "file") {
+        node.type = "dir";
       }
       children = node.children;
     });
@@ -118,8 +122,10 @@ function flattenRevisionTree(
 ) {
   for (const node of nodes) {
     out.push({ node, depth });
-    if (node.type === "dir" && !collapsed.has(node.path))
-      flattenRevisionTree(node.children, collapsed, depth + 1, out);
+    if (node.type !== "dir") continue;
+    if (collapsed.has(node.path)) continue;
+    if (node.file) out.push({ node: { ...node, type: "file" }, depth: depth + 1 });
+    flattenRevisionTree(node.children, collapsed, depth + 1, out);
   }
   return out;
 }
@@ -191,7 +197,7 @@ export function RevisionFileTree({
           const selected = file.path === selectedPath;
           return (
             <Button
-              key={node.path}
+              key={`${node.path}:file`}
               type="button"
               variant="row"
               aria-current={selected ? "true" : undefined}

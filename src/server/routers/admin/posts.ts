@@ -348,8 +348,10 @@ export const adminPostsRouter = createTRPCRouter({
       });
 
       await db.transaction((tx) => {
+        const currentPost = tx.select().from(posts).where(eq(posts.id, id)).get();
+        if (!currentPost) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
         recordContentRevision(tx, {
-          row: existingPost,
+          row: currentPost,
           changeKind: "update",
           actor: adminRevisionContext("post.update"),
         });
@@ -398,15 +400,17 @@ export const adminPostsRouter = createTRPCRouter({
 
       // 删除文章
       await db.transaction((tx) => {
+        const currentPost = tx.select().from(posts).where(eq(posts.id, input.id)).get();
+        if (!currentPost) return;
         recordContentRevision(tx, {
-          row: existingPost,
+          row: currentPost,
           changeKind: "delete",
           actor: adminRevisionContext("post.delete"),
         });
         tx.delete(contentFileRefs)
           .where(
             and(
-              eq(contentFileRefs.contentKind, existingPost.type),
+              eq(contentFileRefs.contentKind, currentPost.type),
               eq(contentFileRefs.contentId, input.id)
             )
           )

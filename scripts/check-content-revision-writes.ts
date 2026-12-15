@@ -10,7 +10,7 @@ const RECORDERS = [
   "recordContentRevision(",
   "recordDraftRevision(",
   "recordPlaybookRevision(",
-  "revision: {",
+  "revision: { changeKind:",
 ];
 
 const WRITE_PATTERN =
@@ -36,8 +36,7 @@ const files = await Array.fromAsync(new Glob("src/**/*.ts").scan(process.cwd()))
 const violations: string[] = [];
 
 for (const file of files.sort()) {
-  if (file.includes(".test.") || file.startsWith("src/server/services/content-revision-service.ts"))
-    continue;
+  if (file.includes(".test.")) continue;
   const source = await Bun.file(file).text();
   if (!WRITE_PATTERN.test(source)) continue;
   WRITE_PATTERN.lastIndex = 0;

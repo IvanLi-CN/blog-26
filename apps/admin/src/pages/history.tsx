@@ -67,6 +67,12 @@ export function HistoryPage() {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [applySearch, search.slug, slugInput]);
+  // Browser navigation replaces the filter; typing keeps its own trailing spaces.
+  useEffect(() => {
+    setSlugInput((current) =>
+      current.trim() === (search.slug ?? "") ? current : (search.slug ?? "")
+    );
+  }, [search.slug]);
 
   const scrollKey = `admin-history-scroll:${historySearchKey(search)}`;
   // Save on the way out: a scroll listener would record the zero position of the next page.
@@ -198,10 +204,15 @@ export function HistoryPage() {
         <CardContent className="space-y-4">
           {list.isPending ? (
             <Skeleton className="h-40 w-full" />
-          ) : list.isError ? (
-            <Alert tone="danger">{getErrorMessage(list.error)}</Alert>
           ) : items.length === 0 ? (
-            <EmptyState title="没有匹配的修订" description="最近三十天内没有符合筛选条件的变更。" />
+            list.isError ? (
+              <Alert tone="danger">{getErrorMessage(list.error)}</Alert>
+            ) : (
+              <EmptyState
+                title="没有匹配的修订"
+                description="最近三十天内没有符合筛选条件的变更。"
+              />
+            )
           ) : (
             <div className="overflow-x-auto admin-scrollbar">
               <Table>
@@ -253,6 +264,9 @@ export function HistoryPage() {
               </Table>
             </div>
           )}
+          {list.isError && items.length > 0 ? (
+            <Alert tone="danger">{getErrorMessage(list.error)}</Alert>
+          ) : null}
           {list.hasNextPage ? (
             <Button
               variant="outline"

@@ -44,6 +44,7 @@ import {
   playbookSnapshots,
   playbookSyncBaselines,
 } from "@/lib/schema";
+import { getContentRevision } from "./content-revision-service";
 import {
   PlaybookActionService,
   type PlaybookActor,
@@ -379,6 +380,15 @@ describe("playbook action service", () => {
     expect(draftRows[0]?.changeKind).toBe("update_draft");
     expect(draftRows[0]?.reason).toBe("补充正文");
     expect(draftRows[0]?.tool).toBe("playbook.update_draft");
+
+    const draftRevisionId = draftRows[0]?.id;
+    if (!draftRevisionId) throw new Error("draft revision missing");
+    const detail = await getContentRevision(draftRevisionId);
+    expect(detail.before).not.toBeNull();
+    const documents = detail.documents.filter((entry) => entry.path.endsWith("/TOPIC.md"));
+    expect(documents).toHaveLength(1);
+    expect(documents[0]?.before).toContain("稳定发布。");
+    expect(documents[0]?.after).toContain("补充后的正文。");
 
     const publish = await service.publish(
       { actor, objects: [{ kind: "topic", slug: "delivery" }] },

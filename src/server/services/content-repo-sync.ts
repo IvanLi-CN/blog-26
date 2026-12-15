@@ -988,8 +988,11 @@ async function writeContentRowWithRefs(
   const nextRow = { ...row, ...updated, contentHash } as ContentRow;
   const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
   db.transaction((tx) => {
+    // The scan ran before this transaction; record the row it actually replaces.
+    const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+    if (!current) throw new Error(`Content row disappeared during sync: ${row.id}`);
     recordContentRevision(tx, {
-      row,
+      row: current,
       changeKind: "repo_pull",
       actor: systemRevisionContext("repo-sync", "content-repo.pull"),
     });
@@ -1759,17 +1762,22 @@ export async function removeRemoteDeleted(
         continue;
       }
       db.transaction((tx) => {
+        const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+        if (!current) return;
         recordContentRevision(tx, {
-          row,
+          row: current,
           changeKind: "repo_remote_delete",
           actor: systemRevisionContext("repo-sync", "content-repo.remoteDelete"),
         });
         tx.delete(contentFileRefs)
           .where(
-            and(eq(contentFileRefs.contentKind, row.type), eq(contentFileRefs.contentId, row.id))
+            and(
+              eq(contentFileRefs.contentKind, current.type),
+              eq(contentFileRefs.contentId, current.id)
+            )
           )
           .run();
-        tx.delete(posts).where(eq(posts.id, row.id)).run();
+        tx.delete(posts).where(eq(posts.id, current.id)).run();
         tx.delete(contentRepoBaselines).where(eq(contentRepoBaselines.path, item.path)).run();
       });
       removed.push(item.path);

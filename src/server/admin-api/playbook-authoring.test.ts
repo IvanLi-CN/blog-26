@@ -8,6 +8,8 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { dump as dumpYaml } from "js-yaml";
 import { db, initializeDB } from "@/lib/db";
 import {
+  contentRevisionFiles,
+  contentRevisions,
   playbookActionAudits,
   playbookContentObjects,
   playbookContentRevisions,
@@ -109,6 +111,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(contentRevisionFiles);
+  await db.delete(contentRevisions);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
   await db.delete(playbookSnapshots);
@@ -222,6 +226,10 @@ describe("admin Playbook authoring API", () => {
       key: "topic:delivery",
       draft: { operation: "update", status: "draft" },
     });
+    const revision = db.select().from(contentRevisions).all();
+    expect(revision.map((row) => row.changeKind)).toEqual(["create_draft", "update_draft"]);
+    expect(revision.map((row) => row.actorKind)).toEqual(["admin", "admin"]);
+    expect(revision[1]?.tool).toBe("playbook.update_draft");
 
     const detailed = await authoringRequest(
       service,

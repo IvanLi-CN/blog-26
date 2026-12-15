@@ -446,6 +446,10 @@ function filesFromDraft(draft: PlaybookDraftRecord): Map<string, Uint8Array> {
   return new Map(draft.files.map((file) => [file.path, decodeBase64(file.data)]));
 }
 
+function filesFromStored(files: readonly PlaybookStoredFile[]): Map<string, Uint8Array> {
+  return new Map(files.map((file) => [file.path, decodeBase64(file.data)]));
+}
+
 function draftStoredFiles(files: ReadonlyMap<string, Uint8Array>): PlaybookDraftRecord["files"] {
   return [...files].map(([path, bytes]) => ({ path, data: encodeBase64(bytes) }));
 }
@@ -2590,7 +2594,13 @@ export class PlaybookActionService {
       return saved;
     }
     const created = !input.draft && input.operation === "create";
-    const replaced = created ? input.files : input.draft ? filesFromDraft(input.draft) : new Map();
+    // Without a draft the write replaces the object's stored files, so the baseline
+    // is the state a first edit must be able to restore.
+    const replaced = input.draft
+      ? filesFromDraft(input.draft)
+      : created
+        ? input.files
+        : filesFromStored(input.baseFiles);
     db.transaction((tx) => {
       write();
       recordDraftRevision(tx, {

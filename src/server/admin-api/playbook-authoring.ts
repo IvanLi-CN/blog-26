@@ -1,5 +1,6 @@
 import { isPlaybookObjectKind, type PlaybookObjectKind } from "@/lib/playbook/authoring";
 import { isPlaybookSourceAbort, type PlaybookSourceControl } from "@/lib/playbook/source-snapshot";
+import { adminRevisionContext } from "@/server/services/content-revision-service";
 import {
   getPlaybookActionService,
   type PlaybookActionError,
@@ -290,7 +291,8 @@ async function executePlaybookRoute(
             record: optionalRecord(body.record),
             resources: optionalResources(body.resources),
           },
-          control
+          control,
+          adminRevisionContext("playbook.create_draft")
         )
       );
     }
@@ -310,14 +312,21 @@ async function executePlaybookRoute(
         resolutions: resolutionsFrom(record.resolutions),
       };
     });
-    const result = await service.publish({ actor, objects }, control);
+    const result = await service.publish(
+      { actor, objects },
+      control,
+      adminRevisionContext("playbook.publish_batch")
+    );
     return { status: 200, body: result };
   }
 
   if (pathname === "/playbook/rollback") {
     if (request.method !== "POST") return methodNotSupported();
     try {
-      return { status: 200, body: await service.rollback({ actor }, control) };
+      return {
+        status: 200,
+        body: await service.rollback({ actor }, control, adminRevisionContext("playbook.rollback")),
+      };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;
       return errorOf(toPlaybookActionError(error));
@@ -395,7 +404,8 @@ async function executePlaybookRoute(
             body: textFrom(body.body),
             record: optionalRecord(body.record),
           },
-          control
+          control,
+          adminRevisionContext("playbook.update_draft")
         )
       );
     }
@@ -409,7 +419,8 @@ async function executePlaybookRoute(
             baseHash: baseHashFrom(body, url),
             baseCommit: baseCommitFrom(body, url),
           },
-          control
+          control,
+          adminRevisionContext("playbook.delete")
         )
       );
     }
@@ -428,7 +439,8 @@ async function executePlaybookRoute(
           baseHash: baseHashFrom(body, url),
           baseCommit: baseCommitFrom(body, url),
         },
-        control
+        control,
+        adminRevisionContext("playbook.move")
       )
     );
   }
@@ -462,7 +474,8 @@ async function executePlaybookRoute(
           text: textFrom(body.text),
           base64: textFrom(body.base64),
         },
-        control
+        control,
+        adminRevisionContext("playbook.write_resource")
       )
     );
   }
@@ -480,7 +493,8 @@ async function executePlaybookRoute(
           baseCommit: baseCommitFrom(body, url),
           path: resourcePath,
         },
-        control
+        control,
+        adminRevisionContext("playbook.delete_resource")
       )
     );
   }

@@ -1640,7 +1640,11 @@ export const contentRevisions = sqliteTable(
     payload: text("payload").notNull(),
   },
   (table) => [
-    uniqueIndex("content_revisions_identity_revision").on(table.contentKey, table.revision),
+    uniqueIndex("content_revisions_identity_revision").on(
+      table.domain,
+      table.contentKey,
+      table.revision
+    ),
     index("content_revisions_created").on(table.createdAt),
     index("content_revisions_content_created").on(table.contentKey, table.createdAt),
     index("content_revisions_slug_created").on(table.slug, table.createdAt),

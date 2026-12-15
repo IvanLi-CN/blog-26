@@ -19,7 +19,7 @@ CREATE TABLE `content_revisions` (
 	`payload` text NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `content_revisions_identity_revision` ON `content_revisions` (`content_key`,`revision`);--> statement-breakpoint
+CREATE UNIQUE INDEX `content_revisions_identity_revision` ON `content_revisions` (`domain`,`content_key`,`revision`);--> statement-breakpoint
 CREATE INDEX `content_revisions_created` ON `content_revisions` (`created_at`);--> statement-breakpoint
 CREATE INDEX `content_revisions_content_created` ON `content_revisions` (`content_key`,`created_at`);--> statement-breakpoint
 CREATE INDEX `content_revisions_slug_created` ON `content_revisions` (`slug`,`created_at`);--> statement-breakpoint

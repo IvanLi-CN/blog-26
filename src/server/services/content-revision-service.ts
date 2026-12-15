@@ -15,6 +15,11 @@ import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import matter from "gray-matter";
 import { db, initializeDB } from "@/lib/db";
 import {
+  decodeBase64,
+  type PlaybookObjectKind,
+  playbookObjectPaths,
+} from "@/lib/playbook/authoring";
+import {
   contentFiles,
   contentRevisionFiles,
   contentRevisions,
@@ -29,6 +34,7 @@ import {
   readContentFileRecord,
   sha256Hex,
 } from "./content-files";
+import { PlaybookActionStore } from "./playbook-action-store";
 
 export const CONTENT_REVISION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const CONTENT_REVISION_REASON_MAX = 500;
@@ -256,7 +262,7 @@ export function contentRevisionSnapshot(row: Post): ContentRevisionSnapshot {
  * trimmed, and MCP callers must supply one.
  */
 export function normalizeContentRevisionReason(
-  surface: string,
+  actorKind: ContentRevisionActorKind,
   raw: string | null | undefined
 ): string | null {
   let cleaned = "";
@@ -273,7 +279,7 @@ export function normalizeContentRevisionReason(
       `reason must be at most ${CONTENT_REVISION_REASON_MAX} characters`
     );
   if (!cleaned) {
-    if (surface === "mcp")
+    if (actorKind === "mcp")
       throw new ContentRevisionError("VALIDATION", "reason is required for MCP content changes");
     return null;
   }
@@ -318,11 +324,12 @@ export function systemRevisionContext(
   };
 }
 
-function nextRevision(tx: RevisionTx, contentKey: string): number {
+function nextRevision(tx: RevisionTx, domain: ContentRevisionDomain, contentKey: string): number {
   const row = tx
     .select({ value: sql<number>`coalesce(max(${contentRevisions.revision}), 0)` })
     .from(contentRevisions)
     .where(eq(contentRevisions.contentKey, contentKey))
+    .where(and(eq(contentRevisions.domain, domain), eq(contentRevisions.contentKey, contentKey)))
     .get();
   return (row?.value ?? 0) + 1;
 }
@@ -349,7 +356,7 @@ function insertRevision(
       id,
       domain: input.domain,
       contentKey: input.contentKey,
-      revision: nextRevision(tx, input.contentKey),
+      revision: nextRevision(tx, input.domain, input.contentKey),
       slug: input.slug,
       changeKind: input.changeKind,
       batchId: input.batchId ?? null,
@@ -360,7 +367,7 @@ function insertRevision(
       tool: input.actor.tool ?? null,
       requestId: input.actor.requestId ?? null,
       approvalId: input.actor.approvalId ?? null,
-      reason: normalizeContentRevisionReason(input.actor.surface, input.actor.reason),
+      reason: normalizeContentRevisionReason(input.actor.actorKind, input.actor.reason),
       contentHash: input.contentHash,
       payloadVersion: 1,
       payload: input.payload,
@@ -571,6 +578,21 @@ export function encodePlaybookRevisionFilesSync(
   return encoded;
 }
 
+/**
+ * Read-path encoding: a detail read must never write storage, so unknown bytes
+ * keep only their digest and render as binary.
+ */
+function playbookRevisionFilesFromBytes(
+  files: Iterable<{ path: string; bytes: Uint8Array }>
+): PlaybookRevisionFile[] {
+  return [...files].map((file) => {
+    const text = decodeTextOrNull(file.bytes);
+    return text === null
+      ? { path: file.path, sha256: sha256Hex(file.bytes) }
+      : { path: file.path, sha256: sha256Hex(file.bytes), text };
+  });
+}
+
 /** Decode UTF-8 only when the bytes round-trip exactly; binary stays binary. */
 function decodeTextOrNull(bytes: Uint8Array): string | null {
   try {
@@ -613,6 +635,15 @@ export function rebuildContentRevisionFiles(): { revisions: number; files: numbe
       .select({ id: contentRevisions.id, payload: contentRevisions.payload })
       .from(contentRevisions)
       .all();
+    // Roots are replaced only once every payload still parses; a corrupt row must
+    // fail the rebuild instead of silently dropping bytes the GC could collect.
+    for (const row of rows) {
+      try {
+        JSON.parse(row.payload);
+      } catch {
+        throw new ContentRevisionError("INTEGRITY", "Revision payload is not valid JSON");
+      }
+    }
     tx.delete(contentRevisionFiles).run();
     let files = 0;
     for (const row of rows) {
@@ -883,6 +914,29 @@ function isPlaybookRevisionDomain(domain: ContentRevisionDomain): boolean {
 async function currentPlaybookRevisionPayload(
   current: ContentRevisionListItem
 ): Promise<PlaybookRevisionPayload | null> {
+  // A pending draft is the object's current state; the published object lags it.
+  const draft = new PlaybookActionStore().getDraft(current.contentKey);
+  if (draft) {
+    const kind = draft.kind as PlaybookObjectKind;
+    const slug = draft.targetSlug ?? draft.slug;
+    const path = playbookObjectPaths(kind, slug).document;
+    const files = playbookRevisionFilesFromBytes(
+      draft.files.map((file) => ({ path: file.path, bytes: decodeBase64(file.data) }))
+    );
+    const document = files.find((file) => file.path === path);
+    return {
+      version: 1,
+      kind: "playbook",
+      object: {
+        kind,
+        slug,
+        path,
+        contentHash: document?.sha256 ?? "",
+        revision: current.revision + 1,
+      },
+      files,
+    };
+  }
   // Static import would cycle: playbook-content-store imports recordPlaybookRevision here.
   const { readPlaybookObjectRevision } = await import("./playbook-content-store");
   const record = readPlaybookObjectRevision(current.contentKey);
@@ -891,11 +945,15 @@ async function currentPlaybookRevisionPayload(
 }
 
 function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionPayloadBody | null {
+  // A deletion ends the object's visible life; a later row reusing the key is a
+  // different object, not this revision's resulting state.
+  if (current.changeKind === "delete" || current.changeKind === "repo_remote_delete") return null;
   const next = db
     .select({ payload: contentRevisions.payload })
     .from(contentRevisions)
     .where(
       and(
+        eq(contentRevisions.domain, current.domain),
         eq(contentRevisions.contentKey, current.contentKey),
         gt(contentRevisions.revision, current.revision)
       )
@@ -907,10 +965,13 @@ function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionP
     const decoded = resolvePayload(next.payload).payload;
     return decoded;
   }
-  if (current.changeKind === "delete" || current.changeKind === "repo_remote_delete") return null;
   if (current.domain !== "post" && current.domain !== "memo" && current.domain !== "project")
     return null;
-  const row = db.select().from(posts).where(eq(posts.id, current.contentKey)).get();
+  const row = db
+    .select()
+    .from(posts)
+    .where(and(eq(posts.id, current.contentKey), eq(posts.type, current.domain)))
+    .get();
   if (!row) return null;
   return {
     version: 1,
@@ -960,13 +1021,21 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
   };
   let payload: ContentRevisionPayloadBody;
   try {
-    payload = resolvePayload(row.payload).payload;
-  } catch {
-    payload = { version: 1, kind: "blob", sha256: "" };
+    payload = await hydrateRevisionPayload(resolvePayload(row.payload).payload);
+  } catch (error) {
+    if (error instanceof ContentRevisionError) throw error;
+    throw new ContentRevisionError("INTEGRITY", "Revision payload blob is unavailable");
   }
-  payload = await hydrateRevisionPayload(payload);
   const next = nextRevisionPayload(item);
-  let afterPayload = next ? await hydrateRevisionPayload(next) : null;
+  let afterPayload: ContentRevisionPayloadBody | null = null;
+  if (next) {
+    try {
+      afterPayload = await hydrateRevisionPayload(next);
+    } catch (error) {
+      if (error instanceof ContentRevisionError) throw error;
+      throw new ContentRevisionError("INTEGRITY", "Revision payload blob is unavailable");
+    }
+  }
   if (!afterPayload && isPlaybookRevisionDomain(item.domain)) {
     afterPayload = await currentPlaybookRevisionPayload(item);
   }

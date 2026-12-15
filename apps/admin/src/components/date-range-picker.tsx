@@ -147,6 +147,18 @@ export function DateRangePicker({
       ?.focus({ preventScroll: true });
   });
 
+  // A range chosen outside this popover still scrolls the calendar to its start.
+  const valueStart = value ? value.start : null;
+  useEffect(() => {
+    if (valueStart === null) return;
+    const base = new Date(valueStart);
+    setView((current) =>
+      current.year === base.getFullYear() && current.month === base.getMonth()
+        ? current
+        : { year: base.getFullYear(), month: base.getMonth() }
+    );
+  }, [valueStart]);
+
   function selectDay(day: number) {
     const pickedStart = startOfLocalDay(new Date(view.year, view.month, day));
     const pickedEnd = endOfLocalDay(new Date(view.year, view.month, day));
@@ -349,7 +361,7 @@ export function DateRangePicker({
                       data-day={day}
                       tabIndex={day === focusedDay ? 0 : -1}
                       aria-label={`${view.year}年${view.month + 1}月${day}日`}
-                      aria-pressed={isEdge}
+                      aria-pressed={inRange}
                       onClick={() => selectDay(day)}
                       onFocus={() => setFocusDay(day)}
                       className="group relative w-full rounded-full px-0 text-sm tabular-nums hover:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 active:scale-100"
