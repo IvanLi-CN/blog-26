@@ -107,6 +107,9 @@ describe("content revision history", () => {
     const detail = await getContentRevision(oldest.id);
     expect(detail.before).toMatchObject({ body: "original body" });
     expect(detail.after).toMatchObject({ body: "changed body" });
+    expect(detail.beforeDocument?.startsWith("---\n")).toBe(true);
+    expect(detail.beforeDocument).toContain("original body");
+    expect(detail.afterDocument).toContain("changed body");
   });
 
   test("requires a reason for MCP callers and stores null elsewhere", () => {

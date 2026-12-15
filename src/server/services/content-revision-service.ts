@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import matter from "gray-matter";
 import { db, initializeDB } from "@/lib/db";
 import {
   contentFiles,
@@ -146,6 +147,9 @@ export interface ContentRevisionMediaResolution extends ContentMediaEntry {
 export interface ContentRevisionDetail extends ContentRevisionListItem {
   before: unknown;
   after: unknown;
+  /** Canonical Markdown document for this side; null when the side does not exist. */
+  beforeDocument: string | null;
+  afterDocument: string | null;
   media: ContentRevisionMediaResolution[];
 }
 
@@ -742,9 +746,94 @@ async function resolveMedia(
   return resolved;
 }
 
-function nextRevisionPayload(current: ContentRevisionListItem): unknown {
+function isoDay(value: number | null): string | null {
+  if (!value || !Number.isFinite(value)) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/** Metadata keys already carried by a snapshot column or the media manifest. */
+const DOCUMENT_METADATA_DUPLICATES = new Set([
+  "title",
+  "slug",
+  "excerpt",
+  "publishDate",
+  "updateDate",
+  "draft",
+  "public",
+  "archivedAt",
+  "category",
+  "tags",
+  "author",
+  "image",
+  "content",
+  "body",
+  "media",
+  "mediaVersion",
+]);
+
+/**
+ * One canonical Markdown document for a revision side: the authored body under
+ * the frontmatter it was stored with. Metadata extras such as attachments and
+ * clipping are frontmatter, so they appear once instead of as a second field.
+ */
+function contentRevisionDocument(snapshot: ContentRevisionSnapshot): string {
+  const frontmatter: Record<string, unknown> = {
+    title: snapshot.title,
+    slug: snapshot.slug,
+    excerpt: snapshot.excerpt,
+    date: isoDay(snapshot.publishDate),
+    updateDate: isoDay(snapshot.updateDate),
+    draft: snapshot.draft,
+    public: snapshot.public,
+    archivedAt: isoDay(snapshot.archivedAt),
+    category: snapshot.category,
+    tags: snapshot.tags,
+    author: snapshot.author,
+    image: snapshot.image,
+  };
+  for (const [key, value] of Object.entries(parseMetadata(snapshot.metadata))) {
+    if (DOCUMENT_METADATA_DUPLICATES.has(key) || Object.hasOwn(frontmatter, key)) continue;
+    frontmatter[key] = value;
+  }
+  for (const [key, value] of Object.entries(frontmatter)) {
+    if (value === null || value === undefined || (Array.isArray(value) && value.length === 0)) {
+      delete frontmatter[key];
+    }
+  }
+  const body = snapshot.body.replace(/\r\n?/gu, "\n").replace(/\s+$/u, "");
+  return matter.stringify(body ? `${body}\n` : "\n", frontmatter);
+}
+
+/** Playbook objects are a file set; one text document keeps a single diff. */
+function playbookRevisionDocument(payload: PlaybookRevisionPayload): string {
+  const header = matter
+    .stringify("", {
+      kind: payload.object.kind,
+      slug: payload.object.slug,
+      path: payload.object.path,
+      contentHash: payload.object.contentHash,
+      revision: payload.object.revision,
+    })
+    .replace(/\n+$/u, "\n");
+  const files = payload.files.map((file) => {
+    const body = file.text ?? `（二进制文件 · ${file.sha256.slice(0, 12)}）`;
+    return `<!-- ${file.path} -->\n${body}`;
+  });
+  return files.length > 0 ? `${header}\n${files.join("\n\n")}\n` : header;
+}
+
+function revisionDocument(payload: ContentRevisionPayloadBody | null): string | null {
+  if (!payload) return null;
+  if (payload.kind === "content") return contentRevisionDocument(payload.content);
+  if (payload.kind === "playbook") return playbookRevisionDocument(payload);
+  return null;
+}
+
+function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionPayloadBody | null {
   const next = db
-    .select({ payload: contentRevisions.payload, changeKind: contentRevisions.changeKind })
+    .select({ payload: contentRevisions.payload })
     .from(contentRevisions)
     .where(
       and(
@@ -757,12 +846,34 @@ function nextRevisionPayload(current: ContentRevisionListItem): unknown {
     .get();
   if (next) {
     const decoded = resolvePayload(next.payload).payload;
-    if (decoded.kind === "blob") return null;
-    return decoded.kind === "content" ? decoded.content : decoded.object;
+    return decoded;
   }
   if (current.changeKind === "delete" || current.changeKind === "repo_remote_delete") return null;
+  if (current.domain !== "post" && current.domain !== "memo" && current.domain !== "project")
+    return null;
   const row = db.select().from(posts).where(eq(posts.id, current.contentKey)).get();
-  return row ? contentRevisionSnapshot(row) : null;
+  if (!row) return null;
+  return {
+    version: 1,
+    kind: "content",
+    content: contentRevisionSnapshot(row),
+    media: readContentMediaManifest(row.metadata),
+  };
+}
+
+async function hydrateRevisionPayload(
+  payload: ContentRevisionPayloadBody
+): Promise<ContentRevisionPayloadBody> {
+  if (payload.kind !== "blob" || !payload.sha256) return payload;
+  const bytes = await readContentFileBytes(payload.sha256);
+  return JSON.parse(new TextDecoder().decode(bytes)) as ContentRevisionPayloadBody;
+}
+
+function revisionState(payload: ContentRevisionPayloadBody | null): unknown {
+  if (!payload) return null;
+  if (payload.kind === "content") return payload.content;
+  if (payload.kind === "playbook") return payload.object;
+  return null;
 }
 
 export async function getContentRevision(id: string): Promise<ContentRevisionDetail> {
@@ -794,24 +905,19 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
   } catch {
     payload = { version: 1, kind: "blob", sha256: "" };
   }
-  if (payload.kind === "blob" && payload.sha256) {
-    const bytes = await readContentFileBytes(payload.sha256);
-    payload = JSON.parse(new TextDecoder().decode(bytes)) as ContentRevisionPayloadBody;
-  }
-  const before =
-    payload.kind === "content"
-      ? payload.content
-      : payload.kind === "playbook"
-        ? payload.object
-        : null;
+  payload = await hydrateRevisionPayload(payload);
+  const next = nextRevisionPayload(item);
+  const afterPayload = next ? await hydrateRevisionPayload(next) : null;
   const media =
     payload.kind === "content"
       ? await resolveMedia(payload.media)
       : ([] as ContentRevisionMediaResolution[]);
   return {
     ...item,
-    before: item.changeKind === "create" ? null : before,
-    after: nextRevisionPayload(item),
+    before: item.changeKind === "create" ? null : revisionState(payload),
+    after: revisionState(afterPayload),
+    beforeDocument: item.changeKind === "create" ? null : revisionDocument(payload),
+    afterDocument: revisionDocument(afterPayload),
     media,
   };
 }

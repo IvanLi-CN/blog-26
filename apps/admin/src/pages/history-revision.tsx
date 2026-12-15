@@ -3,16 +3,14 @@ import { Link, useParams } from "@tanstack/react-router";
 
 import { ArrowLeft, FilePlus2 } from "lucide-react";
 import { adminApi } from "@/lib/admin-api-client";
-import { ContentSnapshotDiff } from "~/components/content-snapshot-diff";
+import { ContentRevisionDiff } from "~/components/content-revision-diff";
 import {
   Alert,
   Badge,
   Button,
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  Disclosure,
   EmptyState,
   Skeleton,
 } from "~/components/ui";
@@ -72,108 +70,82 @@ export function HistoryRevisionPage() {
       ) : detail.isError ? (
         <Alert tone="danger">{getErrorMessage(detail.error)}</Alert>
       ) : revision ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:items-start">
-          <div className="min-w-0 space-y-4 xl:sticky xl:top-4">
-            <Card>
-              <CardHeader className="gap-1">
-                <CardTitle className="text-base">变更信息</CardTitle>
-                <CardDescription>记录来源与完整内容指纹。</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 text-sm">
-                <div>
-                  <div className="text-xs text-muted-foreground">时间</div>
-                  <div className="mt-1">{formatDateTime(revision.createdAt)}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">变更</div>
-                  <div className="mt-1">
-                    <Badge tone="outline">{label(CHANGE_LABELS, revision.changeKind)}</Badge>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">来源</div>
-                  <div className="mt-1 break-words">
-                    {label(ACTOR_LABELS, revision.actorKind)} · {revision.surface}
-                    {revision.tool ? ` · ${revision.tool}` : ""}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">操作者</div>
-                  <div className="mt-1 break-all font-mono text-xs">{revision.actorId ?? "—"}</div>
-                </div>
-                {revision.batchId ? (
-                  <div>
-                    <div className="text-xs text-muted-foreground">批次</div>
-                    <div className="mt-1 break-all font-mono text-xs">{revision.batchId}</div>
-                  </div>
-                ) : null}
-                {revision.requestId ? (
-                  <div>
-                    <div className="text-xs text-muted-foreground">请求</div>
-                    <div className="mt-1 break-all font-mono text-xs">{revision.requestId}</div>
-                  </div>
-                ) : null}
-                <div>
-                  <div className="text-xs text-muted-foreground">内容指纹</div>
-                  <div className="mt-1 break-all font-mono text-xs">{revision.contentHash}</div>
-                </div>
-              </CardContent>
-            </Card>
+        <Card className="overflow-hidden">
+          <div className="flex flex-col gap-2 border-b border-border/50 bg-muted/20 px-6 py-4 lg:px-5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Badge tone="outline">{label(CHANGE_LABELS, revision.changeKind)}</Badge>
+              <span className="text-sm tabular-nums">{formatDateTime(revision.createdAt)}</span>
+              <span aria-hidden className="text-xs text-muted-foreground">
+                ·
+              </span>
+              <span className="text-sm">{label(ACTOR_LABELS, revision.actorKind)}</span>
+              <span aria-hidden className="text-xs text-muted-foreground">
+                ·
+              </span>
+              <span className="font-mono text-xs">{revision.surface}</span>
+              {revision.tool ? (
+                <span className="font-mono text-xs text-muted-foreground">{revision.tool}</span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {revision.actorId ? (
+                <span className="break-all font-mono">{revision.actorId}</span>
+              ) : null}
+              {revision.batchId ? (
+                <span className="break-all font-mono">批次 {revision.batchId}</span>
+              ) : null}
+              {revision.requestId ? (
+                <span className="break-all font-mono">请求 {revision.requestId}</span>
+              ) : null}
+              <span className="font-mono" title={revision.contentHash}>
+                指纹 {revision.contentHash.slice(0, 12)}
+              </span>
+            </div>
+          </div>
 
-            <Card>
-              <CardHeader className="gap-1">
-                <CardTitle className="text-base">更改原因</CardTitle>
-                <CardDescription>MCP 发起变更时必填；其他入口可省略。</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-wrap text-sm">{revision.reason ?? "—"}</p>
-              </CardContent>
-            </Card>
+          {revision.reason ? (
+            <div className="border-b border-border/50 px-6 py-3 lg:px-5">
+              <div className="text-xs text-muted-foreground">更改原因</div>
+              <p className="mt-1 whitespace-pre-wrap text-sm">{revision.reason}</p>
+            </div>
+          ) : null}
+
+          <CardContent className="space-y-5 py-5">
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold">文档对比</h2>
+              <ContentRevisionDiff
+                beforeText={revision.beforeDocument}
+                afterText={revision.afterDocument}
+                changeKind={revision.changeKind}
+              />
+            </div>
 
             {revision.media.length > 0 ? (
-              <Card>
-                <CardHeader className="gap-1">
-                  <CardTitle className="text-base">媒体引用</CardTitle>
-                  <CardDescription>快照固定使用的路径与字节摘要。</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ul className="space-y-2">
-                    {revision.media.map((entry) => (
-                      <li key={`${entry.role}:${entry.path}`} className="space-y-1 text-xs">
-                        <div className="flex items-center gap-2">
-                          <Badge tone={entry.available ? "success" : "danger"}>
-                            {entry.available ? "可用" : "缺失"}
-                          </Badge>
-                          <span className="font-mono break-all">{entry.path}</span>
-                        </div>
-                        <div className="text-muted-foreground">
-                          {entry.role}
-                          {entry.sha256 ? ` · ${entry.sha256.slice(0, 12)}` : ""}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
+              <Disclosure
+                summary={`媒体引用 ${revision.media.length} 项`}
+                summaryClassName="text-xs"
+              >
+                <ul className="space-y-2">
+                  {revision.media.map((entry) => (
+                    <li
+                      key={`${entry.role}:${entry.path}`}
+                      className="flex flex-wrap items-center gap-2 text-xs"
+                    >
+                      <Badge tone={entry.available ? "success" : "danger"}>
+                        {entry.available ? "可用" : "缺失"}
+                      </Badge>
+                      <span className="font-mono break-all">{entry.path}</span>
+                      <span className="text-muted-foreground">
+                        {entry.role}
+                        {entry.sha256 ? ` · ${entry.sha256.slice(0, 12)}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure>
             ) : null}
-          </div>
-
-          <div className="min-w-0">
-            <Card>
-              <CardHeader className="gap-1">
-                <CardTitle className="text-base">变更对比</CardTitle>
-                <CardDescription>按字段比较变更前与变更后；长文本按行显示差异。</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ContentSnapshotDiff
-                  before={revision.before}
-                  after={revision.after}
-                  changeKind={revision.changeKind}
-                />
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       ) : (
         <EmptyState title="修订不存在" description="该记录可能已超过保留期。" />
       )}
