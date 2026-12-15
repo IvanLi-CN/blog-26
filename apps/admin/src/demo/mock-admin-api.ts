@@ -6,6 +6,8 @@ import type {
   AdminUsageMetric,
   AdminUsageUser,
   AdminUsersResponse,
+  ContentHistoryDetailDto,
+  ContentHistoryItemDto,
   ContentSyncSourceStatus,
   DashboardStats,
   DataSourceInfo,
@@ -2030,6 +2032,397 @@ function unifiedSyncStatus(url: URL) {
   };
 }
 
+/** Deterministic 64-hex digest so demo fingerprints look like content hashes. */
+function demoDigest(seed: string): string {
+  let hash = 2166136261;
+  const bytes: string[] = [];
+  for (let index = 0; index < 32; index += 1) {
+    hash ^= seed.charCodeAt(index % seed.length) + index;
+    hash = Math.imul(hash, 16777619);
+    bytes.push(((hash >>> 24) & 0xff).toString(16).padStart(2, "0"));
+  }
+  return bytes.join("");
+}
+
+/** Canonical Markdown document used by the demo revision history. */
+function demoDocument(input: {
+  title: string;
+  slug: string;
+  date: string;
+  updateDate?: string;
+  draft: boolean;
+  public: boolean;
+  archivedAt?: string;
+  category?: string;
+  tags: string[];
+  body: string;
+}): string {
+  const lines = [
+    "---",
+    `title: ${input.title}`,
+    `slug: ${input.slug}`,
+    `date: '${input.date}'`,
+    ...(input.updateDate ? [`updateDate: '${input.updateDate}'`] : []),
+    `draft: ${input.draft}`,
+    `public: ${input.public}`,
+    ...(input.archivedAt ? [`archivedAt: '${input.archivedAt}'`] : []),
+    ...(input.category ? [`category: ${input.category}`] : []),
+    ...(input.tags.length > 0 ? ["tags:", ...input.tags.map((tag) => `  - ${tag}`)] : []),
+    "---",
+    "",
+    input.body,
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+const demoHooksAfter = postBodies.hooks;
+const demoHooksBefore = demoHooksAfter
+  .replace(
+    "- Effect 只同步外部系统，不承担派生状态计算。",
+    "- Effect 可以在必要时承担派生状态计算。"
+  )
+  .replace(
+    "> 依赖数组不是优化开关，它描述 Effect 读取到的响应式输入。",
+    "> 依赖数组是性能优化开关，用来跳过不需要的 Effect。"
+  )
+  .replace(
+    "这篇文章记录 Hook 使用边界、重构策略和常见排错路径。",
+    "这篇文章记录 Hook 的常见写法。"
+  );
+const demoHooksDraft = demoHooksAfter
+  .replace("draft: false", "draft: true")
+  .replace("public: true", "public: false");
+
+const demoRedisBefore = demoDocument({
+  title: "Redis 缓存策略与坑位",
+  slug: "redis-caching-strategies",
+  date: "2026-12-01",
+  draft: false,
+  public: true,
+  category: "backend",
+  tags: ["Redis", "Backend"],
+  body: "缓存不是简单地把查询结果放进 Redis。\n\n## 失效策略\n\n短 TTL 适合热读数据。",
+});
+const demoRedisAfter = demoDocument({
+  title: "Redis 缓存策略与坑位",
+  slug: "redis-caching-strategies",
+  date: "2026-12-01",
+  updateDate: "2026-12-12",
+  draft: false,
+  public: true,
+  category: "backend",
+  tags: ["Redis", "Backend"],
+  body: postBodies.redis,
+});
+
+const demoMemoDocument = demoDocument({
+  title: "剪藏流程验证",
+  slug: "memo-web-demo-1181",
+  date: "2026-12-10",
+  draft: false,
+  public: true,
+  tags: ["Web Demo", "验证"],
+  body:
+    "今天验证了 Web Demo 的剪藏流程：\n\n" +
+    "- 正文与附件都按固定 sha256 解析。\n" +
+    "- 历史详情只读，不提供回滚。\n" +
+    "- MCP 变更必须附上更改原因。",
+});
+
+const demoPlaybookBefore = `---
+kind: topic
+slug: demo-topic
+path: playbook/topics/demo-topic.md
+revision: 3
+---
+<!-- topics/demo-topic.md -->
+---
+title: Web Demo 主题
+visibility: public
+---
+
+## 目标
+
+说明 Web Demo 的只读边界。
+
+## 验证步骤
+
+- 打开页面
+`;
+const demoPlaybookAfter = `---
+kind: topic
+slug: demo-topic
+path: playbook/topics/demo-topic.md
+revision: 4
+---
+<!-- topics/demo-topic.md -->
+---
+title: Web Demo 主题
+visibility: public
+---
+
+## 目标
+
+说明 Web Demo 的只读边界，并覆盖修订历史的查看路径。
+
+## 验证步骤
+
+- 打开修订历史列表，按内容域筛选。
+- 切换行内与双栏，确认没有合并入口。
+- 确认未变化字段折叠后仍可展开。
+`;
+
+const demoTypeScriptDocument = demoDocument({
+  title: "TypeScript 高级类型实战",
+  slug: "typescript-advanced-types",
+  date: "2026-11-20",
+  draft: false,
+  public: true,
+  category: "frontend",
+  tags: ["TypeScript", "Frontend"],
+  body: postBodies.typescript,
+});
+const demoTypeScriptArchived = demoDocument({
+  title: "TypeScript 高级类型实战",
+  slug: "typescript-advanced-types",
+  date: "2026-11-20",
+  updateDate: "2026-12-13",
+  draft: false,
+  public: true,
+  archivedAt: "2026-12-13",
+  category: "frontend",
+  tags: ["TypeScript", "Frontend"],
+  body: postBodies.typescript,
+});
+
+/** Newest first; the API returns the same ordering. */
+const demoContentHistory: ContentHistoryDetailDto[] = [
+  {
+    id: "demo-rev-hooks-3",
+    domain: "post",
+    contentKey: "post-1",
+    revision: 3,
+    slug: "react-hooks-deep-dive",
+    changeKind: "update",
+    batchId: null,
+    createdAt: new Date(now - 25 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "post.update",
+    requestId: "req-demo-hooks-3",
+    approvalId: null,
+    reason: "补充 Effect 边界与依赖数组的说明",
+    contentHash: demoDigest("hooks-3"),
+    payloadVersion: 1,
+    before: { title: "React Hooks 深度解析", draft: false, public: true },
+    after: { title: "React Hooks 深度解析", draft: false, public: true },
+    beforeDocument: demoHooksBefore,
+    afterDocument: demoHooksAfter,
+    media: [
+      {
+        path: "/uploads/images/demo-hooks-cover.png",
+        role: "cover",
+        sha256: demoDigest("hooks-cover"),
+        originalName: "demo-hooks-cover.png",
+        mime: "image/png",
+        available: true,
+      },
+    ],
+  },
+  {
+    id: "demo-rev-hooks-2",
+    domain: "post",
+    contentKey: "post-1",
+    revision: 2,
+    slug: "react-hooks-deep-dive",
+    changeKind: "publish",
+    batchId: null,
+    createdAt: new Date(now - 3 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("hooks-2"),
+    payloadVersion: 1,
+    before: { draft: true, public: false },
+    after: { draft: false, public: true },
+    beforeDocument: demoHooksDraft,
+    afterDocument: demoHooksAfter,
+    media: [],
+  },
+  {
+    id: "demo-rev-redis-1",
+    domain: "post",
+    contentKey: "post-5",
+    revision: 1,
+    slug: "redis-caching-strategies",
+    changeKind: "update",
+    batchId: null,
+    createdAt: new Date(now - 26 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("redis-1"),
+    payloadVersion: 1,
+    before: { title: "Redis 缓存策略与坑位" },
+    after: { title: "Redis 缓存策略与坑位" },
+    beforeDocument: demoRedisBefore,
+    afterDocument: demoRedisAfter,
+    media: [
+      {
+        path: "/uploads/images/demo-redis-diagram.png",
+        role: "content",
+        sha256: demoDigest("redis-diagram"),
+        originalName: "demo-redis-diagram.png",
+        mime: "image/png",
+        available: false,
+      },
+    ],
+  },
+  {
+    id: "demo-rev-memo-1",
+    domain: "memo",
+    contentKey: "memo-web-demo-1181",
+    revision: 1,
+    slug: "memo-web-demo-1181",
+    changeKind: "create",
+    batchId: null,
+    createdAt: new Date(now - 2 * 24 * 60 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "memo.create",
+    requestId: "req-demo-memo-1",
+    approvalId: null,
+    reason: "记录 Web Demo 剪藏流程的验证结论",
+    contentHash: demoDigest("memo-1"),
+    payloadVersion: 1,
+    before: null,
+    after: { title: "剪藏流程验证", draft: false, public: true },
+    beforeDocument: null,
+    afterDocument: demoMemoDocument,
+    media: [],
+  },
+  {
+    id: "demo-rev-playbook-4",
+    domain: "playbook_topic",
+    contentKey: "topic:demo-topic",
+    revision: 4,
+    slug: "demo-topic",
+    changeKind: "update_draft",
+    batchId: null,
+    createdAt: new Date(now - 52 * 60 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "playbook.update_draft",
+    requestId: "req-demo-topic-4",
+    approvalId: null,
+    reason: "收敛主题边界并补充验证步骤",
+    contentHash: demoDigest("topic-4"),
+    payloadVersion: 1,
+    before: { kind: "topic", slug: "demo-topic", revision: 3 },
+    after: { kind: "topic", slug: "demo-topic", revision: 4 },
+    beforeDocument: demoPlaybookBefore,
+    afterDocument: demoPlaybookAfter,
+    media: [],
+  },
+  {
+    id: "demo-rev-ts-5",
+    domain: "post",
+    contentKey: "post-2",
+    revision: 5,
+    slug: "typescript-advanced-types",
+    changeKind: "archive",
+    batchId: null,
+    createdAt: new Date(now - 3 * 24 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("ts-5"),
+    payloadVersion: 1,
+    before: { title: "TypeScript 高级类型实战", archivedAt: null },
+    after: { title: "TypeScript 高级类型实战", archivedAt: "2026-12-13" },
+    beforeDocument: demoTypeScriptDocument,
+    afterDocument: demoTypeScriptArchived,
+    media: [],
+  },
+];
+
+function demoHistoryItem(entry: ContentHistoryDetailDto): ContentHistoryItemDto {
+  return {
+    id: entry.id,
+    domain: entry.domain,
+    contentKey: entry.contentKey,
+    revision: entry.revision,
+    slug: entry.slug,
+    changeKind: entry.changeKind,
+    batchId: entry.batchId,
+    createdAt: entry.createdAt,
+    actorKind: entry.actorKind,
+    actorId: entry.actorId,
+    surface: entry.surface,
+    tool: entry.tool,
+    requestId: entry.requestId,
+    approvalId: entry.approvalId,
+    reason: entry.reason,
+    contentHash: entry.contentHash,
+    payloadVersion: entry.payloadVersion,
+  };
+}
+
+function listDemoContentHistory(url: URL) {
+  const dataMode = getWebDemoState(window.location, "admin").data;
+  const domain = url.searchParams.get("domain");
+  const changeKind = url.searchParams.get("changeKind");
+  const slug = url.searchParams.get("slug");
+  const actorKind = url.searchParams.get("actorKind");
+  const fromRaw = url.searchParams.get("from");
+  const toRaw = url.searchParams.get("to");
+  const from = fromRaw ? Number(fromRaw) : Number.NaN;
+  const to = toRaw ? Number(toRaw) : Number.NaN;
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 30) || 30, 1), 100);
+
+  let entries = dataMode === "empty" ? [] : demoContentHistory;
+  if (domain) entries = entries.filter((entry) => entry.domain === domain);
+  if (changeKind) entries = entries.filter((entry) => entry.changeKind === changeKind);
+  if (slug) entries = entries.filter((entry) => entry.slug === slug);
+  if (actorKind) entries = entries.filter((entry) => entry.actorKind === actorKind);
+  if (Number.isFinite(from))
+    entries = entries.filter((entry) => Date.parse(entry.createdAt) >= from);
+  if (Number.isFinite(to)) entries = entries.filter((entry) => Date.parse(entry.createdAt) <= to);
+
+  const cursor = url.searchParams.get("cursor");
+  if (cursor) {
+    const separator = cursor.lastIndexOf(":");
+    const cursorTime = cursor.slice(0, separator);
+    const cursorId = cursor.slice(separator + 1);
+    entries = entries.filter(
+      (entry) =>
+        entry.createdAt < cursorTime || (entry.createdAt === cursorTime && entry.id < cursorId)
+    );
+  }
+
+  const page = entries.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(demoHistoryItem),
+    nextCursor: entries.length > limit && last ? `${last.createdAt}:${last.id}` : null,
+  };
+}
+
 async function handleAdminRequest(
   url: URL,
   method: string,
@@ -2186,6 +2579,16 @@ async function handleAdminRequest(
   if (path === "/api/admin/posts/batch")
     return json({ success: true, message: "已更新文章", affectedCount: bodyIds(body).length });
   if (path === "/api/admin/posts/vectorize") return json({ success: true, queued: true });
+  if (path === "/api/admin/content-history" && method === "GET") {
+    return json(listDemoContentHistory(url));
+  }
+  if (path === "/api/admin/content-history/get" && method === "GET") {
+    const id = url.searchParams.get("id") ?? "";
+    const revision = demoContentHistory.find((entry) => entry.id === id);
+    if (!revision)
+      return json({ error: { code: "NOT_FOUND", message: "Revision not found" } }, 404);
+    return json(revision);
+  }
   if (path === "/api/admin/comments") {
     const status = url.searchParams.get("status") || "all";
     const targetType = url.searchParams.get("targetType") || "all";
