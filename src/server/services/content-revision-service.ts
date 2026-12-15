@@ -328,7 +328,6 @@ function nextRevision(tx: RevisionTx, domain: ContentRevisionDomain, contentKey:
   const row = tx
     .select({ value: sql<number>`coalesce(max(${contentRevisions.revision}), 0)` })
     .from(contentRevisions)
-    .where(eq(contentRevisions.contentKey, contentKey))
     .where(and(eq(contentRevisions.domain, domain), eq(contentRevisions.contentKey, contentKey)))
     .get();
   return (row?.value ?? 0) + 1;

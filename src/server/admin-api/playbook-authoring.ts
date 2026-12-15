@@ -354,7 +354,14 @@ async function executePlaybookRoute(
       });
     }
     try {
-      return { status: 200, body: await service.pull({ actor, objects }, control) };
+      return {
+        status: 200,
+        body: await service.pull(
+          { actor, objects },
+          control,
+          adminRevisionContext("playbook.pull")
+        ),
+      };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;
       return errorOf(toPlaybookActionError(error));
