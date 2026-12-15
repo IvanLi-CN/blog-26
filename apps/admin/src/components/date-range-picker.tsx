@@ -218,7 +218,7 @@ export function DateRangePicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="field" size="default" aria-label={ariaLabel} className={className}>
+        <Button variant="field" aria-label={ariaLabel} className={className}>
           <span className={cn("truncate", rangeLabel === null && "text-muted-foreground")}>
             {rangeLabel ?? placeholder}
           </span>

@@ -61,6 +61,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref
 ) {
   const Comp = asChild ? Slot : "button";
+  // Field controls follow Input and Select sizing; the button scale never applies.
+  const isField = variant === "field";
 
   return (
     <Comp
@@ -83,17 +85,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         variant === "destructive" &&
           "bg-destructive text-destructive-foreground shadow-lg shadow-destructive/16 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-destructive/22",
         variant === "field" &&
-          "admin-field-control min-h-11 w-full justify-between rounded-2xl border-0 bg-input-surface px-4 py-3 text-left font-normal text-foreground shadow-inner shadow-shadow-inset hover:bg-card focus-visible:bg-card lg:rounded-[0.75rem]",
+          "admin-field-control h-11 w-full justify-between rounded-2xl border-0 bg-input-surface px-4 py-3 text-left text-sm font-normal text-foreground shadow-inner shadow-shadow-inset hover:bg-card focus-visible:bg-card lg:rounded-[0.75rem]",
         variant === "row" &&
           "w-full justify-start rounded-2xl bg-transparent px-2 py-2 text-left font-normal text-foreground hover:bg-muted/60 hover:text-foreground",
         variant === "bare" &&
           "rounded-xl bg-transparent px-2 py-2 font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-        "admin-button",
-        size === "default" && "h-11 px-5 py-2.5",
-        size === "sm" && "admin-button-sm h-11 rounded-2xl px-3.5 text-xs",
-        size === "lg" && "admin-button-lg h-11 px-6 text-base",
-        size === "icon" && "admin-button-icon size-11 p-0",
-        size === "content" && "admin-button-content h-auto min-h-11 whitespace-normal py-2",
+        !isField && "admin-button",
+        !isField && size === "default" && "h-11 px-5 py-2.5",
+        !isField && size === "sm" && "admin-button-sm h-11 rounded-2xl px-3.5 text-xs",
+        !isField && size === "lg" && "admin-button-lg h-11 px-6 text-base",
+        !isField && size === "icon" && "admin-button-icon size-11 p-0",
+        size === "content" &&
+          (isField
+            ? "h-auto min-h-11 whitespace-normal py-2"
+            : "admin-button-content h-auto min-h-11 whitespace-normal py-2"),
         className
       )}
       {...props}

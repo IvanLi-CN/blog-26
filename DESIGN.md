@@ -181,6 +181,8 @@ Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px
 
 后台核心组件包括 app shell、mobile navigation drawer、sidebar navigation、page header、card、button、badge、alert、table、input、select、checkbox、radio、tabs、dialog、dropdown menu、popover、tooltip、empty state、skeleton、spinner 和 editor surface。所有后台基础交互必须通过 `apps/admin/src/components/ui.tsx` 暴露的本地组件使用，页面和业务组件不得直接声明等价的原生控件、手写交互角色或导入 Radix/vaul primitive；组件库缺能力时先扩展本地层，再由页面消费。
 
+后台字段类控件（输入、选择、日期范围与按钮化字段）共用 `admin-field-control` 的一套尺寸：同一行的单行字段在每个断点必须同高，桌面为 2rem、触屏为 2.75rem；按钮化字段不得叠加 `admin-button` 的尺寸或内边距，也不得用 `min-h-*` 覆盖；需要多行展示的字段单独标记，不参与同高对齐。
+
 组件使用原则是避免卡片套卡片。复杂页面应先用页面结构和区域标题分组，再用 card 或 panel 承载可重复或可操作的信息块。
 
 公开站的移动端容器与控件规则见 [Nature UI Spec 的响应式契约](docs/specs/nature-front-ui/SPEC.md#44-responsive-control-and-code-density)和 [ADR 0003](docs/adr/0003-public-mobile-content-stream.md)。上面的移动圆角值适用于需要框架的实体卡片和控件；连续阅读承载层与结构容器按该契约呈现。新增功能的 Spec 与组件应继承这些规则。
