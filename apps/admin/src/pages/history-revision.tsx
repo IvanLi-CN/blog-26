@@ -3,6 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 
 import { ArrowLeft, FilePlus2 } from "lucide-react";
 import { adminApi } from "@/lib/admin-api-client";
+import { ContentSnapshotDiff } from "~/components/content-snapshot-diff";
 import {
   Alert,
   Badge,
@@ -12,7 +13,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  CodeBlock,
   EmptyState,
   Skeleton,
 } from "~/components/ui";
@@ -21,7 +21,6 @@ import {
   ACTOR_LABELS,
   CHANGE_LABELS,
   DOMAIN_LABELS,
-  formatPayload,
   label,
   useHistorySearch,
 } from "~/pages/history-shared";
@@ -159,28 +158,18 @@ export function HistoryRevisionPage() {
             ) : null}
           </div>
 
-          <div className="min-w-0 space-y-4">
+          <div className="min-w-0">
             <Card>
               <CardHeader className="gap-1">
-                <CardTitle className="text-base">变更前</CardTitle>
-                <CardDescription>创建修订没有变更前状态。</CardDescription>
+                <CardTitle className="text-base">变更对比</CardTitle>
+                <CardDescription>按字段比较变更前与变更后；长文本按行显示差异。</CardDescription>
               </CardHeader>
               <CardContent>
-                <CodeBlock className="max-h-[70vh] overflow-y-auto">
-                  {formatPayload(revision.before)}
-                </CodeBlock>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="gap-1">
-                <CardTitle className="text-base">变更后</CardTitle>
-                <CardDescription>删除修订没有变更后状态。</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <CodeBlock className="max-h-[70vh] overflow-y-auto">
-                  {formatPayload(revision.after)}
-                </CodeBlock>
+                <ContentSnapshotDiff
+                  before={revision.before}
+                  after={revision.after}
+                  changeKind={revision.changeKind}
+                />
               </CardContent>
             </Card>
           </div>

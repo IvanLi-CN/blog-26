@@ -107,8 +107,3 @@ export function useHistorySearch(): HistorySearch {
   const raw = useSearch({ strict: false }) as Record<string, unknown>;
   return useMemo(() => normalizeHistorySearch(raw), [raw]);
 }
-
-export function formatPayload(value: unknown): string {
-  if (value === null || value === undefined) return "（无）";
-  return JSON.stringify(value, null, 2);
-}
