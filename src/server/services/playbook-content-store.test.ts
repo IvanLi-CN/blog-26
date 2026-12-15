@@ -340,3 +340,23 @@ test("a playbook revision compares every file on its own", async () => {
   expect(assetDocument?.changed).toBe(false);
   expect(detail.documents.some((document) => document.before?.includes("<!--"))).toBe(false);
 });
+
+test("a pull that first imports objects records creation revisions", async () => {
+  importPlaybookSourceSnapshot(snapshot(), {
+    actor: "tester",
+    source: "test",
+    revision: { changeKind: "pull", actor: { actorKind: "system", surface: "test" } },
+  });
+
+  const list = await listContentRevisions({ domain: "playbook_topic", changeKind: "create" });
+  expect(list.items).toHaveLength(1);
+  const item = list.items[0];
+  if (!item) throw new Error("expected a creation revision");
+  const detail = await getContentRevision(item.id);
+  expect(detail.before).toBeNull();
+  expect(detail.documents.length).toBeGreaterThan(0);
+  expect(detail.documents.every((document) => document.before === null)).toBe(true);
+  expect(detail.documents.some((document) => document.after?.includes("# Topic: alpha"))).toBe(
+    true
+  );
+});

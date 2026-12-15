@@ -10,6 +10,7 @@ import { db, initializeDB } from "@/lib/db";
 import { contentFiles, contentRevisionFiles, contentRevisions, posts } from "@/lib/schema";
 import { deleteContentFile, ensureContentFile } from "./content-files";
 import {
+  CONTENT_REVISION_PAYLOAD_BLOB_LIMIT,
   CONTENT_REVISION_RETENTION_MS,
   ContentRevisionError,
   contentRevisionRootShas,
@@ -17,6 +18,7 @@ import {
   listContentRevisions,
   normalizeContentRevisionReason,
   pruneContentRevisions,
+  rebuildContentRevisionFiles,
   recordContentRevision,
   recordPlaybookRevision,
 } from "./content-revision-service";
@@ -191,5 +193,57 @@ describe("content revision history", () => {
     expect(contentRevisionRootShas().has(file.sha256)).toBe(false);
     await deleteContentFile(file.sha256);
     expect(db.select().from(contentFiles).all()).toHaveLength(0);
+  });
+
+  test("rebuilds an oversized payload's file roots from the stored digest list", async () => {
+    const innerSha = "a".repeat(64);
+    const id = db.transaction((tx) =>
+      recordPlaybookRevision(tx, {
+        domain: "playbook_topic",
+        object: {
+          kind: "topic",
+          slug: "ai-coding",
+          path: "skills/style-playbook/references/topics/ai-coding.md",
+          contentHash: "hash-topic",
+          revision: 0,
+        },
+        files: [
+          {
+            path: "skills/style-playbook/references/topics/assets/big.md",
+            sha256: innerSha,
+            text: "x".repeat(CONTENT_REVISION_PAYLOAD_BLOB_LIMIT + 1024),
+          },
+        ],
+        changeKind: "update_draft",
+        actor: actor(),
+      })
+    );
+
+    const row = db.select().from(contentRevisions).where(eq(contentRevisions.id, id)).get();
+    if (!row) throw new Error("expected a revision");
+    const payload = JSON.parse(row.payload) as { kind: string; sha256: string; files: string[] };
+    expect(payload.kind).toBe("blob");
+    expect(payload.files).toEqual([innerSha]);
+
+    await db.delete(contentRevisionFiles);
+    const rebuilt = rebuildContentRevisionFiles();
+    expect(rebuilt.files).toBe(2);
+    const shas = db
+      .select()
+      .from(contentRevisionFiles)
+      .all()
+      .map((entry) => entry.sha256);
+    expect(shas).toContain(payload.sha256);
+    expect(shas).toContain(innerSha);
+  });
+
+  test("rejects an MCP actor without a reason at the write boundary", () => {
+    const row = postFixture();
+    expect(() =>
+      db.transaction((tx) =>
+        recordContentRevision(tx, { row, changeKind: "update", actor: actor(null) })
+      )
+    ).toThrow(ContentRevisionError);
+    expect(db.select().from(contentRevisions).all()).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "~/components/ui";
 
@@ -134,7 +134,18 @@ export function DateRangePicker({
   const yearRail = useRef<HTMLFieldSetElement>(null);
   const monthRail = useRef<HTMLFieldSetElement>(null);
   const gridRef = useRef<HTMLFieldSetElement>(null);
+  const pendingFocusDay = useRef<number | null>(null);
   const years = yearOptions(view.year, value);
+
+  /** Restores focus after the grid re-renders for a new month. */
+  useEffect(() => {
+    const day = pendingFocusDay.current;
+    if (day === null) return;
+    pendingFocusDay.current = null;
+    gridRef.current
+      ?.querySelector<HTMLElement>(`[data-day="${day}"]`)
+      ?.focus({ preventScroll: true });
+  });
 
   function selectDay(day: number) {
     const pickedStart = startOfLocalDay(new Date(view.year, view.month, day));
@@ -198,11 +209,9 @@ export function DateRangePicker({
     else if (event.key === "PageDown") target = clampToMonth(1);
     else return;
     event.preventDefault();
+    pendingFocusDay.current = target.getDate();
     setFocusDay(target.getDate());
     setView({ year: target.getFullYear(), month: target.getMonth() });
-    gridRef.current
-      ?.querySelector<HTMLElement>(`[data-day="${target.getDate()}"]`)
-      ?.focus({ preventScroll: true });
   }
 
   return (

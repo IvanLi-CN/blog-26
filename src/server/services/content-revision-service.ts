@@ -118,7 +118,7 @@ export interface PlaybookRevisionPayload {
 export type ContentRevisionPayloadBody =
   | ContentRevisionPayload
   | PlaybookRevisionPayload
-  | { version: 1; kind: "blob"; sha256: string };
+  | { version: 1; kind: "blob"; sha256: string; files?: string[] };
 
 export interface ContentRevisionListItem {
   id: string;
@@ -360,7 +360,7 @@ function insertRevision(
       tool: input.actor.tool ?? null,
       requestId: input.actor.requestId ?? null,
       approvalId: input.actor.approvalId ?? null,
-      reason: input.actor.reason ?? null,
+      reason: normalizeContentRevisionReason(input.actor.surface, input.actor.reason),
       contentHash: input.contentHash,
       payloadVersion: 1,
       payload: input.payload,
@@ -443,7 +443,13 @@ export function recordPlaybookRevision(
     Buffer.byteLength(serialized, "utf8") > CONTENT_REVISION_PAYLOAD_BLOB_LIMIT
   ) {
     blobSha = spillRevisionPayloadSync(serialized);
-    storedPayload = JSON.stringify({ version: 1, kind: "blob", sha256: blobSha });
+    // The digest list keeps roots rebuildable without re-reading the blob.
+    storedPayload = JSON.stringify({
+      version: 1,
+      kind: "blob",
+      sha256: blobSha,
+      files: [...new Set(input.files.map((file) => file.sha256))],
+    });
   }
   const snapshot: ContentRevisionSnapshot = {
     slug: input.object.slug,
@@ -633,7 +639,10 @@ function revisionPayloadShas(raw: string, depth = 0): string[] {
   if (!parsed || typeof parsed !== "object") return [];
   const payload = parsed as Record<string, unknown>;
   if (payload.kind === "blob") {
-    return typeof payload.sha256 === "string" ? [payload.sha256] : [];
+    const shas = typeof payload.sha256 === "string" ? [payload.sha256] : [];
+    if (Array.isArray(payload.files))
+      for (const sha of payload.files) if (typeof sha === "string" && sha) shas.push(sha);
+    return shas;
   }
   const shas: string[] = [];
   if (Array.isArray(payload.media)) {
@@ -728,9 +737,8 @@ function resolvePayload(raw: string): { payload: ContentRevisionPayloadBody; sha
     throw new ContentRevisionError("INTEGRITY", "Revision payload is not valid JSON");
   }
   const payload = parsed as ContentRevisionPayloadBody;
-  if (payload && typeof payload === "object" && payload.kind === "blob") {
-    return { payload, shas: [payload.sha256] };
-  }
+  if (!payload || typeof payload !== "object")
+    throw new ContentRevisionError("INTEGRITY", "Revision payload is not an object");
   return { payload, shas: revisionPayloadShas(raw) };
 }
 
@@ -967,21 +975,23 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
       ? await resolveMedia(payload.media)
       : ([] as ContentRevisionMediaResolution[]);
   let documents: ContentRevisionDocument[] = [];
+  // A creation revision has no previous state, so every file reads as added.
+  const isCreation = item.changeKind === "create" || item.changeKind === "create_draft";
   if (payload.kind === "content") {
     documents = contentRevisionDocuments(
       item.domain,
-      item.changeKind === "create" ? null : payload.content,
+      isCreation ? null : payload.content,
       afterPayload?.kind === "content" ? afterPayload.content : null
     );
   } else if (payload.kind === "playbook") {
     documents = playbookRevisionDocuments(
-      payload.files,
+      isCreation ? null : payload.files,
       afterPayload?.kind === "playbook" ? afterPayload.files : null
     );
   }
   return {
     ...item,
-    before: item.changeKind === "create" ? null : revisionState(payload),
+    before: isCreation ? null : revisionState(payload),
     after: revisionState(afterPayload),
     documents,
     media,

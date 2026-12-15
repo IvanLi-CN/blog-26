@@ -443,6 +443,7 @@ export function writePlaybookContentImport(
   }
 
   const replacedRows = new Map<string, PlaybookContentObjectRecord>();
+  const createdObjects = new Map<string, PlaybookSourceObject>();
   if (options.revision) {
     for (const object of objects) {
       const key = playbookObjectKey(object.kind, object.slug);
@@ -451,7 +452,11 @@ export function writePlaybookContentImport(
         .from(playbookContentObjects)
         .where(eq(playbookContentObjects.key, key))
         .get();
-      if (!row || row.contentHash === object.sourceHash) continue;
+      if (!row) {
+        createdObjects.set(key, object);
+        continue;
+      }
+      if (row.contentHash === object.sourceHash) continue;
       replacedRows.set(key, mapObjectRow(row));
     }
   }
@@ -498,6 +503,23 @@ export function writePlaybookContentImport(
 
   if (options.revision) {
     const { changeKind, actor } = options.revision;
+    // Objects that enter the content library have no previous state to record.
+    for (const object of createdObjects.values())
+      recordPlaybookRevision(tx, {
+        domain: `playbook_${object.kind}` as ContentRevisionDomain,
+        object: {
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          contentHash: object.sourceHash,
+          revision: 0,
+        },
+        files: objectRevisionFiles(object),
+        changeKind: "create",
+        actor,
+        batchId: options.batchId ?? null,
+        createdAt: now,
+      });
     for (const record of replacedRows.values())
       recordPlaybookRevision(tx, {
         domain: `playbook_${record.kind}` as ContentRevisionDomain,

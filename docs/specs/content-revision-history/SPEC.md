@@ -64,9 +64,11 @@
 - `withdraw` MUST 记录被丢弃草稿的变更前状态。
 - `publish_batch` MUST 对每个实际发布的对象各记录一条变更前状态，并关联批次标识；未变化项 MUST 跳过。
 - `pull` 与 `rollback` MUST 对每个实际变化的对象各记录一条变更前状态。
+- 通过 `publish_batch`、`pull` 或 `rollback` 首次进入内容库的对象 MUST 记录一条 `create` 修订，保存导入后的文件集。
 - 草稿修订 MUST 在对象从未发布时仍然记录。
 - Playbook payload MUST 保存对象文件集；二进制文件 MUST 只保存内容寻址媒体引用与 sha256。
-- Playbook payload 序列化后超过 256 KiB 时 MUST 整体存为一条不可变**文件记录**，payload 只保存 `{kind: "blob", sha256}`；读取 MUST 解码还原，MUST NOT 截断文件集。该文件记录 MUST 在修订存活期间保持为回收根。
+- Playbook payload 序列化后超过 256 KiB 时 MUST 整体存为一条不可变**文件记录**，payload 只保存 `{kind: "blob", sha256, files}`，`files` 为该 payload 固定使用的文件摘要列表；读取 MUST 解码还原，MUST NOT 截断文件集。该文件记录 MUST 在修订存活期间保持为回收根。
+- `create` 与 `create_draft` 的详情 MUST 把变更前视为空，文件按整份新增展示。
 - Inputs: Playbook 草稿、批次、拉取与回滚操作。
 - Outputs: 按对象可恢复的修订行。
 
@@ -183,7 +185,8 @@
 - 删除文件记录 MUST 在删除条件中复核 `content_revision_files`；只在没有未过期修订引用该 `sha256` 时才允许删除。
 - 文件回收 MUST NOT 删除仍被未过期修订引用的文件记录或 blob；无法读取修订根时 MUST 拒绝执行破坏性回收。
 - 修订读取 MUST 优先按 `sha256` 解析文件记录；无法解析时 MUST 标记不可用。
-- 修订根 MUST 可从未过期修订的 payload 及其 blob 摘要重建，MUST NOT 作为修订内容的真相源。
+- 修订根 MUST 可从未过期修订的 payload 与 blob 摘要列表重建，不需要读取 blob 字节；重建 MUST NOT 作为修订内容的真相源。
+- 重建 MUST 提供可执行入口：`bun run content:files:gc --rebuild-roots`。
 - Inputs: 修订写入、修订清理与文件回收。
 - Outputs: 完整且可核对的回收根。
 
