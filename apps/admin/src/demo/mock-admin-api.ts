@@ -2129,14 +2129,7 @@ const demoMemoDocument = demoDocument({
     "- MCP 变更必须附上更改原因。",
 });
 
-const demoPlaybookBefore = `---
-kind: topic
-slug: demo-topic
-path: playbook/topics/demo-topic.md
-revision: 3
----
-<!-- topics/demo-topic.md -->
----
+const demoPlaybookTopicBefore = `---
 title: Web Demo 主题
 visibility: public
 ---
@@ -2149,14 +2142,7 @@ visibility: public
 
 - 打开页面
 `;
-const demoPlaybookAfter = `---
-kind: topic
-slug: demo-topic
-path: playbook/topics/demo-topic.md
-revision: 4
----
-<!-- topics/demo-topic.md -->
----
+const demoPlaybookTopicAfter = `---
 title: Web Demo 主题
 visibility: public
 ---
@@ -2169,7 +2155,12 @@ visibility: public
 
 - 打开修订历史列表，按内容域筛选。
 - 切换行内与双栏，确认没有合并入口。
-- 确认未变化字段折叠后仍可展开。
+`;
+const demoPlaybookChecklist = `# 检查清单
+
+- 打开修订历史列表
+- 切换行内与双栏
+- 确认没有合并入口
 `;
 
 const demoTypeScriptDocument = demoDocument({
@@ -2217,8 +2208,15 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: { title: "React Hooks 深度解析", draft: false, public: true },
     after: { title: "React Hooks 深度解析", draft: false, public: true },
-    beforeDocument: demoHooksBefore,
-    afterDocument: demoHooksAfter,
+    documents: [
+      {
+        path: "blog/react-hooks-deep-dive.md",
+        before: demoHooksBefore,
+        after: demoHooksAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [
       {
         path: "/uploads/images/demo-hooks-cover.png",
@@ -2250,8 +2248,15 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: { draft: true, public: false },
     after: { draft: false, public: true },
-    beforeDocument: demoHooksDraft,
-    afterDocument: demoHooksAfter,
+    documents: [
+      {
+        path: "blog/react-hooks-deep-dive.md",
+        before: demoHooksDraft,
+        after: demoHooksAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [],
   },
   {
@@ -2274,8 +2279,15 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: { title: "Redis 缓存策略与坑位" },
     after: { title: "Redis 缓存策略与坑位" },
-    beforeDocument: demoRedisBefore,
-    afterDocument: demoRedisAfter,
+    documents: [
+      {
+        path: "blog/redis-caching-strategies.md",
+        before: demoRedisBefore,
+        after: demoRedisAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [
       {
         path: "/uploads/images/demo-redis-diagram.png",
@@ -2307,8 +2319,15 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: null,
     after: { title: "剪藏流程验证", draft: false, public: true },
-    beforeDocument: null,
-    afterDocument: demoMemoDocument,
+    documents: [
+      {
+        path: "Memos/memo-web-demo-1181.md",
+        before: null,
+        after: demoMemoDocument,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [],
   },
   {
@@ -2331,8 +2350,22 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: { kind: "topic", slug: "demo-topic", revision: 3 },
     after: { kind: "topic", slug: "demo-topic", revision: 4 },
-    beforeDocument: demoPlaybookBefore,
-    afterDocument: demoPlaybookAfter,
+    documents: [
+      {
+        path: "topics/demo-topic.md",
+        before: demoPlaybookTopicBefore,
+        after: demoPlaybookTopicAfter,
+        binary: false,
+        changed: true,
+      },
+      {
+        path: "resources/checklist.md",
+        before: null,
+        after: demoPlaybookChecklist,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [],
   },
   {
@@ -2355,8 +2388,15 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     payloadVersion: 1,
     before: { title: "TypeScript 高级类型实战", archivedAt: null },
     after: { title: "TypeScript 高级类型实战", archivedAt: "2026-12-13" },
-    beforeDocument: demoTypeScriptDocument,
-    afterDocument: demoTypeScriptArchived,
+    documents: [
+      {
+        path: "blog/typescript-advanced-types.md",
+        before: demoTypeScriptDocument,
+        after: demoTypeScriptArchived,
+        binary: false,
+        changed: true,
+      },
+    ],
     media: [],
   },
 ];

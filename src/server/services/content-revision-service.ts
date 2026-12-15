@@ -147,10 +147,19 @@ export interface ContentRevisionMediaResolution extends ContentMediaEntry {
 export interface ContentRevisionDetail extends ContentRevisionListItem {
   before: unknown;
   after: unknown;
-  /** Canonical Markdown document for this side; null when the side does not exist. */
-  beforeDocument: string | null;
-  afterDocument: string | null;
+  /** One entry per file; each entry is compared on its own. */
+  documents: ContentRevisionDocument[];
   media: ContentRevisionMediaResolution[];
+}
+
+/** One file of a revision; the unit of comparison for the detail view. */
+export interface ContentRevisionDocument {
+  path: string;
+  before: string | null;
+  after: string | null;
+  /** A side has no text representation, so no text diff is possible. */
+  binary: boolean;
+  changed: boolean;
 }
 
 export interface ContentRevisionListInput {
@@ -806,29 +815,71 @@ function contentRevisionDocument(snapshot: ContentRevisionSnapshot): string {
   return matter.stringify(body ? `${body}\n` : "\n", frontmatter);
 }
 
-/** Playbook objects are a file set; one text document keeps a single diff. */
-function playbookRevisionDocument(payload: PlaybookRevisionPayload): string {
-  const header = matter
-    .stringify("", {
-      kind: payload.object.kind,
-      slug: payload.object.slug,
-      path: payload.object.path,
-      contentHash: payload.object.contentHash,
-      revision: payload.object.revision,
-    })
-    .replace(/\n+$/u, "\n");
-  const files = payload.files.map((file) => {
-    const body = file.text ?? `（二进制文件 · ${file.sha256.slice(0, 12)}）`;
-    return `<!-- ${file.path} -->\n${body}`;
-  });
-  return files.length > 0 ? `${header}\n${files.join("\n\n")}\n` : header;
+function contentDocumentPath(domain: ContentRevisionDomain, slug: string): string {
+  return domain === "memo" ? `Memos/${slug}.md` : `blog/${slug}.md`;
 }
 
-function revisionDocument(payload: ContentRevisionPayloadBody | null): string | null {
-  if (!payload) return null;
-  if (payload.kind === "content") return contentRevisionDocument(payload.content);
-  if (payload.kind === "playbook") return playbookRevisionDocument(payload);
-  return null;
+/** Content rows are one document; the two revision sides share its path. */
+function contentRevisionDocuments(
+  domain: ContentRevisionDomain,
+  before: ContentRevisionSnapshot | null,
+  after: ContentRevisionSnapshot | null
+): ContentRevisionDocument[] {
+  const source = after ?? before;
+  if (!source) return [];
+  const beforeText = before ? contentRevisionDocument(before) : null;
+  const afterText = after ? contentRevisionDocument(after) : null;
+  return [
+    {
+      path: contentDocumentPath(domain, source.slug),
+      before: beforeText,
+      after: afterText,
+      binary: false,
+      changed: beforeText !== afterText,
+    },
+  ];
+}
+
+/**
+ * Playbook objects are file sets. Every file becomes its own document so the
+ * detail view never concatenates files into one synthetic text.
+ */
+function playbookRevisionDocuments(
+  before: PlaybookRevisionFile[] | null,
+  after: PlaybookRevisionFile[] | null
+): ContentRevisionDocument[] {
+  const paths = new Set<string>();
+  for (const file of before ?? []) paths.add(file.path);
+  for (const file of after ?? []) paths.add(file.path);
+  return [...paths].map((path) => {
+    const left = before?.find((file) => file.path === path) ?? null;
+    const right = after?.find((file) => file.path === path) ?? null;
+    return {
+      path,
+      before: left?.text ?? null,
+      after: right?.text ?? null,
+      binary:
+        (left !== null && left.text === undefined) || (right !== null && right.text === undefined),
+      changed: left === null || right === null || left.sha256 !== right.sha256,
+    };
+  });
+}
+
+function isPlaybookRevisionDomain(domain: ContentRevisionDomain): boolean {
+  return (
+    domain === "playbook_topic" || domain === "playbook_project" || domain === "playbook_policy"
+  );
+}
+
+/** Current stored Playbook object, used as the after side of its latest revision. */
+async function currentPlaybookRevisionPayload(
+  current: ContentRevisionListItem
+): Promise<PlaybookRevisionPayload | null> {
+  // Static import would cycle: playbook-content-store imports recordPlaybookRevision here.
+  const { readPlaybookObjectRevision } = await import("./playbook-content-store");
+  const record = readPlaybookObjectRevision(current.contentKey);
+  if (!record) return null;
+  return { version: 1, kind: "playbook", object: record.object, files: record.files };
 }
 
 function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionPayloadBody | null {
@@ -907,17 +958,32 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
   }
   payload = await hydrateRevisionPayload(payload);
   const next = nextRevisionPayload(item);
-  const afterPayload = next ? await hydrateRevisionPayload(next) : null;
+  let afterPayload = next ? await hydrateRevisionPayload(next) : null;
+  if (!afterPayload && isPlaybookRevisionDomain(item.domain)) {
+    afterPayload = await currentPlaybookRevisionPayload(item);
+  }
   const media =
     payload.kind === "content"
       ? await resolveMedia(payload.media)
       : ([] as ContentRevisionMediaResolution[]);
+  let documents: ContentRevisionDocument[] = [];
+  if (payload.kind === "content") {
+    documents = contentRevisionDocuments(
+      item.domain,
+      item.changeKind === "create" ? null : payload.content,
+      afterPayload?.kind === "content" ? afterPayload.content : null
+    );
+  } else if (payload.kind === "playbook") {
+    documents = playbookRevisionDocuments(
+      payload.files,
+      afterPayload?.kind === "playbook" ? afterPayload.files : null
+    );
+  }
   return {
     ...item,
     before: item.changeKind === "create" ? null : revisionState(payload),
     after: revisionState(afterPayload),
-    beforeDocument: item.changeKind === "create" ? null : revisionDocument(payload),
-    afterDocument: revisionDocument(afterPayload),
+    documents,
     media,
   };
 }

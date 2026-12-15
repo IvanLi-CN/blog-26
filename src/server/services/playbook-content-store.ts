@@ -20,6 +20,7 @@ import { recordExistingContentFileSync } from "./content-files";
 import {
   type ContentRevisionContext,
   type ContentRevisionDomain,
+  type PlaybookRevisionFile,
   playbookRevisionFiles,
   recordPlaybookRevision,
 } from "./content-revision-service";
@@ -597,6 +598,32 @@ function objectRevisionFiles(object: PlaybookSourceObject) {
   return playbookRevisionFiles(
     files.map((file) => ({ path: file.path, sha256: file.sha256, text: file.text }))
   );
+}
+
+/**
+ * Current object and the files it pins, for the after side of its latest
+ * revision. Returns null when the object no longer exists.
+ */
+export function readPlaybookObjectRevision(key: string): {
+  object: { kind: string; slug: string; path: string; contentHash: string; revision: number };
+  files: PlaybookRevisionFile[];
+} | null {
+  const row = db
+    .select()
+    .from(playbookContentObjects)
+    .where(eq(playbookContentObjects.key, key))
+    .get();
+  if (!row) return null;
+  return {
+    object: {
+      kind: row.kind,
+      slug: row.slug,
+      path: row.path,
+      contentHash: row.contentHash,
+      revision: row.revision,
+    },
+    files: objectRevisionFiles(mapObjectRow(row).object),
+  };
 }
 
 function mapObjectRow(

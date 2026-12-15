@@ -3,7 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 
 import { ArrowLeft, FilePlus2 } from "lucide-react";
 import { adminApi } from "@/lib/admin-api-client";
-import { ContentRevisionDiff } from "~/components/content-revision-diff";
+import { ContentRevisionDocumentSet } from "~/components/content-revision-diff";
 import {
   Alert,
   Badge,
@@ -112,10 +112,11 @@ export function HistoryRevisionPage() {
 
           <CardContent className="space-y-5 py-5">
             <div className="space-y-2">
-              <h2 className="text-sm font-semibold">文档对比</h2>
-              <ContentRevisionDiff
-                beforeText={revision.beforeDocument}
-                afterText={revision.afterDocument}
+              <h2 className="text-sm font-semibold">
+                {revision.documents.length > 1 ? "文件对比" : "文档对比"}
+              </h2>
+              <ContentRevisionDocumentSet
+                documents={revision.documents}
                 changeKind={revision.changeKind}
               />
             </div>
