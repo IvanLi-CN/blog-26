@@ -87,7 +87,12 @@ test("create and publish a memo via MCP (PAT) then list it", async () => {
       method: "tools/call",
       params: {
         name: "memo.create",
-        arguments: { body: title, title, tags: [] },
+        arguments: {
+          body: title,
+          title,
+          tags: [],
+          reason: "E2E: verify MCP memo creation records a revision",
+        },
       },
     },
     TEST_PAT
@@ -106,7 +111,13 @@ test("create and publish a memo via MCP (PAT) then list it", async () => {
       jsonrpc: "2.0",
       id: "c2",
       method: "tools/call",
-      params: { name: "memo.publish", arguments: { slug: createdMemo.slug } },
+      params: {
+        name: "memo.publish",
+        arguments: {
+          slug: createdMemo.slug,
+          reason: "E2E: verify MCP memo publish records a revision",
+        },
+      },
     },
     TEST_PAT
   );
