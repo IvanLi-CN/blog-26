@@ -193,7 +193,12 @@ export function SearchResultCard({
             )}
             <div className="flex items-baseline gap-3">
               {displayTitle ? (
-                <h2 className="content-typography-display min-w-0 line-clamp-2 text-lg font-semibold leading-7 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline sm:text-xl">
+                <h2
+                  className={cn(
+                    "content-typography-display min-w-0 line-clamp-2 text-lg font-semibold leading-7 text-[color:var(--nature-accent-strong)] underline-offset-4 group-hover:underline sm:text-xl",
+                    r.searchOrigin === "ai" && "pr-8"
+                  )}
+                >
                   {renderHighlightedText(displayTitle, terms)}
                 </h2>
               ) : null}
