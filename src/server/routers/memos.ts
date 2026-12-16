@@ -63,7 +63,11 @@ import {
 } from "@/server/services/content-authority-writer";
 import { syncContentFileRefsForContent } from "@/server/services/content-file-index";
 import { type ContentFileRecord, ensureContentFile } from "@/server/services/content-files";
-import { adminRevisionContext } from "@/server/services/content-revision-service";
+import {
+  adminRevisionContext,
+  recordContentRevision,
+  runContentWriteTransaction,
+} from "@/server/services/content-revision-service";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { isLocalContentEnabled, LOCAL_PATHS } from "../../config/paths";
 import { isDatabaseContentAuthority } from "../../lib/content-authority";
@@ -122,7 +126,9 @@ async function restoreMemoIndexRow(row: MemoRow): Promise<void> {
   await db.transaction(async (tx) => {
     // Deleting the post cascades its vectors away, so carry them across the rewrite.
     const vectors = await tx.select().from(postEmbeddings).where(eq(postEmbeddings.postId, row.id));
+    // revision-exempt: index restore replays the row a failed write just replaced
     await tx.delete(posts).where(eq(posts.id, row.id));
+    // revision-exempt: the restored row is the pre-change state, not a new edit
     await tx.insert(posts).values(row);
     if (vectors.length) await tx.insert(postEmbeddings).values(vectors);
   });
@@ -1474,7 +1480,16 @@ export const memosRouter = router({
           };
 
           try {
-            await db.insert(posts).values(memoData);
+            await runContentWriteTransaction((tx) => {
+              tx.insert(posts).values(memoData).run();
+              // A create records the state it just wrote, so the row in hand is the
+              // snapshot; no second read is needed inside the transaction.
+              recordContentRevision(tx, {
+                row: memoData as MemoRow,
+                changeKind: "create",
+                actor: adminRevisionContext("memo.create"),
+              });
+            });
           } catch {
             // If sync already inserted, ignore and continue.
           }
@@ -1514,6 +1529,7 @@ export const memosRouter = router({
         try {
           await withClippingVisibilityLock(async () => {
             await rm(createdFullPath, { force: true });
+            // revision-exempt: removes the row this request just created
             await db.delete(posts).where(eq(posts.id, createdId));
             clearSearchCache();
             await triggerIncrementalSync({ throwOnError: true });
@@ -1675,7 +1691,18 @@ export const memosRouter = router({
         await mkdir(dirname(fullPath), { recursive: true });
         await writeFile(fullPath, markdownContent, "utf-8");
         try {
-          await db.update(posts).set(updateData).where(eq(posts.id, id));
+          // The file source is authoritative here, but the row still changes: record
+          // it so a local-mode edit is not invisible to history.
+          await runContentWriteTransaction((tx) => {
+            const current = tx.select().from(posts).where(eq(posts.id, id)).get();
+            if (current)
+              recordContentRevision(tx, {
+                row: current,
+                changeKind: "update",
+                actor: adminRevisionContext("memo.update"),
+              });
+            tx.update(posts).set(updateData).where(eq(posts.id, id)).run();
+          });
         } catch (error) {
           try {
             if (existingRaw === null) {
@@ -1822,7 +1849,14 @@ export const memosRouter = router({
           }
 
           try {
-            await db.transaction((tx) => {
+            await runContentWriteTransaction((tx) => {
+              const current = tx.select().from(posts).where(eq(posts.id, id)).get();
+              if (current)
+                recordContentRevision(tx, {
+                  row: current,
+                  changeKind: "delete",
+                  actor: adminRevisionContext("memo.delete"),
+                });
               tx.delete(contentFileRefs)
                 .where(
                   and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id))
@@ -1872,7 +1906,14 @@ export const memosRouter = router({
             message: "Memo 不存在",
           });
         }
-        await db.transaction((tx) => {
+        await runContentWriteTransaction((tx) => {
+          const current = tx.select().from(posts).where(eq(posts.id, id)).get();
+          if (current)
+            recordContentRevision(tx, {
+              row: current,
+              changeKind: "delete",
+              actor: adminRevisionContext("memo.delete"),
+            });
           tx.delete(contentFileRefs)
             .where(and(eq(contentFileRefs.contentKind, "memo"), eq(contentFileRefs.contentId, id)))
             .run();

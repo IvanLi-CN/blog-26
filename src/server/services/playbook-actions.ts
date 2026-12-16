@@ -2593,21 +2593,16 @@ export class PlaybookActionService {
       write();
       return saved;
     }
-    const created = !input.draft && input.operation === "create";
-    // Without a draft the write replaces the object's stored files, so the baseline
-    // is the state a first edit must be able to restore.
-    const replaced = input.draft
-      ? filesFromDraft(input.draft)
-      : created
-        ? input.files
-        : filesFromStored(input.baseFiles);
+    // A draft write replaces the draft; an object write replaces the stored files.
+    // There is no third case: a write with neither has no pre-state to record.
+    const replaced = input.draft ? filesFromDraft(input.draft) : filesFromStored(input.baseFiles);
     runContentWriteTransaction((tx) => {
       write();
       recordDraftRevision(tx, {
         kind: input.kind,
         slug: input.draft?.slug ?? input.slug,
         files: replaced,
-        changeKind: created ? "create_draft" : "update_draft",
+        changeKind: "update_draft",
         revision: input.revision as ContentRevisionContext,
         createdAt: now,
       });

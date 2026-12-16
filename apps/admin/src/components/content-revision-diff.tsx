@@ -3,6 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { ChevronDown, ChevronRight, FileMinus2, FilePlus2, FileText, Folder } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
@@ -43,10 +44,21 @@ function DocumentPane({ text }: { text: string }) {
   );
 }
 
-/** Short status shared by the file tree and the selected-file header. */
-export function revisionDocumentStatus(file: RevisionDocumentView): string {
+/** Change kinds that removed the content, so a null after side is a real deletion. */
+function isDeletionChange(changeKind: string) {
+  return changeKind === "delete" || changeKind === "repo_remote_delete";
+}
+
+/**
+ * Short status shared by the file tree and the selected-file header.
+ *
+ * A null after side is a deletion only when the revision deleted the content; an
+ * update whose live row is gone simply has no successor state to compare.
+ */
+export function revisionDocumentStatus(file: RevisionDocumentView, changeKind: string): string {
   if (file.before === null && file.after !== null) return "新增";
-  if (file.before !== null && file.after === null) return "删除";
+  if (file.before !== null && file.after === null)
+    return isDeletionChange(changeKind) ? "删除" : "修改";
   return file.changed ? "修改" : "未变化";
 }
 
@@ -137,10 +149,13 @@ function flattenRevisionTree(
  */
 export function RevisionFileTree({
   documents,
+  changeKind,
   selectedPath,
   onSelect,
 }: {
   documents: RevisionDocumentView[];
+  /** The revision's change kind decides whether a vanished after side is a deletion. */
+  changeKind: string;
   selectedPath: string;
   onSelect: (path: string) => void;
 }) {
@@ -193,7 +208,7 @@ export function RevisionFileTree({
           }
           const file = node.file;
           if (!file) return null;
-          const status = revisionDocumentStatus(file);
+          const status = revisionDocumentStatus(file, changeKind);
           const selected = file.path === selectedPath;
           return (
             <Button
@@ -306,7 +321,11 @@ export function ContentRevisionDiff({
       </div>
       <div
         ref={host}
-        className="h-[min(72vh,46rem)] min-h-[20rem] overflow-hidden rounded-2xl border border-border/58 bg-code-surface text-xs"
+        className={cn(
+          "h-[min(72vh,46rem)] min-h-[20rem] rounded-2xl border border-border/58 bg-code-surface text-xs",
+          // The merge view has no height of its own, so split mode scrolls the host.
+          mode === "split" ? "overflow-auto" : "overflow-hidden"
+        )}
       />
     </div>
   );
@@ -325,7 +344,7 @@ export function ContentRevisionDocumentView({
   changeKind: string;
   fallbackOnly: boolean;
 }) {
-  const deleteKind = changeKind === "delete" || changeKind === "repo_remote_delete";
+  const deleteKind = isDeletionChange(changeKind);
   const unavailable = fallbackOnly && !deleteKind && file.before !== null && file.after === null;
 
   if (file.binary) {

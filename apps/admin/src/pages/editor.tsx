@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Code2,
@@ -829,14 +829,36 @@ export function EditorPage() {
       return search.revision;
     },
   });
+  const navigate = useNavigate();
+  /** Clears the spent `revision` param without dropping the rest of the search. */
+  const clearRevisionParam = useCallback(() => {
+    void navigate({
+      to: "/posts/editor",
+      // The route's search type only knows the history filters; `revision` is runtime-only.
+      search: ((prev: Record<string, unknown>) => {
+        const next = { ...prev };
+        delete next.revision;
+        return next;
+      }) as never,
+      replace: true,
+    });
+  }, [navigate]);
+
   const appliedRevisionRef = useRef(false);
   useEffect(() => {
     if (appliedRevisionRef.current) return;
     appliedRevisionRef.current = true;
     if (typeof queryRevision !== "string" || !queryRevision) return;
+    // The param is spent either way; clearing it stops a remount re-applying it.
+    clearRevisionParam();
     void adminApi
       .getContentHistoryRevision(queryRevision)
       .then((detail) => {
+        // Memo and project revisions share the snapshot shape; only posts belong here.
+        if (detail.domain !== "post") {
+          setErrorBanner({ message: "该修订不是文章修订，不能载入文章编辑器。" });
+          return;
+        }
         // A create revision records the created state as `after`; before is null by contract.
         const snapshot = (detail.before ?? detail.after) as {
           title?: unknown;
@@ -844,11 +866,17 @@ export function EditorPage() {
           slug?: unknown;
           excerpt?: unknown;
           tags?: unknown;
+          category?: unknown;
+          author?: unknown;
+          image?: unknown;
+          publishDate?: unknown;
+          updateDate?: unknown;
         } | null;
         if (!snapshot || typeof snapshot.body !== "string") {
           setErrorBanner({ message: "该修订没有可载入编辑器的正文。" });
           return;
         }
+        const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
         const title = typeof snapshot.title === "string" ? snapshot.title : "";
         const slug = typeof snapshot.slug === "string" ? snapshot.slug : "";
         const seed = Date.now();
@@ -874,14 +902,21 @@ export function EditorPage() {
               tags: Array.isArray(snapshot.tags)
                 ? snapshot.tags.filter((tag): tag is string => typeof tag === "string")
                 : [],
+              category: text(snapshot.category),
+              author: text(snapshot.author),
+              image: text(snapshot.image),
+              publishDate: typeof snapshot.publishDate === "number" ? snapshot.publishDate : null,
+              updateDate: typeof snapshot.updateDate === "number" ? snapshot.updateDate : null,
             },
           })
         );
         setActiveTabId(tabId);
-        setNotice("已把该修订的内容状态载入为未保存草稿；保存会生成新的修订。");
+        setNotice(
+          "已把该修订的正文与元数据载入为未保存草稿（发布与归档状态不复制）；保存会生成新的修订。"
+        );
       })
       .catch((error) => setErrorBanner({ message: getErrorMessage(error) }));
-  }, [queryRevision]);
+  }, [clearRevisionParam, queryRevision]);
 
   const updateActiveTab = useCallback(
     (updater: (tab: EditorTab) => EditorTab) => {
@@ -1858,10 +1893,10 @@ export function EditorPage() {
               ) : null}
               {tab.kind === "database" && tab.database?.slug ? (
                 <Button size="sm" variant="outline" asChild>
-                  <a href={`/admin/history?slug=${encodeURIComponent(tab.database.slug)}`}>
+                  <Link to="/history" search={{ slug: tab.database.slug, domain: "post" }}>
                     <HistoryIcon className="size-4" />
                     历史
-                  </a>
+                  </Link>
                 </Button>
               ) : null}
             </>

@@ -24,7 +24,11 @@ import {
 } from "@/lib/markdown-utils";
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
 import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
-import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
+import {
+  clippingCreator,
+  clippingIdForMemo,
+  projectClippingMemoFromContent,
+} from "@/server/clipping/store";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 import {
   type ContentRevisionChangeKind,
@@ -286,17 +290,43 @@ export async function saveAuthoredContent(
     source,
     filePath,
   };
-  const prospectiveRow = { ...(existing ?? {}), ...values } as ContentRow;
+  // The clipping row and the reading projection are derived from the authored body,
+  // so both are prepared before the write: one mutation, one transaction, one
+  // revision, and no second content write that could fail on its own.
+  if (input.kind === "memo" && recognition) await syncMemoClippingRow(id, recognition, frontmatter);
+  const projection =
+    input.kind === "memo" && recognition?.enabled
+      ? await projectClippingMemoFromContent(id, { body: authoredBody, frontmatter })
+      : null;
+  const prospectiveRow = {
+    ...(existing ?? {}),
+    ...values,
+    body: projection?.content ?? authoredBody,
+    title: projection ? (projection.title ?? "") : title,
+    excerpt: projection ? buildMemoExcerpt(projection.content, projection.title ?? title) : excerpt,
+  } as ContentRow;
   const prepared = await prepareContentFileRefs(prospectiveRow, {
     previousMetadata: existing?.metadata ?? null,
   });
   const persistedMetadata = prepared.metadata ?? values.metadata;
-  const persistedValues = { ...values, metadata: persistedMetadata };
-  const { id: _persistedId, ...persistedUpdateValues } = persistedValues;
+  const document = buildCanonicalDocument(
+    toContentRecord({ ...prospectiveRow, metadata: persistedMetadata }),
+    { clipping: input.kind === "memo" ? memoClippingFrontmatter(id) : null }
+  );
+  const persistedValuesWithHash = {
+    ...values,
+    body: prospectiveRow.body,
+    title: prospectiveRow.title,
+    excerpt: prospectiveRow.excerpt,
+    metadata: persistedMetadata,
+    contentHash: document.contentHash,
+    lastModified: Date.now(),
+  };
+  const { id: _persistedId, ...persistedUpdateValues } = persistedValuesWithHash;
   runContentWriteTransaction((tx) => {
     const current = tx.select().from(posts).where(eq(posts.id, id)).get();
     tx.insert(posts)
-      .values(persistedValues)
+      .values(persistedValuesWithHash)
       .onConflictDoUpdate({ target: posts.id, set: persistedUpdateValues })
       .run();
     if (input.revision) {
@@ -313,47 +343,9 @@ export async function saveAuthoredContent(
     applyContentFileRefs(tx, { ...prospectiveRow, metadata: persistedMetadata }, prepared);
   });
 
-  if (input.kind === "memo" && recognition) {
-    await syncMemoClippingRow(id, recognition, frontmatter);
-    const projection = recognition.enabled ? await projectClippingMemo(id) : null;
-    if (projection) {
-      const current = db.select().from(posts).where(eq(posts.id, id)).get();
-      if (!current) throw new Error("Content was not persisted.");
-      const projectedRow = {
-        ...current,
-        body: projection.content,
-        title: projection.title ?? "",
-        excerpt: buildMemoExcerpt(projection.content, projection.title ?? title),
-      } as ContentRow;
-      const preparedProjection = await prepareContentFileRefs(projectedRow, {
-        previousMetadata: current.metadata,
-      });
-      db.transaction((tx) => {
-        tx.update(posts)
-          .set({
-            body: projectedRow.body,
-            title: projectedRow.title,
-            excerpt: projectedRow.excerpt,
-            metadata: preparedProjection.metadata,
-          })
-          .where(eq(posts.id, id))
-          .run();
-        applyContentFileRefs(tx, projectedRow, preparedProjection);
-      });
-    }
-  }
-
-  const row = db.select().from(posts).where(eq(posts.id, id)).get();
-  if (!row) throw new Error("Content was not persisted.");
-  const document = buildCanonicalDocument(toContentRecord(row), {
-    clipping: input.kind === "memo" ? memoClippingFrontmatter(id) : null,
-  });
-  db.update(posts)
-    .set({ contentHash: document.contentHash, lastModified: Date.now() })
-    .where(eq(posts.id, id))
-    .run();
   clearSearchCache();
-  const synced = db.select().from(posts).where(eq(posts.id, id)).get() ?? row;
+  const synced = db.select().from(posts).where(eq(posts.id, id)).get();
+  if (!synced) throw new Error("Content was not persisted.");
   return { row: synced, contentHash: document.contentHash };
 }
 

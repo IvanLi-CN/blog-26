@@ -8,9 +8,9 @@ status: accepted
 
 在内容库内新增 append-only 的 `content_revisions` 表，按内容身份记录每次内容变更的变更前状态、变更来源与更改原因，默认保留三十天。覆盖文章、Memo、项目与 Style Playbook 的 `topic`、`project`、`policy` 对象；`create` 保存创建后状态，`update`、生命周期变更、`delete`、仓库拉取覆盖、Playbook 草稿保存、撤回、批次发布、拉取与回滚保存变更前状态。修订写入与内容写入同事务，历史写失败则内容变更失败。
 
-修订历史保存内容的媒体清单快照（`path`、`role`、`sha256` 与展示元数据），不保存文件字节、存储键或绝对路径。文件模型已由 [ADR 0058](0058-immutable-file-records-and-derived-reference-index.md) 落地：字节按 `sha256` 内容寻址，`content_files` 不可变，活内容在 `content_file_refs` 固定引用。修订读取按固定 sha 经文件记录解析，缺失时标记不可用，不按路径读取“当前文件”。修订写入同时登记 `content_revision_files`（每修订每个 `sha256` 至多一行，路径与角色留在 payload）；未过期修订引用的 sha 是文件回收根，清理先删除修订与其根行，再允许文件回收。文件删除条件必须同时复核该表，否则回收读根之后提交的修订会失去仍要展示的字节。Playbook 对象文件集序列化后超过 256 KiB 时整体存为一条不可变文件记录，payload 只保留 `{kind: "blob", sha256}`。
+修订历史保存内容的媒体清单快照（`path`、`role`、`sha256` 与展示元数据），不保存二进制字节、存储键或绝对路径；Playbook payload 的文本文件按原文内联保存，二进制文件只保存内容寻址引用与 `sha256`。文件模型已由 [ADR 0058](0058-immutable-file-records-and-derived-reference-index.md) 落地：字节按 `sha256` 内容寻址，`content_files` 不可变，活内容在 `content_file_refs` 固定引用。修订读取按固定 sha 经文件记录解析，缺失时标记不可用，不按路径读取“当前文件”。修订写入同时登记 `content_revision_files`（每修订每个 `sha256` 至多一行，路径与角色留在 payload）；未过期修订引用的 sha 是文件回收根，清理先删除修订与其根行，再允许文件回收。文件删除条件必须同时复核该表，否则回收读根之后提交的修订会失去仍要展示的字节。Playbook 对象文件集序列化后超过 256 KiB 时整体存为一条不可变文件记录，payload 只保留 `{kind: "blob", sha256, files}`：`files` 是该 payload 固定使用的文件摘要列表，让修订根可以据此重建而不必读回 blob。payload 自身落成的文件记录摘要同样登记为修订根。内容修订的 payload 超过同一阈值时按同一方式落盘，`files` 取自该修订的媒体清单。
 
-后台通过仅管理员可用的 `contentHistory.list` / `contentHistory.get` 与 `/history` 页面读取；MCP 通过只读工具 `revision.list` / `revision.get` 与 `content.history` 能力读取，PAT 必须显式授权。MCP 发起的内容变更必须提供 `reason`（1–500 字符，`create` 与生命周期变更同样要求），其他入口可选；原因只进入修订行，不进入工具审计。v1 只读，不提供删除、恢复或回滚接口；每日 04:00 的分批清理是唯一的删除路径。工具输入 schema 只有一份，`reason` 由执行期按 surface 校验；后台详情可以把快照预填进编辑器，但不新增写接口；上线不回填基线修订。
+后台通过仅管理员可用的 `contentHistory.list` / `contentHistory.get` / `contentHistory.days` 与 `/history` 页面读取；MCP 通过只读工具 `revision.list` / `revision.get` 与 `content.history` 能力读取，PAT 必须显式授权。MCP 发起的内容变更必须提供 `reason`（1–500 字符，`create` 与生命周期变更同样要求），其他入口可选；原因只进入修订行，不进入工具审计。v1 只读，不提供删除、恢复或回滚接口；每日 04:00 的分批清理是唯一的删除路径。工具输入 schema 只有一份，`reason` 由执行期按 surface 校验；后台详情可以把快照预填进编辑器，但不新增写接口；上线不回填基线修订。
 
 ## Alternatives
 

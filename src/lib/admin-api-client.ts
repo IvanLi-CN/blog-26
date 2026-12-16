@@ -1,5 +1,9 @@
 import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDayActivity,
   ContentRevisionDetail,
+  ContentRevisionDomain,
   ContentRevisionListItem,
 } from "@/server/services/content-revision-service";
 import type { UnifiedContentSyncStatus } from "@/server/services/content-sync-status";
@@ -1458,10 +1462,12 @@ export const adminApi = {
   listJobs: () => adminRequest<JobOverview[]>("/api/admin/jobs"),
   listContentHistory: (
     params: {
-      domain?: string;
-      changeKind?: string;
+      domain?: ContentRevisionDomain;
+      changeKind?: ContentRevisionChangeKind;
       slug?: string;
-      actorKind?: string;
+      actorKind?: ContentRevisionActorKind;
+      actorId?: string;
+      contentKey?: string;
       from?: number;
       to?: number;
       limit?: number;
@@ -1471,8 +1477,25 @@ export const adminApi = {
     adminRequest<{ items: ContentHistoryItemDto[]; nextCursor: string | null }>(
       `/api/admin/content-history${buildSearch(params)}`
     ),
-  getContentHistoryRevision: (id: string) =>
-    adminRequest<ContentHistoryDetailDto>(`/api/admin/content-history/get${buildSearch({ id })}`),
+  /** Revisions per local calendar day, so the range picker can mark active days. */
+  listContentHistoryDays: (params: {
+    from: number;
+    to: number;
+    domain?: ContentRevisionDomain;
+    actorKind?: ContentRevisionActorKind;
+  }) =>
+    adminRequest<{ days: ContentRevisionDayActivity[] }>(
+      `/api/admin/content-history/days${buildSearch(params)}`
+    ),
+  getContentHistoryRevision: (id: string) => {
+    const revisionId = id.trim();
+    // An empty id would ask the endpoint for a revision that cannot exist.
+    if (!revisionId)
+      return Promise.reject(new AdminApiError("修订 id 不能为空", 400, "BAD_REQUEST"));
+    return adminRequest<ContentHistoryDetailDto>(
+      `/api/admin/content-history/get${buildSearch({ id: revisionId })}`
+    );
+  },
   triggerJob: (key: string) =>
     adminRequest<Record<string, unknown>>("/api/admin/jobs/trigger", {
       method: "POST",

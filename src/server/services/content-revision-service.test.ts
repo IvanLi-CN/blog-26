@@ -13,6 +13,7 @@ import {
   CONTENT_REVISION_PAYLOAD_BLOB_LIMIT,
   CONTENT_REVISION_RETENTION_MS,
   ContentRevisionError,
+  contentRevisionDayCounts,
   contentRevisionRootShas,
   getContentRevision,
   listContentRevisions,
@@ -284,5 +285,90 @@ describe("content revision history", () => {
       )
     ).toThrow(ContentRevisionError);
     expect(db.select().from(contentRevisions).all()).toHaveLength(0);
+  });
+
+  test("filters by actor identity and content key", async () => {
+    const row = postFixture();
+    const other = postFixture({ id: "post-b", slug: "post-b" });
+    await db.insert(posts).values(row);
+    await db.insert(posts).values(other);
+    db.transaction((tx) =>
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor("改正文") })
+    );
+    db.transaction((tx) =>
+      recordContentRevision(tx, {
+        row: other,
+        changeKind: "update",
+        actor: { ...actor("改另一个"), actorId: "pat-2" },
+      })
+    );
+
+    const mine = await listContentRevisions({ actorId: "pat-2" });
+    expect(mine.items.map((item) => item.slug)).toEqual(["post-b"]);
+    const oneContent = await listContentRevisions({ contentKey: "post-a" });
+    expect(oneContent.items.map((item) => item.slug)).toEqual(["post-a"]);
+  });
+
+  test("counts revisions per local day for the range picker", async () => {
+    const row = postFixture();
+    await db.insert(posts).values(row);
+    const stamps = [
+      new Date(2026, 4, 10, 9, 0, 0).getTime(),
+      new Date(2026, 4, 10, 21, 30, 0).getTime(),
+      new Date(2026, 4, 11, 0, 5, 0).getTime(),
+      new Date(2026, 3, 30, 12, 0, 0).getTime(),
+    ];
+    for (const stamp of stamps) {
+      const id = db.transaction((tx) =>
+        recordContentRevision(tx, { row, changeKind: "update", actor: actor("改正文") })
+      );
+      db.update(contentRevisions)
+        .set({ createdAt: stamp })
+        .where(eq(contentRevisions.id, id))
+        .run();
+    }
+
+    const days = await contentRevisionDayCounts({
+      from: new Date(2026, 4, 1).getTime(),
+      to: new Date(2026, 4, 31, 23, 59, 59, 999).getTime(),
+    });
+    expect(days).toEqual([
+      { date: "2026-05-10", count: 2 },
+      { date: "2026-05-11", count: 1 },
+    ]);
+  });
+
+  test("spills an oversized content payload and keeps every media root", async () => {
+    const media = await ensureContentFile({
+      bytes: new TextEncoder().encode("image-bytes"),
+      mime: "image/png",
+    });
+    const row = postFixture({
+      body: "x".repeat(CONTENT_REVISION_PAYLOAD_BLOB_LIMIT + 1),
+      metadata: JSON.stringify({
+        content: "body",
+        media: [{ path: "/uploads/images/large.png", role: "content", sha256: media.sha256 }],
+      }),
+    });
+    await db.insert(posts).values(row);
+    const id = db.transaction((tx) =>
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor("改正文") })
+    );
+    const stored = db.select().from(contentRevisions).where(eq(contentRevisions.id, id)).get();
+    if (!stored) throw new Error("expected a revision");
+    const payload = JSON.parse(stored.payload) as {
+      kind: string;
+      sha256?: string;
+      files?: string[];
+    };
+    expect(payload.kind).toBe("blob");
+    expect(payload.files).toContain(media.sha256);
+    const roots = db
+      .select()
+      .from(contentRevisionFiles)
+      .all()
+      .map((entry) => entry.sha256);
+    expect(roots).toContain(media.sha256);
+    expect(roots).toContain(payload.sha256);
   });
 });

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { type PlaybookObjectKind, playbookObjectKey } from "@/lib/playbook/authoring";
 import { sha256 } from "@/lib/playbook/manifest";
@@ -303,6 +303,7 @@ export function compactPlaybookContentPayloads(): number {
       (candidate) => candidate.kind === row.kind && candidate.slug === row.slug
     );
     if (!object) continue;
+    // revision-exempt: payload compaction rewrites the encoding, not the content
     db.update(playbookContentObjects)
       .set({ payload: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree) })
       .where(eq(playbookContentObjects.key, row.key))
@@ -443,16 +444,24 @@ export function writePlaybookContentImport(
     revision = revisionRow.revision;
   }
 
+  // One read for every object: the pre-state lookup and the unchanged check share it.
+  const existingByKey = new Map(
+    keys.size === 0
+      ? []
+      : tx
+          .select()
+          .from(playbookContentObjects)
+          .where(inArray(playbookContentObjects.key, [...keys]))
+          .all()
+          .map((row) => [row.key, row] as const)
+  );
+
   const replacedRows = new Map<string, PlaybookContentObjectRecord>();
   const createdObjects = new Map<string, PlaybookSourceObject>();
   if (options.revision) {
     for (const object of objects) {
       const key = playbookObjectKey(object.kind, object.slug);
-      const row = tx
-        .select()
-        .from(playbookContentObjects)
-        .where(eq(playbookContentObjects.key, key))
-        .get();
+      const row = existingByKey.get(key);
       if (!row) {
         createdObjects.set(key, object);
         continue;
@@ -478,6 +487,47 @@ export function writePlaybookContentImport(
       .values(values)
       .onConflictDoUpdate({ target: playbookContentObjects.key, set: values })
       .run();
+    // Record beside the write so the pre-state captured above and this object's
+    // history stay in one scope; the maps were filled before any write ran.
+    if (options.revision) {
+      const { changeKind, actor } = options.revision;
+      const created = createdObjects.get(key);
+      if (created)
+        recordPlaybookRevision(tx, {
+          domain: `playbook_${created.kind}` as ContentRevisionDomain,
+          object: {
+            kind: created.kind,
+            slug: created.slug,
+            path: created.path,
+            contentHash: created.sourceHash,
+            revision,
+          },
+          files: objectRevisionFiles(created),
+          changeKind: "create",
+          actor,
+          batchId: options.batchId ?? null,
+          createdAt: now,
+        });
+      else {
+        const replaced = replacedRows.get(key);
+        if (replaced)
+          recordPlaybookRevision(tx, {
+            domain: `playbook_${replaced.kind}` as ContentRevisionDomain,
+            object: {
+              kind: replaced.kind,
+              slug: replaced.slug,
+              path: replaced.path,
+              contentHash: replaced.contentHash,
+              revision: replaced.revision,
+            },
+            files: objectRevisionFiles(replaced.object),
+            changeKind,
+            actor,
+            batchId: options.batchId ?? null,
+            createdAt: now,
+          });
+      }
+    }
   }
 
   const removedRows = tx
@@ -503,40 +553,7 @@ export function writePlaybookContentImport(
       .run();
 
   if (options.revision) {
-    const { changeKind, actor } = options.revision;
-    // Objects that enter the content library have no previous state to record.
-    for (const object of createdObjects.values())
-      recordPlaybookRevision(tx, {
-        domain: `playbook_${object.kind}` as ContentRevisionDomain,
-        object: {
-          kind: object.kind,
-          slug: object.slug,
-          path: object.path,
-          contentHash: object.sourceHash,
-          revision: 0,
-        },
-        files: objectRevisionFiles(object),
-        changeKind: "create",
-        actor,
-        batchId: options.batchId ?? null,
-        createdAt: now,
-      });
-    for (const record of replacedRows.values())
-      recordPlaybookRevision(tx, {
-        domain: `playbook_${record.kind}` as ContentRevisionDomain,
-        object: {
-          kind: record.kind,
-          slug: record.slug,
-          path: record.path,
-          contentHash: record.contentHash,
-          revision: record.revision,
-        },
-        files: objectRevisionFiles(record.object),
-        changeKind,
-        actor,
-        batchId: options.batchId ?? null,
-        createdAt: now,
-      });
+    const { actor } = options.revision;
     for (const row of removedRows)
       recordPlaybookRevision(tx, {
         domain: `playbook_${row.kind}` as ContentRevisionDomain,

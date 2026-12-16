@@ -3,7 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 
 import { ArrowLeft, FilePlus2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { adminApi } from "@/lib/admin-api-client";
+import { AdminApiError, adminApi } from "@/lib/admin-api-client";
 import { useAppShellSidebar } from "~/components/app-shell";
 import {
   ContentRevisionDocumentView,
@@ -29,6 +29,11 @@ import {
   useHistorySearch,
 } from "~/pages/history-shared";
 
+/** A missing record is a documented outcome, not a failure to report as an error. */
+function isMissingRevision(error: unknown) {
+  return error instanceof AdminApiError && (error.status === 404 || error.code === "NOT_FOUND");
+}
+
 export function HistoryRevisionPage() {
   const { revisionId } = useParams({ from: "/history/$revisionId" });
   const search = useHistorySearch();
@@ -40,6 +45,7 @@ export function HistoryRevisionPage() {
     // The record is immutable; a missing id cannot become valid within a retry window.
     retry: false,
   });
+  const missing = detail.isError && isMissingRevision(detail.error);
   const revision = detail.data;
   const documents = useMemo(() => revision?.documents ?? [], [revision]);
   const defaultPath = documents.find((file) => file.changed)?.path ?? documents[0]?.path ?? "";
@@ -60,6 +66,7 @@ export function HistoryRevisionPage() {
             content: (
               <RevisionFileTree
                 documents={documents}
+                changeKind={revision.changeKind}
                 selectedPath={activePath}
                 onSelect={setSelectedPath}
               />
@@ -101,6 +108,8 @@ export function HistoryRevisionPage() {
 
       {detail.isPending ? (
         <Skeleton className="h-64 w-full" />
+      ) : missing ? (
+        <EmptyState title="修订不存在" description="该记录可能已超过保留期。" />
       ) : detail.isError ? (
         <Alert tone="danger">{getErrorMessage(detail.error)}</Alert>
       ) : revision ? (
@@ -131,6 +140,9 @@ export function HistoryRevisionPage() {
               {revision.requestId ? (
                 <span className="break-all font-mono">请求 {revision.requestId}</span>
               ) : null}
+              {revision.approvalId ? (
+                <span className="break-all font-mono">审批 {revision.approvalId}</span>
+              ) : null}
               <span className="font-mono" title={revision.contentHash}>
                 指纹 {revision.contentHash.slice(0, 12)}
               </span>
@@ -152,7 +164,9 @@ export function HistoryRevisionPage() {
                     <h2 className="min-w-0 break-all font-mono text-xs font-medium">
                       {selected.path}
                     </h2>
-                    <Badge tone="outline">{revisionDocumentStatus(selected)}</Badge>
+                    <Badge tone="outline">
+                      {revisionDocumentStatus(selected, revision.changeKind)}
+                    </Badge>
                   </div>
                   <ContentRevisionDocumentView
                     file={selected}

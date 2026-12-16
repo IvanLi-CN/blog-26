@@ -70,6 +70,8 @@ import {
 } from "./content-file-index";
 import { ensureContentFile, readContentFileBytes, resolveLegacyContentPath } from "./content-files";
 import {
+  adminRevisionContext,
+  type ContentRevisionContext,
   recordContentRevision,
   runContentWriteTransaction,
   systemRevisionContext,
@@ -987,7 +989,8 @@ type ContentRow = typeof posts.$inferSelect;
 async function writeContentRowWithRefs(
   row: ContentRow,
   updated: Partial<ContentRow>,
-  contentHash: string
+  contentHash: string,
+  revision: ContentRevisionContext = systemRevisionContext("repo-sync", "content-repo.pull")
 ): Promise<void> {
   const nextRow = { ...row, ...updated, contentHash } as ContentRow;
   const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
@@ -998,7 +1001,7 @@ async function writeContentRowWithRefs(
     recordContentRevision(tx, {
       row: current,
       changeKind: "repo_pull",
-      actor: systemRevisionContext("repo-sync", "content-repo.pull"),
+      actor: revision,
     });
     const result = tx
       .update(posts)
@@ -1476,7 +1479,9 @@ export async function saveResolvedContent(input: {
         updateDate: update.updateDate ?? row.updateDate,
         lastModified: Date.now(),
       },
-      document.contentHash
+      document.contentHash,
+      // A human resolving a conflict owns the change, unlike an unattended pull.
+      adminRevisionContext("content-repo.resolve")
     );
     clearSearchCache();
     return {
@@ -1767,21 +1772,20 @@ export async function removeRemoteDeleted(
       }
       runContentWriteTransaction((tx) => {
         const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
-        if (!current) return;
-        recordContentRevision(tx, {
-          row: current,
-          changeKind: "repo_remote_delete",
-          actor: systemRevisionContext("repo-sync", "content-repo.remoteDelete"),
-        });
+        if (current) {
+          recordContentRevision(tx, {
+            row: current,
+            changeKind: "repo_remote_delete",
+            actor: systemRevisionContext("repo-sync", "content-repo.remoteDelete"),
+          });
+          tx.delete(posts).where(eq(posts.id, current.id)).run();
+        }
+        // The row may already be gone; refs and the baseline must not outlive it.
         tx.delete(contentFileRefs)
           .where(
-            and(
-              eq(contentFileRefs.contentKind, current.type),
-              eq(contentFileRefs.contentId, current.id)
-            )
+            and(eq(contentFileRefs.contentKind, row.type), eq(contentFileRefs.contentId, row.id))
           )
           .run();
-        tx.delete(posts).where(eq(posts.id, current.id)).run();
         tx.delete(contentRepoBaselines).where(eq(contentRepoBaselines.path, item.path)).run();
       });
       removed.push(item.path);

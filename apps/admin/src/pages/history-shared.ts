@@ -1,18 +1,23 @@
 import { useSearch } from "@tanstack/react-router";
 import { useMemo } from "react";
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+} from "@/server/services/content-revision-service";
 import type { DateRangeValue } from "~/components/date-range-picker";
 
 /** Display names shared by the revision list and the revision detail page. */
-export const DOMAIN_LABELS: Record<string, string> = {
+export const DOMAIN_LABELS = {
   post: "文章",
   project: "项目",
   memo: "Memo",
   playbook_topic: "Playbook 主题",
   playbook_project: "Playbook 项目",
   playbook_policy: "Playbook 策略",
-};
+} satisfies Record<ContentRevisionDomain, string>;
 
-export const CHANGE_LABELS: Record<string, string> = {
+export const CHANGE_LABELS = {
   create: "创建",
   update: "更新",
   publish: "发布",
@@ -28,20 +33,20 @@ export const CHANGE_LABELS: Record<string, string> = {
   publish_batch: "批次发布",
   pull: "拉取",
   rollback: "回滚",
-};
+} satisfies Record<ContentRevisionChangeKind, string>;
 
-export const ACTOR_LABELS: Record<string, string> = {
+export const ACTOR_LABELS = {
   admin: "管理员",
   mcp: "MCP",
   assistant: "助手",
   command: "命令",
   system: "系统",
-};
+} satisfies Record<ContentRevisionActorKind, string>;
 
 /** Filters that describe the list query; the URL search is their only state. */
 export interface HistorySearch {
-  domain?: string;
-  changeKind?: string;
+  domain?: ContentRevisionDomain;
+  changeKind?: ContentRevisionChangeKind;
   slug?: string;
   from?: number;
   to?: number;
@@ -49,6 +54,11 @@ export interface HistorySearch {
 
 export function label(map: Record<string, string>, value: string) {
   return map[value] ?? value;
+}
+
+/** Narrows an untrusted string to one of `map`'s keys, so unknown values never reach the API. */
+export function enumValue<T extends string>(map: Record<T, string>, value: unknown): T | undefined {
+  return typeof value === "string" && Object.hasOwn(map, value) ? (value as T) : undefined;
 }
 
 function readTime(value: unknown): number | undefined {
@@ -64,12 +74,10 @@ function readTime(value: unknown): number | undefined {
 /** Drops unknown filters so an edited URL cannot reach the API as an invalid enum. */
 export function normalizeHistorySearch(input: Record<string, unknown>): HistorySearch {
   const search: HistorySearch = {};
-  if (typeof input.domain === "string" && Object.hasOwn(DOMAIN_LABELS, input.domain)) {
-    search.domain = input.domain;
-  }
-  if (typeof input.changeKind === "string" && Object.hasOwn(CHANGE_LABELS, input.changeKind)) {
-    search.changeKind = input.changeKind;
-  }
+  const domain = enumValue(DOMAIN_LABELS, input.domain);
+  if (domain) search.domain = domain;
+  const changeKind = enumValue(CHANGE_LABELS, input.changeKind);
+  if (changeKind) search.changeKind = changeKind;
   if (typeof input.slug === "string" && input.slug.trim()) {
     search.slug = input.slug.trim();
   }

@@ -20,6 +20,9 @@ import {
   playbookObjectPaths,
 } from "@/lib/playbook/authoring";
 import {
+  type ContentRevisionActorKind,
+  type ContentRevisionChangeKind,
+  type ContentRevisionDomain,
   contentFiles,
   contentRevisionFiles,
   contentRevisions,
@@ -39,33 +42,12 @@ import { PlaybookActionStore } from "./playbook-action-store";
 export const CONTENT_REVISION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const CONTENT_REVISION_REASON_MAX = 500;
 export const CONTENT_REVISION_PAYLOAD_BLOB_LIMIT = 256 * 1024;
-
-export type ContentRevisionDomain =
-  | "post"
-  | "memo"
-  | "project"
-  | "playbook_topic"
-  | "playbook_project"
-  | "playbook_policy";
-
-export type ContentRevisionChangeKind =
-  | "create"
-  | "update"
-  | "publish"
-  | "unpublish"
-  | "archive"
-  | "restore"
-  | "delete"
-  | "repo_pull"
-  | "repo_remote_delete"
-  | "create_draft"
-  | "update_draft"
-  | "withdraw"
-  | "publish_batch"
-  | "pull"
-  | "rollback";
-
-export type ContentRevisionActorKind = "admin" | "mcp" | "assistant" | "command" | "system";
+// The column types own these unions; the service and its consumers reuse them.
+export type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+} from "@/lib/schema";
 
 export interface ContentRevisionContext {
   actorKind: ContentRevisionActorKind;
@@ -173,6 +155,10 @@ export interface ContentRevisionListInput {
   changeKind?: ContentRevisionChangeKind;
   slug?: string;
   actorKind?: ContentRevisionActorKind;
+  /** Revision actor identity, for "what did this token/agent change". */
+  actorId?: string;
+  /** Content row id, for "this content's history". */
+  contentKey?: string;
   from?: number;
   to?: number;
   limit?: number;
@@ -341,6 +327,8 @@ function insertRevision(
     slug: string;
     changeKind: ContentRevisionChangeKind;
     actor: ContentRevisionContext;
+    /** Already validated; the write path validates before any file I/O. */
+    reason: string | null;
     snapshot: ContentRevisionSnapshot;
     payload: string;
     contentHash: string;
@@ -366,7 +354,7 @@ function insertRevision(
       tool: input.actor.tool ?? null,
       requestId: input.actor.requestId ?? null,
       approvalId: input.actor.approvalId ?? null,
-      reason: normalizeContentRevisionReason(input.actor.actorKind, input.actor.reason),
+      reason: input.reason,
       contentHash: input.contentHash,
       payloadVersion: 1,
       payload: input.payload,
@@ -440,25 +428,35 @@ export function recordContentRevision(
     batchId?: string | null;
   }
 ): string {
+  const reason = normalizeContentRevisionReason(input.actor.actorKind, input.actor.reason);
   const snapshot = contentRevisionSnapshot(input.row);
   const media = readContentMediaManifest(input.row.metadata);
   const payload: ContentRevisionPayload = { version: 1, kind: "content", content: snapshot, media };
+  const files = media
+    .map((entry) => entry.sha256)
+    .filter((sha): sha is string => typeof sha === "string" && sha.length > 0);
+  let storedPayload = JSON.stringify(payload);
+  let blobSha: string | null = null;
+  // An oversized body is spilled like a Playbook payload, so the retention
+  // window cannot multiply whole articles. The digest list keeps the roots
+  // rebuildable without reading the blob back.
+  if (Buffer.byteLength(storedPayload, "utf8") > CONTENT_REVISION_PAYLOAD_BLOB_LIMIT) {
+    blobSha = spillRevisionPayloadSync(storedPayload);
+    storedPayload = JSON.stringify({ version: 1, kind: "blob", sha256: blobSha, files });
+  }
   const id = insertRevision(tx, {
     domain: input.row.type as ContentRevisionDomain,
     contentKey: input.row.id,
     slug: input.row.slug,
     changeKind: input.changeKind,
     actor: input.actor,
+    reason,
     snapshot,
-    payload: JSON.stringify(payload),
+    payload: storedPayload,
     contentHash: contentRevisionFingerprint(snapshot),
     batchId: input.batchId,
   });
-  insertRevisionRoots(
-    tx,
-    id,
-    media.map((entry) => entry.sha256).filter((sha): sha is string => Boolean(sha))
-  );
+  insertRevisionRoots(tx, id, blobSha ? [...files, blobSha] : files);
   return id;
 }
 
@@ -472,11 +470,11 @@ export function recordPlaybookRevision(
     changeKind: ContentRevisionChangeKind;
     actor: ContentRevisionContext;
     batchId?: string | null;
-    /** Whole-payload blob reference when the payload exceeded the inline limit. */
-    blobSha?: string | null;
     createdAt?: number;
   }
 ): string {
+  // Validate before any file I/O: a rejected reason must not leave a blob behind.
+  const reason = normalizeContentRevisionReason(input.actor.actorKind, input.actor.reason);
   const payload: PlaybookRevisionPayload = {
     version: 1,
     kind: "playbook",
@@ -486,11 +484,8 @@ export function recordPlaybookRevision(
   const serialized = JSON.stringify(payload);
   const contentHash = sha256Hex(new TextEncoder().encode(stableStringify(payload)));
   let storedPayload = serialized;
-  let blobSha = input.blobSha ?? null;
-  if (
-    blobSha === null &&
-    Buffer.byteLength(serialized, "utf8") > CONTENT_REVISION_PAYLOAD_BLOB_LIMIT
-  ) {
+  let blobSha: string | null = null;
+  if (Buffer.byteLength(serialized, "utf8") > CONTENT_REVISION_PAYLOAD_BLOB_LIMIT) {
     blobSha = spillRevisionPayloadSync(serialized);
     // The digest list keeps roots rebuildable without re-reading the blob.
     storedPayload = JSON.stringify({
@@ -522,6 +517,7 @@ export function recordPlaybookRevision(
     slug: input.object.slug,
     changeKind: input.changeKind,
     actor: input.actor,
+    reason,
     snapshot,
     payload: storedPayload,
     contentHash,
@@ -777,6 +773,8 @@ export async function listContentRevisions(
   if (input.changeKind) conditions.push(eq(contentRevisions.changeKind, input.changeKind));
   if (input.slug) conditions.push(eq(contentRevisions.slug, input.slug));
   if (input.actorKind) conditions.push(eq(contentRevisions.actorKind, input.actorKind));
+  if (input.actorId) conditions.push(eq(contentRevisions.actorId, input.actorId));
+  if (input.contentKey) conditions.push(eq(contentRevisions.contentKey, input.contentKey));
   if (input.from !== undefined) conditions.push(gt(contentRevisions.createdAt, input.from - 1));
   if (input.to !== undefined) conditions.push(lt(contentRevisions.createdAt, input.to + 1));
   const cursor = decodeCursor(input.cursor);
@@ -802,6 +800,51 @@ export async function listContentRevisions(
   };
 }
 
+export interface ContentRevisionDayActivity {
+  /** Local calendar day as `YYYY-MM-DD`. */
+  date: string;
+  count: number;
+}
+
+/** Local calendar day of an epoch timestamp; the admin calendar renders local days. */
+function localDayKey(value: number): string {
+  const date = new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Revisions per local day in an inclusive window, so the range picker can mark
+ * the days that actually changed. Only the timestamp column is read.
+ */
+export async function contentRevisionDayCounts(input: {
+  from: number;
+  to: number;
+  domain?: ContentRevisionDomain;
+  actorKind?: ContentRevisionActorKind;
+}): Promise<ContentRevisionDayActivity[]> {
+  if (!db) await initializeDB();
+  const conditions = [
+    gt(contentRevisions.createdAt, input.from - 1),
+    lt(contentRevisions.createdAt, input.to + 1),
+  ];
+  if (input.domain) conditions.push(eq(contentRevisions.domain, input.domain));
+  if (input.actorKind) conditions.push(eq(contentRevisions.actorKind, input.actorKind));
+  const rows = await db
+    .select({ createdAt: contentRevisions.createdAt })
+    .from(contentRevisions)
+    .where(and(...conditions));
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const key = localDayKey(row.createdAt);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([date, count]) => ({ date, count }))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
 function resolvePayload(raw: string): { payload: ContentRevisionPayloadBody; shas: string[] } {
   let parsed: unknown;
   try {
@@ -812,7 +855,20 @@ function resolvePayload(raw: string): { payload: ContentRevisionPayloadBody; sha
   const payload = parsed as ContentRevisionPayloadBody;
   if (!payload || typeof payload !== "object")
     throw new ContentRevisionError("INTEGRITY", "Revision payload is not an object");
+  if (payload.version !== 1)
+    throw new ContentRevisionError("INTEGRITY", "Unsupported revision payload version");
   return { payload, shas: revisionPayloadShas(raw) };
+}
+
+/** Presence check that never reads the bytes, unlike a full content-file read. */
+function isStoredBlob(sha256: string): boolean {
+  const record = readContentFileRecord(sha256);
+  if (!record) return false;
+  try {
+    return existsSync(contentStoragePath(record.storageKey, record.storageClass));
+  } catch {
+    return false;
+  }
 }
 
 async function resolveMedia(
@@ -820,18 +876,7 @@ async function resolveMedia(
 ): Promise<ContentRevisionMediaResolution[]> {
   const resolved: ContentRevisionMediaResolution[] = [];
   for (const entry of entries) {
-    if (!entry.sha256) {
-      resolved.push({ ...entry, available: false });
-      continue;
-    }
-    let available = false;
-    try {
-      await readContentFileBytes(entry.sha256);
-      available = true;
-    } catch {
-      available = false;
-    }
-    resolved.push({ ...entry, available });
+    resolved.push({ ...entry, available: entry.sha256 ? isStoredBlob(entry.sha256) : false });
   }
   return resolved;
 }
@@ -1078,7 +1123,9 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
       throw new ContentRevisionError("INTEGRITY", "Revision payload blob is unavailable");
     }
   }
-  if (!afterPayload && isPlaybookRevisionDomain(item.domain)) {
+  // A deletion ends the object's visible life; the live table may already hold a
+  // different object under the same key, which is not this revision's result.
+  if (!afterPayload && isPlaybookRevisionDomain(item.domain) && item.changeKind !== "delete") {
     afterPayload = await currentPlaybookRevisionPayload(item);
   }
   const media =
@@ -1137,6 +1184,9 @@ export async function pruneContentRevisions(
     });
     deleted += ids.length;
     if (ids.length < batchSize) break;
+    // Yield between batches: the loop is synchronous sqlite, so a large backlog
+    // would otherwise hold the event loop for the whole prune.
+    await Bun.sleep(0);
   }
   return { deleted, cutoff };
 }

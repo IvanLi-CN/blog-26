@@ -22,6 +22,7 @@ import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 import {
   type ContentRevisionContext,
+  ContentRevisionError,
   recordContentRevision,
   runContentWriteTransaction,
 } from "./content-revision-service";
@@ -438,6 +439,12 @@ export async function createContent(
     }
   } catch (error) {
     if (error instanceof ContentToolError) throw error;
+    if (error instanceof ContentRevisionError)
+      // A rejected reason is a caller error, not an internal failure.
+      throw new ContentToolError(
+        error.code === "VALIDATION" ? "VALIDATION" : "INTERNAL",
+        error.message
+      );
     if (error instanceof SlugConflictError)
       throw new ContentToolError("CONFLICT", error.message, { slug: error.slug });
     throw new ContentToolError(
@@ -609,12 +616,16 @@ export async function transitionContent(
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await requireRow(input.kind, input.slug);
-  const patch = transitionPatch(row, transition);
   const apply = () =>
     runContentWriteTransaction((tx) => {
+      // Read inside the transaction: the lifecycle guard and the recorded pre-state
+      // must describe the row this write actually replaces.
+      const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+      if (!current) throw new ContentToolError("NOT_FOUND", "Content not found");
+      const patch = transitionPatch(current, transition);
       if (options.actor)
-        recordContentRevision(tx, { row, changeKind: transition, actor: options.actor });
-      tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
+        recordContentRevision(tx, { row: current, changeKind: transition, actor: options.actor });
+      tx.update(posts).set(patch).where(eq(posts.id, current.id)).run();
     });
   if (input.kind === "memo") {
     await withClippingVisibilityLock(apply);

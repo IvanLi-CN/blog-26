@@ -4,7 +4,7 @@
 
 ## Current Status
 
-- Implementation: core complete。不可变文件记录、内容清单/固定引用、回收、回填、公开 URL 版本、变体 blob 读取与 Playbook 引用已落地；剩余是 `content_media` 退役、修订根表依赖与生产回填等 rollout 项。ADR 0058 仍为 `proposed`。
+- Implementation: core complete。不可变文件记录、内容清单/固定引用、回收、回填、公开 URL 版本、变体 blob 读取与 Playbook 引用已落地；剩余是 `content_media` 退役、生产回填与回收启用等 rollout 项。ADR 0058 仍为 `proposed`。
 - Lifecycle: active
 - Catalog note: 新主题；与 [内容库与内容仓库双向同步](../content-git-sync/SPEC.md)、`docs/specs/content-revision-history/SPEC.md` 和 [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 互补。
 
@@ -13,7 +13,7 @@
 - Schema: `drizzle/0052_content_files.sql` 增加 `content_files` 与 `content_file_refs`；`drizzle/0053_data_migrations.sql` 增加 `data_migrations` 登记表；不新增路径绑定表。`content_file_refs` 的索引只保留 sha、path 与主键，不再为 (content_kind, content_id) 建重复索引。`content_revision_files` 随 [内容修订历史](../content-revision-history/SPEC.md) 的 `drizzle/0054_content_revisions.sql` 建立。
 - File records: `src/server/services/content-files.ts` 提供 `sha256` 身份、内容寻址 blob、临时文件 + rename 写入、去重、读取校验、缺失 blob 修复与引用保护删除。默认 blob 根为数据库同目录的 `content-blobs/`，可用 `CONTENT_BLOB_ROOT` 覆盖。
 - Manifest and refs: `src/server/services/content-file-index.ts` 从正文、封面、Memo 附件与项目正文收集 `path/role`，合并上一版清单保留未变化 sha，写入 `metadata.media` 并替换 `content_file_refs`；`rebuildContentFileRefs()` 只从清单重建，不读取路径字节。
-- GC: `src/server/services/content-file-gc.ts` 计算固定引用、修订根、宽限期与 `upload-library` 根；支持 dry-run 与单趟执行，删除时先把 blob 移为 tombstone，再用条件语句复核引用、保留类与创建时间，被拒绝时恢复，失败与仍被引用分开报告。回收同时扫描 blob 根，报告并清理没有任何记录命名的残留；中断删除遗留的 tombstone 只有在其文件记录已删除后才清理，记录仍在时视为最后一份字节保留。修订根只统计未过期修订的 `content_revision_files` 行；CLI 的 `--apply` 会先重建修订根并在 payload 无法解析时以非零码退出；`content:files:gc` 在报告缺失引用时返回非零；`content:files:rebuild` 默认干跑，`--apply` 在仍有内容丢失媒体清单时拒绝执行（需显式 `--allow-skipped`），缺失文件记录的条目记入报告并返回非零。
+- GC: `src/server/services/content-file-gc.ts` 计算固定引用、修订根、宽限期与 `upload-library` 根；支持 dry-run 与单趟执行，删除时先把 blob 移为 tombstone，再用条件语句复核引用、保留类与创建时间，被拒绝时恢复，失败与仍被引用分开报告。回收同时扫描 blob 根，报告并清理没有任何记录命名的残留；中断删除遗留的 tombstone 只有在其文件记录已删除后才清理，记录仍在时视为最后一份字节保留。修订根默认从 `content_revision_files` 读取未过期修订的行，`ContentFileGcOptions.revisionRoots` 仍存在并与表内根合并，供调用方补充；`content:files:gc` 脚本本身不再传入额外列表；`deleteContentFile` 在删除语句的删除条件里复核固定引用与该表；CLI 的 `--apply` 会先重建修订根并在 payload 无法解析时以非零码退出；`content:files:gc` 在报告缺失引用时返回非零；`content:files:rebuild` 默认干跑，`--apply` 在仍有内容丢失媒体清单时拒绝执行（需显式 `--allow-skipped`），缺失文件记录的条目记入报告并返回非零。
 - Migration: `bun run migrate` 在 Drizzle DDL 后自动执行 `content-files-v1` 数据回填，并把 `applied`/`partial` 写入 `data_migrations`；无需额外回填命令。回填从 `content_media` 建立文件记录，并从内容清单建立固定引用，区分本地路径与 Playbook 逻辑媒体路径；缺失或 sha 不符使状态为 `partial` 并保留报告；`fileRecords` 只统计 `content_media` 回填的去重 sha（内容清单额外建立的文件记录不计入，总数需查 `content_files`），无法解析的 Playbook payload 与缺少 `sha256` 的资源记为 `unsupported`，`partial` 的 `detail` 只保留前 20 条明细与总数，始终是合法 JSON。`scripts/content-files-migrate.ts` 仅用于干跑/诊断。
 - Write paths: `saveAuthoredContent`、管理端文章创建/更新/删除、内容工具项目写入，以及仓库拉取/合并/解析/远程新增都会刷新固定引用；本地权威下内容源扫描器在每次写入行后刷新该内容的固定引用，删除行时清除其引用；管理端/MCP 上传、Memo 附件上传与 `files-api` 写入会建立文件记录。
 - Playbook: `encodeFileV3` 为内容寻址二进制建立 `playbook-legacy` 文件记录；`replacePlaybookFileRefs` 按对象写入 `playbook_resource` 引用。同步基线编码使用 `syncRefs:false`，不会覆盖 live payload 的引用；删除对象时同步删除其引用。回填脚本从当前 payload 解码 `media`/`sha256`，不再追加历史路径。
@@ -35,7 +35,6 @@
 
 ## Remaining Gaps
 
-- `content_revision_files` 与未过期修订根：已接入 [内容修订历史](../content-revision-history/SPEC.md)。GC 直接从 `content_revision_files` 取根，不再接受调用方临时列表，`--apply` 不再需要临时放行；`deleteContentFile` 的删除条件同时复核固定引用与修订根（`REQ-CFR-008`）。
 - 既有 Playbook payload 的引用从当前 payload 回填；若 payload 本身缺少 `media` 或对应文件记录，仍会缺少引用，需要重新发布或补齐文件。
 - `playbook-legacy` 存储键尚未迁移到 blob 根：回填只登记原键，同一 `sha256` 在旧存储下保留一份字节，迁移完成前不得清理 `playbook-media/`。
 - 公开 URL 使用查询参数 `v` 作为文件版本；若需要路径段形式，需单独确认公开 URL 兼容策略。

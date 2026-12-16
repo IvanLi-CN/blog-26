@@ -20,7 +20,7 @@ const DOMAINS = [
   "playbook_topic",
   "playbook_project",
   "playbook_policy",
-] as const;
+] as const satisfies readonly ContentRevisionDomain[];
 
 const CHANGE_KINDS = [
   "create",
@@ -38,17 +38,23 @@ const CHANGE_KINDS = [
   "publish_batch",
   "pull",
   "rollback",
-] as const;
+] as const satisfies readonly ContentRevisionChangeKind[];
 
-const ACTOR_KINDS = ["admin", "mcp", "assistant", "command", "system"] as const;
-
-const iso = (value: number | null) => (value === null ? null : new Date(value).toISOString());
+const ACTOR_KINDS = [
+  "admin",
+  "mcp",
+  "assistant",
+  "command",
+  "system",
+] as const satisfies readonly ContentRevisionActorKind[];
 
 const listSchema = z.object({
   domain: z.enum(DOMAINS).optional(),
   changeKind: z.enum(CHANGE_KINDS).optional(),
   slug: z.string().min(1).max(200).optional(),
   actorKind: z.enum(ACTOR_KINDS).optional(),
+  actorId: z.string().min(1).max(200).optional(),
+  contentKey: z.string().min(1).max(200).optional(),
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
   limit: z.number().int().min(1).max(100).default(20),
@@ -64,7 +70,25 @@ function failure<T>(error: unknown): ToolResult<T> {
 }
 
 function serializeItem(item: ContentRevisionListItem) {
-  return { ...item, createdAt: iso(item.createdAt) as string };
+  return {
+    id: item.id,
+    domain: item.domain,
+    contentKey: item.contentKey,
+    revision: item.revision,
+    slug: item.slug,
+    changeKind: item.changeKind,
+    batchId: item.batchId,
+    createdAt: new Date(item.createdAt).toISOString(),
+    actorKind: item.actorKind,
+    actorId: item.actorId,
+    surface: item.surface,
+    tool: item.tool,
+    requestId: item.requestId,
+    approvalId: item.approvalId,
+    reason: item.reason,
+    contentHash: item.contentHash,
+    payloadVersion: item.payloadVersion,
+  };
 }
 
 function serializeDetail(detail: ContentRevisionDetail) {
@@ -72,6 +96,7 @@ function serializeDetail(detail: ContentRevisionDetail) {
     ...serializeItem(detail),
     before: detail.before,
     after: detail.after,
+    documents: detail.documents,
     media: detail.media,
   };
 }
@@ -90,10 +115,12 @@ export const historyTools: AnyToolDescriptor[] = [
     async execute(_ctx, input) {
       try {
         const result = await listContentRevisions({
-          domain: input.domain as ContentRevisionDomain | undefined,
-          changeKind: input.changeKind as ContentRevisionChangeKind | undefined,
+          domain: input.domain,
+          changeKind: input.changeKind,
           slug: input.slug,
           actorKind: input.actorKind,
+          actorId: input.actorId,
+          contentKey: input.contentKey,
           from: input.from ? Date.parse(input.from) : undefined,
           to: input.to ? Date.parse(input.to) : undefined,
           limit: input.limit,

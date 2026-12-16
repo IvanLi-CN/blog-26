@@ -21,7 +21,7 @@
 - **固定引用**: `content_file_refs` 中活内容在某个 `path` 与 `role` 上固定的 `sha256`；它是清单的派生索引，不是修订历史的一部分。
 - **修订根**: `content_revision_files` 中登记未过期修订固定使用过的 `sha256` 的行，作为文件回收的根；路径与角色留在修订 payload，根索引只按字节记录。
 - **媒体引用**: 清单项中的 `path` 与固定 `sha256`；修订历史不保存文件字节、存储键或绝对路径。
-- Interface: 后台 tRPC `contentHistory.list` / `contentHistory.get`；MCP 工具 `revision.list` / `revision.get`；`content_revisions` 与 `content_revision_files` 表。
+- Interface: 后台 tRPC `contentHistory.list` / `contentHistory.get` / `contentHistory.days`；MCP 工具 `revision.list` / `revision.get`；`content_revisions` 与 `content_revision_files` 表。
 
 ## Requirements
 
@@ -158,6 +158,7 @@
 - 修订历史 MUST NOT 建立全文索引；检索 MUST 使用现有内容搜索。
 - 三十天窗口与分批清理 MUST 使表大小有界；SQLite 页复用 MUST 作为默认空间回收方式，MUST NOT 要求自动 VACUUM。
 - Playbook 二进制 MUST 只存引用，MUST NOT 在修订行重复字节。
+- 内容修订 payload 序列化后超过 256 KiB 时 MUST 按 Playbook payload 的同一规则整体落为一条不可变**文件记录**，修订行只保存 `{kind: "blob", sha256, files}`；`files` MUST 取该修订的媒体清单摘要，该文件记录的摘要 MUST 同样登记为修订根。
 - Inputs: 读写查询。
 - Outputs: 有界存储与可预测的查询成本。
 
@@ -189,6 +190,17 @@
 - 重建 MUST 提供可执行入口：`bun run content:files:gc --rebuild-roots`。
 - Inputs: 修订写入、修订清理与文件回收。
 - Outputs: 完整且可核对的回收根。
+
+### REQ-CRH-015 — 每日活动计数
+
+- 系统 MUST 提供仅管理员可用的每日活动计数读取：后台 tRPC `contentHistory.days` 与 REST `GET /api/admin/content-history/days`。
+- 读取 MUST 要求显式传入 `from` 与 `to`，把窗口按闭区间解释；`from` 晚于 `to` MUST 返回 `BAD_REQUEST`，MUST NOT 返回空结果。
+- 日期桶 MUST 使用服务器的本地日历日 `YYYY-MM-DD`，MUST NOT 使用 UTC 日界。
+- 读取 MUST 支持与列表同名的可选 `domain`（修订域）与 `actorKind`（actor 类型）过滤，取值语义与列表一致。
+- 读取 MUST 只返回窗口内有修订的日期与条数，按日期升序；MUST NOT 读取 payload、原因或正文。
+- 结果 MUST 使用 `{ days }` 包络；REST 响应 MUST 声明 `no-store`，MUST NOT 进入共享缓存。
+- Inputs: 管理员的日期范围查询。
+- Outputs: 每个本地日历日的修订条数。
 
 ## Verification
 
@@ -275,6 +287,12 @@
 - Method: 写入带媒体清单的修订并运行修订清理与文件回收；注入无法读取修订根的场景；清空 `content_revision_files` 后从存活修订重建；在回收读取根之后提交一笔只被新修订引用的文件变更，再执行删除。
 - covers: `REQ-CRH-014`
 - Pass condition: 修订根与修订同事务写入并级联删除；回收以修订根为根、无根时拒绝破坏性执行；未过期引用与修订 payload blob 不被回收；读取按 sha 解析；重建结果与存活修订一致；删除条件被修订根拒绝时文件与 blob 均保留。
+
+### VER-CRH-015 — 每日活动计数
+
+- Method: 在本地时区构造跨越日界与窗口两端的修订，调用 `contentHistory.days` 与 REST 包装，覆盖倒置窗口、`domain` 与 `actorKind` 过滤与空窗口。
+- covers: `REQ-CRH-015`
+- Pass condition: 计数按本地日历日归桶并与列表结果一致；窗口两端包含；倒置窗口返回 `BAD_REQUEST`；只读时间列，不读取 payload。
 
 ## Related ADRs
 

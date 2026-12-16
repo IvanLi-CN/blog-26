@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
@@ -11,6 +11,7 @@ import { isSearchQueryWithinBudget } from "@/lib/search/query";
 import { applyContentFileRefs, prepareContentFileRefs } from "@/server/services/content-file-index";
 import {
   adminRevisionContext,
+  type ContentRevisionChangeKind,
   recordContentRevision,
   runContentWriteTransaction,
 } from "@/server/services/content-revision-service";
@@ -18,6 +19,22 @@ import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../../lib/db";
 import { contentFileRefs, type Post as PostRow, posts } from "../../../lib/schema";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
+
+/**
+ * The change kind an edit actually performs. An update that only flips a lifecycle
+ * flag is a publish, unpublish, archive or restore, not a body edit, so the history
+ * filter agrees with the lifecycle buttons.
+ */
+function revisionKindForUpdate(
+  current: PostRow,
+  next: { draft: boolean; public: boolean; archivedAt: number | null }
+): ContentRevisionChangeKind {
+  if (next.archivedAt !== current.archivedAt)
+    return next.archivedAt === null ? "restore" : "archive";
+  if (next.draft !== current.draft || next.public !== current.public)
+    return next.draft ? "unpublish" : "publish";
+  return "update";
+}
 
 // 输入验证 schemas
 const getPostsSchema = z.object({
@@ -353,7 +370,12 @@ export const adminPostsRouter = createTRPCRouter({
         if (!currentPost) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
         recordContentRevision(tx, {
           row: currentPost,
-          changeKind: "update",
+          changeKind: revisionKindForUpdate(currentPost, {
+            draft: updatedData.draft,
+            public: updatedData.public,
+            archivedAt:
+              (updatedData as { archivedAt?: number | null }).archivedAt ?? currentPost.archivedAt,
+          }),
           actor: adminRevisionContext("post.update"),
         });
         const updated = tx
@@ -446,6 +468,8 @@ export const adminPostsRouter = createTRPCRouter({
     )
     .mutation(async ({ input }) => {
       const { ids, action } = input;
+      // One batch is one history unit: every row it really changes shares an id.
+      const batchId = crypto.randomUUID();
 
       try {
         let _result: unknown;
@@ -453,12 +477,21 @@ export const adminPostsRouter = createTRPCRouter({
         switch (action) {
           case "publish":
             _result = await runContentWriteTransaction((tx) => {
-              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              // Only rows that actually change get a revision; publishing an already
+              // published row would claim a transition that did not happen.
+              const rows = tx
+                .select()
+                .from(posts)
+                .where(
+                  and(inArray(posts.id, ids), or(eq(posts.draft, true), eq(posts.public, false)))
+                )
+                .all();
               for (const row of rows)
                 recordContentRevision(tx, {
                   row,
                   changeKind: "publish",
                   actor: adminRevisionContext("post.batchPublish"),
+                  batchId,
                 });
               return tx
                 .update(posts)
@@ -470,12 +503,19 @@ export const adminPostsRouter = createTRPCRouter({
 
           case "unpublish":
             _result = await runContentWriteTransaction((tx) => {
-              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              const rows = tx
+                .select()
+                .from(posts)
+                .where(
+                  and(inArray(posts.id, ids), or(eq(posts.public, true), eq(posts.draft, false)))
+                )
+                .all();
               for (const row of rows)
                 recordContentRevision(tx, {
                   row,
                   changeKind: "unpublish",
                   actor: adminRevisionContext("post.batchUnpublish"),
+                  batchId,
                 });
               return tx
                 .update(posts)
@@ -493,6 +533,7 @@ export const adminPostsRouter = createTRPCRouter({
                   row,
                   changeKind: "delete",
                   actor: adminRevisionContext("post.batchDelete"),
+                  batchId,
                 });
                 tx.delete(contentFileRefs)
                   .where(

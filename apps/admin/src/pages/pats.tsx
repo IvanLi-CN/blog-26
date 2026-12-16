@@ -44,7 +44,7 @@ const SCOPE_OPTIONS: Array<{
   {
     value: "content.history",
     label: "读取修订历史",
-    description: "读取修订历史，包含草稿与已归档内容的正文",
+    description: "读取修订历史正文，含草稿、已归档内容与 Playbook 对象",
   },
   { value: "comment.create", label: "创建评论", description: "创建调用者本人的评论" },
   { value: "comment.moderate", label: "审核评论", description: "编辑、审核与归档评论" },

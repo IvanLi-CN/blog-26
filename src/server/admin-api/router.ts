@@ -1138,7 +1138,12 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       ].filter(([, value]) => value !== undefined && !Number.isFinite(value));
       if (malformed.length > 0)
         return json(
-          { error: `${malformed.map(([key]) => key).join(", ")} must be numeric` },
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: `${malformed.map(([key]) => key).join(", ")} must be numeric`,
+            },
+          },
           { status: 400 },
           resHeaders
         );
@@ -1150,20 +1155,58 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
             | undefined,
           slug: params.get("slug") ?? undefined,
           actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+          actorId: params.get("actorId") ?? undefined,
+          contentKey: params.get("contentKey") ?? undefined,
           from,
           to,
           limit: limit ?? 20,
           cursor: params.get("cursor") ?? undefined,
         }),
-        { status: 200 },
+        { status: 200, headers: { "cache-control": "no-store" } },
+        resHeaders
+      );
+    }
+    if (pathname === "/content-history/days") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const params = url.searchParams;
+      const from = Number(params.get("from"));
+      const to = Number(params.get("to"));
+      if (!Number.isFinite(from) || !Number.isFinite(to))
+        return json(
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "from and to are required and must be numeric",
+            },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      return json(
+        await caller.admin.contentHistory.days({
+          from,
+          to,
+          domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
+          actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+        }),
+        { status: 200, headers: { "cache-control": "no-store" } },
         resHeaders
       );
     }
     if (pathname === "/content-history/get") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       const id = url.searchParams.get("id");
-      if (!id) return json({ error: "id is required" }, { status: 400 }, resHeaders);
-      return json(await caller.admin.contentHistory.get({ id }), { status: 200 }, resHeaders);
+      if (!id)
+        return json(
+          { error: { code: "BAD_REQUEST", message: "id is required" } },
+          { status: 400 },
+          resHeaders
+        );
+      return json(
+        await caller.admin.contentHistory.get({ id }),
+        { status: 200, headers: { "cache-control": "no-store" } },
+        resHeaders
+      );
     }
     if (pathname === "/content-repo/media") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);

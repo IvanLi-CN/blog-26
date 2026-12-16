@@ -181,7 +181,7 @@ Memos 使用以 Memo 卡片为锚点的紧凑阅读尺度：标题 20/18/16/14px
 
 后台核心组件包括 app shell、mobile navigation drawer、sidebar navigation、page header、card、button、badge、alert、table、input、select、checkbox、radio、tabs、dialog、dropdown menu、popover、tooltip、empty state、skeleton、spinner 和 editor surface。所有后台基础交互必须通过 `apps/admin/src/components/ui.tsx` 暴露的本地组件使用，页面和业务组件不得直接声明等价的原生控件、手写交互角色或导入 Radix/vaul primitive；组件库缺能力时先扩展本地层，再由页面消费。
 
-后台字段类控件（输入、选择、日期范围与按钮化字段）共用 `admin-field-control` 的一套尺寸：同一行的单行字段在每个断点必须同高，桌面为 2rem、触屏为 2.75rem；按钮化字段不得叠加 `admin-button` 的尺寸或内边距，也不得用 `min-h-*` 覆盖；需要多行展示的字段单独标记，不参与同高对齐。
+后台字段类控件（输入、选择、日期范围与按钮化字段）共用 `admin-field-control` 的一套尺寸：同一行的单行字段在每个断点必须同高。尺寸切换由 `@media (min-width: 1024px) and (pointer: fine)` 决定，因此这条不变量约束的是指针精度而不只是视口宽度：只有宽屏且为精确指针（鼠标、触控笔）时取 2rem，触屏与粗指针保持 2.75rem。按钮化字段不得叠加 `admin-button` 的尺寸或内边距，也不得用 `min-h-*` 覆盖；需要多行展示的字段单独标记，不参与同高对齐。
 
 组件使用原则是避免卡片套卡片。复杂页面应先用页面结构和区域标题分组，再用 card 或 panel 承载可重复或可操作的信息块。
 

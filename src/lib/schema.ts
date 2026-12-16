@@ -1617,18 +1617,46 @@ export const contentTaskCounters = sqliteTable("content_task_counters", {
 
 // Immutable content revisions. Rows outlive the content they describe and are
 // never referenced by a foreign key. See docs/specs/content-revision-history.
+/** Content domain a revision belongs to; the row id disambiguates the identity. */
+export type ContentRevisionDomain =
+  | "post"
+  | "memo"
+  | "project"
+  | "playbook_topic"
+  | "playbook_project"
+  | "playbook_policy";
+
+export type ContentRevisionChangeKind =
+  | "create"
+  | "update"
+  | "publish"
+  | "unpublish"
+  | "archive"
+  | "restore"
+  | "delete"
+  | "repo_pull"
+  | "repo_remote_delete"
+  | "create_draft"
+  | "update_draft"
+  | "withdraw"
+  | "publish_batch"
+  | "pull"
+  | "rollback";
+
+export type ContentRevisionActorKind = "admin" | "mcp" | "assistant" | "command" | "system";
+
 export const contentRevisions = sqliteTable(
   "content_revisions",
   {
     id: text("id").primaryKey(),
-    domain: text("domain").notNull(),
+    domain: text("domain").$type<ContentRevisionDomain>().notNull(),
     contentKey: text("content_key").notNull(),
     revision: integer("revision").notNull(),
     slug: text("slug").notNull(),
-    changeKind: text("change_kind").notNull(),
+    changeKind: text("change_kind").$type<ContentRevisionChangeKind>().notNull(),
     batchId: text("batch_id"),
     createdAt: integer("created_at").notNull(),
-    actorKind: text("actor_kind").notNull(),
+    actorKind: text("actor_kind").$type<ContentRevisionActorKind>().notNull(),
     actorId: text("actor_id"),
     surface: text("surface").notNull(),
     tool: text("tool"),

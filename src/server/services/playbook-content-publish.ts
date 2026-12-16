@@ -1,8 +1,10 @@
-import { db } from "@/lib/db";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
 import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import type { PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
-import type { ContentRevisionContext } from "./content-revision-service";
+import {
+  type ContentRevisionContext,
+  runContentWriteTransaction,
+} from "./content-revision-service";
 import { writePlaybookContentImport, writePlaybookSyncBaselinesTx } from "./playbook-content-store";
 import {
   getPlaybookSnapshotStore,
@@ -60,7 +62,9 @@ export function publishPlaybookContent(
   };
 
   const store = getPlaybookSnapshotStore();
-  return db.transaction((tx) => {
+  // Publish is the dominant producer of Playbook revisions, so it allocates the
+  // revision number under the same write lock and replay as every other recorder.
+  return runContentWriteTransaction((tx) => {
     const adoption = store.writeAdoption(tx, candidate, {
       checkedAt: now,
       adoptedAt: now,

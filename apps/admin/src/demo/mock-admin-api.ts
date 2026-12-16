@@ -60,6 +60,12 @@ import {
   type WebDemoEnvironment,
   waitForWebDemoRequest,
 } from "@/lib/web-demo-runtime";
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+  ContentRevisionSnapshot,
+} from "@/server/services/content-revision-service";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
 import { handleDemoPlaybookRequest } from "./mock-playbook-api";
@@ -2075,6 +2081,53 @@ function demoDocument(input: {
   return `${lines.join("\n")}\n`;
 }
 
+/** Authored body of a demo document: everything after its frontmatter block. */
+function demoDocumentBody(document: string): string {
+  const match = /^---\n[\s\S]*?\n---\n+/u.exec(document);
+  return match ? document.slice(match[0].length) : document;
+}
+
+/**
+ * One complete revision side.
+ *
+ * The service stores all fourteen snapshot fields and the editor restores them, so
+ * a partial stub would break the demo's snapshot-to-draft flow.
+ */
+function demoSnapshot(input: {
+  slug: string;
+  title: string;
+  body: string;
+  /** ISO day the content was first published. */
+  date: string;
+  updateDate?: string;
+  draft?: boolean;
+  public?: boolean;
+  archivedAt?: string;
+  category?: string;
+  tags?: string[];
+  author?: string;
+  image?: string;
+  metadata?: string;
+  excerpt?: string;
+}): ContentRevisionSnapshot {
+  return {
+    slug: input.slug,
+    title: input.title,
+    excerpt: input.excerpt ?? input.body.replaceAll("#", "").trim().slice(0, 84),
+    body: input.body,
+    publishDate: Date.parse(input.date),
+    updateDate: input.updateDate ? Date.parse(input.updateDate) : null,
+    draft: input.draft ?? false,
+    public: input.public ?? true,
+    archivedAt: input.archivedAt ? Date.parse(input.archivedAt) : null,
+    category: input.category ?? null,
+    tags: input.tags ?? [],
+    author: input.author ?? "Ivan",
+    image: input.image ?? null,
+    metadata: input.metadata ?? null,
+  };
+}
+
 const demoHooksAfter = postBodies.hooks;
 const demoHooksBefore = demoHooksAfter
   .replace(
@@ -2092,7 +2145,21 @@ const demoHooksBefore = demoHooksAfter
 const demoHooksDraft = demoHooksAfter
   .replace("draft: false", "draft: true")
   .replace("public: true", "public: false");
+const demoHooksBase = {
+  slug: "react-hooks-deep-dive",
+  title: "React Hooks 深度解析",
+  date: "2026-12-09",
+  category: "frontend",
+  tags: ["React", "Hooks"],
+};
 
+const demoRedisBase = {
+  slug: "redis-caching-strategies",
+  title: "Redis 缓存策略与坑位",
+  date: "2026-12-01",
+  category: "backend",
+  tags: ["Redis", "Backend"],
+};
 const demoRedisBefore = demoDocument({
   title: "Redis 缓存策略与坑位",
   slug: "redis-caching-strategies",
@@ -2115,18 +2182,21 @@ const demoRedisAfter = demoDocument({
   body: postBodies.redis,
 });
 
-const demoMemoDocument = demoDocument({
-  title: "剪藏流程验证",
-  slug: "memo-web-demo-1181",
+// The memo revision reuses the memo that already exists in the demo file tree.
+const demoMemoBase = {
+  slug: "01-local-development-environment-setup",
+  title: "Local Development Environment Setup",
   date: "2026-12-10",
+  tags: ["Web Demo", "验证"],
+};
+const demoMemoDocument = demoDocument({
+  title: demoMemoBase.title,
+  slug: demoMemoBase.slug,
+  date: demoMemoBase.date,
   draft: false,
   public: true,
-  tags: ["Web Demo", "验证"],
-  body:
-    "今天验证了 Web Demo 的剪藏流程：\n\n" +
-    "- 正文与附件都按固定 sha256 解析。\n" +
-    "- 历史详情只读，不提供回滚。\n" +
-    "- MCP 变更必须附上更改原因。",
+  tags: demoMemoBase.tags,
+  body: postBodies.memoLocalDev,
 });
 
 const demoPlaybookTopicBefore = `---
@@ -2163,27 +2233,35 @@ const demoPlaybookChecklist = `# 检查清单
 - 确认没有合并入口
 `;
 
-const demoTypeScriptDocument = demoDocument({
-  title: "TypeScript 高级类型实战",
-  slug: "typescript-advanced-types",
-  date: "2026-11-20",
+// An archived post is not in the live posts list, so this fixture has no live row.
+const demoArchivedBase = {
+  slug: "2025-api-design-retro",
+  title: "2025 API 设计复盘",
+  date: "2026-11-02",
+  category: "backend",
+  tags: ["API", "复盘"],
+};
+const demoArchivedDocument = demoDocument({
+  title: demoArchivedBase.title,
+  slug: demoArchivedBase.slug,
+  date: demoArchivedBase.date,
   draft: false,
   public: true,
-  category: "frontend",
-  tags: ["TypeScript", "Frontend"],
-  body: postBodies.typescript,
+  category: demoArchivedBase.category,
+  tags: demoArchivedBase.tags,
+  body: "# 2025 API 设计复盘\n\n复盘接口版本策略与兼容边界。",
 });
-const demoTypeScriptArchived = demoDocument({
-  title: "TypeScript 高级类型实战",
-  slug: "typescript-advanced-types",
-  date: "2026-11-20",
+const demoArchivedDocumentAfter = demoDocument({
+  title: demoArchivedBase.title,
+  slug: demoArchivedBase.slug,
+  date: demoArchivedBase.date,
   updateDate: "2026-12-13",
   draft: false,
   public: true,
   archivedAt: "2026-12-13",
-  category: "frontend",
-  tags: ["TypeScript", "Frontend"],
-  body: postBodies.typescript,
+  category: demoArchivedBase.category,
+  tags: demoArchivedBase.tags,
+  body: "# 2025 API 设计复盘\n\n复盘接口版本策略与兼容边界，并归档旧接口清单。",
 });
 
 /** Newest first; the API returns the same ordering. */
@@ -2206,8 +2284,12 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: "补充 Effect 边界与依赖数组的说明",
     contentHash: demoDigest("hooks-3"),
     payloadVersion: 1,
-    before: { title: "React Hooks 深度解析", draft: false, public: true },
-    after: { title: "React Hooks 深度解析", draft: false, public: true },
+    before: demoSnapshot({ ...demoHooksBase, body: demoDocumentBody(demoHooksBefore) }),
+    after: demoSnapshot({
+      ...demoHooksBase,
+      updateDate: "2026-12-16",
+      body: demoDocumentBody(demoHooksAfter),
+    }),
     documents: [
       {
         path: "blog/react-hooks-deep-dive.md",
@@ -2246,8 +2328,13 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: null,
     contentHash: demoDigest("hooks-2"),
     payloadVersion: 1,
-    before: { draft: true, public: false },
-    after: { draft: false, public: true },
+    before: demoSnapshot({
+      ...demoHooksBase,
+      draft: true,
+      public: false,
+      body: demoDocumentBody(demoHooksDraft),
+    }),
+    after: demoSnapshot({ ...demoHooksBase, body: demoDocumentBody(demoHooksAfter) }),
     documents: [
       {
         path: "blog/react-hooks-deep-dive.md",
@@ -2277,8 +2364,12 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: null,
     contentHash: demoDigest("redis-1"),
     payloadVersion: 1,
-    before: { title: "Redis 缓存策略与坑位" },
-    after: { title: "Redis 缓存策略与坑位" },
+    before: demoSnapshot({ ...demoRedisBase, body: demoDocumentBody(demoRedisBefore) }),
+    after: demoSnapshot({
+      ...demoRedisBase,
+      updateDate: "2026-12-12",
+      body: demoDocumentBody(demoRedisAfter),
+    }),
     documents: [
       {
         path: "blog/redis-caching-strategies.md",
@@ -2302,9 +2393,9 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
   {
     id: "demo-rev-memo-1",
     domain: "memo",
-    contentKey: "memo-web-demo-1181",
+    contentKey: demoMemoBase.slug,
     revision: 1,
-    slug: "memo-web-demo-1181",
+    slug: demoMemoBase.slug,
     changeKind: "create",
     batchId: null,
     createdAt: new Date(now - 2 * 24 * 60 * 60_000).toISOString(),
@@ -2318,10 +2409,10 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     contentHash: demoDigest("memo-1"),
     payloadVersion: 1,
     before: null,
-    after: { title: "剪藏流程验证", draft: false, public: true },
+    after: demoSnapshot({ ...demoMemoBase, body: demoDocumentBody(demoMemoDocument) }),
     documents: [
       {
-        path: "Memos/memo-web-demo-1181.md",
+        path: `Memos/${demoMemoBase.slug}.md`,
         before: null,
         after: demoMemoDocument,
         binary: false,
@@ -2348,8 +2439,21 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: "收敛主题边界并补充验证步骤",
     contentHash: demoDigest("topic-4"),
     payloadVersion: 1,
-    before: { kind: "topic", slug: "demo-topic", revision: 3 },
-    after: { kind: "topic", slug: "demo-topic", revision: 4 },
+    // Playbook states carry the object identity, its document path and fingerprint.
+    before: {
+      kind: "topic",
+      slug: "demo-topic",
+      path: "topics/demo-topic.md",
+      contentHash: demoDigest("topic-3"),
+      revision: 3,
+    },
+    after: {
+      kind: "topic",
+      slug: "demo-topic",
+      path: "topics/demo-topic.md",
+      contentHash: demoDigest("topic-4"),
+      revision: 4,
+    },
     documents: [
       {
         path: "topics/demo-topic.md",
@@ -2369,11 +2473,11 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     media: [],
   },
   {
-    id: "demo-rev-ts-5",
+    id: "demo-rev-archived-1",
     domain: "post",
-    contentKey: "post-2",
-    revision: 5,
-    slug: "typescript-advanced-types",
+    contentKey: "post-archived-1",
+    revision: 1,
+    slug: demoArchivedBase.slug,
     changeKind: "archive",
     batchId: null,
     createdAt: new Date(now - 3 * 24 * 60 * 60_000).toISOString(),
@@ -2384,15 +2488,23 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     requestId: null,
     approvalId: null,
     reason: null,
-    contentHash: demoDigest("ts-5"),
+    contentHash: demoDigest("archived-1"),
     payloadVersion: 1,
-    before: { title: "TypeScript 高级类型实战", archivedAt: null },
-    after: { title: "TypeScript 高级类型实战", archivedAt: "2026-12-13" },
+    before: demoSnapshot({
+      ...demoArchivedBase,
+      body: demoDocumentBody(demoArchivedDocument),
+    }),
+    after: demoSnapshot({
+      ...demoArchivedBase,
+      updateDate: "2026-12-13",
+      archivedAt: "2026-12-13",
+      body: demoDocumentBody(demoArchivedDocumentAfter),
+    }),
     documents: [
       {
-        path: "blog/typescript-advanced-types.md",
-        before: demoTypeScriptDocument,
-        after: demoTypeScriptArchived,
+        path: `blog/${demoArchivedBase.slug}.md`,
+        before: demoArchivedDocument,
+        after: demoArchivedDocumentAfter,
         binary: false,
         changed: true,
       },
@@ -2423,45 +2535,161 @@ function demoHistoryItem(entry: ContentHistoryDetailDto): ContentHistoryItemDto 
   };
 }
 
+/** Enum vocabularies of the admin router; an unknown value is a caller error, not a page. */
+const DEMO_HISTORY_DOMAINS = [
+  "post",
+  "memo",
+  "project",
+  "playbook_topic",
+  "playbook_project",
+  "playbook_policy",
+] as const satisfies readonly ContentRevisionDomain[];
+
+const DEMO_HISTORY_CHANGE_KINDS = [
+  "create",
+  "update",
+  "publish",
+  "unpublish",
+  "archive",
+  "restore",
+  "delete",
+  "repo_pull",
+  "repo_remote_delete",
+  "create_draft",
+  "update_draft",
+  "withdraw",
+  "publish_batch",
+  "pull",
+  "rollback",
+] as const satisfies readonly ContentRevisionChangeKind[];
+
+const DEMO_HISTORY_ACTOR_KINDS = [
+  "admin",
+  "mcp",
+  "assistant",
+  "command",
+  "system",
+] as const satisfies readonly ContentRevisionActorKind[];
+
+function demoBadRequest(message: string) {
+  return json({ error: { code: "BAD_REQUEST", message } }, 400);
+}
+
+/** Reads one optional enum parameter: undefined when absent, null when unknown. */
+function demoHistoryEnum<T extends string>(url: URL, key: string, allowed: readonly T[]) {
+  const raw = url.searchParams.get(key);
+  if (raw === null || raw === "") return undefined;
+  return allowed.includes(raw as T) ? (raw as T) : null;
+}
+
+/** Reads one optional epoch-millisecond parameter: undefined when absent, null when invalid. */
+function demoHistoryTime(url: URL, key: string) {
+  const raw = url.searchParams.get(key);
+  if (raw === null || raw === "") return undefined;
+  const value = Number(raw);
+  return Number.isInteger(value) ? value : null;
+}
+
+type DemoHistoryFilter = {
+  domain?: ContentRevisionDomain;
+  changeKind?: ContentRevisionChangeKind;
+  actorKind?: ContentRevisionActorKind;
+  from?: number;
+  to?: number;
+};
+
+/** Same validation as the router: unknown enums, bad times and inverted windows are 400s. */
+function demoHistoryFilter(url: URL): DemoHistoryFilter | { message: string } {
+  const domain = demoHistoryEnum(url, "domain", DEMO_HISTORY_DOMAINS);
+  if (domain === null) return { message: "domain 参数无效" };
+  const changeKind = demoHistoryEnum(url, "changeKind", DEMO_HISTORY_CHANGE_KINDS);
+  if (changeKind === null) return { message: "changeKind 参数无效" };
+  const actorKind = demoHistoryEnum(url, "actorKind", DEMO_HISTORY_ACTOR_KINDS);
+  if (actorKind === null) return { message: "actorKind 参数无效" };
+  const from = demoHistoryTime(url, "from");
+  if (from === null) return { message: "from 参数无效" };
+  const to = demoHistoryTime(url, "to");
+  if (to === null) return { message: "to 参数无效" };
+  if (from !== undefined && to !== undefined && from > to) return { message: "from 必须不晚于 to" };
+  return { domain, changeKind, actorKind, from, to };
+}
+
+function demoHistoryEntries() {
+  return getWebDemoState(window.location, "admin").data === "empty" ? [] : demoContentHistory;
+}
+
 function listDemoContentHistory(url: URL) {
-  const dataMode = getWebDemoState(window.location, "admin").data;
-  const domain = url.searchParams.get("domain");
-  const changeKind = url.searchParams.get("changeKind");
-  const slug = url.searchParams.get("slug");
-  const actorKind = url.searchParams.get("actorKind");
-  const fromRaw = url.searchParams.get("from");
-  const toRaw = url.searchParams.get("to");
-  const from = fromRaw ? Number(fromRaw) : Number.NaN;
-  const to = toRaw ? Number(toRaw) : Number.NaN;
+  const filter = demoHistoryFilter(url);
+  if ("message" in filter) return demoBadRequest(filter.message);
   const limitParam = url.searchParams.get("limit");
-  const parsedLimit = limitParam === null || limitParam === "" ? 30 : Number(limitParam);
-  const limit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 30, 1), 100);
+  const limit = limitParam === null || limitParam === "" ? 20 : Number(limitParam);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return demoBadRequest("limit 参数无效");
 
-  let entries = dataMode === "empty" ? [] : demoContentHistory;
-  if (domain) entries = entries.filter((entry) => entry.domain === domain);
-  if (changeKind) entries = entries.filter((entry) => entry.changeKind === changeKind);
+  const slug = url.searchParams.get("slug");
+  const actorId = url.searchParams.get("actorId");
+  const contentKey = url.searchParams.get("contentKey");
+  let entries = demoHistoryEntries();
+  if (filter.domain) entries = entries.filter((entry) => entry.domain === filter.domain);
+  if (filter.changeKind)
+    entries = entries.filter((entry) => entry.changeKind === filter.changeKind);
+  if (filter.actorKind) entries = entries.filter((entry) => entry.actorKind === filter.actorKind);
   if (slug) entries = entries.filter((entry) => entry.slug === slug);
-  if (actorKind) entries = entries.filter((entry) => entry.actorKind === actorKind);
-  if (Number.isFinite(from))
-    entries = entries.filter((entry) => Date.parse(entry.createdAt) >= from);
-  if (Number.isFinite(to)) entries = entries.filter((entry) => Date.parse(entry.createdAt) <= to);
+  if (actorId) entries = entries.filter((entry) => entry.actorId === actorId);
+  if (contentKey) entries = entries.filter((entry) => entry.contentKey === contentKey);
+  const { from, to } = filter;
+  if (from !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) >= from);
+  if (to !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) <= to);
 
+  // The cursor is `epochMillis:id`; an id can contain colons, so split on the first one.
   const cursor = url.searchParams.get("cursor");
   if (cursor) {
-    const separator = cursor.lastIndexOf(":");
-    const cursorTime = cursor.slice(0, separator);
+    const separator = cursor.indexOf(":");
+    const cursorTime = Number(cursor.slice(0, separator));
     const cursorId = cursor.slice(separator + 1);
-    entries = entries.filter(
-      (entry) =>
-        entry.createdAt < cursorTime || (entry.createdAt === cursorTime && entry.id < cursorId)
-    );
+    if (separator <= 0 || !Number.isFinite(cursorTime) || !cursorId)
+      return demoBadRequest("cursor 参数无效");
+    entries = entries.filter((entry) => {
+      const createdAt = Date.parse(entry.createdAt);
+      return createdAt < cursorTime || (createdAt === cursorTime && entry.id < cursorId);
+    });
   }
 
   const page = entries.slice(0, limit);
   const last = page.at(-1);
   return {
     items: page.map(demoHistoryItem),
-    nextCursor: entries.length > limit && last ? `${last.createdAt}:${last.id}` : null,
+    nextCursor: entries.length > limit && last ? `${Date.parse(last.createdAt)}:${last.id}` : null,
+  };
+}
+
+/** Local calendar day of an epoch timestamp; the service buckets days the same way. */
+function demoLocalDayKey(value: number): string {
+  const date = new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** Revisions per local day in an inclusive window, mirroring contentRevisionDayCounts. */
+function listDemoContentHistoryDays(url: URL) {
+  const filter = demoHistoryFilter(url);
+  if ("message" in filter) return demoBadRequest(filter.message);
+  if (filter.from === undefined || filter.to === undefined)
+    return demoBadRequest("from 与 to 必填");
+  const { from, to } = filter;
+  const counts = new Map<string, number>();
+  for (const entry of demoHistoryEntries()) {
+    if (filter.domain && entry.domain !== filter.domain) continue;
+    if (filter.actorKind && entry.actorKind !== filter.actorKind) continue;
+    const createdAt = Date.parse(entry.createdAt);
+    if (createdAt < from || createdAt > to) continue;
+    const key = demoLocalDayKey(createdAt);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    days: [...counts]
+      .map(([date, count]) => ({ date, count }))
+      .sort((left, right) => left.date.localeCompare(right.date)),
   };
 }
 
@@ -2622,11 +2850,18 @@ async function handleAdminRequest(
     return json({ success: true, message: "已更新文章", affectedCount: bodyIds(body).length });
   if (path === "/api/admin/posts/vectorize") return json({ success: true, queued: true });
   if (path === "/api/admin/content-history" && method === "GET") {
-    return json(listDemoContentHistory(url));
+    const result = listDemoContentHistory(url);
+    return result instanceof Response ? result : json(result);
+  }
+  if (path === "/api/admin/content-history/days" && method === "GET") {
+    const result = listDemoContentHistoryDays(url);
+    return result instanceof Response ? result : json(result);
   }
   if (path === "/api/admin/content-history/get" && method === "GET") {
     const id = url.searchParams.get("id") ?? "";
-    const revision = demoContentHistory.find((entry) => entry.id === id);
+    if (!id) return demoBadRequest("id 参数无效");
+    // Empty-data mode hides every record, exactly like the list.
+    const revision = demoHistoryEntries().find((entry) => entry.id === id);
     if (!revision)
       return json({ error: { code: "NOT_FOUND", message: "Revision not found" } }, 404);
     return json(revision);

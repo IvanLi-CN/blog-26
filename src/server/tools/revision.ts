@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type ContentRevisionActorKind,
   type ContentRevisionContext,
   type ContentRevisionError,
   normalizeContentRevisionReason,
@@ -15,15 +16,18 @@ export function revisionActor(
   tool: string,
   reason: string | undefined
 ): ContentRevisionContext {
+  // One mapping for both the record and the reason gate: a new surface must not be
+  // able to pick a different actor here than the one the reason rule checks.
+  const actorKind: ContentRevisionActorKind =
+    ctx.surface === "mcp" ? "mcp" : ctx.surface === "assistant" ? "assistant" : "command";
   return {
-    actorKind:
-      ctx.surface === "mcp" ? "mcp" : ctx.surface === "assistant" ? "assistant" : "command",
+    actorKind,
     actorId: ctx.principal.userId ?? ctx.principal.email ?? null,
     surface: ctx.surface,
     tool,
     requestId: ctx.requestId,
     approvalId: ctx.approvalId ?? null,
-    reason: normalizeContentRevisionReason(ctx.surface, reason),
+    reason: normalizeContentRevisionReason(actorKind, reason),
   };
 }
 
