@@ -31,6 +31,28 @@ describe("tag-parser", () => {
     expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
   });
 
+  it("should pair inline code by run length, not by the nearest backtick", () => {
+    const content = "宏 `` `#include` #define `` 都用井号开头，真正的标签是 #笔记";
+    const result = parseContentTags(content);
+
+    expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
+    expect(result.cleanedContent).toContain("#include");
+  });
+
+  it("should keep a quoted fence inside a plain fence from ending the block", () => {
+    const content = [
+      "```md",
+      "> ```",
+      "#quoted 是示例内容",
+      "```",
+      "",
+      "示例外面的 #笔记 才是标签",
+    ].join("\n");
+    const result = parseContentTags(content);
+
+    expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
+  });
+
   it("should ignore hashtags inside fenced and inline code", () => {
     const content = [
       "```sh",
@@ -64,7 +86,7 @@ describe("tag-parser", () => {
   it("should keep a longer fence closed by its own marker, not by a nested example", () => {
     const content = [
       "````md",
-      "```sh",
+      "```",
       "#install 示例",
       "```",
       "````",
@@ -88,6 +110,7 @@ describe("tag-parser", () => {
     const content = [
       "Issue #2219 已修复，ffmpeg 输出 vost#0:0",
       'const palette = { green: "#00ff00" }',
+      "工具 Tools#CLI 与路径 src/lib#片段 都不是标签",
       "真正的标签：#笔记 #硬件/USB",
     ].join("\n");
     const result = parseContentTags(content);

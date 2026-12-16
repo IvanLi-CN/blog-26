@@ -59,18 +59,27 @@ const FENCE_PATTERN = /^(`{3,}|~{3,})/;
  * 围栏可能挂在引用或列表容器里（`> ```sh`、`- ```sh`），判定前先剥掉容器前缀。
  * 只影响判定视图，遮蔽仍按原始行宽进行，字符索引不变。
  */
-function fenceView(line: string): string {
+function containerFenceView(line: string): string {
   return line
     .trimStart()
     .replace(/^(?:>[ \t]*)+/, "")
     .replace(/^(?:[-*+]|\d+[.)])[ \t]+/, "")
     .trimStart();
 }
+
+/**
+ * 开围栏用哪种视图，闭合就必须用同一种：纯文本围栏里的 `> ``` ` 是正文示例，
+ * 不能拿它闭合遮蔽，否则示例里的 `#install` 会被当成正文标签。
+ */
+function plainFenceView(line: string): string {
+  return line.trimStart();
+}
+
 /**
  * 用等长空白遮蔽代码区域，使字符索引与原文一致。
  *
  * - 成对的围栏代码块整块遮蔽；未闭合的围栏按正文处理，避免吞掉其后内容。
- * - 围栏之外的每一行遮蔽行内代码片段（`` `...` ``）。
+ * - 围栏之外按 CommonMark 配对行内代码片段，等长反引号串才互为开闭。
  */
 export function maskCodeRegions(content: string): string {
   if (!content.includes("`") && !content.includes("~~~")) return content;
@@ -79,36 +88,83 @@ export function maskCodeRegions(content: string): string {
   const fenced = new Set<number>();
   let openLine = -1;
   let marker = "";
+  let container = false;
   for (let index = 0; index < lines.length; index += 1) {
-    const stripped = fenceView(lines[index]);
-    const fence = FENCE_PATTERN.exec(stripped);
     if (openLine === -1) {
-      if (fence) {
+      for (const [useContainer, view] of [
+        [false, plainFenceView(lines[index])],
+        [true, containerFenceView(lines[index])],
+      ] as const) {
+        const fence = FENCE_PATTERN.exec(view);
+        if (!fence) continue;
         openLine = index;
         marker = fence[1];
+        container = useContainer;
+        break;
       }
       continue;
     }
+
+    const view = container ? containerFenceView(lines[index]) : plainFenceView(lines[index]);
+    const fence = FENCE_PATTERN.exec(view);
     // 闭合围栏必须同字符、不短于开启围栏，且其后只有空白：否则 ```` 包着的 ``` 示例
     // 会提前结束遮蔽，把示例里的 `#install` 当成标签。
     if (
       fence &&
       fence[1][0] === marker[0] &&
       fence[1].length >= marker.length &&
-      stripped.slice(fence[1].length).trim() === ""
+      view.slice(fence[1].length).trim() === ""
     ) {
       for (let line = openLine; line <= index; line += 1) fenced.add(line);
       openLine = -1;
     }
   }
 
-  return lines
-    .map((line, index) =>
-      fenced.has(index)
-        ? " ".repeat(line.length)
-        : line.replace(/(`+)[^`]*?\1/g, (span) => " ".repeat(span.length))
-    )
-    .join("\n");
+  const masked = lines.map((line, index) => (fenced.has(index) ? " ".repeat(line.length) : line));
+  return maskInlineCode(masked.join("\n"));
+}
+
+/**
+ * 按 CommonMark 配对行内代码：闭合串必须与开启串等长，中间出现过的等长串即为闭合点。
+ * 换行本身不遮蔽，行结构对下游保持原样。
+ */
+function maskInlineCode(content: string): string {
+  if (!content.includes("`")) return content;
+  const chars = content.split("");
+  let index = 0;
+  while (index < content.length) {
+    if (content[index] !== "`") {
+      index += 1;
+      continue;
+    }
+    let openEnd = index;
+    while (content[openEnd] === "`") openEnd += 1;
+    const length = openEnd - index;
+    let spanEnd = -1;
+    let scan = openEnd;
+    while (scan < content.length) {
+      if (content[scan] !== "`") {
+        scan += 1;
+        continue;
+      }
+      let runEnd = scan;
+      while (content[runEnd] === "`") runEnd += 1;
+      if (runEnd - scan === length) {
+        spanEnd = runEnd;
+        break;
+      }
+      scan = runEnd;
+    }
+    if (spanEnd === -1) {
+      index = openEnd;
+      continue;
+    }
+    for (let cursor = index; cursor < spanEnd; cursor += 1) {
+      if (chars[cursor] !== "\n") chars[cursor] = " ";
+    }
+    index = spanEnd;
+  }
+  return chars.join("");
 }
 
 /**
