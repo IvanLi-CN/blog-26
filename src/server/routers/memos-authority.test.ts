@@ -281,6 +281,8 @@ test("updating and deleting a memo under database authority touch only the row",
     attachments: [],
   });
   expect(updated.content).toBe("second body with #内联标签");
+  // 响应与落库同源：管理端保存后无需刷新即可看到正文派生出的标签。
+  expect(updated.tags.sort()).toEqual(["b", "内联标签"].sort());
   const row = db.select().from(posts).where(eq(posts.id, created.id)).get();
   expect(row?.body).toBe("second body with #内联标签");
   expect(JSON.parse(row?.metadata ?? "{}").content).toBe("second body with #内联标签");

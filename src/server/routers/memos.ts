@@ -1646,6 +1646,7 @@ export const memosRouter = router({
             normalized,
             clippingInput,
             resolvedTitle,
+            tags: mergedTags,
           };
         }
 
@@ -1719,6 +1720,7 @@ export const memosRouter = router({
           normalized,
           clippingInput,
           resolvedTitle,
+          tags: mergedTags,
         };
       });
       const {
@@ -1727,6 +1729,7 @@ export const memosRouter = router({
         normalized,
         clippingInput,
         resolvedTitle,
+        tags: updatedTags,
       } = updateState;
       clearSearchCache();
       notifyClippingChange(id);
@@ -1755,7 +1758,7 @@ export const memosRouter = router({
           : {}),
         isPublic: updatedRow.public,
         canComment,
-        tags,
+        tags: updatedTags,
         attachments: normalized.attachments,
         createdAt: displayTime,
         publishedAt,
