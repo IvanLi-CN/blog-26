@@ -567,9 +567,11 @@ export function spillRevisionPayloadSync(payload: string): string {
 /** Write bytes to the content blob root and register the immutable file record. */
 export function writeContentBlobSync(bytes: Uint8Array, mime: string | null): string {
   const sha256 = sha256Hex(bytes);
-  if (readContentFileRecord(sha256)) return sha256;
   const storageKey = `${sha256.slice(0, 2)}/${sha256}`;
   const target = contentStoragePath(storageKey, "blob");
+  // A record does not prove its bytes survived, and a revision written against a
+  // missing blob is unreadable the moment it lands, so rewrite the bytes in hand.
+  if (readContentFileRecord(sha256) && existsSync(target)) return sha256;
   mkdirSync(dirname(target), { recursive: true });
   if (!existsSync(target)) {
     const temporary = `${target}.tmp-${process.pid}-${Date.now()}`;
@@ -1087,6 +1089,28 @@ async function currentPlaybookRevisionPayload(
       files,
     };
   }
+  // A draft that is gone was consumed by the publish that took it, so the object's
+  // current state is not this revision's result: later pulls and publishes move it
+  // on. Read the outcome of the revision that consumed the draft instead.
+  if (revisionChain(current.changeKind) === "draft") {
+    const consumer = db
+      .select(LIST_COLUMNS)
+      .from(contentRevisions)
+      .where(
+        and(
+          eq(contentRevisions.domain, current.domain),
+          eq(contentRevisions.contentKey, current.contentKey),
+          gt(contentRevisions.revision, current.revision),
+          notInArray(contentRevisions.changeKind, [...DRAFT_CHANGE_KINDS])
+        )
+      )
+      .orderBy(contentRevisions.revision)
+      .limit(1)
+      .get();
+    if (!consumer) return null;
+    const produced = nextRevisionPayload(consumer as ContentRevisionListItem);
+    if (produced) return await hydrateRevisionPayload(produced);
+  }
   // Static import would cycle: playbook-content-store imports recordPlaybookRevision here.
   const { readPlaybookObjectRevision } = await import("./playbook-content-store");
   const record = readPlaybookObjectRevision(current.contentKey);
@@ -1232,7 +1256,17 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
     isPlaybookRevisionDomain(item.domain) &&
     !hasNoAfterState(item.changeKind)
   ) {
-    afterPayload = await currentPlaybookRevisionPayload(item);
+    try {
+      afterPayload = await currentPlaybookRevisionPayload(item);
+    } catch (error) {
+      if (error instanceof ContentRevisionError && error.code === "UNAVAILABLE") {
+        afterUnavailable = true;
+      } else if (error instanceof ContentRevisionError) {
+        throw error;
+      } else {
+        throw new ContentRevisionError("INTEGRITY", "Revision payload is unreadable");
+      }
+    }
   }
   const media =
     payload.kind === "content"

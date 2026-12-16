@@ -403,6 +403,35 @@ describe("content revision history", () => {
     expect(chained.documents[0]?.after).toBe("draft B");
   });
 
+  test("reads a consumed draft's result from the publish that took it", async () => {
+    const documentPath = playbookObjectPaths("topic", "consumed-topic").document;
+    const record = (changeKind: ContentRevisionChangeKind, body: string) =>
+      db.transaction((tx) =>
+        recordPlaybookRevision(tx, {
+          domain: "playbook_topic",
+          object: {
+            kind: "topic",
+            slug: "consumed-topic",
+            path: documentPath,
+            contentHash: "object-hash",
+            revision: 0,
+          },
+          files: [{ path: documentPath, sha256: `sha-${body}`, text: body }],
+          changeKind,
+          actor: actor("改草稿"),
+        })
+      );
+
+    const draftSave = record("update_draft", "draft A");
+    record("publish_batch", "library before publish");
+    // A later pull's pre-state is what the publish produced, so the draft save must
+    // read that instead of the object's current state.
+    record("pull", "draft A");
+
+    const detail = await getContentRevision(draftSave);
+    expect(detail.documents[0]?.after).toBe("draft A");
+  });
+
   test("spills an oversized content payload and keeps every media root", async () => {
     const media = await ensureContentFile({
       bytes: new TextEncoder().encode("image-bytes"),
