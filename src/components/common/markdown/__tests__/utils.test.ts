@@ -184,7 +184,7 @@ More content with`);
     it("should preserve hash symbols that are not tags", () => {
       const content = "Use # for headings, not #validtag or #123 numbers";
       const result = removeInlineTags(content);
-      expect(result).toBe("Use # for headings, not or numbers");
+      expect(result).toBe("Use # for headings, not or #123 numbers");
     });
   });
 

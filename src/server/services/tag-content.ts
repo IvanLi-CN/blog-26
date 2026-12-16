@@ -239,7 +239,8 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
           const parsed = parseContentTags(clipping?.authored.body ?? row.body ?? "");
           const storedTags = normalizeTags(row.tags);
           const inlineTags = parsed.tags.map((tag) => tag.name);
-          const mergedTags = Array.from(new Set([...inlineTags, ...storedTags]));
+          // 标签在写入时已解析落库（ADR 0060），读取只信存储值。
+          const tags = storedTags;
           const { createdAt, publishedAt, updatedAt } = resolveMemoTime(row);
           const filePath = getCanonicalFilePath(row);
           const media = buildPublicMediaCollection("memo", row);
@@ -265,7 +266,7 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
               publicMediaContext
             ),
             ...(clipping ? { clipping: clipping.reading } : {}),
-            tags: mergedTags,
+            tags,
             inlineTags,
             isPublic: row.public,
             createdAt,

@@ -1,8 +1,11 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 0059-content-tag-index-scope.md
 ---
 
 # Share Native Tag Discovery Across Articles, Memos, and Curated Projects
+
+> 本决定关于项目目录作为唯一分类来源、原生标签路由、项目/dated 分区与管理的边界继续有效；关于「公共标签索引包含项目独有标签」的部分，已由 [ADR 0059](./0059-content-tag-index-scope.md) 取代。
 
 Project classification tags need to lead into the blog's existing tag discovery surface. Keep the repository-owned project catalog as the source of project identity and tag assignments, and compose it with the eligible article and Memo records into one tag directory. The existing tag metadata owns grouping and icons; it does not become a second source of project tag assignments. This preserves the catalog/body boundary from ADR 0001 while making project-only tags discoverable through native tag routes.
 

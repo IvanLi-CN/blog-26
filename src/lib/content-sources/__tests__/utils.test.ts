@@ -55,6 +55,25 @@ describe("Memo Utils", () => {
     });
   });
 
+  describe("inline tag scope", () => {
+    it("reads inline tags from memo bodies only", () => {
+      const memo = createContentItemFromParsed(
+        parseMarkdownContent('---\ntitle: "Note"\n---\n\n想法 #正文标签', "Memos/note.md"),
+        "Memos/note.md",
+        "local"
+      );
+      expect(memo.tags).toEqual(["正文标签"]);
+      expect(memo.metadata.cleanedContent).toBe("想法");
+
+      const post = createContentItemFromParsed(
+        parseMarkdownContent('---\ntitle: "Post"\n---\n\n正文 #正文标签', "blog/post.md"),
+        "blog/post.md",
+        "local"
+      );
+      expect(post.tags).toEqual([]);
+      expect(post.metadata.cleanedContent).toContain("#正文标签");
+    });
+  });
   describe("generateNanoidSlug", () => {
     it("should generate slug with default length of 8", () => {
       const slug = generateNanoidSlug();

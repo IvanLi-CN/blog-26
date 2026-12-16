@@ -6,6 +6,7 @@ import {
 } from "@/lib/markdown-utils";
 import type { PlaybookEdition } from "@/lib/playbook/types";
 import { calculateReadingTime } from "@/lib/reading-time";
+import { isIndexedTag } from "@/lib/tag-directory";
 import type { PublicSnapshot } from "@/public-site/snapshot";
 
 export function postPreview<T extends PublicSnapshot["posts"][number]>(post: T) {
@@ -70,7 +71,7 @@ export function trimRouteSnapshot(
     clippingArticles: {},
     tags: {
       ...snapshot.tags,
-      summaries: kind === "tags" ? snapshot.tags.summaries : tag ? [tag] : [],
+      summaries: kind === "tags" ? snapshot.tags.summaries.filter(isIndexedTag) : tag ? [tag] : [],
       timelines: {},
       projectsByTag: {},
     },

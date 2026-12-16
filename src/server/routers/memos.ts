@@ -39,6 +39,7 @@ import {
   inferPublicMediaMimeType,
   rewritePublicContentMediaUrls,
 } from "@/lib/public-media";
+import { mergeAuthoredTags } from "@/lib/tag-parser";
 import { resolvePublicMemoTitle } from "@/public-site/snapshot";
 import {
   clippingProjectionForRow,
@@ -1460,7 +1461,7 @@ export const memosRouter = router({
             public: isPublic,
             publishDate: now,
             updateDate: now,
-            tags: JSON.stringify(inputTags),
+            tags: JSON.stringify(mergeAuthoredTags(inputTags, normalizedContent)),
             author: ctx.user?.email || "admin@example.com",
             metadata: JSON.stringify({
               ...frontmatter,
@@ -1662,7 +1663,7 @@ export const memosRouter = router({
           excerpt: generateExcerptFromContent(normalized.content, resolvedTitle),
           body: normalized.content,
           public: isPublic,
-          tags: JSON.stringify(tags),
+          tags: JSON.stringify(mergeAuthoredTags(tags, normalized.content, existingMemo.body)),
           metadata: JSON.stringify(meta),
           updateDate: now,
           lastModified: now,

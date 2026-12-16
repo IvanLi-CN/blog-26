@@ -2,8 +2,11 @@
  * Markdown 标签解析工具
  *
  * 提供针对闪念内容的标签提取、位置标记与正文清理能力，
- * 支持层级标签（`#parent/child`）并跳过 URL hash 片段。
+ * 支持层级标签（`#parent/child`），跳过 URL hash 片段、代码区域，
+ * 并排除纯数字与十六进制色值这类正文误识别的 `#` 片段。
  */
+
+import { normalizeTags } from "@/lib/tag-directory";
 
 export interface TagPosition {
   /** 标签在原始内容中的起始字符索引（0-based） */
@@ -39,10 +42,70 @@ export interface ParseTagsResult {
 // 匹配内联标签，支持层级结构（#parent/child/sub-child）
 const TAG_PATTERN = /#([\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*)/g;
 
+// `#` 前紧邻标识符、路径或 URL 字符时不是标签起始（`vost#0:0`、`Tools#CLI`）。
+const TAG_BOUNDARY_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;
+
+// 纯数字与十六进制色值不是标签：`Issue #2219`、`vost#0:0`、`"#00ff00"`。
+const NUMERIC_TAG = /^\d+$/;
+const HEX_COLOR_TAG = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/;
+
+/**
+ * 用等长空白遮蔽代码区域，使字符索引与原文一致。
+ *
+ * - 成对的围栏代码块整块遮蔽；未闭合的围栏按正文处理，避免吞掉其后内容。
+ * - 围栏之外的每一行遮蔽行内代码片段（`` `...` ``）。
+ */
+export function maskCodeRegions(content: string): string {
+  if (!content.includes("`") && !content.includes("~~~")) return content;
+
+  const lines = content.split("\n");
+  const fenced = new Set<number>();
+  let openLine = -1;
+  let marker = "";
+  for (let index = 0; index < lines.length; index += 1) {
+    const stripped = lines[index].trimStart();
+    if (openLine === -1) {
+      if (stripped.startsWith("```") || stripped.startsWith("~~~")) {
+        openLine = index;
+        marker = stripped.slice(0, 3);
+      }
+      continue;
+    }
+    if (stripped.startsWith(marker)) {
+      for (let line = openLine; line <= index; line += 1) fenced.add(line);
+      openLine = -1;
+    }
+  }
+
+  return lines
+    .map((line, index) =>
+      fenced.has(index)
+        ? " ".repeat(line.length)
+        : line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length))
+    )
+    .join("\n");
+}
+
+/**
+ * 判断 `#` 是否是标签起始位置。
+ */
+function isTagStart(content: string, hashIndex: number): boolean {
+  if (hashIndex === 0) return true;
+  return !TAG_BOUNDARY_BLOCKER.test(content[hashIndex - 1]);
+}
+
+/**
+ * 判断标签名是否可能是正文误识别出的值（纯数字、十六进制色值）。
+ */
+function isTagName(name: string): boolean {
+  if (NUMERIC_TAG.test(name)) return false;
+  return !(HEX_COLOR_TAG.test(name) && /\d/.test(name));
+}
+
 /**
  * 判断当前 `#` 是否位于 URL 的 hash 片段内。
  */
-function isPartOfUrlHash(content: string, hashIndex: number): boolean {
+export function isPartOfUrlHash(content: string, hashIndex: number): boolean {
   const preview = content.substring(Math.max(0, hashIndex - 200), hashIndex);
   const urlPatterns = [
     /https?:\/\/[^\s<>()]*$/i,
@@ -107,18 +170,24 @@ function computeLineColumn(
 export function extractInlineTagDetails(content: string): ParsedTag[] {
   if (!content) return [];
 
+  const searchable = maskCodeRegions(content);
   TAG_PATTERN.lastIndex = 0;
   const newlineIndices = collectNewlineIndices(content);
   const seen = new Map<string, ParsedTag>();
 
-  let match: RegExpExecArray | null = TAG_PATTERN.exec(content);
+  let match: RegExpExecArray | null = TAG_PATTERN.exec(searchable);
   while (match) {
     const raw = match[0];
     const name = match[1].trim();
     const start = match.index;
 
-    if (!name || isPartOfUrlHash(content, start)) {
-      match = TAG_PATTERN.exec(content);
+    if (
+      !name ||
+      !isTagStart(searchable, start) ||
+      isPartOfUrlHash(searchable, start) ||
+      !isTagName(name)
+    ) {
+      match = TAG_PATTERN.exec(searchable);
       continue;
     }
 
@@ -139,7 +208,7 @@ export function extractInlineTagDetails(content: string): ParsedTag[] {
       });
     }
 
-    match = TAG_PATTERN.exec(content);
+    match = TAG_PATTERN.exec(searchable);
   }
 
   return Array.from(seen.values()).sort((a, b) => a.position.start - b.position.start);
@@ -216,6 +285,28 @@ export function parseContentTags(content: string): ParseTagsResult {
     tags: tagDetails,
     cleanedContent,
   };
+}
+
+/**
+ * 合并显式标签与正文内联标签，作为写入 `posts.tags` 的唯一入口。
+ *
+ * 保存即解析：正文新增的 `#标签` 随保存落库；读取侧只信存储值，不再用正文二次叠加。
+ *
+ * 正文拥有自己解析出的标签：`previousContent` 里出现、而新正文不再出现的值会被移除，
+ * 因此删掉正文中的 `#标签` 即等于解除标签。正文从未提及的值视为人工指派，始终保留。
+ */
+export function mergeAuthoredTags(
+  explicit: unknown,
+  content: string | null | undefined,
+  previousContent?: string | null
+): string[] {
+  const inline = content ? parseContentTags(content).tags.map((tag) => tag.name) : [];
+  const next = new Set(normalizeTags(inline));
+  const previous = new Set(
+    previousContent ? parseContentTags(previousContent).tags.map((tag) => tag.name) : []
+  );
+  const retained = normalizeTags(explicit).filter((tag) => !previous.has(tag) || next.has(tag));
+  return [...new Set([...retained, ...normalizeTags(inline)])];
 }
 
 /**

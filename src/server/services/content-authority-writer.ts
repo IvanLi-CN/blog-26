@@ -24,6 +24,7 @@ import {
 } from "@/lib/markdown-utils";
 import { type ClippingRecognition, recognizeMemoClipping } from "@/lib/memo-clipping";
 import { contentFileRefs, contentRepoBaselines, memoClippings, posts } from "@/lib/schema";
+import { mergeAuthoredTags } from "@/lib/tag-parser";
 import { clippingCreator, clippingIdForMemo, projectClippingMemo } from "@/server/clipping/store";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
 
@@ -231,7 +232,14 @@ export async function saveAuthoredContent(
   const title = asString(frontmatter.title)?.trim() || input.title || existing?.title || input.slug;
   const isPublic = asBoolean(frontmatter.public) ?? input.public ?? existing?.public ?? true;
   const draft = asBoolean(frontmatter.draft) ?? input.draft ?? existing?.draft ?? false;
-  const tags = frontmatterTags(frontmatter.tags) ?? input.tags ?? storedTags(existing?.tags) ?? [];
+  // 写入是标签的唯一解析点：正文内联标签随保存落库，读取不再二次叠加（ADR 0060）。
+  const explicitTags =
+    frontmatterTags(frontmatter.tags) ?? input.tags ?? storedTags(existing?.tags) ?? [];
+  // 正文内联标签只属于闪念；文章标签以 frontmatter 为准。
+  const tags =
+    input.kind === "memo"
+      ? mergeAuthoredTags(explicitTags, authoredBody, existing?.body)
+      : explicitTags;
   const category =
     asString(frontmatter.category) ??
     (input.category !== undefined ? input.category : (existing?.category ?? null));

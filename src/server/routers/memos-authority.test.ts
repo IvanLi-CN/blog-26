@@ -275,15 +275,28 @@ test("updating and deleting a memo under database authority touch only the row",
 
   const updated = await caller().update({
     id: created.id,
-    content: "second body",
+    content: "second body with #内联标签",
     tags: ["b"],
     isPublic: true,
     attachments: [],
   });
-  expect(updated.content).toBe("second body");
+  expect(updated.content).toBe("second body with #内联标签");
   const row = db.select().from(posts).where(eq(posts.id, created.id)).get();
-  expect(row?.body).toBe("second body");
-  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("second body");
+  expect(row?.body).toBe("second body with #内联标签");
+  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("second body with #内联标签");
+  // 保存正文即重算标签：显式标签与正文内联标签一并落库（ADR 0060）。
+  expect(JSON.parse(row?.tags ?? "[]").sort()).toEqual(["b", "内联标签"].sort());
+
+  // 正文移除内联标签后，即使调用方仍回传旧值，也会随正文消失。
+  await caller().update({
+    id: created.id,
+    content: "third body",
+    tags: ["b", "内联标签"],
+    isPublic: true,
+    attachments: [],
+  });
+  const afterRemoval = db.select().from(posts).where(eq(posts.id, created.id)).get();
+  expect(JSON.parse(afterRemoval?.tags ?? "[]")).toEqual(["b"]);
   expect(row?.public).toBe(true);
 
   await caller().delete({ id: created.id });
