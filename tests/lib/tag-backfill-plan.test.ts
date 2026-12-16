@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { buildBackupPayload, type ContentRow, planRow } from "../../scripts/backfill-content-tags";
+import { buildBackupPayload } from "../../src/lib/tag-backfill/apply";
+import { type ContentRow, planRow } from "../../src/lib/tag-backfill/plan";
 
 function row(
   overrides: Partial<ContentRow> & Pick<ContentRow, "type" | "body" | "tags">
