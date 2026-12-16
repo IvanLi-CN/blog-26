@@ -953,6 +953,51 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect(requestCount).toBeGreaterThan(0);
   });
 
+  test("a saved configuration change makes an in-flight RAG validation stale", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    globalThis.fetch = fakeFetch(async (url, init) => {
+      await gate;
+      const request = JSON.parse(String(init?.body));
+      if (String(url).endsWith("/embeddings"))
+        return Response.json({
+          data: [{ embedding: request.input.startsWith("Plant") ? [0, 1] : [1, 0] }],
+        });
+      const payload = JSON.parse(request.messages[1].content);
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                items: payload.candidates.map((item: { id: string; content: string }) => {
+                  const relevant = ["sqlite3", "runtime", "article"].includes(item.id);
+                  return {
+                    id: item.id,
+                    relevant,
+                    rank: relevant ? 0 : 100,
+                    ...(relevant ? { evidence: item.content } : {}),
+                  };
+                }),
+              }),
+            },
+          },
+        ],
+      });
+    });
+    const run = await startSearchValidation("rag");
+    const policy = (await readSearchSettings()).policy;
+    policy.rag.timeoutMs++;
+    await saveSearchPolicy(policy);
+    release();
+    for (let i = 0; i < 100 && run.status === "running"; i++) await Bun.sleep(10);
+    expect(run.status).toBe("stale");
+    expect((await resolveSearchPolicy("rag")).reason).toBeUndefined();
+    expect((await resolveSearchPolicy("rag")).qualityStatus).toBe("not-run");
+  });
+
   test("filesystem clipping visibility is checked before AI and again before returning", async () => {
     const memoId = "Memos/search-clipping.md";
     const file = path.join(process.env.LOCAL_CONTENT_BASE_PATH ?? "", memoId);

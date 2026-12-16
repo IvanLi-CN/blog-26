@@ -388,12 +388,23 @@ describe("HTTP compatibility APIs", () => {
     );
     expect(requested.status).toBe(202);
     const run = await requested.json();
-    const polled = await handleAdminApiRequest(
-      buildRequest(`/api/admin/search-settings/validation/${run.id}`, {}, ADMIN_EMAIL),
-      `/search-settings/validation/${run.id}`
-    );
-    expect(polled.status).toBe(200);
-    expect(await polled.json()).toMatchObject({ mode: "rag", total: 4 });
+    let polledRun: Record<string, unknown> = {};
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const polled = await handleAdminApiRequest(
+        buildRequest(`/api/admin/search-settings/validation/${run.id}`, {}, ADMIN_EMAIL),
+        `/search-settings/validation/${run.id}`
+      );
+      expect(polled.status).toBe(200);
+      polledRun = await polled.json();
+      if (polledRun.status !== "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(polledRun).toMatchObject({
+      mode: "rag",
+      status: "failed",
+      reason: "disabled",
+      total: 4,
+    });
     const settings = await handleAdminApiRequest(
       buildRequest("/api/admin/search-settings", {}, ADMIN_EMAIL),
       "/search-settings"

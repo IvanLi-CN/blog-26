@@ -2,7 +2,7 @@
 
 ## Lifecycle / Compatibility
 
-本主题定义关键词和 RAG 两种可手动选择的模式，默认关闭智能搜索并执行关键词全文检索，显式选择优先。 RAG 执行并在不可用时按原始查询回退关键词；两者均返回站内内容列表，不生成问答。AI 补充与关键词命中统一排序，同时保全合法关键词命中。
+本主题定义关键词和 RAG 两种可手动选择的模式，默认关闭智能搜索并执行关键词全文检索，显式选择优先。RAG 执行失败或不可用时按原始查询回退关键词；两者均返回站内内容列表，不生成问答。AI 补充与关键词命中统一排序，同时保全合法关键词命中。
 
 既有 search-full-text-fallback 提供受控 AST、权限及旧 SQLite 索引的兼容基线。本主题接替 enhanced 中仅有向量候选及重排失败保留语义基础结果的行为，并定义原始关键词保全、准确名称边界和模式状态。公开 HTTP 保留数组响应，新增模式元信息独立于已有结果结构。旧 enhanced 的 `rerankerModel` 与 `rerank=false` 语义继续兼容；新 RAG 管理策略不改变旧参数合同。
 
@@ -24,15 +24,15 @@
 
 ## Provider Configuration and Quality Diagnostics
 
-AI  RAG 搜索运行时继续复用既有 `llm_settings` 中的 chat、embedding、Base URL 和 API Key。`search_settings` 只保存搜索策略、预算和可选模型覆盖；缺少、失败或过期的质量记录通过 `qualityStatus` 展示为诊断状态，不再阻断完整提供方配置的 RAG 或 RAG执行。模式停用、提供方未配置、实际调用失败和 embedding 索引身份不匹配仍保留原有关键词回退或保护行为。
+AI 搜索运行时继续复用既有 `llm_settings` 中的 chat、embedding、Base URL 和 API Key。`search_settings` 只保存搜索策略、预算和可选模型覆盖；缺少、失败或过期的质量记录通过 `qualityStatus` 展示为诊断状态，不再阻断完整提供方配置的 RAG 执行。模式停用、提供方未配置、实际调用失败和 embedding 索引身份不匹配仍保留原有关键词回退或保护行为。
 
 模型请求的 token 预算由提供方返回的 usage 校验；序列化请求使用独立字节上限保护传输，避免把多字节 UTF-8 内容误判为超出 token 预算并错误回退关键词。
 
 ## SSE Wait Boundary
 
-公共 JSON 搜索保留既有数组与预算，RAG/ RAG的正式页面请求新增 `/api/public/search/stream`。流式入口先发送开始事件和阶段/心跳，再发送完整结果；embedding 与模型判断使用有界 30 秒等待并接收客户端取消。该传输变化不改变候选、权限、edition、排序或关键词回退，也不改变 tRPC、MCP 和 legacy semantic/enhanced 的既有合同。
+公共 JSON 搜索保留既有数组与预算，RAG 的正式页面请求新增 `/api/public/search/stream`。流式入口先发送开始事件和阶段/心跳，再发送完整结果；embedding 与模型判断使用有界 30 秒等待并接收客户端取消。该传输变化不改变候选、权限、edition、排序或关键词回退，也不改变 tRPC、MCP 和 legacy semantic/enhanced 的既有合同。
 
-Web Demo 与生产流保持相同的  RAG 入口和 `started`、`progress`、`result` 事件顺序；慢 Mock 会响应 AbortSignal，Demo 夹具在 reader.cancel 或请求 AbortSignal 后清理排队事件，前端只接受带 `result` 事件的完整 EOF，测试同时证明 JSON 在短预算下回退、流式入口继续完成 AI 请求。
+Web Demo 与生产流保持相同的 RAG 入口和 `started`、`progress`、`result` 事件顺序；慢 Mock 会响应 AbortSignal，Demo 夹具在 reader.cancel 或请求 AbortSignal 后清理排队事件，前端只接受带 `result` 事件的完整 EOF，测试同时证明 JSON 在短预算下回退、流式入口继续完成 AI 请求。
 
 ## 索引覆盖与管理统计的兼容范围
 
