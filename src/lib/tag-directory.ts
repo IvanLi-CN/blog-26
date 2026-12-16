@@ -45,6 +45,16 @@ export function matchesTag(path: string, tags: string[]): boolean {
   );
 }
 
+/**
+ * 公共标签索引只列出有 dated 内容的标签。
+ *
+ * 项目分类仍保留原生标签路由与项目分区，但不占索引条目：否则每新增一个项目，
+ * 它的技术栈词就会成批堆进标签目录，把内容标签淹掉。
+ */
+export function isIndexedTag(summary: Pick<TagSummary, "postCount" | "memoCount">): boolean {
+  return summary.postCount + summary.memoCount > 0;
+}
+
 /** Entity identity, not the number of matching descendant assignments, owns each count. */
 export function buildTagDirectory(entities: Iterable<TagEntity>): TagSummary[] {
   const directory = new Map<string, { summary: TagSummary; identities: Set<string> }>();

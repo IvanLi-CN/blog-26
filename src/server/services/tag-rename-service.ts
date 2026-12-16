@@ -15,6 +15,8 @@ import { db, initializeDB } from "@/lib/db";
 import { projectCatalog } from "@/lib/project-catalog";
 import { memoClippings, type Post, posts, tags as tagsTable } from "@/lib/schema";
 import { normalizeTagPath, normalizeTags } from "@/lib/tag-directory";
+import { extractInlineTagDetails, rewriteInlineTags } from "@/lib/tag-parser";
+import { storedAuthoredBody } from "@/server/clipping/store";
 import { toContentRecord } from "./content-authority-writer";
 
 export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT";
@@ -122,6 +124,34 @@ function patchMetadataTags(metadata: string | null, tags: string[]): string {
   return JSON.stringify(record);
 }
 
+/** `metadata.content` 是作者原稿；改名同步改写它，其余字段保持不动。 */
+function patchMetadataContent(metadata: string | null, content: string): string {
+  const record: Record<string, unknown> = {};
+  if (metadata) {
+    try {
+      const parsed: unknown = JSON.parse(metadata);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        Object.assign(record, parsed);
+      }
+    } catch {
+      /* Rebuildable projection; the caller only needs the body patched. */
+    }
+  }
+  record.content = content;
+  return JSON.stringify(record);
+}
+
+function hasAuthoredContent(metadata: string | null): boolean {
+  if (!metadata) return false;
+  try {
+    const parsed: unknown = JSON.parse(metadata);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    return typeof (parsed as { content?: unknown }).content === "string";
+  } catch {
+    return false;
+  }
+}
+
 /** Every identity owned by stored assignments, metadata rows, or the project catalog. */
 function collectKnownIdentities(contentRows: Post[], tagIds: string[]): Set<string> {
   const identities = new Set<string>();
@@ -216,11 +246,15 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
   }
 
   const rename: RenameFn = (tag) => renameInSubtree(tag, from, to);
+  // 内联语法解析不了的目标（`#Node.js`、`#C++`）会在下一次保存时被截断成
+  // `Node`、`C` 并被写回存储值，因此只要正文真的写了来源标签就直接拒绝。
+  const inlineWritable = extractInlineTagDetails(`#${to}`)[0]?.name === to;
   const now = Date.now();
   const contentUpdates: Array<{
     id: string;
     tags?: string;
     metadata?: string;
+    body?: string;
     contentHash?: string;
     lastModified: number;
   }> = [];
@@ -229,20 +263,40 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
     const currentTags = normalizeTags(row.tags);
     const nextTags = mappedTags(currentTags, rename);
     const nextMetadataTags = metadataTagsChanged(row.metadata, rename);
-    if (!nextTags.changed && !nextMetadataTags) continue;
+    // 正文拥有自己解析出的标签：改名不同步改写正文，下一次保存就会把旧身份解析回存储值。
+    const authored = row.type === "memo" ? storedAuthoredBody(row) : (row.body ?? "");
+    const nextAuthored =
+      row.type === "memo"
+        ? rewriteInlineTags(authored, (name) => rename(normalizeTagPath(name)))
+        : authored;
+    const authoredChanged = nextAuthored !== authored;
+    if (authoredChanged && !inlineWritable) {
+      throw new TagRenameError(
+        "VALIDATION",
+        `Target tag cannot be written as an inline tag: #${to}`
+      );
+    }
+    if (!nextTags.changed && !nextMetadataTags && !authoredChanged) continue;
 
     const tags = JSON.stringify(nextTags.tags);
-    const metadata = nextMetadataTags ? patchMetadataTags(row.metadata, nextMetadataTags) : null;
+    let metadata = nextMetadataTags ? patchMetadataTags(row.metadata, nextMetadataTags) : null;
+    if (authoredChanged && hasAuthoredContent(row.metadata)) {
+      metadata = patchMetadataContent(metadata ?? row.metadata, nextAuthored);
+    }
+    // 只写作者原稿：剪藏行的 `posts.body` 是阅读投影，等下一次投影重建。
+    const body = authoredChanged && (row.body ?? "") === authored ? nextAuthored : null;
     const patch: (typeof contentUpdates)[number] = {
       id: row.id,
       lastModified: now,
       ...(nextTags.changed ? { tags } : {}),
       ...(metadata ? { metadata } : {}),
+      ...(body !== null ? { body } : {}),
     };
     if (row.type === "post" || row.type === "memo") {
       const clipping = row.type === "memo" ? (clippingTargets.get(row.id) ?? null) : null;
       const record = toContentRecord({
         ...row,
+        body: body ?? row.body,
         tags: nextTags.changed ? tags : row.tags,
         metadata: metadata ?? row.metadata,
       });
@@ -277,6 +331,7 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
         .set({
           ...(update.tags !== undefined ? { tags: update.tags } : {}),
           ...(update.metadata !== undefined ? { metadata: update.metadata } : {}),
+          ...(update.body !== undefined ? { body: update.body } : {}),
           ...(update.contentHash !== undefined ? { contentHash: update.contentHash } : {}),
           lastModified: update.lastModified,
         })

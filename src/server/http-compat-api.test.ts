@@ -4330,6 +4330,33 @@ public: false
     );
   });
 
+  it("does not derive post tags from the body", async () => {
+    const response = await handleAdminApiRequest(
+      buildRequest(
+        "/api/admin/posts",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            title: "Inline scope",
+            slug: "inline-scope",
+            body: "# Inline scope\n\n正文提到 #正文标签 但不是标签。",
+            excerpt: "",
+            type: "post",
+            draft: true,
+            public: false,
+            tags: [],
+          }),
+        },
+        ADMIN_EMAIL
+      ),
+      "/posts"
+    );
+
+    expect(response.status).toBe(200);
+    const payload = await readJson(response);
+    expect(payload.post.tags).toBe("[]");
+  });
   it("advances updateDate for ordinary post edits when the request does not set one explicitly", async () => {
     const originalUpdateDate = Date.now() - 60_000;
     const postId = "blog/update-date-regression.md";

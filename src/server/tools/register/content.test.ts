@@ -269,6 +269,28 @@ describe("archived search visibility", () => {
   });
 });
 
+describe("memo metadata updates", () => {
+  test("a metadata-only memo update keeps the authored body and its inline tags", async () => {
+    await db
+      .insert(posts)
+      .values(
+        memoRow(
+          "Memos/clipping.md",
+          5_000,
+          JSON.stringify({ clipping: true, content: "真实正文 #内联标签" })
+        )
+      );
+    // 剪藏行的阅读投影：备注 + 摘要，不含正文原样。
+    await db.update(posts).set({ body: "投影摘要" }).where(eq(posts.slug, "clipping"));
+
+    await run(admin, "memo.update", { slug: "clipping", tags: ["手工标签"] });
+
+    const row = await db.select().from(posts).where(eq(posts.slug, "clipping")).get();
+    expect(JSON.parse(row?.metadata ?? "{}").content).toBe("真实正文 #内联标签");
+    expect(JSON.parse(row?.tags ?? "[]").sort()).toEqual(["手工标签", "内联标签"].sort());
+  });
+});
+
 describe("public memo views", () => {
   test("reader pagination counts visible memos across a hidden clipping window", async () => {
     await db

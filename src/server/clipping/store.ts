@@ -30,6 +30,20 @@ import {
 } from "@/lib/memo-clipping";
 import { posts } from "@/lib/schema";
 
+/**
+ * `metadata.content` 是作者写入的正文；`body` 是阅读投影（剪藏备注 + 摘要）。
+ * 需要「作者上一次写了什么」时用这个，不要用 `row.body`。
+ */
+export function storedAuthoredBody(row: { body: string; metadata: string | null }): string {
+  try {
+    const content = (JSON.parse(row.metadata ?? "{}") as { content?: unknown }).content;
+    if (typeof content === "string") return content;
+  } catch {
+    /* 旧数据 metadata 损坏时退回阅读投影。 */
+  }
+  return row.body;
+}
+
 const identitySchema = z
   .string()
   .regex(/^(?:[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);

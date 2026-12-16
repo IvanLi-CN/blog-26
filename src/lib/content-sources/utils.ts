@@ -87,11 +87,14 @@ export function createContentItemFromParsed(
       ? (frontmatter.systemShare as Record<string, unknown>)
       : null;
   const isSystemShare = systemShare?.source === "system-share";
-  const parsedInlineTags = parseContentTags(body);
-  const inlineTagDetails = isSystemShare
-    ? parsedInlineTags.tags.filter((tag) => tag.name !== "剪藏")
-    : parsedInlineTags.tags;
-  const cleanedContent = parsedInlineTags.cleanedContent;
+  // 正文内联标签只属于闪念；文章的标签来自 frontmatter。
+  const parsedInlineTags = contentType === "memo" ? parseContentTags(body) : null;
+  const inlineTagDetails = parsedInlineTags
+    ? isSystemShare
+      ? parsedInlineTags.tags.filter((tag) => tag.name !== "剪藏")
+      : parsedInlineTags.tags
+    : [];
+  const cleanedContent = parsedInlineTags?.cleanedContent ?? body;
   const frontmatterTags = extractTags(frontmatter);
   const mergedTags = [...new Set([...frontmatterTags, ...inlineTagDetails.map((tag) => tag.name)])];
 
@@ -519,24 +522,6 @@ function extractTags(frontmatter: Record<string, unknown>): string[] {
   }
 
   return [];
-}
-
-/**
- * 合并frontmatter标签和内联标签
- * @param frontmatter frontmatter 数据
- * @param body 正文内容
- * @returns 合并后的标签数组
- */
-export function mergeFrontmatterAndInlineTags(
-  frontmatter: Record<string, unknown>,
-  body: string
-): string[] {
-  const frontmatterTags = extractTags(frontmatter);
-  const inlineTags = body ? [...new Set(parseContentTags(body).tags.map((t) => t.name))] : [];
-
-  // 合并并去重
-  const allTags = [...frontmatterTags, ...inlineTags];
-  return [...new Set(allTags)];
 }
 
 // ============================================================================

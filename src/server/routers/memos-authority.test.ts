@@ -275,21 +275,61 @@ test("updating and deleting a memo under database authority touch only the row",
 
   const updated = await caller().update({
     id: created.id,
-    content: "second body",
+    content: "second body with #内联标签",
     tags: ["b"],
     isPublic: true,
     attachments: [],
   });
-  expect(updated.content).toBe("second body");
+  expect(updated.content).toBe("second body with #内联标签");
+  // 响应与落库同源：管理端保存后无需刷新即可看到正文派生出的标签。
+  expect(updated.tags.sort()).toEqual(["b", "内联标签"].sort());
   const row = db.select().from(posts).where(eq(posts.id, created.id)).get();
-  expect(row?.body).toBe("second body");
-  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("second body");
-  expect(row?.public).toBe(true);
+  expect(row?.body).toBe("second body with #内联标签");
+  expect(JSON.parse(row?.metadata ?? "{}").content).toBe("second body with #内联标签");
+  // 保存正文即重算标签：显式标签与正文内联标签一并落库（ADR 0060）。
+  expect(JSON.parse(row?.tags ?? "[]").sort()).toEqual(["b", "内联标签"].sort());
+
+  // 正文移除内联标签后，即使调用方仍回传旧值，也会随正文消失。
+  await caller().update({
+    id: created.id,
+    content: "third body",
+    tags: ["b", "内联标签"],
+    isPublic: true,
+    attachments: [],
+  });
+  const afterRemoval = db.select().from(posts).where(eq(posts.id, created.id)).get();
+  expect(JSON.parse(afterRemoval?.tags ?? "[]")).toEqual(["b"]);
+  expect(afterRemoval?.public).toBe(true);
 
   await caller().delete({ id: created.id });
   expect(db.select().from(posts).where(eq(posts.id, created.id)).get()).toBeUndefined();
   expect(await markdownFilesUnderMediaRoot()).toEqual([]);
 });
+test("a memo edit measures body tags against the authored body, not the reading projection", async () => {
+  const created = await caller().create({
+    content: "原始正文 #正文标签",
+    tags: ["正文标签", "手工标签"],
+    isPublic: false,
+    attachments: [],
+  });
+  // 剪藏投影把 body 换成摘要正文；它不是作者上一次写的正文。
+  await db
+    .update(posts)
+    .set({ body: "摘要正文 #正文标签 #摘要词" })
+    .where(eq(posts.id, created.id));
+
+  await caller().update({
+    id: created.id,
+    content: "原始正文",
+    tags: ["正文标签", "手工标签", "摘要词"],
+    isPublic: false,
+    attachments: [],
+  });
+
+  const row = db.select().from(posts).where(eq(posts.id, created.id)).get();
+  expect(JSON.parse(row?.tags ?? "[]")).toEqual(["手工标签", "摘要词"]);
+});
+
 test("an edit keeps the original author while a clipping delete keeps a tombstone", async () => {
   const created = await caller().create({
     content: "https://example.com/article/\n\n#剪藏",

@@ -2,7 +2,7 @@
 
 ## Context and Scope
 
-项目分类需要与文章、闪念共享原生标签发现能力。范围以 ADR 0013 为准；不改变项目 MDX、领域、海报或文章存储，不迁移数据库，不扩展内联语法，不自动运行 AI 分组，不给项目编造日期。
+项目分类需要与文章、闪念共享原生标签发现能力。范围以 ADR 0013 与 ADR 0059 为准：项目目录仍是唯一分类来源，公共索引只列出内容标签；不改变项目 MDX、领域、海报或文章存储，不自动运行 AI 分组，不给项目编造日期。
 
 ## Terms and Interfaces
 
@@ -19,7 +19,7 @@
 
 ### REQ-TAGS-002
 
-统一目录 MUST 合并符合读取权限及既有素材有效性条件的文章、闪念与目录项目。标签采用 NFC、分段去空白、移除前导 # 与空层；保留大小写、内部空格、+、²。每种实体每个路径含祖先最多计一次，count MUST 等于 postCount、memoCount、projectCount 之和。闪念标签合并存储与现有内联解析结果。
+统一目录 MUST 合并符合读取权限及既有素材有效性条件的文章、闪念与目录项目。标签采用 NFC、分段去空白、移除前导 # 与空层；保留大小写、内部空格、+、²。每种实体每个路径含祖先最多计一次，count MUST 等于 postCount、memoCount、projectCount 之和。闪念标签以写入时合并后的存储值为准，读取侧 MUST NOT 再叠加正文解析结果。公共索引与标签数量 MUST 只包含有 dated 内容（文章或闪念）的标签；项目分类 MUST 仍参与目录聚合、保留自身路由与详情页项目分区。
 
 ### REQ-TAGS-003
 
@@ -31,9 +31,17 @@
 
 ### REQ-TAGS-005
 
-项目标签 MUST 使用无 hydration 的原生标签链接组件。标签索引 MUST 显示分类型计数；详情先呈现无日期项目紧凑条目，再呈现文章/闪念时间线。桌面项目条目 MUST 使用原生卡片；移动端 MUST 使用原生连续阅读行。项目条目 MUST 展示 Logo 或 Icon，优先复用现有项目资源；展示区域保持 1:1，非方形资源按原比例完整展示，禁止裁切或拉伸。项目独有标签 MUST 显示 dated 空状态且生成合法空 RSS；未知标签 MUST 返回 404。布局、焦点、主题和触控尺寸 MUST 遵守 Nature UI 响应式合同。
+项目标签 MUST 使用无 hydration 的原生标签链接组件。标签索引 MUST 显示分类型计数且只列出内容标签；详情先呈现无日期项目紧凑条目，再呈现文章/闪念时间线。桌面项目条目 MUST 使用原生卡片；移动端 MUST 使用原生连续阅读行。项目条目 MUST 展示 Logo 或 Icon，优先复用现有项目资源；展示区域保持 1:1，非方形资源按原比例完整展示，禁止裁切或拉伸。项目独有标签 MUST 显示 dated 空状态且生成合法空 RSS；未知标签 MUST 返回 404。布局、焦点、主题和触控尺寸 MUST 遵守 Nature UI 响应式合同。
 
 在小于 640px 的视口中，标签 MUST 使用 13px 字号及 26–28px 的单行可见胶囊，长标签允许自然换行。项目标签清单 MUST 减少横向留白并移除额外行间距；标签实际点击区域 MUST 保持至少 44px，紧凑呈现不得造成命中区域重叠。
+
+### REQ-TAGS-006
+
+剪藏行的判定基准 MUST 取 `metadata.content`，改写 MUST 落回该字段，`posts.body` 保持阅读投影；两者是同一份原稿时 MUST 一起更新，保证重复执行不产生新改动。同义合并 MUST 把旧身份的分组、图标与描述搬到目标 id，旧 id 仍被归档内容或项目分类引用时 MUST 保留该行。形状判据 MUST 只排除标签系统表示不了的字符（标点残片），不得删除 `Café/Roast`、`Node.js`、`USB-C PD + PPS` 这类人工可用的写法。
+
+### REQ-TAGS-007
+
+- 标签 MUST 以数据库为唯一真相。内容保存时 MUST 把显式标签与正文内联标签合并写入 `posts.tags`；正文移除某个内联标签时 MUST 同时把它从存储值中移除，即使调用方仍回传旧值。授权的推送与合并 MUST 以作者上一次写入的正文（`metadata.content`）为基准，MUST NOT 使用剪藏阅读投影 `posts.body`。本地文件权威下，合并结果 MUST 同时写入 canonical 文件的 frontmatter，避免随后的扫描按「frontmatter ∪ 正文」把已删除的标签还原。授权读取、公共快照、索引、时间线与搜索 MUST 只使用存储值，MUST NOT 用正文解析结果二次叠加。解析器变更后 MUST 通过幂等回填脚本重建存量存储值。
 
 ## Verification
 
@@ -67,11 +75,25 @@
 - covers: `REQ-TAGS-005`
 - Pass condition: 对应合同的计数、过滤、兼容、交互及路由断言全部成立。
 
+### VER-TAGS-006
+
+- Method: 解析器单元测试（代码区域、边界、数字、色值）；清洗脚本 dry-run 对账脏值、同义合并与无引用分组。
+- covers: `REQ-TAGS-006`
+- Pass condition: 对应合同的计数、过滤、兼容、交互及路由断言全部成立。
+
+### VER-TAGS-007
+
+- Method: 写入合并单元测试与数据库权威保存测试；读取只信存储值的目录、时间线与快照断言；回填脚本对生产库只读副本 dry-run。
+- covers: `REQ-TAGS-007`
+- Pass condition: 保存正文即落库内联标签，正文移除后标签消失，未落库的内联标签不出现在目录或时间线。
+
 ## Related ADRs
 
 - [项目目录与内容边界](../../adr/0001-project-detail-mdx-authoring.md)
 - [公共移动内容流](../../adr/0003-public-mobile-content-stream.md)
 - [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)
+- [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)
+- [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md)
 
 ## Visual Evidence
 

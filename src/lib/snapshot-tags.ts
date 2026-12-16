@@ -1,6 +1,5 @@
 import { type ProjectCatalog, projectCatalog } from "@/lib/project-catalog";
 import { buildTagDirectory, matchesTag, normalizeTags } from "@/lib/tag-directory";
-import { parseContentTags } from "@/lib/tag-parser";
 import type { PublicSnapshot, PublicTagTimelineItem } from "@/public-site/snapshot";
 
 /** Recompose legacy and current bundles against this build's catalog, without runtime I/O. */
@@ -11,13 +10,7 @@ export function rebuildSnapshotTags(
   const posts = snapshot.posts.map((post) => ({ ...post, tags: normalizeTags(post.tags) }));
   const memos = snapshot.memos
     .filter((memo) => memo.isPublic)
-    .map((memo) => ({
-      ...memo,
-      tags: normalizeTags([
-        ...memo.tags,
-        ...parseContentTags(memo.content).tags.map((tag) => tag.name),
-      ]),
-    }));
+    .map((memo) => ({ ...memo, tags: normalizeTags(memo.tags) }));
   const summaries = buildTagDirectory([
     ...posts.map((post) => ({ type: "post" as const, id: post.id, tags: post.tags })),
     ...memos.map((memo) => ({ type: "memo" as const, id: memo.id, tags: memo.tags })),

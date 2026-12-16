@@ -9,7 +9,6 @@ import {
   generateSlugFromPath,
   generateTitleSlug,
   isGeneratedMemoTitle,
-  mergeFrontmatterAndInlineTags,
   parseMarkdownContent,
   sanitizeContentItem,
 } from "../utils";
@@ -55,6 +54,25 @@ describe("Memo Utils", () => {
     });
   });
 
+  describe("inline tag scope", () => {
+    it("reads inline tags from memo bodies only", () => {
+      const memo = createContentItemFromParsed(
+        parseMarkdownContent('---\ntitle: "Note"\n---\n\n想法 #正文标签', "Memos/note.md"),
+        "Memos/note.md",
+        "local"
+      );
+      expect(memo.tags).toEqual(["正文标签"]);
+      expect(memo.metadata.cleanedContent).toBe("想法");
+
+      const post = createContentItemFromParsed(
+        parseMarkdownContent('---\ntitle: "Post"\n---\n\n正文 #正文标签', "blog/post.md"),
+        "blog/post.md",
+        "local"
+      );
+      expect(post.tags).toEqual([]);
+      expect(post.metadata.cleanedContent).toContain("#正文标签");
+    });
+  });
   describe("generateNanoidSlug", () => {
     it("should generate slug with default length of 8", () => {
       const slug = generateNanoidSlug();
@@ -225,48 +243,6 @@ describe("Memo Utils", () => {
       const content = "Content without any tags";
       const tags = parseContentTags(content).tags.map((t) => t.name);
       expect(tags).toEqual([]);
-    });
-  });
-
-  describe("mergeFrontmatterAndInlineTags", () => {
-    it("should merge frontmatter and inline tags", () => {
-      const frontmatter = { tags: ["frontend", "react"] };
-      const body = "Content with #javascript and #typescript";
-
-      const tags = mergeFrontmatterAndInlineTags(frontmatter, body);
-      expect(tags).toEqual(["frontend", "react", "javascript", "typescript"]);
-    });
-
-    it("should deduplicate merged tags", () => {
-      const frontmatter = { tags: ["react", "frontend"] };
-      const body = "Content with #react and #vue";
-
-      const tags = mergeFrontmatterAndInlineTags(frontmatter, body);
-      expect(tags).toEqual(["react", "frontend", "vue"]);
-    });
-
-    it("should handle empty frontmatter tags", () => {
-      const frontmatter = {};
-      const body = "Content with #tag1 and #tag2";
-
-      const tags = mergeFrontmatterAndInlineTags(frontmatter, body);
-      expect(tags).toEqual(["tag1", "tag2"]);
-    });
-
-    it("should handle content without inline tags", () => {
-      const frontmatter = { tags: ["tag1", "tag2"] };
-      const body = "Content without inline tags";
-
-      const tags = mergeFrontmatterAndInlineTags(frontmatter, body);
-      expect(tags).toEqual(["tag1", "tag2"]);
-    });
-
-    it("should merge hierarchical inline tags", () => {
-      const frontmatter = { tags: ["编程"] };
-      const body = "Content with #编程/Git and #学习/算法";
-
-      const tags = mergeFrontmatterAndInlineTags(frontmatter, body);
-      expect(tags).toEqual(["编程", "编程/Git", "学习/算法"]);
     });
   });
 

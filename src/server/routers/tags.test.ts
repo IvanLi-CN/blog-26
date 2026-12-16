@@ -185,7 +185,7 @@ describe("tagsRouter.timeline", () => {
     expect(uniqueIds.size).toBe(allIds.length);
   });
 
-  it("merges inline memo tags, excludes private/draft rows, and retains projects across pages", async () => {
+  it("reads stored memo tags, excludes private/draft rows, and retains projects across pages", async () => {
     const date = Date.parse("2026-01-01T00:00:00Z");
     await seedPost({
       id: "z_underscored",
@@ -198,7 +198,14 @@ describe("tagsRouter.timeline", () => {
       slug: "inline-memo",
       type: "memo",
       body: "A thought #React",
+      tags: '["React"]',
       publishDate: date,
+    });
+    await seedPost({
+      slug: "unstored-inline",
+      type: "memo",
+      body: "A thought #React",
+      publishDate: date - 10,
     });
     await seedPost({ slug: "private", public: false, tags: '["React"]', publishDate: date + 10 });
     await seedPost({
@@ -206,6 +213,7 @@ describe("tagsRouter.timeline", () => {
       type: "memo",
       draft: true,
       body: "#React",
+      tags: '["React"]',
       publishDate: date + 20,
     });
     const caller = createCaller(false);
