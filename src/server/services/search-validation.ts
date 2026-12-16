@@ -2,14 +2,8 @@ import { randomUUID } from "node:crypto";
 import { cosineSimilarity } from "@/lib/ai/embeddings";
 import type { AiUsageContext } from "@/lib/ai-usage";
 import type { AiSearchMode, SearchValidationRun } from "@/lib/search/settings";
-import {
-  embedSearchQuery,
-  judgeSearchCandidates,
-  rewriteSearchQuery,
-  SearchModelError,
-} from "./search-model";
+import { embedSearchQuery, judgeSearchCandidates, SearchModelError } from "./search-model";
 import { recordSearchQuality, resolveSearchPolicy } from "./search-policy";
-import { createRewriteQualityProbe, rewriteQualityCases } from "./search-rewrite-quality";
 
 const runs = new Map<string, SearchValidationRun>();
 const admissions = new Map<AiSearchMode, Promise<SearchValidationRun>>();
@@ -123,8 +117,8 @@ export async function startSearchValidation(mode: AiSearchMode, metering?: AiUsa
           (resolved.reason && resolved.reason !== "unvalidated")
         )
           throw new SearchModelError(resolved.reason ?? "unconfigured");
-        if (mode === "rag") {
-          if (!resolved.resolved) throw new SearchModelError("unconfigured");
+        if (!resolved.resolved) throw new SearchModelError("unconfigured");
+        {
           const vectorQuery = await embedSearchQuery(
             resolved.resolved.embedding,
             "嵌入式 SQL 数据库 SQLite",
@@ -173,23 +167,6 @@ export async function startSearchValidation(mode: AiSearchMode, metering?: AiUsa
             )
               throw new SearchModelError("invalid-output");
             run.completed++;
-          }
-        } else {
-          const probe = await createRewriteQualityProbe();
-          try {
-            for (const [index, sample] of rewriteQualityCases.entries()) {
-              const output = await rewriteSearchQuery(
-                resolved.chat,
-                resolved.policy,
-                sample.query,
-                { metering: validationMetering(`rewrite-${index}`) }
-              );
-              const max = "maxQueries" in resolved.policy ? resolved.policy.maxQueries : 3;
-              await probe.check(sample, output.queries, max);
-              run.completed++;
-            }
-          } finally {
-            await probe.dispose();
           }
         }
         run.status = (await recordSearchQuality(mode, fingerprint, true)) ? "passed" : "stale";

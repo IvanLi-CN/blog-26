@@ -21,7 +21,6 @@ import { SEARCH_RETRIEVAL_VERSION } from "./search-ranking";
 export const SEARCH_PROMPT_VERSION = "search-list-v1";
 export const SEARCH_QUALITY_VERSION = {
   rag: "synthetic-search-v2",
-  rewrite: "synthetic-retrieval-v3",
 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 function getQualityStatus(
@@ -36,8 +35,21 @@ export async function readSearchSettings(): Promise<SearchSettings> {
   await initializeDB();
   const row = await db.select().from(searchSettings).where(eq(searchSettings.id, "default")).get();
   if (!row) return { policy: structuredClone(DEFAULT_SEARCH_POLICY), quality: {} };
-  const parsed: SearchSettings = JSON.parse(row.config);
-  return { ...parsed, policy: searchPolicySchema.parse(parsed.policy) };
+  const parsed = JSON.parse(row.config) as {
+    policy?: unknown;
+    quality?: unknown;
+  };
+  const withoutLegacyRewrite = (value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "rewrite"));
+  };
+  const policy = searchPolicySchema.parse(withoutLegacyRewrite(parsed.policy));
+  const qualityValue = withoutLegacyRewrite(parsed.quality);
+  const quality =
+    qualityValue && typeof qualityValue === "object" && !Array.isArray(qualityValue)
+      ? qualityValue
+      : {};
+  return { policy, quality } as SearchSettings;
 }
 export type ResolvedSearchPolicy = {
   policy: SearchPolicy[AiSearchMode];
@@ -65,26 +77,19 @@ export async function resolveSearchPolicy(
   const chat = { ...resolved.chat, model: policy.model ?? resolved.chat.model };
   if (!chat.apiKey || !chat.baseUrl || !chat.model)
     return { policy, reason: "unconfigured" as const, qualityStatus: getQualityStatus(quality) };
-  if (
-    mode === "rag" &&
-    (!resolved.embedding.apiKey || !resolved.embedding.baseUrl || !resolved.embedding.model)
-  )
+  if (!resolved.embedding.apiKey || !resolved.embedding.baseUrl || !resolved.embedding.model)
     return { policy, reason: "unconfigured" as const, qualityStatus: getQualityStatus(quality) };
   const fingerprint = hash(
     JSON.stringify({
       mode,
       policy,
       chat: { model: chat.model, baseUrl: chat.baseUrl, key: hash(chat.apiKey) },
-      ...(mode === "rag"
-        ? {
-            embedding: {
-              model: resolved.embedding.model,
-              baseUrl: resolved.embedding.baseUrl,
-              key: hash(resolved.embedding.apiKey ?? ""),
-            },
-          }
-        : {}),
-      prompt: { version: SEARCH_PROMPT_VERSION, content: SEARCH_MODEL_PROMPTS[mode] },
+      embedding: {
+        model: resolved.embedding.model,
+        baseUrl: resolved.embedding.baseUrl,
+        key: hash(resolved.embedding.apiKey ?? ""),
+      },
+      prompt: { version: SEARCH_PROMPT_VERSION, content: SEARCH_MODEL_PROMPTS.rag },
       quality: SEARCH_QUALITY_VERSION[mode],
       names: NAME_POLICY_VERSION,
       retrieval: SEARCH_RETRIEVAL_VERSION,
@@ -100,10 +105,7 @@ export async function resolveSearchPolicy(
 }
 export async function getAdminSearchSettings(): Promise<AdminSearchSettings> {
   const settings = await readSearchSettings();
-  const [rag, rewrite] = await Promise.all([
-    resolveSearchPolicy("rag", settings),
-    resolveSearchPolicy("rewrite", settings),
-  ]);
+  const rag = await resolveSearchPolicy("rag", settings);
   return {
     ...settings,
     status: {
@@ -112,11 +114,6 @@ export async function getAdminSearchSettings(): Promise<AdminSearchSettings> {
         reason: rag.reason,
         qualityStatus: rag.qualityStatus,
       },
-      rewrite: {
-        available: !rewrite.reason,
-        reason: rewrite.reason,
-        qualityStatus: rewrite.qualityStatus,
-      },
     },
   };
 }
@@ -124,9 +121,7 @@ export async function saveSearchPolicy(input: unknown) {
   const policy = searchPolicySchema.parse(input);
   const previous = await readSearchSettings();
   const quality = { ...previous.quality };
-  for (const mode of ["rag", "rewrite"] as const)
-    if (JSON.stringify(policy[mode]) !== JSON.stringify(previous.policy[mode]))
-      delete quality[mode];
+  if (JSON.stringify(policy.rag) !== JSON.stringify(previous.policy.rag)) delete quality.rag;
   await db
     .insert(searchSettings)
     .values({ id: "default", config: JSON.stringify({ policy, quality }), updatedAt: Date.now() })

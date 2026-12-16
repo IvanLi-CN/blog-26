@@ -13,7 +13,7 @@ import { Alert, Button, Spinner } from "~/components/ui";
 import { getErrorMessage } from "~/pages/helpers";
 import { SearchPolicyCard } from "./search-policy-card";
 
-const labels: Record<AiSearchMode, string> = { rag: "AI 检索（RAG）", rewrite: "AI 改写" };
+const labels: Record<AiSearchMode, string> = { rag: "AI 检索（RAG）" };
 const reasons: Record<SearchReason, string> = {
   disabled: "已停用",
   unconfigured: "模型未配置",
@@ -113,7 +113,7 @@ export function SearchSettingsPanel({ providerDirty = false }: { providerDirty?:
         <div>
           <h2 className="text-xl font-semibold">搜索模式</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            两种 AI 搜索独立配置，使用现有 LLM 提供方；服务不可用时回退原始关键词全文搜索。
+            AI 搜索使用现有 LLM 提供方；服务不可用时回退原始关键词全文搜索。
           </p>
         </div>
         <Button disabled={!dirty || !valid || save.isPending} onClick={() => save.mutate(editor)}>
@@ -127,7 +127,7 @@ export function SearchSettingsPanel({ providerDirty = false }: { providerDirty?:
         <Alert tone="success">搜索设置已保存。变更的模式需要重新验证。</Alert>
       ) : null}
       {!valid ? <Alert tone="warning">请将预算设为允许范围内的整数。</Alert> : null}
-      {(["rag", "rewrite"] as const).map((mode) => {
+      {(["rag"] as const).map((mode) => {
         const policy = editor[mode];
         const status = query.data.status[mode];
         const quality = query.data.quality[mode];

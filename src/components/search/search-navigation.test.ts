@@ -30,8 +30,8 @@ describe("search navigation", () => {
   });
 
   test("preserves explicit modes in shareable URLs and history entries", () => {
-    expect(buildSearchHref("http://example.test/search?q=Node&mode=rag", "SQLite", "rewrite")).toBe(
-      "http://example.test/search?q=SQLite&mode=rewrite"
+    expect(buildSearchHref("http://example.test/search?q=Node&mode=keyword", "SQLite", "rag")).toBe(
+      "http://example.test/search?q=SQLite&mode=rag"
     );
     expect(
       shouldPushSearchHref("http://example.test/search?q=Node&mode=rag", "Node", "keyword")

@@ -2591,7 +2591,7 @@ async function getDemoPublicResponse(
         : []),
     ];
     const aiRankBySlug = new Map(semanticSqliteSlugs.map((slug, index) => [slug, index]));
-    if ((effectiveMode === "rag" || effectiveMode === "rewrite") && query === "sqlite") {
+    if (effectiveMode === "rag" && query === "sqlite") {
       for (const slug of semanticSqliteSlugs) {
         const document = results.find((item) => item.slug === slug);
         if (!document || literalSlugs.has(slug)) continue;
@@ -2606,13 +2606,6 @@ async function getDemoPublicResponse(
     ) {
       matched.unshift(SEARCH_DEMO_DOCUMENTS[2]);
       aiSlugs.add(SEARCH_DEMO_DOCUMENTS[2].slug);
-    }
-    if (effectiveMode === "rewrite" && /嵌入式.*数据库/u.test(query)) {
-      const document = results.find((item) => item.slug === SEARCH_DEMO_DOCUMENTS[0].slug);
-      if (document && !literalSlugs.has(document.slug)) {
-        matched.unshift(document);
-        aiSlugs.add(document.slug);
-      }
     }
     if (effectiveMode === "rag" && /版本|发布|权限|恢复/u.test(query)) {
       for (const document of PLAYBOOK_SEARCH_DEMO_DOCUMENTS) {

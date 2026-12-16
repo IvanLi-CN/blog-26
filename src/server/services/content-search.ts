@@ -34,14 +34,11 @@ import { ragCoverage } from "./rag-index";
 import {
   embedSearchQuery,
   judgeSearchCandidates,
-  rewriteSearchQuery,
   type SearchJudgement,
   SearchModelError,
-  type SearchRewrite,
 } from "./search-model";
 import { resolveSearchPolicy } from "./search-policy";
 import { reciprocalRanks, searchContext } from "./search-ranking";
-import { planSearchRewrites } from "./search-rewrite";
 import { semanticPlaybookCandidates } from "./search-semantic-projection";
 
 export const contentSearchInputObjectSchema = z
@@ -120,7 +117,6 @@ export function resolveSearchVisibility(
   return "all";
 }
 type CacheEntry<T> = { value: T; until: number };
-const rewriteCache = new Map<string, CacheEntry<SearchRewrite>>();
 const judgementCache = new Map<string, CacheEntry<SearchJudgement>>();
 function cacheGet<T>(cache: Map<string, CacheEntry<T>>, key: string) {
   const row = cache.get(key);
@@ -650,47 +646,7 @@ export async function executeContentModes(
     const literal = keyword.merged;
     let result: UnifiedCandidate[];
     const snippetQueries = new Map<string, string>();
-    if (input.mode === "rewrite") {
-      const policy = resolved.policy;
-      // Visibility changes the literal candidates that rewrite supplements merge with.
-      const key = digest({ query: plan.query, fingerprint: resolved.fingerprint, visibility });
-      let output = cacheGet(rewriteCache, key);
-      if (!output) {
-        reportProgress(context, "judging");
-        output = await rewriteSearchQuery(resolved.chat, modelPolicy, plan.query, {
-          signal: context.signal,
-          metering: meteringForStage(context.metering, "rewrite"),
-        });
-      }
-      const maxQueries = "maxQueries" in policy ? policy.maxQueries : 3;
-      const supplements: IndexedContent[] = [];
-      const lists: UnifiedCandidate[][] = [literal];
-      for (const { query } of planSearchRewrites(plan.query, output.queries, maxQueries)) {
-        if (input.source === "playbook" || !wantsBlog(input.type)) continue;
-        const matches = await keywordCandidates(
-          { ...input, source: "blog" },
-          query,
-          publishedOnly,
-          undefined,
-          Math.min(1000, Math.max(100, input.topK * 5))
-        );
-        lists.push(matches.blog);
-        for (const item of matches.blog) {
-          snippetQueries.set(item.row.id, query);
-          supplements.push(item);
-        }
-      }
-      cacheSet(rewriteCache, key, output);
-      const ranks = reciprocalRanks(lists, unifiedId);
-      result = mergeProtected(
-        literal,
-        supplements,
-        input.topK,
-        (a, b) =>
-          (ranks.get(unifiedId(b)) ?? 0) - (ranks.get(unifiedId(a)) ?? 0) ||
-          unifiedId(a).localeCompare(unifiedId(b))
-      );
-    } else {
+    {
       const policy = resolved.policy;
       const candidateLimit =
         context.candidateLimit ?? ("candidateLimit" in policy ? policy.candidateLimit : 20);

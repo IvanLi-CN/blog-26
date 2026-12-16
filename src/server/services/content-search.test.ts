@@ -51,7 +51,7 @@ import {
   saveSearchPolicy,
 } from "./search-policy";
 import { preparePlaybookSemanticProjection } from "./search-semantic-projection";
-import { getSearchValidationRun, startSearchValidation } from "./search-validation";
+import { startSearchValidation } from "./search-validation";
 
 const originalFetch = globalThis.fetch;
 const envNames = [
@@ -298,7 +298,7 @@ async function seedVerifiedBlog(postId: string) {
       });
   }
 }
-async function enable(mode: "rag" | "rewrite") {
+async function enable(mode: "rag") {
   const resolved = await resolveSearchPolicy(mode);
   if (!resolved.fingerprint) throw new Error("test policy must be configured");
   expect(await recordSearchQuality(mode, resolved.fingerprint, true)).toBe(true);
@@ -506,7 +506,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       effectiveMode: "keyword",
       reason: "unavailable",
     });
-    expect((await executeContentModes({ q: "body:SQLite", mode: "rewrite" })).reason).toBe(
+    expect((await executeContentModes({ q: "body:SQLite", mode: "rag" })).reason).toBe(
       "explicit-query"
     );
     expect(globalThis.fetch).toHaveBeenCalled();
@@ -641,39 +641,6 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect(
       await enhanced({ q: "marker", publishedOnly: true, rerankerModel: "synthetic-reranker" })
     ).toEqual([]);
-  });
-  test("rewrite sends only query policy, never site content or embeddings", async () => {
-    await db
-      .insert(posts)
-      .values([fixture("original", "嵌入式数据库"), fixture("supplement", "SQLite3 SQL engine")]);
-    await enable("rewrite");
-    const requests: Array<{ url: string; body: unknown }> = [];
-    globalThis.fetch = fakeFetch(async (url, init) => {
-      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-      return Response.json({
-        choices: [
-          { finish_reason: "stop", message: { content: JSON.stringify({ queries: ["SQLite3"] }) } },
-        ],
-      });
-    });
-    const result = await executeContentModes({ q: "嵌入式数据库", mode: "rewrite" });
-    expect(result.effectiveMode).toBe("rewrite");
-    expect(result.results.map((x) => x.slug).sort()).toEqual(["original", "supplement"]);
-    expect(requests).toHaveLength(1);
-    expect(requests[0].url.endsWith("/chat/completions")).toBe(true);
-    expect(JSON.stringify(requests[0].body)).not.toContain("SQLite3 SQL engine");
-    expect(JSON.stringify(requests[0].body)).not.toContain("candidates");
-  });
-  test("failed rewriting returns original query, without querying failed reformulation", async () => {
-    await db
-      .insert(posts)
-      .values([fixture("original", "originalquery"), fixture("other", "otherquery")]);
-    await enable("rewrite");
-    globalThis.fetch = fakeFetch(async () => new Response("unavailable", { status: 503 }));
-    const result = await executeContentModes({ q: "originalquery", mode: "rewrite" });
-    expect(result).toMatchObject({ effectiveMode: "keyword", reason: "unavailable" });
-    expect(result.results.map((x) => x.slug)).toEqual(["original"]);
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
   test("RAG can reject Node graph supplements without deleting keyword matches", async () => {
     await db
@@ -955,72 +922,15 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect((await resolveSearchPolicy("rag")).reason).toBeUndefined();
     expect((await resolveSearchPolicy("rag")).qualityStatus).toBe("failed");
   });
-  test("policy changes invalidate only the changed mode and reject stale quality grants", async () => {
+  test("policy changes invalidate the RAG mode and reject stale quality grants", async () => {
     await enable("rag");
-    await enable("rewrite");
     const old = await resolveSearchPolicy("rag");
     const policy = (await readSearchSettings()).policy;
     policy.rag.timeoutMs++;
     await saveSearchPolicy(policy);
     expect((await resolveSearchPolicy("rag")).reason).toBeUndefined();
     expect((await resolveSearchPolicy("rag")).qualityStatus).toBe("not-run");
-    expect((await resolveSearchPolicy("rewrite")).reason).toBeUndefined();
     expect(await recordSearchQuality("rag", old.fingerprint ?? "", true)).toBe(false);
-  });
-  test.each([
-    { name: "SQLite-only concept expansion", node: ["NodeJS"], sql: ["SQLite"], completed: 1 },
-    {
-      name: "generic JavaScript expansion",
-      node: ["NodeJS", "JavaScript"],
-      sql: ["SQLite3"],
-      completed: 0,
-    },
-  ])("rewrite quality rejects $name using actual retrieval", async ({ node, sql, completed }) => {
-    globalThis.fetch = fakeFetch(async (_url, init) => {
-      const payload = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
-      expect(Object.keys(payload)).toEqual(["query"]);
-      const queries = payload.query === "NodeJS" ? node : sql;
-      return Response.json({
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ queries }) } }],
-      });
-    });
-    const run = await startSearchValidation("rewrite");
-    while (run.status === "running") await Bun.sleep(5);
-    expect(run.status).toBe("failed");
-    expect(run.completed).toBe(completed);
-    expect(run.reason).toBe("invalid-output");
-    expect((await resolveSearchPolicy("rewrite")).reason).toBeUndefined();
-    expect((await resolveSearchPolicy("rewrite")).qualityStatus).toBe("failed");
-  });
-  test("rewrite quality proves positive and negative retrieval without sending documents", async () => {
-    const requests: string[] = [];
-    globalThis.fetch = fakeFetch(async (url, init) => {
-      expect(String(url).endsWith("/chat/completions")).toBe(true);
-      const payload = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
-      expect(Object.keys(payload)).toEqual(["query"]);
-      requests.push(payload.query);
-      const queries =
-        payload.query === "NodeJS"
-          ? ["NodeJS", "Node.js"]
-          : payload.query === "嵌入式 SQL 数据库"
-            ? [payload.query, "SQLite", "SQLite3"]
-            : payload.query === "文章"
-              ? ["文章"]
-              : [];
-      return Response.json({
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ queries }) } }],
-      });
-    });
-    const source = process.env.DB_PATH;
-    const index = process.env.SEARCH_INDEX_PATH;
-    const run = await startSearchValidation("rewrite");
-    while (run.status === "running") await Bun.sleep(5);
-    expect(run.status).toBe("passed");
-    expect(run.completed).toBe(4);
-    expect(requests).toHaveLength(4);
-    expect(process.env.DB_PATH).toBe(source);
-    expect(process.env.SEARCH_INDEX_PATH).toBe(index);
-    expect((await resolveSearchPolicy("rewrite")).reason).toBeUndefined();
   });
   test("coalesces concurrent validation requests for the same mode", async () => {
     let release: () => void = () => undefined;
@@ -1028,73 +938,21 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       release = resolve;
     });
     let requestCount = 0;
-    globalThis.fetch = fakeFetch(async (_url, init) => {
+    globalThis.fetch = fakeFetch(async () => {
       requestCount++;
       await gate;
-      const payload = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
-      const queries =
-        payload.query === "NodeJS"
-          ? ["NodeJS", "Node.js"]
-          : payload.query === "文章"
-            ? ["文章"]
-            : payload.query.includes("SQL")
-              ? ["SQLite3"]
-              : [];
-      return Response.json({
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ queries }) } }],
-      });
+      return Response.json({ choices: [] });
     });
-    const firstPromise = startSearchValidation("rewrite");
-    const secondPromise = startSearchValidation("rewrite");
+    const firstPromise = startSearchValidation("rag");
+    const secondPromise = startSearchValidation("rag");
     const [first, second] = await Promise.all([firstPromise, secondPromise]);
     expect(second.id).toBe(first.id);
     release();
     for (let i = 0; i < 100 && first.status === "running"; i++) await Bun.sleep(10);
-    expect(first.status).toBe("passed");
-    expect(requestCount).toBe(4);
+    expect(first.status).toBe("failed");
+    expect(requestCount).toBeGreaterThan(0);
   });
-  test("concurrent quality grants preserve both independent mode results", async () => {
-    const rag = await resolveSearchPolicy("rag");
-    const rewrite = await resolveSearchPolicy("rewrite");
-    expect(
-      await Promise.all([
-        recordSearchQuality("rag", rag.fingerprint ?? "", true),
-        recordSearchQuality("rewrite", rewrite.fingerprint ?? "", true),
-      ])
-    ).toEqual([true, true]);
-    expect((await resolveSearchPolicy("rag")).reason).toBeUndefined();
-    expect((await resolveSearchPolicy("rewrite")).reason).toBeUndefined();
-  });
-  test("a saved configuration change makes an in-flight validation stale", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    globalThis.fetch = fakeFetch(async (_url, init) => {
-      await gate;
-      const q = JSON.parse(JSON.parse(String(init?.body)).messages[1].content).query;
-      const queries =
-        q === "NodeJS"
-          ? ["Node.js"]
-          : q === "文章"
-            ? ["文章"]
-            : q.includes("SQL")
-              ? ["SQLite3"]
-              : [];
-      return Response.json({
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ queries }) } }],
-      });
-    });
-    const run = await startSearchValidation("rewrite");
-    const policy = (await readSearchSettings()).policy;
-    policy.rewrite.maxQueries = 2;
-    await saveSearchPolicy(policy);
-    release();
-    for (let i = 0; i < 100 && run.status === "running"; i++) await Bun.sleep(10);
-    expect(getSearchValidationRun(run.id)?.status).toBe("stale");
-    expect((await resolveSearchPolicy("rewrite")).reason).toBeUndefined();
-    expect((await resolveSearchPolicy("rewrite")).qualityStatus).toBe("not-run");
-  });
+
   test("filesystem clipping visibility is checked before AI and again before returning", async () => {
     const memoId = "Memos/search-clipping.md";
     const file = path.join(process.env.LOCAL_CONTENT_BASE_PATH ?? "", memoId);
@@ -1477,40 +1335,6 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     const text = await response.text();
     expect(text).not.toContain("xylophoneprivate");
     expect(text).not.toContain("private-guard");
-  });
-
-  test("AI rewrite cache identity includes visibility", async () => {
-    const marker = `cachevisibility${Date.now()}`;
-    await db
-      .insert(posts)
-      .values([
-        fixture(`${marker}-public`, marker),
-        fixture(`${marker}-private`, marker, { public: false }),
-      ]);
-    await enable("rewrite");
-    let calls = 0;
-    globalThis.fetch = fakeFetch(async () => {
-      calls++;
-      return Response.json({
-        choices: [
-          {
-            finish_reason: "stop",
-            message: { content: JSON.stringify({ queries: [`${marker}supplement`] }) },
-          },
-        ],
-      });
-    });
-    const input = { q: marker, mode: "rewrite" as const, source: "blog" as const };
-    const all = await executeContentModes(input, { isAdmin: true });
-    expect(all.visibility).toBe("all");
-    expect(all.results.map((item) => item.slug)).toContain(`${marker}-private`);
-    const publicScope = await executeContentModes(
-      { ...input, visibility: "public" },
-      { isAdmin: true }
-    );
-    expect(publicScope.visibility).toBe("public");
-    expect(publicScope.results.map((item) => item.slug)).not.toContain(`${marker}-private`);
-    expect(calls).toBe(2);
   });
 
   test("MCP search.query never grants administrator visibility to a PAT", async () => {

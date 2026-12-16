@@ -3,7 +3,7 @@ import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import "@/styles/nature-restored.css";
 import type { SearchMode } from "@/lib/search/settings";
-import SearchModeControl from "./SearchModeControl";
+import SearchModeControl, { SearchModeFallbackNote } from "./SearchModeControl";
 
 const meta = {
   title: "Public/Search Mode",
@@ -23,17 +23,19 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Rag: Story = { args: { mode: "rag", onModeChange: () => undefined } };
-export const Rewrite: Story = { args: { mode: "rewrite", onModeChange: () => undefined } };
 export const Off: Story = { args: { mode: "keyword", onModeChange: () => undefined } };
 export const Fallback: Story = {
-  args: {
-    mode: "rag",
-    effectiveMode: "keyword",
-    reason: "unvalidated",
-    onModeChange: () => undefined,
+  args: { mode: "rag", onModeChange: () => undefined },
+  render: (args) => {
+    return (
+      <div className="space-y-2">
+        <SearchModeControl {...args} />
+        <SearchModeFallbackNote mode="rag" effectiveMode="keyword" reason="unvalidated" />
+      </div>
+    );
   },
 };
-export const Bootstrap: Story = { args: { mode: "rewrite", disabled: true } };
+export const Bootstrap: Story = { args: { mode: "rag", disabled: true } };
 export const Switching: Story = {
   args: { mode: "keyword" },
   render: () => {
@@ -42,11 +44,7 @@ export const Switching: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "RAG" }));
-    await expect(canvas.getByRole("button", { name: "RAG" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    await expect(canvas.getByText("先返回全文命中，再由 AI 补充语义相关内容。")).toBeVisible();
+    await userEvent.click(canvas.getByRole("switch", { name: "智能搜索" }));
+    await expect(canvas.getByRole("switch", { name: "智能搜索" })).toBeChecked();
   },
 };

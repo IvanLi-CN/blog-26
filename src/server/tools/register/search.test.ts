@@ -63,8 +63,8 @@ describe("search.query catalog entry", () => {
     ).resolves.toMatchObject({ status: "error", error: { code: "FORBIDDEN" } });
   });
 
-  test("passes keyword, rag, and rewrite modes to the shared pipeline", async () => {
-    for (const mode of ["keyword", "rag", "rewrite"] as const) {
+  test("passes keyword and RAG modes to the shared pipeline", async () => {
+    for (const mode of ["keyword", "rag"] as const) {
       const result = await executeTool({
         name: "search.query",
         input: { q: "", mode },

@@ -496,7 +496,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
     name: "config.search.update",
     title: "Update search settings",
     description:
-      "Replace the rag and rewrite search policy. Changing a mode invalidates its recorded quality result.",
+      "Replace the RAG search policy. Changing the policy invalidates its recorded quality result.",
     approval: "required",
     readOnly: false,
     inputJsonSchema: {
@@ -558,57 +558,8 @@ export const WEB_DEMO_COMMAND_TOOLS = [
           ],
           additionalProperties: false,
         },
-        rewrite: {
-          type: "object",
-          properties: {
-            enabled: {
-              type: "boolean",
-            },
-            model: {
-              anyOf: [
-                {
-                  type: "string",
-                  minLength: 1,
-                  maxLength: 200,
-                },
-                {
-                  type: "null",
-                },
-              ],
-            },
-            timeoutMs: {
-              type: "integer",
-              minimum: 100,
-              maximum: 30000,
-            },
-            maxInputTokens: {
-              type: "integer",
-              minimum: 256,
-              maximum: 32768,
-            },
-            maxOutputTokens: {
-              type: "integer",
-              minimum: 128,
-              maximum: 4096,
-            },
-            maxQueries: {
-              type: "integer",
-              minimum: 1,
-              maximum: 3,
-            },
-          },
-          required: [
-            "enabled",
-            "model",
-            "timeoutMs",
-            "maxInputTokens",
-            "maxOutputTokens",
-            "maxQueries",
-          ],
-          additionalProperties: false,
-        },
       },
-      required: ["rag", "rewrite"],
+      required: ["rag"],
       additionalProperties: false,
     },
     capabilities: ["config.write"],
@@ -2044,7 +1995,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
     name: "search.query",
     title: "Search content",
     description:
-      "Search authorized posts, memos, and Playbook content in keyword, rag, or rewrite mode. Reuses the public search pipeline and reports degradation honestly. Readers and tokens without administrator scope only see public content.",
+      "Search authorized posts, memos, and Playbook content in keyword or rag mode. Reuses the public search pipeline and reports degradation honestly. Readers and tokens without administrator scope only see public content.",
     approval: "none",
     readOnly: true,
     inputJsonSchema: {
@@ -2058,7 +2009,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
         mode: {
           default: "keyword",
           type: "string",
-          enum: ["rag", "rewrite", "keyword"],
+          enum: ["rag", "keyword"],
         },
         topK: {
           default: 20,

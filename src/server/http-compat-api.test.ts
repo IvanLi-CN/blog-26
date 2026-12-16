@@ -352,7 +352,6 @@ describe("HTTP compatibility APIs", () => {
     }
     const policy = structuredClone(DEFAULT_SEARCH_POLICY);
     policy.rag.enabled = false;
-    policy.rewrite.timeoutMs = 4500;
     const saved = await handleAdminApiRequest(
       buildRequest(
         "/api/admin/search-settings",
@@ -382,7 +381,7 @@ describe("HTTP compatibility APIs", () => {
     const requested = await handleAdminApiRequest(
       buildRequest(
         "/api/admin/search-settings/validate",
-        { method: "POST", body: '{"mode":"rewrite"}' },
+        { method: "POST", body: '{"mode":"rag"}' },
         ADMIN_EMAIL
       ),
       "/search-settings/validate"
@@ -394,7 +393,7 @@ describe("HTTP compatibility APIs", () => {
       `/search-settings/validation/${run.id}`
     );
     expect(polled.status).toBe(200);
-    expect(await polled.json()).toMatchObject({ mode: "rewrite", total: 4 });
+    expect(await polled.json()).toMatchObject({ mode: "rag", total: 4 });
     const settings = await handleAdminApiRequest(
       buildRequest("/api/admin/search-settings", {}, ADMIN_EMAIL),
       "/search-settings"

@@ -39,7 +39,7 @@ export const searchTools: AnyToolDescriptor[] = [
     name: "search.query",
     title: "Search content",
     description:
-      "Search authorized posts, memos, and Playbook content in keyword, rag, or rewrite mode. Reuses the public search pipeline and reports degradation honestly. Readers and tokens without administrator scope only see public content.",
+      "Search authorized posts, memos, and Playbook content in keyword or rag mode. Reuses the public search pipeline and reports degradation honestly. Readers and tokens without administrator scope only see public content.",
     input: queryInput,
     capabilities: ["content.read"],
     approval: "none",

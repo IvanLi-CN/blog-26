@@ -1662,11 +1662,10 @@ const demoSearchSettings: AdminSearchSettings = {
   quality: {},
   status: {
     rag: { available: true, qualityStatus: "not-run" },
-    rewrite: { available: true, qualityStatus: "not-run" },
   },
 };
 const demoSearchRuns = new Map<string, SearchValidationRun>();
-const demoSearchRevision = { rag: 0, rewrite: 0 };
+const demoSearchRevision = { rag: 0 };
 
 const demoOidcEnvironmentSettings: AdminOidcSettingsPayload = {
   revision: 0,
@@ -2026,7 +2025,7 @@ function unifiedSyncStatus(url: URL) {
       lastIndexedAt: now - 600000,
     },
     tasks: { items: [playbookTask, ragTask], total: 2 },
-    policy: { rag: { available }, rewrite: { available: true } },
+    policy: { rag: { available } },
   };
 }
 
@@ -2645,7 +2644,7 @@ async function handleAdminRequest(
       const parsed = searchPolicySchema.safeParse(body);
       if (!parsed.success)
         return json({ error: { code: "BAD_REQUEST", message: "预算格式不正确" } }, 400);
-      for (const mode of ["rag", "rewrite"] as const)
+      for (const mode of ["rag"] as const)
         if (JSON.stringify(parsed.data[mode]) !== JSON.stringify(demoSearchSettings.policy[mode])) {
           demoSearchRevision[mode]++;
           delete demoSearchSettings.quality[mode];
@@ -2798,7 +2797,7 @@ async function handleAdminRequest(
   if (path === "/api/admin/llm-settings") {
     if (method === "PUT") {
       applyDemoLlmSettingsUpdate(body as AdminLlmSettingsUpdateInput);
-      for (const mode of ["rag", "rewrite"] as const) {
+      for (const mode of ["rag"] as const) {
         demoSearchRevision[mode]++;
         delete demoSearchSettings.quality[mode];
         demoSearchSettings.status[mode] = {

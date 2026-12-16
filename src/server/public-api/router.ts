@@ -1261,7 +1261,7 @@ async function normalizePublicSearchTitles<
 function readPublicSearchInput(url: URL): unknown {
   return {
     q: (url.searchParams.get("q") || "").trim(),
-    mode: (url.searchParams.get("mode") ?? "keyword") as "rag" | "rewrite" | "keyword",
+    mode: (url.searchParams.get("mode") ?? "keyword") as "rag" | "keyword",
     topK: Number(url.searchParams.get("topK") ?? 20),
     source: (url.searchParams.get("source") ?? "all") as "all" | "blog" | "playbook",
     type: (url.searchParams.get("type") ?? "all") as

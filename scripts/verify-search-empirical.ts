@@ -6,6 +6,16 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { buildEmbeddingInput, hashEmbeddingInput } from "../src/lib/ai/embeddings";
+import { db, initializeDB } from "../src/lib/db";
+import { postEmbeddings, posts } from "../src/lib/schema";
+import { DEFAULT_SEARCH_POLICY } from "../src/lib/search/settings";
+import { executeContentModes } from "../src/server/services/content-search";
+import { contentSearchIndex } from "../src/server/services/content-search-index";
+import { getResolvedLlmConfig } from "../src/server/services/llm-settings";
+import { embedSearchQuery } from "../src/server/services/search-model";
+import { saveSearchPolicy } from "../src/server/services/search-policy";
+import { startSearchValidation } from "../src/server/services/search-validation";
 
 // This command sends only the fixed synthetic samples below and the product quality suite.
 // It never opens the caller's content database or copies site content into model requests.
@@ -14,8 +24,6 @@ const { values } = parseArgs({
   options: {
     "rag-timeout-ms": { type: "string", default: "10000" },
     "rag-output-tokens": { type: "string", default: "2048" },
-    "rewrite-timeout-ms": { type: "string", default: "5000" },
-    "rewrite-output-tokens": { type: "string", default: "1024" },
     "capture-judgments": { type: "boolean", default: false },
   },
 });
@@ -27,23 +35,10 @@ await mkdir(process.env.LOCAL_CONTENT_BASE_PATH);
 const sqlite = new Database(process.env.DB_PATH);
 migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
 sqlite.close();
-const databaseModule = await import("../src/lib/db");
-const { posts, postEmbeddings } = await import("../src/lib/schema");
-const { buildEmbeddingInput, hashEmbeddingInput } = await import("../src/lib/ai/embeddings");
-const { getResolvedLlmConfig } = await import("../src/server/services/llm-settings");
-const { embedSearchQuery } = await import("../src/server/services/search-model");
-const { startSearchValidation } = await import("../src/server/services/search-validation");
-const { contentSearchIndex } = await import("../src/server/services/content-search-index");
-const { executeContentModes } = await import("../src/server/services/content-search");
-const { saveSearchPolicy } = await import("../src/server/services/search-policy");
-const { DEFAULT_SEARCH_POLICY } = await import("../src/lib/search/settings");
-await databaseModule.initializeDB(true);
-const db = databaseModule.db;
+await initializeDB(true);
 const policy = structuredClone(DEFAULT_SEARCH_POLICY);
 policy.rag.timeoutMs = Number(values["rag-timeout-ms"]);
 policy.rag.maxOutputTokens = Number(values["rag-output-tokens"]);
-policy.rewrite.timeoutMs = Number(values["rewrite-timeout-ms"]);
-policy.rewrite.maxOutputTokens = Number(values["rewrite-output-tokens"]);
 await saveSearchPolicy(policy);
 console.log(JSON.stringify({ isolatedArtifacts: directory, policy }));
 const originalFetch = globalThis.fetch;
@@ -89,13 +84,11 @@ globalThis.fetch = Object.assign(
   },
   { preconnect: originalFetch.preconnect }
 );
-for (const mode of ["rag", "rewrite"] as const) {
-  const run = await startSearchValidation(mode);
-  while (run.status === "running") await Bun.sleep(100);
-  console.log(JSON.stringify({ validation: run }));
-  assert.equal(run.status, "passed", `${mode} fixed quality samples`);
-  assert.equal(run.completed, 4);
-}
+const run = await startSearchValidation("rag");
+while (run.status === "running") await Bun.sleep(100);
+console.log(JSON.stringify({ validation: run }));
+assert.equal(run.status, "passed", "rag fixed quality samples");
+assert.equal(run.completed, 4);
 const rows = [
   ["keyword", "SQLite mention in a reading list."],
   [
@@ -140,33 +133,31 @@ for (const [id, body] of rows) {
   });
 }
 await (await contentSearchIndex()).prepare();
-for (const mode of ["rag", "rewrite"] as const) {
-  for (const q of ["SQLite", "Node.js", "文章", "长颈鹿骑宇宙自行车", "嵌入式 SQL 数据库"]) {
-    const result = await executeContentModes({ q, mode });
-    const ids = result.results.map((item) => item.slug);
-    console.log(
-      JSON.stringify({
-        execution: {
-          q,
-          requestedMode: mode,
-          effectiveMode: result.effectiveMode,
-          reason: result.reason,
-          ids,
-        },
-      })
-    );
-    assert.equal(result.effectiveMode, mode, "the selected AI chain actually executed");
-    if (q === "SQLite") {
-      assert.ok(ids.includes("keyword"), "original keyword set is preserved");
-      if (mode === "rag") assert.equal(ids[0], "sqlite3");
-    }
-    if (q === "Node.js") {
-      assert.ok(!ids.includes("graph"));
-      if (mode === "rag") assert.ok(ids.includes("runtime"));
-    }
-    if (q === "文章") assert.ok(ids.includes("article"));
-    if (q === "长颈鹿骑宇宙自行车") assert.deepEqual(ids, []);
-    if (q === "嵌入式 SQL 数据库") assert.ok(ids.includes("sqlite3"), "useful concept discovery");
+for (const q of ["SQLite", "Node.js", "文章", "长颈鹿骑宇宙自行车", "嵌入式 SQL 数据库"]) {
+  const result = await executeContentModes({ q, mode: "rag" });
+  const ids = result.results.map((item) => item.slug);
+  console.log(
+    JSON.stringify({
+      execution: {
+        q,
+        requestedMode: "rag",
+        effectiveMode: result.effectiveMode,
+        reason: result.reason,
+        ids,
+      },
+    })
+  );
+  assert.equal(result.effectiveMode, "rag", "the selected AI chain actually executed");
+  if (q === "SQLite") {
+    assert.ok(ids.includes("keyword"), "original keyword set is preserved");
+    assert.equal(ids[0], "sqlite3");
   }
+  if (q === "Node.js") {
+    assert.ok(!ids.includes("graph"));
+    assert.ok(ids.includes("runtime"));
+  }
+  if (q === "文章") assert.ok(ids.includes("article"));
+  if (q === "长颈鹿骑宇宙自行车") assert.deepEqual(ids, []);
+  if (q === "嵌入式 SQL 数据库") assert.ok(ids.includes("sqlite3"), "useful concept discovery");
 }
-console.log("PASS fixed model quality and both actual search chains");
+console.log("PASS fixed model quality and RAG search chain");
