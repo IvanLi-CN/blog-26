@@ -9,7 +9,12 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
 import { playbookObjectPaths } from "@/lib/playbook/authoring";
 import { contentFiles, contentRevisionFiles, contentRevisions, posts } from "@/lib/schema";
-import { deleteContentFile, ensureContentFile } from "./content-files";
+import {
+  contentStoragePath,
+  deleteContentFile,
+  ensureContentFile,
+  readContentFileBytes,
+} from "./content-files";
 import {
   CONTENT_REVISION_PAYLOAD_BLOB_LIMIT,
   CONTENT_REVISION_RETENTION_MS,
@@ -25,6 +30,7 @@ import {
   recordContentRevision,
   recordPlaybookRevision,
   runContentWriteTransaction,
+  writeContentBlobSync,
 } from "./content-revision-service";
 import { transitionContent } from "./content-tool-service";
 import { PlaybookActionStore } from "./playbook-action-store";
@@ -383,7 +389,7 @@ describe("content revision history", () => {
             contentHash: "object-hash",
             revision: 0,
           },
-          files: [{ path: documentPath, sha256: "sha-" + body, text: body }],
+          files: [{ path: documentPath, sha256: `sha-${body}`, text: body }],
           changeKind,
           actor: actor("改草稿"),
         })
@@ -430,6 +436,26 @@ describe("content revision history", () => {
 
     const detail = await getContentRevision(draftSave);
     expect(detail.documents[0]?.after).toBe("draft A");
+  });
+
+  test("repairs a blob whose record outlived its file", async () => {
+    const bytes = new TextEncoder().encode("payload whose file went missing");
+    const sha = writeContentBlobSync(bytes, "application/json");
+    const canonical = contentStoragePath(`${sha.slice(0, 2)}/${sha}`, "blob");
+
+    // A surviving record is not proof of bytes, and its key may not even be the
+    // canonical one: both must end up readable rather than reused as-is.
+    rmSync(canonical);
+    db.update(contentFiles)
+      .set({ storageKey: "stale/missing" })
+      .where(eq(contentFiles.sha256, sha))
+      .run();
+
+    expect(writeContentBlobSync(bytes, "application/json")).toBe(sha);
+    const repaired = db.select().from(contentFiles).where(eq(contentFiles.sha256, sha)).get();
+    expect(repaired?.storageKey).toBe(`${sha.slice(0, 2)}/${sha}`);
+    expect(repaired?.storageClass).toBe("blob");
+    expect(await readContentFileBytes(sha)).toEqual(bytes);
   });
 
   test("spills an oversized content payload and keeps every media root", async () => {

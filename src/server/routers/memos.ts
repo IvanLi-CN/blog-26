@@ -1491,14 +1491,17 @@ export const memosRouter = router({
               });
             });
           } catch (error) {
-            // Sync may have inserted this row first, and only that duplicate is safe to
-            // skip: the transaction also writes the revision, so swallowing any other
-            // failure would report a memo that the rollback removed.
-            if (
-              !(error instanceof Error) ||
-              !/UNIQUE constraint failed: posts\./.test(error.message)
-            )
-              throw error;
+            // Sync may have inserted this row first. Skip only that duplicate, and only
+            // when the row is really there: the transaction also writes the revision,
+            // so swallowing anything else would report a memo the rollback removed.
+            const duplicate =
+              error instanceof Error && /UNIQUE constraint failed: posts\./.test(error.message);
+            const memoId = createdId;
+            const persisted =
+              duplicate && memoId
+                ? db.select({ id: posts.id }).from(posts).where(eq(posts.id, memoId)).get()
+                : undefined;
+            if (!persisted) throw error;
           }
           createdMemo = memoData as MemoRow;
         }

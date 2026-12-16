@@ -32,6 +32,7 @@ import {
 } from "@/lib/schema";
 import { type ContentMediaEntry, readContentMediaManifest } from "./content-file-index";
 import {
+  type ContentFileRecord,
   contentStoragePath,
   ensureContentFile,
   readContentFileBytes,
@@ -567,16 +568,27 @@ export function spillRevisionPayloadSync(payload: string): string {
 /** Write bytes to the content blob root and register the immutable file record. */
 export function writeContentBlobSync(bytes: Uint8Array, mime: string | null): string {
   const sha256 = sha256Hex(bytes);
+  const record = readContentFileRecord(sha256);
+  // A record does not prove its bytes survived. Reusing one whose file is gone
+  // writes a revision that is unreadable the moment it lands, so repair the bytes
+  // in hand and point the record at where they now live.
+  if (record && storedBytesExist(record)) return sha256;
   const storageKey = `${sha256.slice(0, 2)}/${sha256}`;
   const target = contentStoragePath(storageKey, "blob");
-  // A record does not prove its bytes survived, and a revision written against a
-  // missing blob is unreadable the moment it lands, so rewrite the bytes in hand.
-  if (readContentFileRecord(sha256) && existsSync(target)) return sha256;
   mkdirSync(dirname(target), { recursive: true });
   if (!existsSync(target)) {
     const temporary = `${target}.tmp-${process.pid}-${Date.now()}`;
     writeFileSync(temporary, bytes, { flag: "wx" });
     renameSync(temporary, target);
+  }
+  if (record) {
+    // The bytes are back at the canonical location; a record pointing anywhere
+    // else would still miss them.
+    db.update(contentFiles)
+      .set({ storageKey, storageClass: "blob", bytes: bytes.byteLength })
+      .where(eq(contentFiles.sha256, sha256))
+      .run();
+    return sha256;
   }
   db.insert(contentFiles)
     .values({
@@ -592,6 +604,16 @@ export function writeContentBlobSync(bytes: Uint8Array, mime: string | null): st
     .onConflictDoNothing()
     .run();
   return sha256;
+}
+
+/** True when the location this record names still holds its bytes. */
+function storedBytesExist(record: ContentFileRecord): boolean {
+  try {
+    return existsSync(contentStoragePath(record.storageKey, record.storageClass));
+  } catch {
+    // A storage class this process cannot resolve is unreachable, not present.
+    return false;
+  }
 }
 
 /** Stored Playbook objects already carry text and sha256; no bytes are re-read. */
