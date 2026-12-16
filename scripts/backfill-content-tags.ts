@@ -28,9 +28,9 @@ import { projectCatalog } from "../src/lib/project-catalog";
 import { normalizeTagPath } from "../src/lib/tag-directory";
 import {
   extractInlineTagDetails,
-  INLINE_TAG_SOURCE,
   isPartOfUrlHash,
   maskCodeRegions,
+  rewriteInlineTags,
 } from "../src/lib/tag-parser";
 
 export type ContentRow = {
@@ -165,29 +165,9 @@ function classifyTag(
   const insideFence = offsets.every((index) => masked[index] === " " && body[index] !== " ");
   return insideFence ? "code-fence" : null;
 }
-
-/**
- * 只改写解析器认定的内联标签位置：代码区域、URL 片段与文章正文里的 `#` 一律不动。
- */
-function renameInlineTags(body: string): string {
-  // 按原始位置逐次匹配，而不是用按名字去重的解析结果：同一正文里重复出现的旧值
-  // 只改首处会让下一轮又从残留的 `#旧名` 把旧标签补回来（非幂等）。
-  const masked = maskCodeRegions(body);
-  const pattern = new RegExp(INLINE_TAG_SOURCE, "g");
-  const edits: Array<{ start: number; end: number; target: string }> = [];
-  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
-    const start = match.index;
-    const target = SYNONYMS[normalizeTagPath(match[1])];
-    if (!target) continue;
-    if (!isTagStartAt(masked, start) || isPartOfUrlHash(masked, start)) continue;
-    edits.push({ start, end: start + match[0].length, target });
-  }
-  let next = body;
-  for (let index = edits.length - 1; index >= 0; index -= 1) {
-    const edit = edits[index];
-    next = `${next.slice(0, edit.start)}#${edit.target}${next.slice(edit.end)}`;
-  }
-  return next;
+/** 同义合并：正文里的旧值就地改写。 */
+function renameSynonym(name: string): string | null {
+  return SYNONYMS[normalizeTagPath(name)] ?? null;
 }
 
 function isChanged(plan: RowPlan): boolean {
@@ -271,7 +251,7 @@ export function planRow(row: ContentRow): RowPlan {
   ];
 
   // 同义合并只作用于闪念正文；文章里的 `#` 按普通文本处理。
-  const nextAuthored = row.type === "memo" ? renameInlineTags(authored) : authored;
+  const nextAuthored = row.type === "memo" ? rewriteInlineTags(authored, renameSynonym) : authored;
   // `body` 只在它就是作者原稿时才跟随改写（普通闪念、旧行）。剪藏行的 `body` 是阅读投影，
   // 原稿写在 `metadata.content`，改写落回那里，投影保持不动。两者相等时一起写，
   // 否则下一次运行会把旧投影当成作者原稿，脚本就不再幂等。

@@ -52,6 +52,8 @@ const TAG_BOUNDARY_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;
 // 纯数字与十六进制色值不是标签：`Issue #2219`、`vost#0:0`、`"#00ff00"`。
 const NUMERIC_TAG = /^\d+$/;
 const HEX_COLOR_TAG = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/;
+// 围栏的完整标记：闭合时必须同字符且不短于开启长度。
+const FENCE_PATTERN = /^(`{3,}|~{3,})/;
 
 /**
  * 围栏可能挂在引用或列表容器里（`> ```sh`、`- ```sh`），判定前先剥掉容器前缀。
@@ -79,14 +81,22 @@ export function maskCodeRegions(content: string): string {
   let marker = "";
   for (let index = 0; index < lines.length; index += 1) {
     const stripped = fenceView(lines[index]);
+    const fence = FENCE_PATTERN.exec(stripped);
     if (openLine === -1) {
-      if (stripped.startsWith("```") || stripped.startsWith("~~~")) {
+      if (fence) {
         openLine = index;
-        marker = stripped.slice(0, 3);
+        marker = fence[1];
       }
       continue;
     }
-    if (stripped.startsWith(marker)) {
+    // 闭合围栏必须同字符、不短于开启围栏，且其后只有空白：否则 ```` 包着的 ``` 示例
+    // 会提前结束遮蔽，把示例里的 `#install` 当成标签。
+    if (
+      fence &&
+      fence[1][0] === marker[0] &&
+      fence[1].length >= marker.length &&
+      stripped.slice(fence[1].length).trim() === ""
+    ) {
       for (let line = openLine; line <= index; line += 1) fenced.add(line);
       openLine = -1;
     }
@@ -115,6 +125,36 @@ function isTagStart(content: string, hashIndex: number): boolean {
 function isTagName(name: string): boolean {
   if (NUMERIC_TAG.test(name)) return false;
   return !(HEX_COLOR_TAG.test(name) && /\d/.test(name));
+}
+
+/**
+ * 按解析器自己的判定位置改写正文里的 `#标签`。
+ *
+ * 只动真正算标签的位置：代码区域、URL hash 片段、更长标签的前缀一律不碰；
+ * `rewrite` 返回新名字，返回 `null` 表示该处保持原样。
+ */
+export function rewriteInlineTags(
+  content: string,
+  rewrite: (name: string) => string | null
+): string {
+  if (!content.includes("#")) return content;
+  const masked = maskCodeRegions(content);
+  const pattern = new RegExp(INLINE_TAG_SOURCE, "g");
+  const edits: Array<{ start: number; end: number; target: string }> = [];
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    const name = match[1].trim();
+    if (!name || !isTagStart(masked, match.index) || isPartOfUrlHash(masked, match.index)) continue;
+    if (!isTagName(name)) continue;
+    const target = rewrite(name);
+    if (!target || target === name) continue;
+    edits.push({ start: match.index, end: match.index + match[0].length, target });
+  }
+  let next = content;
+  for (let index = edits.length - 1; index >= 0; index -= 1) {
+    const edit = edits[index];
+    next = `${next.slice(0, edit.start)}#${edit.target}${next.slice(edit.end)}`;
+  }
+  return next;
 }
 
 /**

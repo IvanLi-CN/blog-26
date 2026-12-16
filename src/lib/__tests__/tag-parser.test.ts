@@ -61,6 +61,21 @@ describe("tag-parser", () => {
     expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
   });
 
+  it("should keep a longer fence closed by its own marker, not by a nested example", () => {
+    const content = [
+      "````md",
+      "```sh",
+      "#install 示例",
+      "```",
+      "````",
+      "",
+      "示例外面的 #笔记 才是标签",
+    ].join("\n");
+    const result = parseContentTags(content);
+
+    expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
+  });
+
   it("should mask inline code wrapped in double backticks", () => {
     const content = "用 ``#双反引号`` 包住的反引号代码，真正的标签是 #笔记";
     const result = parseContentTags(content);

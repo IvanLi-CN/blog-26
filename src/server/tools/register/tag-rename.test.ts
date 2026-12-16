@@ -348,6 +348,30 @@ describe("tag.rename", () => {
     expect(await storedTags("posts/a.md")).toEqual(["Tools", "Tools/CLI", "Other"]);
   });
 
+  test("rewrites an inline tag in the memo body so a later save cannot resurrect it", async () => {
+    await db.insert(posts).values({
+      ...content({ id: "Memos/inline.md", type: "memo", tags: ["Tools", "Tools/CLI"] }),
+      body: "想法 #Tools 与 #Tools/CLI",
+      metadata: JSON.stringify({
+        tags: ["Tools", "Tools/CLI"],
+        content: "想法 #Tools 与 #Tools/CLI",
+      }),
+    });
+    await db
+      .insert(tagsTable)
+      .values([
+        tagRow({ id: "Tools", categoryKey: "dev" }),
+        tagRow({ id: "Tools/CLI", categoryKey: "cli" }),
+      ]);
+
+    data(await execute(admin, { from: "Tools", to: "Beta" }));
+
+    const row = await db.select().from(posts).where(eq(posts.id, "Memos/inline.md")).get();
+    expect(row?.body).toBe("想法 #Beta 与 #Beta/CLI");
+    expect(JSON.parse(row?.metadata ?? "{}").content).toBe("想法 #Beta 与 #Beta/CLI");
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["Beta", "Beta/CLI"]);
+  });
+
   test("rolls back content and metadata when the transaction fails", async () => {
     await db.insert(posts).values(baseContent());
     await db
