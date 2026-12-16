@@ -81,7 +81,7 @@ export function maskCodeRegions(content: string): string {
     .map((line, index) =>
       fenced.has(index)
         ? " ".repeat(line.length)
-        : line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length))
+        : line.replace(/(`+)[^`]*?\1/g, (span) => " ".repeat(span.length))
     )
     .join("\n");
 }

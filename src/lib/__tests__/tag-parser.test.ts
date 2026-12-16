@@ -45,6 +45,14 @@ describe("tag-parser", () => {
     expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
   });
 
+  it("should mask inline code wrapped in double backticks", () => {
+    const content = "用 ``#双反引号`` 包住的反引号代码，真正的标签是 #笔记";
+    const result = parseContentTags(content);
+
+    expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
+    expect(result.cleanedContent).toContain("#双反引号");
+  });
+
   it("should reject numeric, hex color and identifier-attached hash fragments", () => {
     const content = [
       "Issue #2219 已修复，ffmpeg 输出 vost#0:0",

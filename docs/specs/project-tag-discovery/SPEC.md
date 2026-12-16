@@ -41,7 +41,7 @@
 
 ### REQ-TAGS-007
 
-- 标签 MUST 以数据库为唯一真相。内容保存时 MUST 把显式标签与正文内联标签合并写入 `posts.tags`；正文移除某个内联标签时 MUST 同时把它从存储值中移除，即使调用方仍回传旧值。授权读取、公共快照、索引、时间线与搜索 MUST 只使用存储值，MUST NOT 用正文解析结果二次叠加。解析器变更后 MUST 通过幂等回填脚本重建存量存储值。
+- 标签 MUST 以数据库为唯一真相。内容保存时 MUST 把显式标签与正文内联标签合并写入 `posts.tags`；正文移除某个内联标签时 MUST 同时把它从存储值中移除，即使调用方仍回传旧值。授权的推送与合并 MUST 以作者上一次写入的正文（`metadata.content`）为基准，MUST NOT 使用剪藏阅读投影 `posts.body`。本地文件权威下，合并结果 MUST 同时写入 canonical 文件的 frontmatter，避免随后的扫描按「frontmatter ∪ 正文」把已删除的标签还原。授权读取、公共快照、索引、时间线与搜索 MUST 只使用存储值，MUST NOT 用正文解析结果二次叠加。解析器变更后 MUST 通过幂等回填脚本重建存量存储值。
 
 ## Verification
 
