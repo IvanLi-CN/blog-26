@@ -35,12 +35,12 @@ DeepSeek 的结构化搜索请求关闭 thinking 后，代码候选 `4588af29f14
 RAG 同分处理不再比较 BM25 与余弦分数，改用内容发布时间和身份稳定排序；固定质量检查要求专题严格优于顺带提及，同分不能授予通过。RAG 提示词明确专题优先于参考清单，检索策略和测试集版本随之更新，使旧质量依据失效。这些修复维持已接受的排序要求，不降低原断言；未保留的旧模型判断不能被推定为本次修复的已证实触发原因。
 
 - 相关原生集成与排名测试：27 pass / 0 fail，包含跨检索来源同分和质量同分拒绝。
-- deepseek-v4-flash + BAAI/bge-m3 的实际验收：RAG、rewrite 各 4/4 固定质量样例及各 5 类实际查询通过；SQLite3 专题优于顺带提及、关键词保全、Node 运行时与无关节点区分、中文短词、无关输入拒绝及概念发现均保持原断言。全部请求只包含固定合成内容，见 [完整模型输出与请求元信息](./validation/product/empirical-ranking-fixed.txt)。
-- 验证策略两种模式均显式配置 30 秒、输出 4096 token；RAG 指纹 `220b0bcb7223f0769e73a55f163eae497bf12117c4e44df32c66fbff47a9a8de`，rewrite 指纹 `3328d224a38d03eb7295c3872d625476eb41544ed4df7b4e5f56f878f5b1a720`。产品默认 10/5 秒和输出 2048/1024 不变，证据不能证明该提供方默认预算稳定可用。一次 RAG 样例共消耗 3476 个 completion token，其中 3397 为 reasoning token，证明该模型的输出预算包含推理成本。
+- deepseek-v4-flash + BAAI/bge-m3 的实际验收：RAG、rewrite 各 4/4 固定质量样例及各 5 类实际查询通过（该次验收之后 rewrite 模式已移除，RAG 仍按原断言验证）；SQLite3 专题优于顺带提及、关键词保全、Node 运行时与无关节点区分、中文短词、无关输入拒绝及概念发现均保持原断言。全部请求只包含固定合成内容，见 [完整模型输出与请求元信息](./validation/product/empirical-ranking-fixed.txt)。
+- 验证策略显式配置 30 秒、输出 4096 token；RAG 指纹 `220b0bcb7223f0769e73a55f163eae497bf12117c4e44df32c66fbff47a9a8de`。产品默认 10/5 秒和输出 2048 不变，证据不能证明该提供方默认预算稳定可用。一次 RAG 样例共消耗 3476 个 completion token，其中 3397 为 reasoning token，证明该模型的输出预算包含推理成本。
 - 当前主线同步后的正式 Web Demo：5/5 页面 E2E、54/54 Storybook play；浏览器缺少默认缓存路径造成的启动失败已通过显式复用现有来宾浏览器目录解决，未修改测试断言。
 - technical-v2 原生索引使用同一完整 296 条公开 corpus：索引 498523 字节，构建 310.79ms，200 次热查询 P50 0.238ms、P95 1.430ms，采样峰值 RSS 89100288 字节，定时器推进 65 次。见 [当前分析器性能汇总](./validation/product/corpus-benchmark-v2.json)；公开内容不进入模型，仍不是端到端 SLA。
 
-复现实际模型验收使用 `bun scripts/verify-search-empirical.ts --rag-timeout-ms 30000 --rag-output-tokens 4096 --rewrite-timeout-ms 30000 --rewrite-output-tokens 4096 --capture-judgments`。诊断输出仅为固定合成样例的最终 JSON、结束原因及 token 用量，不记录凭据或模型思考全文。发行镜像、视觉确认与正式只读审查仍是剩余交付门禁。
+复现实际模型验收使用 `bun scripts/verify-search-empirical.ts --rag-timeout-ms 30000 --rag-output-tokens 4096 --capture-judgments`。诊断输出仅为固定合成样例的最终 JSON、结束原因及 token 用量，不记录凭据或模型思考全文。发行镜像、视觉确认与正式只读审查仍是剩余交付门禁。
 
 ## 生产打包边界
 

@@ -23,6 +23,13 @@ export const SEARCH_QUALITY_VERSION = {
   rag: "synthetic-search-v2",
 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Stored rows may still carry modes the current schema no longer declares; drop them before use. */
+function withoutRemovedModes(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "rewrite"));
+}
+
 function getQualityStatus(
   quality: SearchQuality | undefined,
   fingerprint?: string
@@ -39,12 +46,8 @@ export async function readSearchSettings(): Promise<SearchSettings> {
     policy?: unknown;
     quality?: unknown;
   };
-  const withoutLegacyRewrite = (value: unknown) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "rewrite"));
-  };
-  const policy = searchPolicySchema.parse(withoutLegacyRewrite(parsed.policy));
-  const qualityValue = withoutLegacyRewrite(parsed.quality);
+  const policy = searchPolicySchema.parse(withoutRemovedModes(parsed.policy));
+  const qualityValue = withoutRemovedModes(parsed.quality);
   const quality =
     qualityValue && typeof qualityValue === "object" && !Array.isArray(qualityValue)
       ? qualityValue
@@ -162,9 +165,15 @@ export async function recordSearchQuality(
     )
       return false;
     const row = tx.select().from(searchSettings).where(eq(searchSettings.id, "default")).get();
-    const latest: SearchSettings = row
-      ? JSON.parse(row.config)
-      : { policy: structuredClone(DEFAULT_SEARCH_POLICY), quality: {} };
+    const stored = row
+      ? (JSON.parse(row.config) as { policy?: unknown; quality?: unknown })
+      : undefined;
+    const latest: SearchSettings = {
+      policy: stored
+        ? searchPolicySchema.parse(withoutRemovedModes(stored.policy))
+        : structuredClone(DEFAULT_SEARCH_POLICY),
+      quality: (stored ? withoutRemovedModes(stored.quality) : {}) as SearchSettings["quality"],
+    };
     if (JSON.stringify(latest.policy) !== expectedPolicy) return false;
     latest.quality[mode] = { fingerprint, passed, validatedAt: Date.now() };
     tx.insert(searchSettings)

@@ -932,6 +932,54 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect((await resolveSearchPolicy("rag")).qualityStatus).toBe("not-run");
     expect(await recordSearchQuality("rag", old.fingerprint ?? "", true)).toBe(false);
   });
+  test("a stored policy row that still lists the removed mode can still record a passing validation", async () => {
+    const row = await db
+      .select()
+      .from(searchSettings)
+      .where(eq(searchSettings.id, "default"))
+      .get();
+    if (!row) throw new Error("test requires a saved policy row");
+    const stored = JSON.parse(row.config);
+    stored.policy.rewrite = structuredClone(DEFAULT_SEARCH_POLICY.rag);
+    stored.quality.rewrite = { fingerprint: "legacy-retrieval", validatedAt: 1, passed: true };
+    await db
+      .update(searchSettings)
+      .set({ config: JSON.stringify(stored), updatedAt: Date.now() })
+      .where(eq(searchSettings.id, "default"));
+    const relevant = new Set(["sqlite3", "runtime", "article"]);
+    globalThis.fetch = fakeFetch(async (url, init) => {
+      const request = JSON.parse(String(init?.body));
+      if (String(url).endsWith("/embeddings"))
+        return Response.json({
+          data: [{ embedding: request.input.startsWith("Plant") ? [0, 1] : [1, 0] }],
+        });
+      const payload = JSON.parse(request.messages[1].content);
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                items: payload.candidates.map((item: { id: string; content: string }) => {
+                  const hit = relevant.has(item.id);
+                  return {
+                    id: item.id,
+                    relevant: hit,
+                    rank: hit ? 0 : 10,
+                    ...(hit ? { evidence: item.content } : {}),
+                  };
+                }),
+              }),
+            },
+          },
+        ],
+      });
+    });
+    const run = await startSearchValidation("rag");
+    for (let i = 0; i < 200 && run.status === "running"; i++) await Bun.sleep(10);
+    expect(run.status).toBe("passed");
+    expect((await resolveSearchPolicy("rag")).qualityStatus).toBe("passed");
+  });
   test("coalesces concurrent validation requests for the same mode", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

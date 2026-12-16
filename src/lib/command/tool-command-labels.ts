@@ -61,7 +61,7 @@ export const TOOL_COMMAND_LABELS: Record<string, { label: string; description: s
   },
   "config.search.update": {
     label: "更新搜索设置",
-    description: "替换 RAG 与改写搜索策略；变更模式会使质量结果失效。",
+    description: "替换 RAG 搜索策略；变更策略会使质量结果失效。",
   },
   "config.site_features.get": {
     label: "读取站点功能",
@@ -209,7 +209,7 @@ export const TOOL_COMMAND_LABELS: Record<string, { label: string; description: s
   },
   "search.query": {
     label: "搜索内容",
-    description: "在已授权文章、闪念和 Playbook 中搜索，支持关键词、RAG、改写模式。",
+    description: "在已授权文章、闪念和 Playbook 中搜索，支持关键词、RAG 模式。",
   },
   "tag.list": {
     label: "标签列表",

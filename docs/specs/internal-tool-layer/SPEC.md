@@ -147,7 +147,7 @@
 
 ### REQ-ITL-009 — 搜索
 
-- `search.query` MUST 复用现有 `keyword`、`rag`、`rewrite` 模式与可见性、降级和计量逻辑。
+- `search.query` MUST 复用现有 `keyword`、`rag` 模式与可见性、降级和计量逻辑。
 - 命令框的 AI 搜索 MUST 使用 `rag` 模式，并跳转到既有 `/search` 页；不得在命令框内维护第二套结果列表或第二套检索管线。
 - 搜索失败 MUST 如实返回降级或失败状态，不得把关键词结果冒充语义结果。
 
@@ -272,7 +272,7 @@
 
 ### VER-ITL-005 — 搜索与 AI
 
-- Method: 覆盖 `keyword`、`rag`、`rewrite`、可见性、降级、个人配额、MCP 归属、未归属调用、限流与多步调用。
+- Method: 覆盖 `keyword`、`rag`、可见性、降级、个人配额、MCP 归属、未归属调用、限流与多步调用。
 - covers: `REQ-ITL-009`, `REQ-ITL-010`, `REQ-ITL-020`
 - Pass condition: 命令框使用 RAG 搜索；搜索与助手不重复计量；MCP AI 调用归属正确且不扣个人配额；失败与降级可辨认。
 
