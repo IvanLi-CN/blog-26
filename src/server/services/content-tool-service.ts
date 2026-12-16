@@ -16,7 +16,7 @@ import { type Post, posts } from "@/lib/schema";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isClippingRowPublic, withClippingVisibilityLock } from "@/server/clipping/projection";
 import { notifyClippingChange } from "@/server/clipping/runtime";
-import { attachClippingReference } from "@/server/clipping/store";
+import { attachClippingReference, storedAuthoredBody } from "@/server/clipping/store";
 import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
@@ -489,7 +489,9 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
   frontmatter.draft = row.draft;
   frontmatter.public = row.public;
 
-  const body = input.body ?? row.body;
+  // 剪藏 memo 的 `posts.body` 是阅读投影（备注 + 摘要）。只改元数据时必须回写
+  // authored body，否则投影会被当成作者正文写回，正文标签也随之重算丢失。
+  const body = input.body ?? (input.kind === "memo" ? storedAuthoredBody(row) : row.body);
   if (input.kind === "project") {
     const metadata = { ...frontmatter, content: body };
     const patch = {
