@@ -39,8 +39,12 @@ export interface ParseTagsResult {
   cleanedContent: string;
 }
 
-// 匹配内联标签，支持层级结构（#parent/child/sub-child）
-const TAG_PATTERN = /#([\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*)/g;
+// 匹配内联标签，支持层级结构（#parent/child/sub-child）。
+// 源码单独导出：需要按位置逐个匹配的调用方（如回填脚本的同义改写）不能共享带 /g 的
+// RegExp 状态，但必须与解析器同形。
+export const INLINE_TAG_SOURCE = "#([\\w\\u4e00-\\u9fff-]+(?:\\/[\\w\\u4e00-\\u9fff-]+)*)";
+
+const TAG_PATTERN = new RegExp(INLINE_TAG_SOURCE, "g");
 
 // `#` 前紧邻标识符、路径或 URL 字符时不是标签起始（`vost#0:0`、`Tools#CLI`）。
 const TAG_BOUNDARY_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;

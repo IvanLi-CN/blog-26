@@ -22,7 +22,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { computePostContentHash } from "../src/lib/post-body-contract-server";
 import { normalizeTagPath } from "../src/lib/tag-directory";
-import { extractInlineTagDetails, isPartOfUrlHash, maskCodeRegions } from "../src/lib/tag-parser";
+import {
+  extractInlineTagDetails,
+  INLINE_TAG_SOURCE,
+  isPartOfUrlHash,
+  maskCodeRegions,
+} from "../src/lib/tag-parser";
 
 type ContentRow = {
   id: string;
@@ -67,8 +72,6 @@ const HEX_COLOR = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-
 // 与 `src/lib/tag-parser.ts` 同一套起始/结束边界：`#` 紧邻标识符、路径或 URL 字符时不是标签，
 // 更长标签的前缀（`#Tools/CLI` 里的 `Tools`）也不算该值的出现。
 const TAG_START_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;
-// 与 `src/lib/tag-parser.ts` 相同的层级标签形状，用于按位置逐个改写同义标签。
-const INLINE_TAG = /#([\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*)/;
 const TAG_NAME_CHAR = /[\w\u4e00-\u9fff-]/;
 
 const args = new Set(process.argv.slice(2));
@@ -153,7 +156,7 @@ function renameInlineTags(body: string): string {
   // 按原始位置逐次匹配，而不是用按名字去重的解析结果：同一正文里重复出现的旧值
   // 只改首处会让下一轮又从残留的 `#旧名` 把旧标签补回来（非幂等）。
   const masked = maskCodeRegions(body);
-  const pattern = new RegExp(INLINE_TAG.source, "g");
+  const pattern = new RegExp(INLINE_TAG_SOURCE, "g");
   const edits: Array<{ start: number; end: number; target: string }> = [];
   for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
     const start = match.index;
