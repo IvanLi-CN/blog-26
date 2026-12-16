@@ -9,6 +9,7 @@ function row(
     slug: overrides.slug ?? "row",
     title: null,
     excerpt: null,
+    metadata: null,
     archived_at: null,
     content_hash: "",
     last_modified: null,
@@ -68,12 +69,9 @@ describe("backfill planner", () => {
     expect(first.nextTags).toEqual(["OpenSource"]);
     expect(first.nextBody).toBe("两个 #OpenSource 与 #OpenSource 都在这里");
 
-    const second = planRow({
-      ...row({ type: "memo" }),
-      body: first.nextBody,
-      tags: JSON.stringify(first.nextTags),
-    });
-    expect(second.nextTags).toEqual(["OpenSource"]);
+    const second = planRow(
+      row({ type: "memo", body: first.nextBody, tags: JSON.stringify(first.nextTags) })
+    );
     expect(second.nextBody).toBe(first.nextBody);
   });
 
@@ -108,5 +106,38 @@ describe("backfill planner", () => {
     );
 
     expect(plan.nextTags).toEqual(["React"]);
+  });
+  it("parses and rewrites the authored body of a clipping row, not the projection", () => {
+    const plan = planRow(
+      row({
+        type: "memo",
+        body: "剪藏摘要里提到 #投影词",
+        metadata: JSON.stringify({ clipping: true, content: "真实正文 #Open-Source" }),
+        tags: '["Open-Source"]',
+      })
+    );
+
+    expect(plan.authoredInMetadata).toBe(true);
+    expect(plan.nextAuthored).toBe("真实正文 #OpenSource");
+    expect(plan.nextTags).toEqual(["OpenSource"]);
+    // 投影不能承接改写，否则下一次投影重建会把旧值带回来。
+    expect(plan.nextBody).toBe("剪藏摘要里提到 #投影词");
+    expect(JSON.parse(plan.nextMetadata ?? "{}").content).toBe("真实正文 #OpenSource");
+  });
+
+  it("keeps an article tag that the body only mentions outside tag position", () => {
+    const plan = planRow(row({ type: "post", body: "修复见 Issue #2024", tags: '["2024"]' }));
+
+    expect(plan.nextTags).toEqual(["2024"]);
+    expect(plan.dropped).toEqual([]);
+  });
+
+  it("drops a stored value whose shape cannot be a tag at all", () => {
+    const plan = planRow(
+      row({ type: "post", body: "正文", tags: '["design-tools-simulation)。TPS2121"]' })
+    );
+
+    expect(plan.nextTags).toEqual([]);
+    expect(plan.dropped).toEqual([{ tag: "design-tools-simulation)。TPS2121", reason: "shape" }]);
   });
 });
