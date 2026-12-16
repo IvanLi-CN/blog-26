@@ -7,8 +7,11 @@ import { Glob } from "bun";
  * anywhere in the innermost block counts, including one in a nested helper.
  */
 const CONTENT_TABLES = "posts|playbookContentObjects|playbookDrafts";
-/** Cheap file prefilter; missing a table here would skip its writes silently. */
-const TABLE_MENTION = new RegExp(CONTENT_TABLES);
+/**
+ * Cheap file prefilter. It must also list the snake_case names `RAW_WRITE` matches,
+ * or a file writing only raw SQL is skipped before that scan runs.
+ */
+const TABLE_MENTION = new RegExp(`${CONTENT_TABLES}|playbook_content_objects|playbook_drafts`);
 /** An aliased import hides the table name from the write pattern below. */
 const TABLE_ALIAS = new RegExp(String.raw`\b(?:${CONTENT_TABLES})\s+as\s+[A-Za-z_$]`, "u");
 

@@ -1490,8 +1490,15 @@ export const memosRouter = router({
                 actor: adminRevisionContext("memo.create"),
               });
             });
-          } catch {
-            // If sync already inserted, ignore and continue.
+          } catch (error) {
+            // Sync may have inserted this row first, and only that duplicate is safe to
+            // skip: the transaction also writes the revision, so swallowing any other
+            // failure would report a memo that the rollback removed.
+            if (
+              !(error instanceof Error) ||
+              !/UNIQUE constraint failed: posts\./.test(error.message)
+            )
+              throw error;
           }
           createdMemo = memoData as MemoRow;
         }

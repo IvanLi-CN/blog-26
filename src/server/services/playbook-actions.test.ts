@@ -928,6 +928,58 @@ describe("playbook action service", () => {
     expect(publish.commit).toBeNull();
   });
 
+  test("records a moved pending create under the identity the draft now holds", async () => {
+    const { service } = createHarness();
+    const revision = {
+      actorKind: "mcp" as const,
+      actorId: "pat-1",
+      surface: "mcp",
+      tool: "playbook.move",
+      requestId: null,
+      approvalId: null,
+      reason: "改名",
+    };
+    const created = await service.create(
+      {
+        actor,
+        kind: "topic",
+        slug: "moving-topic",
+        body: "# Moving Topic\n\n## Definition\n\nMoved definition.",
+        frontmatter: {
+          catalog_visibility: "public",
+          catalog_categories: ["工程"],
+          related_projects: [],
+          routing: [{ group: "engineering", match: ["moving"] }],
+        },
+      },
+      undefined,
+      revision
+    );
+    expect(created.ok).toBe(true);
+
+    const moved = await service.move(
+      { actor, kind: "topic", slug: "moving-topic", toSlug: "moved-topic" },
+      undefined,
+      revision
+    );
+    expect(moved.ok).toBe(true);
+
+    const [row] = db
+      .select()
+      .from(contentRevisions)
+      .where(eq(contentRevisions.changeKind, "update_draft"))
+      .all();
+    expect(row?.contentKey).toBe("topic:moved-topic");
+    expect(row?.slug).toBe("moved-topic");
+    if (!row) throw new Error("move revision missing");
+
+    // The after state comes from the draft the move left behind, at its new key.
+    const detail = await getContentRevision(row.id);
+    expect(detail.afterUnavailable).toBe(false);
+    // The after side is the moved draft, not the library object still at the old key.
+    expect(detail.documents.some((entry) => entry.after?.includes("Moved definition"))).toBe(true);
+  });
+
   test("keeps the content publish when the repository mirror fails", async () => {
     const { service, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });

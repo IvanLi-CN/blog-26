@@ -2600,7 +2600,9 @@ export class PlaybookActionService {
       write();
       recordDraftRevision(tx, {
         kind: input.kind,
-        slug: input.draft?.slug ?? input.slug,
+        // The saved key is where the draft lives after this write; a moved
+        // pending create changes it, and the after-state lookup reads that key.
+        slug: saved.slug,
         files: replaced,
         changeKind: "update_draft",
         revision: input.revision as ContentRevisionContext,

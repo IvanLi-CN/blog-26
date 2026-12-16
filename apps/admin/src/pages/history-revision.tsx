@@ -95,12 +95,28 @@ export function HistoryRevisionPage() {
               </Link>
             </Button>
             {revision?.domain === "post" && (revision.before || revision.after) ? (
-              <Button asChild>
-                <a href={`/admin/posts/editor?revision=${encodeURIComponent(revision.id)}`}>
-                  <FilePlus2 className="size-4" />
-                  {revision.before ? "以变更前快照新建草稿" : "以变更后快照新建草稿"}
-                </a>
-              </Button>
+              <>
+                {revision.before ? (
+                  <Button asChild {...(revision.after ? { variant: "outline" as const } : {})}>
+                    <a
+                      href={`/admin/posts/editor?revision=${encodeURIComponent(revision.id)}&side=before`}
+                    >
+                      <FilePlus2 className="size-4" />
+                      以变更前快照新建草稿
+                    </a>
+                  </Button>
+                ) : null}
+                {revision.after ? (
+                  <Button asChild>
+                    <a
+                      href={`/admin/posts/editor?revision=${encodeURIComponent(revision.id)}&side=after`}
+                    >
+                      <FilePlus2 className="size-4" />
+                      以变更后快照新建草稿
+                    </a>
+                  </Button>
+                ) : null}
+              </>
             ) : null}
           </>
         }

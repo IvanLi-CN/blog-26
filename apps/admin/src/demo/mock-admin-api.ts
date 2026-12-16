@@ -2626,6 +2626,17 @@ function demoHistoryFilter(url: URL): DemoHistoryFilter | { message: string } {
   return { domain, changeKind, actorKind, from, to };
 }
 
+/** A supplied filter string is 1–200 characters; the router rejects anything else. */
+function demoHistoryText(
+  url: URL,
+  key: string
+): { value: string | undefined } | { message: string } {
+  const raw = url.searchParams.get(key);
+  if (raw === null) return { value: undefined };
+  if (raw.length === 0 || raw.length > 200) return { message: `${key} 参数无效` };
+  return { value: raw };
+}
+
 function demoHistoryEntries() {
   return getWebDemoState(window.location, "admin").data === "empty" ? [] : demoContentHistory;
 }
@@ -2637,29 +2648,34 @@ function listDemoContentHistory(url: URL) {
   const limit = limitParam === null || limitParam === "" ? 20 : Number(limitParam);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) return demoBadRequest("limit 参数无效");
 
-  const slug = url.searchParams.get("slug");
-  const actorId = url.searchParams.get("actorId");
-  const contentKey = url.searchParams.get("contentKey");
+  const slug = demoHistoryText(url, "slug");
+  if ("message" in slug) return demoBadRequest(slug.message);
+  const actorId = demoHistoryText(url, "actorId");
+  if ("message" in actorId) return demoBadRequest(actorId.message);
+  const contentKey = demoHistoryText(url, "contentKey");
+  if ("message" in contentKey) return demoBadRequest(contentKey.message);
   let entries = demoHistoryEntries();
   if (filter.domain) entries = entries.filter((entry) => entry.domain === filter.domain);
   if (filter.changeKind)
     entries = entries.filter((entry) => entry.changeKind === filter.changeKind);
   if (filter.actorKind) entries = entries.filter((entry) => entry.actorKind === filter.actorKind);
-  if (slug) entries = entries.filter((entry) => entry.slug === slug);
-  if (actorId) entries = entries.filter((entry) => entry.actorId === actorId);
-  if (contentKey) entries = entries.filter((entry) => entry.contentKey === contentKey);
+  if (slug.value) entries = entries.filter((entry) => entry.slug === slug.value);
+  if (actorId.value) entries = entries.filter((entry) => entry.actorId === actorId.value);
+  if (contentKey.value) entries = entries.filter((entry) => entry.contentKey === contentKey.value);
   const { from, to } = filter;
   if (from !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) >= from);
   if (to !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) <= to);
 
   // The cursor is `epochMillis:id`; an id can contain colons, so split on the first one.
-  const cursor = url.searchParams.get("cursor");
-  if (cursor) {
-    const separator = cursor.indexOf(":");
-    const cursorTime = Number(cursor.slice(0, separator));
-    const cursorId = cursor.slice(separator + 1);
-    if (separator <= 0 || !Number.isFinite(cursorTime) || !cursorId)
-      return demoBadRequest("cursor 参数无效");
+  // Only an empty or overlong cursor is a bad request: the service treats a value
+  // that does not decode as absent and returns the first page.
+  const rawCursor = url.searchParams.get("cursor");
+  if (rawCursor !== null && (rawCursor.length === 0 || rawCursor.length > 200))
+    return demoBadRequest("cursor 参数无效");
+  const separator = rawCursor?.indexOf(":") ?? -1;
+  const cursorTime = rawCursor ? Number(rawCursor.slice(0, separator)) : Number.NaN;
+  const cursorId = rawCursor && separator > 0 ? rawCursor.slice(separator + 1) : "";
+  if (separator > 0 && Number.isFinite(cursorTime) && cursorId) {
     entries = entries.filter((entry) => {
       const createdAt = Date.parse(entry.createdAt);
       return createdAt < cursorTime || (createdAt === cursorTime && entry.id < cursorId);
@@ -2673,13 +2689,12 @@ function listDemoContentHistory(url: URL) {
     nextCursor: entries.length > limit && last ? `${Date.parse(last.createdAt)}:${last.id}` : null,
   };
 }
-
-/** Local calendar day of an epoch timestamp; the service buckets days the same way. */
-function demoLocalDayKey(value: number): string {
-  const date = new Date(value);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+/** Calendar day at an offset east of UTC; the service buckets days the same way. */
+function demoDayKeyAtOffset(value: number, offsetMinutes: number): string {
+  const date = new Date(value + offsetMinutes * 60_000);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${month}-${day}`;
 }
 
 /** Revisions per local day in an inclusive window, mirroring contentRevisionDayCounts. */
@@ -2689,13 +2704,18 @@ function listDemoContentHistoryDays(url: URL) {
   if (filter.from === undefined || filter.to === undefined)
     return demoBadRequest("from 与 to 必填");
   const { from, to } = filter;
+  const rawOffset = url.searchParams.get("offsetMinutes");
+  const offsetMinutes =
+    rawOffset === null || rawOffset === "" ? -new Date().getTimezoneOffset() : Number(rawOffset);
+  if (!Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 14 * 60)
+    return demoBadRequest("offsetMinutes 参数无效");
   const counts = new Map<string, number>();
   for (const entry of demoHistoryEntries()) {
     if (filter.domain && entry.domain !== filter.domain) continue;
     if (filter.actorKind && entry.actorKind !== filter.actorKind) continue;
     const createdAt = Date.parse(entry.createdAt);
     if (createdAt < from || createdAt > to) continue;
-    const key = demoLocalDayKey(createdAt);
+    const key = demoDayKeyAtOffset(createdAt, offsetMinutes);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return {
@@ -2871,7 +2891,8 @@ async function handleAdminRequest(
   }
   if (path === "/api/admin/content-history/get" && method === "GET") {
     const id = url.searchParams.get("id") ?? "";
-    if (!id) return demoBadRequest("id 参数无效");
+    // The router accepts 1–200 characters; a longer id fails validation, not lookup.
+    if (!id || id.length > 200) return demoBadRequest("id 参数无效");
     // Empty-data mode hides every record, exactly like the list.
     const revision = demoHistoryEntries().find((entry) => entry.id === id);
     if (!revision)

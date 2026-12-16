@@ -22,15 +22,15 @@ import { adminProcedure, createTRPCRouter } from "../../trpc";
 
 /**
  * The change kind an edit actually performs. An update that only flips a lifecycle
- * flag is a publish, unpublish, archive or restore, not a body edit, so the history
- * filter agrees with the lifecycle buttons.
+ * flag is a publish or unpublish, not a body edit, so the history filter agrees
+ * with the lifecycle buttons; archive and restore come from the tool transition.
  */
 function revisionKindForUpdate(
   current: PostRow,
-  next: { draft: boolean; public: boolean; archivedAt: number | null }
+  next: { draft: boolean; public: boolean }
 ): ContentRevisionChangeKind {
-  if (next.archivedAt !== current.archivedAt)
-    return next.archivedAt === null ? "restore" : "archive";
+  // Archive and restore never reach this path: the update input carries no
+  // `archivedAt`, so they are recorded from the tool layer's transition.
   if (next.draft !== current.draft || next.public !== current.public)
     return next.draft ? "unpublish" : "publish";
   return "update";
@@ -405,8 +405,6 @@ export const adminPostsRouter = createTRPCRouter({
           changeKind: revisionKindForUpdate(currentPost, {
             draft: updatedData.draft,
             public: updatedData.public,
-            archivedAt:
-              (updatedData as { archivedAt?: number | null }).archivedAt ?? currentPost.archivedAt,
           }),
           actor: adminRevisionContext("post.update"),
         });

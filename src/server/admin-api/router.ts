@@ -1124,9 +1124,10 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       const params = url.searchParams;
       const numeric = (key: string) => {
         const raw = params.get(key);
-        if (raw === null || raw === "") return undefined;
-        // A supplied value must parse; only an omitted one falls back to the default.
-        return Number(raw);
+        if (raw === null) return undefined;
+        // A supplied value must parse; only an omitted one falls back to the default,
+        // so `?limit=` is malformed rather than a silent 20.
+        return raw.trim() === "" ? Number.NaN : Number(raw);
       };
       const from = numeric("from");
       const to = numeric("to");

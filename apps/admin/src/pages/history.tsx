@@ -151,7 +151,9 @@ export function HistoryPage() {
         cursor: pageParam ?? undefined,
       }),
     initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextCursor,
+    // TanStack ends pagination on undefined; a null cursor would keep "load more"
+    // alive and refetch page one.
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
     // Returning from a detail page must reuse the loaded pages, not refetch page one.
     staleTime: 60_000,
   });

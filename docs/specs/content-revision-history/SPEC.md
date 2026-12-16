@@ -125,7 +125,7 @@
 - diff MUST 使用编辑器的代码高亮，并 MUST 同时提供行内与双栏两种只读视图；MUST NOT 提供合并、采用、回退或保存操作。
 - 缺少变更前或变更后状态时 MUST 说明原因，MUST NOT 伪装成整篇删除。
 
-- 详情 MUST 能把某个快照载入编辑器作为未保存草稿：存在变更前状态时载入它，创建类修订载入变更后状态，入口文案 MUST 标明所载入的一侧；MUST NOT 通过该入口写入内容，保存仍走正常内容写入并产生新修订。
+- 详情 MUST 能把某个快照载入编辑器作为未保存草稿：两侧都存在时 MUST 各提供一个入口，只有一侧存在时 MUST 只提供该侧，入口文案 MUST 标明所载入的一侧；未指定时 MUST 载入该修订产生的结果状态；MUST NOT 通过该入口写入内容，保存仍走正常内容写入并产生新修订。
 - 载入的草稿 MUST 同时带上快照中不属于结构化字段的作者元数据（附件清单、封面等）；MUST NOT 只复制标题、正文等字段而让附件引用在保存后消失，也 MUST NOT 复制发布与归档状态。
 - Playbook 对象页 MAY 在后续版本增加历史入口；v1 MUST 能通过统一页按 slug 过滤。
 - Inputs: 管理员查询。
@@ -221,21 +221,21 @@
 
 ### VER-CRH-003 — 事务与边界
 
-- Method: 注入修订写入失败并触发内容写入；新增一个未登记的 `posts` 写入并运行边界检查。
+- Method: 在内容写入、媒体清单与固定引用各自的提交点注入修订写入失败；让多对象批次中的一项失败；新增一个未登记的 `posts` 写入、一个只写原始 SQL 的写入与一个别名导入，并运行边界检查。
 - covers: `REQ-CRH-003`
-- Pass condition: 内容写入回滚且不留下无修订的变更；边界检查失败并指出路径。
+- Pass condition: 任一阶段失败后都不留下内容变更、媒体清单、固定引用或修订行；批次整体回滚而非部分生效；边界检查对三类写入均失败并指出路径。
 
 ### VER-CRH-004 — Playbook 粒度
 
 - Method: 覆盖草稿创建、更新、移动、改名、撤回、批次发布（含未变化项）、拉取与回滚；构造序列化后超过 256 KiB 的对象文件集。
 - covers: `REQ-CRH-004`
-- Pass condition: 每次草稿保存有修订；撤回的草稿可恢复；批次按对象记录并跳过未变化项；拉取与回滚按对象记录；超阈值 payload 落为文件记录且可解码还原为完整文件集。
+- Pass condition: 每次草稿保存有修订；撤回的草稿可恢复；批次按对象记录并跳过未变化项；拉取与回滚按对象记录；超阈值 payload 落为文件记录且可解码还原为完整文件集；创建类修订的变更前状态为空且变更后状态完整，首次进入内容库的对象同样如此。
 
 ### VER-CRH-005 — 媒体清单与文件引用
 
 - Method: 构造带封面、正文图片、Memo 附件与 Playbook 二进制资源的修订；删除 blob 后读取修订；检查 `content_file_refs` 与 `content_files`。
 - covers: `REQ-CRH-005`
-- Pass condition: 修订保存 path/role/sha 清单且不含字节、存储键或绝对路径；读取按固定 sha 解析；缺失显示不可用且不阻断；修订未写入或删除 `content_file_refs`；活内容引用的文件不被清理。
+- Pass condition: 修订保存 `path`、`role`、`sha256`、`originalName` 与 `mime` 的完整清单且不含字节、存储键或绝对路径；`sha256` 为空时不得回退读取当前路径的字节；原路径字节被替换后仍按固定 sha 判定；缺失显示不可用且不阻断，手动复制快照时缺文件必须拒绝而非静默替代；修订未写入或删除 `content_file_refs`；活内容引用的文件不被清理。
 
 ### VER-CRH-006 — 更改原因
 
@@ -251,15 +251,15 @@
 
 ### VER-CRH-008 — 后台读取
 
-- Method: 调用 `contentHistory.list` 与 `contentHistory.get`，覆盖过滤、分页、变更前后状态与删除/创建边界。
+- Method: 以管理员、读者与无 `content.history` 的 PAT 调用 `contentHistory.list` 与 `contentHistory.get`，覆盖全部过滤项、游标稳定性、变更前后状态、删除与创建边界、逐文件渲染、文件树切换、行内与双栏两种视图、不可用状态说明，以及载入快照时的作者元数据保留。
 - covers: `REQ-CRH-008`
-- Pass condition: 列表不含 payload；详情语义正确；后台不出现删除、恢复或回滚按钮；载入草稿不写入内容。
+- Pass condition: 非管理员读取被拒绝；列表不含 payload 且同一游标重复取页结果一致；详情语义、逐文件与两种视图正确；不可用状态给出原因而非空白；后台不出现删除、恢复或回滚按钮；载入草稿保留附件清单等作者元数据且不写入内容。
 
 ### VER-CRH-009 — MCP 读取与权限
 
-- Method: 以管理员、读者、无 scope PAT 与有 scope PAT 调用 `tools/list` 与 `revision.*`。
+- Method: 以管理员、读者、无 scope PAT 与有 scope PAT 调用 `tools/list` 与 `revision.*`，覆盖 PAT 创建与更新时的 scope 勾选、payload 不可用的修订，以及工具目录中的 surface、只读与审批元数据。
 - covers: `REQ-CRH-009`
-- Pass condition: 仅管理员与授权 PAT 可见并可读；读者与无 scope PAT 不可见；结果包络、错误码与分页正确。
+- Pass condition: 仅管理员与授权 PAT 可见并可读；读者与无 scope PAT 不可见；两个工具只出现在 `mcp` surface、标记只读且不要求审批；PAT 需显式勾选，文案说明可读草稿与已归档正文；不可用 payload 返回可解码包络而非错误；时间使用 ISO 8601；结果包络、错误码与分页正确。
 
 ### VER-CRH-010 — 可见性与安全
 

@@ -829,6 +829,14 @@ export function EditorPage() {
       return search.revision;
     },
   });
+  /** Which side of the revision to load; the detail page links one per side. */
+  const queryRevisionSide = useSearch({
+    strict: false,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("side" in search)) return undefined;
+      return search.side;
+    },
+  });
   const navigate = useNavigate();
   /** Clears the spent `revision` param without dropping the rest of the search. */
   const clearRevisionParam = useCallback(() => {
@@ -838,6 +846,7 @@ export function EditorPage() {
       search: ((prev: Record<string, unknown>) => {
         const next = { ...prev };
         delete next.revision;
+        delete next.side;
         return next;
       }) as never,
       replace: true,
@@ -859,8 +868,13 @@ export function EditorPage() {
           setErrorBanner({ message: "该修订不是文章修订，不能载入文章编辑器。" });
           return;
         }
-        // A create revision records the created state as `after`; before is null by contract.
-        const snapshot = (detail.before ?? detail.after) as {
+        // An explicit side wins; otherwise load the state the revision produced. A
+        // create revision only has `after` and a delete only `before`, so the missing
+        // side falls back to the one that exists.
+        const wantsBefore = queryRevisionSide === "before";
+        const snapshot = (
+          wantsBefore ? (detail.before ?? detail.after) : (detail.after ?? detail.before)
+        ) as {
           title?: unknown;
           body?: unknown;
           slug?: unknown;
@@ -877,6 +891,7 @@ export function EditorPage() {
           setErrorBanner({ message: "该修订没有可载入编辑器的正文。" });
           return;
         }
+        const loadedSide = snapshot === detail.after ? "变更后" : "变更前";
         const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
         const title = typeof snapshot.title === "string" ? snapshot.title : "";
         const slug = typeof snapshot.slug === "string" ? snapshot.slug : "";
@@ -916,11 +931,11 @@ export function EditorPage() {
         );
         setActiveTabId(tabId);
         setNotice(
-          "已把该修订的正文与元数据载入为未保存草稿（发布与归档状态不复制）；保存会生成新的修订。"
+          `已把该修订的${loadedSide}快照载入为未保存草稿（发布与归档状态不复制）；保存会生成新的修订。`
         );
       })
       .catch((error) => setErrorBanner({ message: getErrorMessage(error) }));
-  }, [clearRevisionParam, queryRevision]);
+  }, [clearRevisionParam, queryRevision, queryRevisionSide]);
 
   const updateActiveTab = useCallback(
     (updater: (tab: EditorTab) => EditorTab) => {

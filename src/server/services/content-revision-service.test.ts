@@ -181,6 +181,7 @@ describe("content revision history", () => {
     expect(list.items[0]?.actorKind).toBe("mcp");
     const remaining = db.select().from(posts).all();
     expect(remaining[0]?.draft).toBe(false);
+    expect(remaining[0]?.public).toBe(true);
   });
 
   test("prunes only revisions older than the retention window", async () => {
