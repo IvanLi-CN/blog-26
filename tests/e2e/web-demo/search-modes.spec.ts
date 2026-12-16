@@ -138,7 +138,7 @@ test("mobile mode controls remain keyboard accessible without horizontal overflo
   const size = await button.boundingBox();
   expect(size?.height).toBeGreaterThanOrEqual(44);
 });
-test("the official model page saves independent policy and validates only saved configuration", async ({
+test("the official model page saves the search policy and validates only saved configuration", async ({
   page,
 }) => {
   await page.goto("/admin/llm-settings?d_persona=admin&d_delay=normal");
@@ -152,9 +152,13 @@ test("the official model page saves independent policy and validates only saved 
   expect(thumb).not.toBeNull();
   if (!track || !thumb) throw new Error("Switch geometry was unavailable");
   expect(thumb.x + thumb.width).toBeLessThanOrEqual(track.x + track.width);
-  await expect(panel.getByRole("button", { name: "验证已保存配置" }).first()).toBeDisabled();
+  await panel.locator("summary", { hasText: "高级预算设置" }).click();
+  await panel.getByRole("spinbutton", { name: "AI 检索（RAG）请求超时（毫秒）" }).fill("12000");
+  const validate = panel.getByRole("button", { name: "验证已保存配置" });
+  await expect(validate).toBeDisabled();
   await panel.getByRole("button", { name: "保存搜索设置" }).click();
   await expect(panel).toContainText("搜索设置已保存");
-  await panel.getByRole("button", { name: "验证已保存配置" }).first().click();
+  await expect(validate).toBeEnabled();
+  await validate.click();
   await expect(panel).toContainText("固定样例验证通过");
 });
