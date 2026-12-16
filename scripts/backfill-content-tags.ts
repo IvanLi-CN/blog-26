@@ -29,7 +29,7 @@ import {
   maskCodeRegions,
 } from "../src/lib/tag-parser";
 
-type ContentRow = {
+export type ContentRow = {
   id: string;
   slug: string;
   type: string;
@@ -50,7 +50,7 @@ type DroppedTag = { tag: string; reason: DropReason };
 
 type OrphanGroup = { id: string; categoryKey: string | null; categoryTitle: string | null };
 
-type RowPlan = {
+export type RowPlan = {
   row: ContentRow;
   previousTags: string[];
   nextTags: string[];
@@ -189,7 +189,7 @@ function collectAncestors(tags: Iterable<string>, into: Set<string>): void {
   }
 }
 
-function planRow(row: ContentRow): RowPlan {
+export function planRow(row: ContentRow): RowPlan {
   const body = row.body ?? "";
   const masked = maskCodeRegions(body);
   // 正文内联标签只属于闪念；文章标签来自 frontmatter。
@@ -411,4 +411,5 @@ function main() {
   }
 }
 
-main();
+// 直接执行时才连接数据库；测试导入本模块只使用纯规划函数。
+if (import.meta.main) main();
