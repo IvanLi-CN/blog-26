@@ -7,6 +7,9 @@ import { ContentSyncPage } from "~/pages/content-sync";
 import { DashboardPage } from "~/pages/dashboard";
 import { EditorPage } from "~/pages/editor";
 import { GithubBindingPage } from "~/pages/github-binding";
+import { HistoryPage } from "~/pages/history";
+import { HistoryRevisionPage } from "~/pages/history-revision";
+import { normalizeHistorySearch } from "~/pages/history-shared";
 import { LlmSettingsPage } from "~/pages/llm-settings";
 import { AdminLoginPage } from "~/pages/login";
 import { OidcSettingsPage } from "~/pages/oidc-settings";
@@ -86,6 +89,18 @@ const contentSyncRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "content-sync",
   component: ContentSyncPage,
+});
+const historyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "history",
+  component: HistoryPage,
+  validateSearch: normalizeHistorySearch,
+});
+const historyRevisionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "history/$revisionId",
+  component: HistoryRevisionPage,
+  validateSearch: normalizeHistorySearch,
 });
 const playbookRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -189,6 +204,8 @@ export const routeTree = rootRoute.addChildren([
   loginRoute,
   contentMergeRoute,
   contentSyncRoute,
+  historyRoute,
+  historyRevisionRoute,
   playbookRoute,
   schedulesRoute,
   projectStatusRoute,

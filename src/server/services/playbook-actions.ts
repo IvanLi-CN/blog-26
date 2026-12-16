@@ -49,6 +49,15 @@ import {
 } from "@/lib/playbook/source-snapshot-transport";
 import type { PlaybookNormalizedSnapshot, PlaybookPolicySkillDetail } from "@/lib/playbook/types";
 import {
+  type ContentRevisionChangeKind,
+  type ContentRevisionContext,
+  type ContentRevisionDomain,
+  encodePlaybookRevisionFilesSync,
+  type RevisionTx,
+  recordPlaybookRevision,
+  runContentWriteTransaction,
+} from "./content-revision-service";
+import {
   PlaybookActionStore,
   type PlaybookAuditRecord,
   type PlaybookBatchDetail,
@@ -74,6 +83,41 @@ import {
 } from "./playbook-snapshot-store";
 
 export type PlaybookActionSource = "admin" | "mcp";
+
+/**
+ * Records the draft state a write replaced. Draft rows are written on the same
+ * connection, so the revision insert joins the open transaction.
+ */
+function recordDraftRevision(
+  tx: RevisionTx,
+  input: {
+    kind: PlaybookObjectKind;
+    slug: string;
+    files: Map<string, Uint8Array>;
+    changeKind: ContentRevisionChangeKind;
+    revision: ContentRevisionContext;
+    createdAt: number;
+  }
+): void {
+  const path = playbookObjectPaths(input.kind, input.slug).document;
+  const document = input.files.get(path);
+  recordPlaybookRevision(tx, {
+    domain: `playbook_${input.kind}` as ContentRevisionDomain,
+    object: {
+      kind: input.kind,
+      slug: input.slug,
+      path,
+      contentHash: document ? sha256Hex(document) : "",
+      revision: 0,
+    },
+    files: encodePlaybookRevisionFilesSync(
+      [...input.files].map(([path, bytes]) => ({ path, bytes }))
+    ),
+    changeKind: input.changeKind,
+    actor: input.revision,
+    createdAt: input.createdAt,
+  });
+}
 
 export interface PlaybookActor {
   id: string;
@@ -400,6 +444,10 @@ function filesFromObject(object: PlaybookSourceObject): Map<string, Uint8Array> 
 
 function filesFromDraft(draft: PlaybookDraftRecord): Map<string, Uint8Array> {
   return new Map(draft.files.map((file) => [file.path, decodeBase64(file.data)]));
+}
+
+function filesFromStored(files: readonly PlaybookStoredFile[]): Map<string, Uint8Array> {
+  return new Map(files.map((file) => [file.path, decodeBase64(file.data)]));
 }
 
 function draftStoredFiles(files: ReadonlyMap<string, Uint8Array>): PlaybookDraftRecord["files"] {
@@ -903,7 +951,8 @@ export class PlaybookActionService {
 
   async create(
     input: PlaybookCreateInput,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -973,7 +1022,19 @@ export class PlaybookActionService {
           createdAt: now,
           updatedAt: now,
         };
-        this.store.saveDraft(draft);
+        if (revision)
+          runContentWriteTransaction((tx) => {
+            this.store.saveDraft(draft);
+            recordDraftRevision(tx, {
+              kind: input.kind,
+              slug: input.slug,
+              files,
+              changeKind: "create_draft",
+              revision,
+              createdAt: now,
+            });
+          });
+        else this.store.saveDraft(draft);
         return { value: this.summary(snapshot, input.kind, input.slug, draft) };
       }
     );
@@ -981,7 +1042,8 @@ export class PlaybookActionService {
 
   async update(
     input: PlaybookUpdateInput,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1084,6 +1146,7 @@ export class PlaybookActionService {
           files,
           baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
+          revision,
         });
         return { value: this.summary(snapshot, input.kind, effectiveSlug, saved) };
       }
@@ -1092,7 +1155,8 @@ export class PlaybookActionService {
 
   async delete(
     input: PlaybookObjectRef,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1116,7 +1180,19 @@ export class PlaybookActionService {
           `${input.kind}:${input.slug}`
         );
         if (draft?.operation === "create") {
-          this.store.deleteDraft(draft.key);
+          if (revision)
+            runContentWriteTransaction((tx) => {
+              recordDraftRevision(tx, {
+                kind: input.kind,
+                slug: draft.slug,
+                files: filesFromDraft(draft),
+                changeKind: "withdraw",
+                revision,
+                createdAt: this.clock.now().getTime(),
+              });
+              this.store.deleteDraft(draft.key);
+            });
+          else this.store.deleteDraft(draft.key);
           return {
             value: this.summary(snapshot, input.kind, effectiveDraftSlug(draft), null),
           };
@@ -1129,27 +1205,19 @@ export class PlaybookActionService {
             undefined,
             blockers
           );
-        const now = this.clock.now().getTime();
-        const saved: PlaybookDraftRecord = {
-          key: draft?.key ?? playbookObjectKey(input.kind, input.slug),
+        const saved = this.saveDraftMutation({
+          draft,
           kind: input.kind,
           slug: draft?.slug ?? input.slug,
-          operation: "delete",
           targetSlug: null,
+          operation: "delete",
           baseHash: draft?.baseHash ?? object.sourceHash,
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
-          status: "draft",
-          files: [],
+          files: new Map(),
           baseFiles: draft?.baseFiles ?? baselineFromObject(object),
-          pushedHash: null,
-          actor: input.actor.id,
-          source: input.actor.source,
-          commit: null,
-          error: null,
-          createdAt: draft?.createdAt ?? now,
-          updatedAt: now,
-        };
-        this.store.saveDraft(saved);
+          actor: input.actor,
+          revision,
+        });
         return { value: this.summary(snapshot, input.kind, input.slug, saved) };
       }
     );
@@ -1160,7 +1228,8 @@ export class PlaybookActionService {
    * this discards pending changes and keeps the existing audit trail.
    */
   async withdraw(
-    input: PlaybookObjectRef
+    input: PlaybookObjectRef,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<{ key: string; kind: PlaybookObjectKind; slug: string }>> {
     return this.runAction(
       {
@@ -1179,7 +1248,19 @@ export class PlaybookActionService {
           `${input.kind}:${input.slug}`
         );
         const slug = effectiveDraftSlug(draft);
-        this.store.deleteDraft(draft.key);
+        if (revision)
+          runContentWriteTransaction((tx) => {
+            recordDraftRevision(tx, {
+              kind: input.kind,
+              slug: draft.slug,
+              files: filesFromDraft(draft),
+              changeKind: "withdraw",
+              revision,
+              createdAt: this.clock.now().getTime(),
+            });
+            this.store.deleteDraft(draft.key);
+          });
+        else this.store.deleteDraft(draft.key);
         return { value: { key: draft.key, kind: input.kind, slug } };
       }
     );
@@ -1187,7 +1268,8 @@ export class PlaybookActionService {
 
   async move(
     input: PlaybookMoveInput,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<PlaybookObjectSummary>> {
     return this.runAction(
       {
@@ -1257,32 +1339,20 @@ export class PlaybookActionService {
           }
           writeJsonFile(moved, newPaths.record, record);
         }
-        const now = this.clock.now().getTime();
         const createDraft = draft?.operation === "create";
-        const saved: PlaybookDraftRecord = {
-          key: playbookObjectKey(
-            input.kind,
-            createDraft ? input.toSlug : (draft?.slug ?? input.slug)
-          ),
+        const saved = this.saveDraftMutation({
+          draft,
           kind: input.kind,
           slug: createDraft ? input.toSlug : (draft?.slug ?? input.slug),
-          operation: draft?.operation === "create" ? "create" : "move",
           targetSlug: draft?.operation === "create" ? null : input.toSlug,
+          operation: createDraft ? "create" : "move",
           baseHash: draft?.baseHash ?? object?.sourceHash ?? null,
           baseCommit: draft?.baseCommit ?? snapshot.sourceRevision.commit,
-          status: "draft",
-          files: draftStoredFiles(moved),
+          files: moved,
           baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
-          pushedHash: null,
-          actor: input.actor.id,
-          source: input.actor.source,
-          commit: null,
-          error: null,
-          createdAt: draft?.createdAt ?? now,
-          updatedAt: now,
-        };
-        this.store.saveDraft(saved);
-        if (draft && draft.key !== saved.key) this.store.deleteDraft(draft.key);
+          actor: input.actor,
+          revision,
+        });
         return { value: this.summary(snapshot, input.kind, input.toSlug, saved) };
       }
     );
@@ -1340,7 +1410,8 @@ export class PlaybookActionService {
 
   async writeResource(
     input: PlaybookWriteResourceInput,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<PlaybookResourceView>> {
     return this.runAction(
       {
@@ -1388,6 +1459,7 @@ export class PlaybookActionService {
           files,
           baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
+          revision,
         });
         return {
           value: resourceView(path, descriptor.relativePath, bytes),
@@ -1399,7 +1471,8 @@ export class PlaybookActionService {
 
   async deleteResource(
     input: PlaybookResourceInput,
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookActionResult<{ key: string; path: string }>> {
     return this.runAction(
       {
@@ -1445,6 +1518,7 @@ export class PlaybookActionService {
           files,
           baseFiles: draft?.baseFiles ?? baselineFromObject(object as PlaybookSourceObject),
           actor: input.actor,
+          revision,
         });
         return {
           value: { key: saved.key, path },
@@ -1456,7 +1530,8 @@ export class PlaybookActionService {
 
   async publish(
     input: PlaybookPublishInput,
-    control?: PlaybookSourceControl
+    control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookPublishResult> {
     const startedAt = this.clock.now().getTime();
     const batchId = this.generateId();
@@ -1509,6 +1584,7 @@ export class PlaybookActionService {
         resolutions,
         startedAt,
         control,
+        revisionContext: revision,
       });
     } catch (error) {
       const failure = this.toActionError(error);
@@ -1527,7 +1603,8 @@ export class PlaybookActionService {
   /** Restores the previous projection generation as a new revision. */
   async rollback(
     input: { actor: PlaybookActor },
-    _control?: PlaybookSourceControl
+    _control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookPublishResult> {
     const startedAt = this.clock.now().getTime();
     const batchId = this.generateId();
@@ -1555,6 +1632,7 @@ export class PlaybookActionService {
         batchId,
         actor: input.actor,
         now: startedAt,
+        revision: revision ? { changeKind: "rollback", actor: revision } : undefined,
         expectedCurrent: current
           ? { sourceRevision: current.sourceRevision, contentHash: current.contentHash }
           : undefined,
@@ -1571,7 +1649,8 @@ export class PlaybookActionService {
   /** Merges the configured source library into the content library per object. */
   async pull(
     input: PlaybookPullInput,
-    control?: PlaybookSourceControl
+    control?: PlaybookSourceControl,
+    revision?: ContentRevisionContext
   ): Promise<PlaybookPullActionResult> {
     if (!this.options.sourceTransport)
       throw new ActionResultFailure(
@@ -1617,6 +1696,7 @@ export class PlaybookActionService {
         batchId,
         now: startedAt,
         expectedCurrent,
+        revision,
         resolutions: new Map(
           (input.objects ?? [])
             .filter((entry) => entry.resolutions && entry.resolutions.length > 0)
@@ -1772,8 +1852,9 @@ export class PlaybookActionService {
     resolutions: Map<string, PlaybookMergeResolution[]>;
     startedAt: number;
     control?: PlaybookSourceControl;
+    revisionContext?: ContentRevisionContext;
   }): Promise<PlaybookPublishResult> {
-    const { batchId, drafts, actor, startedAt, resolutions, control } = input;
+    const { batchId, drafts, actor, startedAt, resolutions, control, revisionContext } = input;
     let snapshot: PlaybookSourceSnapshot;
     let expectedCurrent: PlaybookSnapshotIdentity | null | undefined;
     try {
@@ -2095,6 +2176,9 @@ export class PlaybookActionService {
         batchId,
         actor,
         now: startedAt,
+        revision: revisionContext
+          ? { changeKind: "publish_batch", actor: revisionContext }
+          : undefined,
         expectedCurrent,
       });
       revision = published.revision;
@@ -2479,6 +2563,7 @@ export class PlaybookActionService {
     files: Map<string, Uint8Array>;
     baseFiles: PlaybookStoredFile[];
     actor: PlaybookActor;
+    revision?: ContentRevisionContext;
   }): PlaybookDraftRecord {
     const now = this.clock.now().getTime();
     const saved: PlaybookDraftRecord = {
@@ -2500,8 +2585,30 @@ export class PlaybookActionService {
       createdAt: input.draft?.createdAt ?? now,
       updatedAt: now,
     };
-    if (input.draft && input.draft.key !== saved.key) this.store.deleteDraft(input.draft.key);
-    this.store.saveDraft(saved);
+    const write = () => {
+      if (input.draft && input.draft.key !== saved.key) this.store.deleteDraft(input.draft.key);
+      this.store.saveDraft(saved);
+    };
+    if (!input.revision) {
+      write();
+      return saved;
+    }
+    // A draft write replaces the draft; an object write replaces the stored files.
+    // There is no third case: a write with neither has no pre-state to record.
+    const replaced = input.draft ? filesFromDraft(input.draft) : filesFromStored(input.baseFiles);
+    runContentWriteTransaction((tx) => {
+      write();
+      recordDraftRevision(tx, {
+        kind: input.kind,
+        // The saved key is where the draft lives after this write; a moved
+        // pending create changes it, and the after-state lookup reads that key.
+        slug: saved.slug,
+        files: replaced,
+        changeKind: "update_draft",
+        revision: input.revision as ContentRevisionContext,
+        createdAt: now,
+      });
+    });
     return saved;
   }
 

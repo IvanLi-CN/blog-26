@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SlugConflictError } from "@/lib/content-slug";
+import { ContentRevisionError } from "@/server/services/content-revision-service";
 import {
   ContentToolError,
   type ContentToolKind,
@@ -12,10 +13,13 @@ import {
 } from "@/server/services/content-tool-service";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
+import { contentRevisionToolCode, reasonField, revisionActor } from "../revision";
 import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../types";
 
 function failure<T>(error: unknown): ToolResult<T> {
   if (error instanceof ContentToolError) return toolError(error.code, error.message, error.details);
+  if (error instanceof ContentRevisionError)
+    return toolError(contentRevisionToolCode(error.code), error.message);
   if (error instanceof SlugConflictError) return toolError("CONFLICT", error.message);
   return toolError("INTERNAL", "Content operation failed");
 }
@@ -48,6 +52,7 @@ const createInputShape = {
   author: z.string().max(200).nullable().optional(),
   image: z.string().max(2000).nullable().optional(),
   publishDate: z.union([z.string().min(1), z.number().int()]).optional(),
+  reason: reasonField,
 };
 
 const updateInputShape = {
@@ -60,9 +65,13 @@ const updateInputShape = {
   author: z.string().max(200).nullable().optional(),
   image: z.string().max(2000).nullable().optional(),
   publishDate: z.union([z.string().min(1), z.number().int()]).optional(),
+  reason: reasonField,
 };
 
-const lifecycleInputSchema = z.object({ slug: z.string().min(1).max(200) });
+const lifecycleInputSchema = z.object({
+  slug: z.string().min(1).max(200),
+  reason: reasonField,
+});
 
 const listSchema = z.object(listInputShape);
 const getSchema = z.object(getInputShape);
@@ -153,11 +162,16 @@ function contentToolsFor(
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
+          const { reason, ...rest } = input;
           return ok(
-            await createContent(ctx.principal.userId ?? ctx.principal.email ?? null, {
-              kind,
-              ...input,
-            })
+            await createContent(
+              ctx.principal.userId ?? ctx.principal.email ?? null,
+              {
+                kind,
+                ...rest,
+              },
+              { actor: revisionActor(ctx, `${label}.create`, reason) }
+            )
           );
         } catch (error) {
           return failure(error);
@@ -176,7 +190,15 @@ function contentToolsFor(
       surfaces: ["mcp", "assistant", "command"],
       async execute(_ctx, input) {
         try {
-          return ok(await updateContent({ kind, ...input }));
+          const { reason, ...rest } = input;
+          return ok(
+            await updateContent(
+              { kind, ...rest },
+              {
+                actor: revisionActor(_ctx, `${label}.update`, reason),
+              }
+            )
+          );
         } catch (error) {
           return failure(error);
         }
@@ -196,7 +218,11 @@ function contentToolsFor(
           surfaces: ["mcp", "assistant", "command"],
           async execute(_ctx, input) {
             try {
-              return ok(await transitionContent({ kind, slug: input.slug }, action));
+              return ok(
+                await transitionContent({ kind, slug: input.slug }, action, {
+                  actor: revisionActor(_ctx, `${label}.${action}`, input.reason),
+                })
+              );
             } catch (error) {
               return failure(error);
             }

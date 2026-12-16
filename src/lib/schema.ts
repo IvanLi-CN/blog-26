@@ -1614,6 +1614,85 @@ export const contentTaskCounters = sqliteTable("content_task_counters", {
   total: integer("total").notNull().default(0),
   trackingSince: integer("tracking_since").notNull(),
 });
+
+// Immutable content revisions. Rows outlive the content they describe and are
+// never referenced by a foreign key. See docs/specs/content-revision-history.
+/** Content domain a revision belongs to; the row id disambiguates the identity. */
+export type ContentRevisionDomain =
+  | "post"
+  | "memo"
+  | "project"
+  | "playbook_topic"
+  | "playbook_project"
+  | "playbook_policy";
+
+export type ContentRevisionChangeKind =
+  | "create"
+  | "update"
+  | "publish"
+  | "unpublish"
+  | "archive"
+  | "restore"
+  | "delete"
+  | "repo_pull"
+  | "repo_remote_delete"
+  | "create_draft"
+  | "update_draft"
+  | "withdraw"
+  | "publish_batch"
+  | "pull"
+  | "rollback";
+
+export type ContentRevisionActorKind = "admin" | "mcp" | "assistant" | "command" | "system";
+
+export const contentRevisions = sqliteTable(
+  "content_revisions",
+  {
+    id: text("id").primaryKey(),
+    domain: text("domain").$type<ContentRevisionDomain>().notNull(),
+    contentKey: text("content_key").notNull(),
+    revision: integer("revision").notNull(),
+    slug: text("slug").notNull(),
+    changeKind: text("change_kind").$type<ContentRevisionChangeKind>().notNull(),
+    batchId: text("batch_id"),
+    createdAt: integer("created_at").notNull(),
+    actorKind: text("actor_kind").$type<ContentRevisionActorKind>().notNull(),
+    actorId: text("actor_id"),
+    surface: text("surface").notNull(),
+    tool: text("tool"),
+    requestId: text("request_id"),
+    approvalId: text("approval_id"),
+    reason: text("reason"),
+    contentHash: text("content_hash").notNull(),
+    payloadVersion: integer("payload_version").notNull().default(1),
+    payload: text("payload").notNull(),
+  },
+  (table) => [
+    uniqueIndex("content_revisions_identity_revision").on(
+      table.domain,
+      table.contentKey,
+      table.revision
+    ),
+    index("content_revisions_created").on(table.createdAt),
+    index("content_revisions_content_created").on(table.contentKey, table.createdAt),
+    index("content_revisions_slug_created").on(table.slug, table.createdAt),
+    index("content_revisions_actor_created").on(table.actorKind, table.actorId, table.createdAt),
+  ]
+);
+
+// Revision roots: the sha256 set a live revision pins or names. Rebuildable from
+// the revision payloads; the file GC reads it and file deletion rechecks it.
+export const contentRevisionFiles = sqliteTable(
+  "content_revision_files",
+  {
+    revisionId: text("revision_id").notNull(),
+    sha256: text("sha256").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.revisionId, table.sha256] }),
+    index("content_revision_files_sha").on(table.sha256),
+  ]
+);
 export const ragIndexManifests = sqliteTable("rag_index_manifests", {
   id: text("id").primaryKey(),
   source: text("source").notNull(),

@@ -517,7 +517,33 @@ export async function projectClippingMemo(
   includeArticle = false,
   publicProjection = false
 ) {
-  const authored = await readAuthoredMemo(memoId);
+  return projectClippingMemoFromContent(
+    memoId,
+    await readAuthoredMemo(memoId),
+    store,
+    includeArticle,
+    publicProjection
+  );
+}
+
+/** Authored content a projection can be computed from, before it is persisted. */
+export interface ClippingAuthoredContent {
+  body: string;
+  frontmatter: Record<string, unknown>;
+}
+
+/**
+ * Project one clipping memo from authored content already in hand. The database
+ * writer passes the body it is about to store so the projection can be computed
+ * before the write, keeping one mutation in one transaction.
+ */
+export async function projectClippingMemoFromContent(
+  memoId: string,
+  authored: ClippingAuthoredContent,
+  store = new ClippingStore(),
+  includeArticle = false,
+  publicProjection = false
+) {
   const recognition = recognizeMemoClipping(authored.body, authored.frontmatter);
   if (!recognition.enabled) return null;
   const id = clippingIdForMemo(memoId, authored.frontmatter);

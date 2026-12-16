@@ -13,7 +13,7 @@
 - **文件记录**：`content_files` 中的一行，以 `sha256` 标识一份唯一字节序列，保存字节数与字节固有元数据，不保存路径与字节；一旦写入不可变。
 - **内容媒体清单**：内容自身保存的 `(path, role, sha256, originalName, mime)` 列表；它是引用的真相源，随内容仓库与修订 payload 保存。
 - **固定引用**：`content_file_refs` 中的一行，表示某个内容在某个路径与角色上固定使用某个 `sha256`；它不是读取时解析的“当前文件”。
-- **修订根**：`content_revision_files` 中的行，把未过期内容修订引用的 `path + sha256` 登记为回收根。
+- **修订根**：`content_revision_files` 中的行，把未过期内容修订固定使用过的 `sha256` 登记为回收根；由 [内容修订历史](../content-revision-history/SPEC.md) 拥有，本主题只消费。
 - **文件版本标识**：公开门面 URL 中由文件 `sha256` 派生的版本标识；v1 使用查询参数 `v=<sha 前 12 位>`，也可改为路径段。它使同一路径的新引用获得新 URL。
 - **保留类**：上传库等不被内容引用但仍需保留的文件类别。
 - Interface: 文件记录服务、内容媒体清单、引用索引重建命令、回收命令、公开门面路由、内容仓库同步、Playbook 资源读写。
@@ -87,6 +87,7 @@
 
 - 回收 MUST 支持 dry-run 与单趟执行，并记录候选、删除、跳过、未被任何文件记录命名的 blob 残留、失败与释放字节数。
 - 回收 MUST 先把 blob 原子移出为 tombstone，再用条件语句复核引用并删除文件记录；记录删除被拒绝时 MUST 恢复 blob，记录删除成功后再删除 tombstone。
+- 删除文件记录 MUST 在删除条件中同时复核固定引用与修订根；只在两者都不再引用该 `sha256` 时才允许删除。
 - 回收 MUST 扫描 blob 根，把没有任何文件记录命名的字节（含中断删除遗留的 tombstone）记为残留；tombstone 只有在其文件记录已删除后才可清理。
 - 文件缺失 MUST 记录为失败项并继续，且 MUST NOT 计入释放字节；摘要校验位于读取与修复路径（`readContentFileBytes`、`recordExistingContentFile`），回收 MUST NOT 为此重算摘要。
 - 回收 MUST NOT 删除仍被未过期修订引用或保留类引用的字节。

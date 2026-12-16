@@ -5,19 +5,19 @@
  *
  *   bun scripts/content-files-gc.ts              # dry run
  *   bun scripts/content-files-gc.ts --apply      # delete unreferenced files
- *   bun scripts/content-files-gc.ts --apply --allow-unrooted
  *   bun scripts/content-files-gc.ts --grace-hours=48
+ *   bun scripts/content-files-gc.ts --rebuild-roots  # rebuild revision roots first
  *
- * The CLI cannot read the content-revision table yet. Applying deletion without
- * revision roots could remove bytes still pinned by an unexpired revision, so
- * `--apply` additionally requires `--allow-unrooted`.
+ * Revision roots are read from `content_revision_files`, so applying deletion
+ * always sees the bytes an unexpired revision still pins.
  */
 import { initializeDB } from "@/lib/db";
 import { CONTENT_FILE_GC_GRACE_MS, runContentFileGc } from "@/server/services/content-file-gc";
+import { rebuildContentRevisionFiles } from "@/server/services/content-revision-service";
 
 const args = process.argv.slice(2);
 const unknown = args.filter(
-  (arg) => arg !== "--apply" && arg !== "--allow-unrooted" && !arg.startsWith("--grace-hours=")
+  (arg) => arg !== "--apply" && arg !== "--rebuild-roots" && !arg.startsWith("--grace-hours=")
 );
 if (unknown.length > 0) {
   console.error(`Unrecognized arguments: ${unknown.join(", ")}`);
@@ -39,14 +39,13 @@ if (graceArg) {
   }
   graceMs = Number(raw) * 60 * 60 * 1000;
 }
-if (!dryRun && !args.includes("--allow-unrooted")) {
-  console.error(
-    "Refusing --apply without revision roots. Use --allow-unrooted only after confirming no unexpired content revision pins files."
-  );
-  process.exit(2);
-}
 
 await initializeDB();
+// Deletion never trusts a stale root set: it rebuilds roots first and aborts when a
+// payload cannot be parsed, so the bytes an unexpired revision pins are always held.
+if (!dryRun || args.includes("--rebuild-roots")) {
+  console.log(JSON.stringify({ rebuiltRoots: rebuildContentRevisionFiles() }, null, 2));
+}
 const report = await runContentFileGc({ dryRun, graceMs });
 console.log(JSON.stringify(report, null, 2));
 // A ref without a file record means the index no longer explains those

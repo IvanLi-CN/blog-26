@@ -7,7 +7,7 @@
 - 新主题，生命周期 `active`；ADR 0058 当前为 `proposed`，实现已按推荐项先行，剩余决策确认后转为 `accepted`。
 - 替代 `content_media` 的路径身份模型：`content_media` 在一个发布周期的双写与回退窗口后退役；旧路径文件继续作为兼容投影可读。
 - 与 [内容库与内容仓库双向同步](../content-git-sync/SPEC.md) 兼容：媒体仍不存进数据库，内容库仍是权威，内容仓库仍是对等副本，检查仍只读，推送仍校验附件 sha。
-- 与 `docs/specs/content-revision-history/SPEC.md` 兼容：修订继续保存 `path + sha256`，未过期修订引用成为回收根；文件表只回答“这份字节是否还在”，不替代修订历史。
+- 与 [内容修订历史](../content-revision-history/SPEC.md) 兼容：修订 payload 继续保存 `path` 与 `sha256`；回收根由该主题的 `content_revision_files` 按 `sha256` 提供，本主题只消费；文件表只回答“这份字节是否还在”，不替代修订历史。
 - 与 [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 兼容：二进制继续内容寻址；既有 payload 的 `media` 与 `sha256` 直接作为内容媒体清单与固定引用，不重写 payload。
 - 公开媒体门面使用 `?v=<sha 前 12 位>` 作为文件版本段；版本匹配时继续长期 immutable，旧 URL 或缺失版本继续可读但使用重新验证。
 
@@ -22,6 +22,7 @@
 - 迁移决定：扩展、回填、双写、切换、回收、收尾；`content_media` 保留一个发布周期；缺失或 sha 不符只报告，不伪造记录。
 - 硬化决定：回填在所有 `content_media` 处理完后统一重建 Playbook 引用；回收用条件删除与 tombstone 恢复避免“有记录无字节”；公开门面只对版本匹配的 URL 声明 immutable；仓库推送读固定 blob 并检测同路径不同 sha；同步基线不注册文件记录。
 - 收尾硬化：回收额外扫描 blob 根，清理没有任何记录命名的残留与中断删除遗留的 tombstone；回收与重建命令在报告缺失引用或重建丢失清单时返回非零；回填按去重 sha 计数，无法解析的 Playbook payload 记为 `unsupported`，`data_migrations.detail` 始终是有界合法 JSON。
+- 修订根衔接：内容修订历史定稿后，回收根改从 `content_revision_files` 按 `sha256` 读取，文件删除条件同时复核该表；只信回收开始时的根快照会与“读根之后提交的修订”竞态。
 
 ## Related Changes
 

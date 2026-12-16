@@ -7,6 +7,7 @@ import {
   BrainCircuit,
   ClipboardList,
   Files,
+  History,
   KeyRound,
   LayoutDashboard,
   Link2,
@@ -97,9 +98,10 @@ const navSections = [
     items: [
       { to: "/dashboard", label: "仪表盘", icon: LayoutDashboard },
       { to: "/posts", label: "文章", icon: Files },
+      { to: "/playbook", label: "Style Playbook", icon: BookOpen },
       { to: "/comments", label: "评论", icon: MessageSquareMore },
       { to: "/content-sync", label: "内容同步", icon: RefreshCcw },
-      { to: "/playbook", label: "Style Playbook", icon: BookOpen },
+      { to: "/history", label: "修订历史", icon: History },
     ],
   },
   {

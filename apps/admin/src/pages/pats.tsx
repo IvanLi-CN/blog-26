@@ -41,6 +41,11 @@ const SCOPE_OPTIONS: Array<{
     description: "文章、项目、Memo 与 Playbook 草稿",
   },
   { value: "content.publish", label: "发布与归档", description: "发布、取消发布、归档与恢复内容" },
+  {
+    value: "content.history",
+    label: "读取修订历史",
+    description: "读取修订历史正文，含草稿、已归档内容与 Playbook 对象",
+  },
   { value: "comment.create", label: "创建评论", description: "创建调用者本人的评论" },
   { value: "comment.moderate", label: "审核评论", description: "编辑、审核与归档评论" },
   {

@@ -7,6 +7,7 @@ export const ALL_TOOL_CAPABILITIES = [
   "content.read",
   "content.write",
   "content.publish",
+  "content.history",
   "comment.create",
   "comment.moderate",
   "config.read",

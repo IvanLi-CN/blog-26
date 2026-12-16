@@ -7,6 +7,7 @@ import {
 } from "@/lib/playbook/merge";
 import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
 import { playbookSyncBaselines } from "@/lib/schema";
+import type { ContentRevisionContext } from "./content-revision-service";
 import { publishPlaybookContent } from "./playbook-content-publish";
 import {
   buildPlaybookSourceSnapshotFromContent,
@@ -66,6 +67,7 @@ export async function pullPlaybookContent(input: {
   now?: number;
   resolutions?: Map<string, PlaybookMergeResolution[]>;
   expectedCurrent?: PlaybookSnapshotIdentity | null;
+  revision?: ContentRevisionContext;
 }): Promise<PlaybookPullResult> {
   const now = input.now ?? Date.now();
   const local = buildPlaybookSourceSnapshotFromContent(
@@ -82,6 +84,7 @@ export async function pullPlaybookContent(input: {
       now,
       expectedCurrent: input.expectedCurrent,
       baseline: { snapshot: input.remote },
+      revision: input.revision ? { changeKind: "pull", actor: input.revision } : undefined,
     });
     return { status: "merged", revision: published.revision, conflicts: [] };
   }
@@ -252,6 +255,7 @@ export async function pullPlaybookContent(input: {
       snapshot: input.remote,
       preserveKeys: new Set([...conflicts.map((entry) => entry.key), ...preserveBaselineKeys]),
     },
+    revision: input.revision ? { changeKind: "pull", actor: input.revision } : undefined,
   });
   return { status: "merged", revision: published.revision, conflicts };
 }
