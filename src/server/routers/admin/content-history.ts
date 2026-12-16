@@ -74,6 +74,13 @@ const daysInput = z
     to: z.number().int(),
     domain: z.enum(DOMAINS).optional(),
     actorKind: z.enum(ACTOR_KINDS).optional(),
+    // Day buckets follow the reader's zone; the server cannot know it.
+    offsetMinutes: z
+      .number()
+      .int()
+      .min(-14 * 60)
+      .max(14 * 60)
+      .optional(),
   })
   .refine(orderedWindow, { message: "from must not be after to", path: ["from"] });
 

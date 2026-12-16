@@ -536,12 +536,13 @@ export async function updateContent(
       previousMetadata: row.metadata,
     });
     await runContentWriteTransaction((tx) => {
+      // Read the row inside the transaction: if another writer deleted it after
+      // the lookup above, recording the stale copy would claim a change that the
+      // update no longer makes.
+      const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+      if (!current) throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
       if (options.actor)
-        recordContentRevision(tx, {
-          row: tx.select().from(posts).where(eq(posts.id, row.id)).get() ?? row,
-          changeKind: "update",
-          actor: options.actor,
-        });
+        recordContentRevision(tx, { row: current, changeKind: "update", actor: options.actor });
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
       applyContentFileRefs(tx, nextRow, prepared);
     });

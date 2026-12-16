@@ -33,6 +33,7 @@ import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-ind
 import {
   type ContentRevisionChangeKind,
   type ContentRevisionContext,
+  type ContentWriteTransaction,
   recordContentRevision,
   runContentWriteTransaction,
 } from "./content-revision-service";
@@ -158,20 +159,45 @@ function patchManifest(raw: string | null | undefined, patch: Record<string, unk
 }
 
 /**
- * Keep the clipping index aligned with the authored memo. The runtime still owns
- * versions and conversations; this only refreshes the projection fields that the
- * repository sync and public surfaces read.
+ * The clipping projection row depends on the authored body and on an async
+ * creator lookup, so everything that is not a database write is resolved before
+ * the content transaction; the row itself is written inside it.
  */
-async function syncMemoClippingRow(
+type MemoClippingPlan =
+  | { enabled: false }
+  | { enabled: true; fallbackId: string; creatorId: string | null; targetUrl: string };
+
+async function prepareMemoClippingPlan(
   memoId: string,
   recognition: ClippingRecognition,
   frontmatter: Record<string, unknown>
-): Promise<void> {
-  const existing = db.select().from(memoClippings).where(eq(memoClippings.memoId, memoId)).get();
-  if (!recognition.enabled) {
+): Promise<MemoClippingPlan> {
+  if (!recognition.enabled) return { enabled: false };
+  return {
+    enabled: true,
+    fallbackId: clippingIdForMemo(memoId, frontmatter),
+    creatorId: await clippingCreator(frontmatter, memoId),
+    targetUrl: recognition.targetUrl,
+  };
+}
+
+/**
+ * Keep the clipping index aligned with the authored memo. The runtime still owns
+ * versions and conversations; this only refreshes the projection fields that the
+ * repository sync and public surfaces read. It writes through the caller's
+ * transaction so a failed content write cannot leave the projection ahead of the
+ * memo it describes.
+ */
+function applyMemoClippingRow(
+  tx: ContentWriteTransaction,
+  memoId: string,
+  plan: MemoClippingPlan
+): void {
+  const existing = tx.select().from(memoClippings).where(eq(memoClippings.memoId, memoId)).get();
+  if (!plan.enabled) {
     if (!existing) return;
     const updatedAt = Date.now();
-    db.update(memoClippings)
+    tx.update(memoClippings)
       .set({
         enabled: false,
         deleted: false,
@@ -187,11 +213,11 @@ async function syncMemoClippingRow(
       .run();
     return;
   }
-  const id = existing?.id ?? clippingIdForMemo(memoId, frontmatter);
-  const creatorId = existing?.creatorId ?? (await clippingCreator(frontmatter, memoId));
+  const id = existing?.id ?? plan.fallbackId;
+  const creatorId = existing?.creatorId ?? plan.creatorId;
   const revision = existing?.revision ?? 0;
   const updatedAt = Date.now();
-  const targetUrl = recognition.targetUrl;
+  const targetUrl = plan.targetUrl;
   const record = {
     id,
     memoId,
@@ -213,7 +239,7 @@ async function syncMemoClippingRow(
     }),
     updatedAt,
   };
-  db.insert(memoClippings)
+  tx.insert(memoClippings)
     .values(record)
     .onConflictDoUpdate({ target: memoClippings.memoId, set: record })
     .run();
@@ -293,7 +319,10 @@ export async function saveAuthoredContent(
   // The clipping row and the reading projection are derived from the authored body,
   // so both are prepared before the write: one mutation, one transaction, one
   // revision, and no second content write that could fail on its own.
-  if (input.kind === "memo" && recognition) await syncMemoClippingRow(id, recognition, frontmatter);
+  const clippingPlan =
+    input.kind === "memo" && recognition
+      ? await prepareMemoClippingPlan(id, recognition, frontmatter)
+      : null;
   const projection =
     input.kind === "memo" && recognition?.enabled
       ? await projectClippingMemoFromContent(id, { body: authoredBody, frontmatter })
@@ -325,6 +354,7 @@ export async function saveAuthoredContent(
   const { id: _persistedId, ...persistedUpdateValues } = persistedValuesWithHash;
   runContentWriteTransaction((tx) => {
     const current = tx.select().from(posts).where(eq(posts.id, id)).get();
+    if (clippingPlan) applyMemoClippingRow(tx, id, clippingPlan);
     tx.insert(posts)
       .values(persistedValuesWithHash)
       .onConflictDoUpdate({ target: posts.id, set: persistedUpdateValues })

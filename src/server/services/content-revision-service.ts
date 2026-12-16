@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import matter from "gray-matter";
 import { db, initializeDB } from "@/lib/db";
 import {
@@ -19,6 +19,7 @@ import {
   type PlaybookObjectKind,
   playbookObjectPaths,
 } from "@/lib/playbook/authoring";
+import { computePostContentHash } from "@/lib/post-body-contract-server";
 import {
   type ContentRevisionActorKind,
   type ContentRevisionChangeKind,
@@ -138,6 +139,10 @@ export interface ContentRevisionDetail extends ContentRevisionListItem {
   /** One entry per file; each entry is compared on its own. */
   documents: ContentRevisionDocument[];
   media: ContentRevisionMediaResolution[];
+  /** The payload blob is gone: metadata reads, the state itself does not. */
+  payloadUnavailable: boolean;
+  /** The next revision's payload blob is gone, so no after state is shown. */
+  afterUnavailable: boolean;
 }
 
 /** One file of a revision; the unit of comparison for the detail view. */
@@ -205,21 +210,35 @@ function parseTags(raw: string | null): string[] {
 }
 
 /**
- * Fingerprint of the authored state with the media manifest removed. Pinned
- * sha256 values are compared through the manifest itself, so a cover or
- * attachment swap is never hidden behind an unchanged body hash.
+ * Fingerprint of the authored document, computed from the snapshot fields rather
+ * than read back from `posts.contentHash`. The media manifest and every fixed
+ * `sha256` stay out of it, so swapping an attachment or a cover is compared as a
+ * media change instead of silently matching an unchanged document.
  */
 export function contentRevisionFingerprint(snapshot: ContentRevisionSnapshot): string {
-  const metadata = parseMetadata(snapshot.metadata);
-  delete metadata.media;
-  delete metadata.mediaVersion;
+  return computePostContentHash({
+    title: snapshot.title,
+    excerpt: snapshot.excerpt,
+    body: snapshot.body,
+  });
+}
+
+/**
+ * Playbook fingerprint is the object document's digest; the file set is compared
+ * through the payload's file list, so a replaced binary never changes it.
+ */
+function playbookRevisionFingerprint(input: {
+  files: readonly PlaybookRevisionFile[];
+  kind: string;
+  slug: string;
+  documentPath: string;
+}): string {
+  const document = input.files.find((file) => file.path === input.documentPath);
+  if (document?.text !== undefined) return sha256Hex(new TextEncoder().encode(document.text));
+  // No readable document: identify the object without folding its file digests in.
   return sha256Hex(
     new TextEncoder().encode(
-      stableStringify({
-        ...snapshot,
-        metadata,
-        tags: [...snapshot.tags].sort(),
-      })
+      stableStringify({ kind: input.kind, slug: input.slug, path: input.documentPath })
     )
   );
 }
@@ -274,7 +293,7 @@ export function normalizeContentRevisionReason(
 
 export class ContentRevisionError extends Error {
   constructor(
-    readonly code: "VALIDATION" | "NOT_FOUND" | "INTEGRITY",
+    readonly code: "VALIDATION" | "NOT_FOUND" | "INTEGRITY" | "UNAVAILABLE",
     message: string
   ) {
     super(message);
@@ -482,7 +501,12 @@ export function recordPlaybookRevision(
     files: input.files,
   };
   const serialized = JSON.stringify(payload);
-  const contentHash = sha256Hex(new TextEncoder().encode(stableStringify(payload)));
+  const contentHash = playbookRevisionFingerprint({
+    files: input.files,
+    kind: input.object.kind,
+    slug: input.object.slug,
+    documentPath: input.object.path,
+  });
   let storedPayload = serialized;
   let blobSha: string | null = null;
   if (Buffer.byteLength(serialized, "utf8") > CONTENT_REVISION_PAYLOAD_BLOB_LIMIT) {
@@ -806,12 +830,16 @@ export interface ContentRevisionDayActivity {
   count: number;
 }
 
-/** Local calendar day of an epoch timestamp; the admin calendar renders local days. */
-function localDayKey(value: number): string {
-  const date = new Date(value);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+/**
+ * Calendar day key for one instant, cut at `offsetMinutes` east of UTC. The
+ * reader's zone owns which day an instant belongs to, so bucketing cannot use
+ * the server's zone: a revision at 18:00Z is the 11th in UTC+8 and the 10th in UTC.
+ */
+function dayKeyAtOffset(value: number, offsetMinutes: number): string {
+  const shifted = new Date(value + offsetMinutes * 60_000);
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${shifted.getUTCFullYear()}-${month}-${day}`;
 }
 
 /**
@@ -823,8 +851,11 @@ export async function contentRevisionDayCounts(input: {
   to: number;
   domain?: ContentRevisionDomain;
   actorKind?: ContentRevisionActorKind;
+  /** Reader's offset east of UTC; omitted means the server's own zone. */
+  offsetMinutes?: number;
 }): Promise<ContentRevisionDayActivity[]> {
   if (!db) await initializeDB();
+  const offsetMinutes = input.offsetMinutes ?? -new Date().getTimezoneOffset();
   const conditions = [
     gt(contentRevisions.createdAt, input.from - 1),
     lt(contentRevisions.createdAt, input.to + 1),
@@ -837,7 +868,7 @@ export async function contentRevisionDayCounts(input: {
     .where(and(...conditions));
   const counts = new Map<string, number>();
   for (const row of rows) {
-    const key = localDayKey(row.createdAt);
+    const key = dayKeyAtOffset(row.createdAt, offsetMinutes);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return [...counts]
@@ -997,6 +1028,34 @@ function isPlaybookRevisionDomain(domain: ContentRevisionDomain): boolean {
   );
 }
 
+/** Draft-side revisions describe `playbook_drafts`; the rest describe the library. */
+const DRAFT_CHANGE_KINDS = [
+  "create_draft",
+  "update_draft",
+  "withdraw",
+] as const satisfies readonly ContentRevisionChangeKind[];
+
+/**
+ * A draft and its published copy share one content key but are different states,
+ * so an after-state only comes from the same chain: the next published write
+ * cannot say what a draft save produced, or the reverse.
+ */
+function revisionChain(changeKind: ContentRevisionChangeKind): "draft" | "library" {
+  return (DRAFT_CHANGE_KINDS as readonly ContentRevisionChangeKind[]).includes(changeKind)
+    ? "draft"
+    : "library";
+}
+
+/**
+ * These kinds leave no visible state behind: a deletion's key belongs to a
+ * different object afterwards, and a withdrawn draft ceases to exist.
+ */
+function hasNoAfterState(changeKind: ContentRevisionChangeKind): boolean {
+  return (
+    changeKind === "delete" || changeKind === "repo_remote_delete" || changeKind === "withdraw"
+  );
+}
+
 /** Current stored Playbook object, used as the after side of its latest revision. */
 async function currentPlaybookRevisionPayload(
   current: ContentRevisionListItem
@@ -1032,9 +1091,11 @@ async function currentPlaybookRevisionPayload(
 }
 
 function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionPayloadBody | null {
-  // A deletion ends the object's visible life; a later row reusing the key is a
-  // different object, not this revision's resulting state.
-  if (current.changeKind === "delete" || current.changeKind === "repo_remote_delete") return null;
+  if (hasNoAfterState(current.changeKind)) return null;
+  const sameChain =
+    revisionChain(current.changeKind) === "draft"
+      ? inArray(contentRevisions.changeKind, [...DRAFT_CHANGE_KINDS])
+      : notInArray(contentRevisions.changeKind, [...DRAFT_CHANGE_KINDS]);
   const next = db
     .select({ payload: contentRevisions.payload })
     .from(contentRevisions)
@@ -1042,7 +1103,8 @@ function nextRevisionPayload(current: ContentRevisionListItem): ContentRevisionP
       and(
         eq(contentRevisions.domain, current.domain),
         eq(contentRevisions.contentKey, current.contentKey),
-        gt(contentRevisions.revision, current.revision)
+        gt(contentRevisions.revision, current.revision),
+        sameChain
       )
     )
     .orderBy(contentRevisions.revision)
@@ -1072,8 +1134,23 @@ async function hydrateRevisionPayload(
   payload: ContentRevisionPayloadBody
 ): Promise<ContentRevisionPayloadBody> {
   if (payload.kind !== "blob" || !payload.sha256) return payload;
-  const bytes = await readContentFileBytes(payload.sha256);
-  return JSON.parse(new TextDecoder().decode(bytes)) as ContentRevisionPayloadBody;
+  let bytes: Uint8Array;
+  try {
+    bytes = await readContentFileBytes(payload.sha256);
+  } catch {
+    // A missing or mismatched blob is a readable revision with an unreadable
+    // body, never a failed read and never another file's bytes.
+    throw new ContentRevisionError("UNAVAILABLE", "Revision payload blob is unavailable");
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ContentRevisionError("INTEGRITY", "Revision payload is not valid UTF-8");
+  }
+  // Validate the spilled body exactly like an inline one: a decoder that trusts
+  // an unknown version reads a newer payload as if it were version 1.
+  return resolvePayload(text).payload;
 }
 
 function revisionState(payload: ContentRevisionPayloadBody | null): unknown {
@@ -1106,26 +1183,51 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
     contentHash: row.contentHash,
     payloadVersion: row.payloadVersion,
   };
-  let payload: ContentRevisionPayloadBody;
+  let payload: ContentRevisionPayloadBody | null = null;
   try {
     payload = await hydrateRevisionPayload(resolvePayload(row.payload).payload);
   } catch (error) {
-    if (error instanceof ContentRevisionError) throw error;
-    throw new ContentRevisionError("INTEGRITY", "Revision payload blob is unavailable");
+    // A missing payload blob does not hide the revision: its metadata still reads.
+    if (!(error instanceof ContentRevisionError && error.code === "UNAVAILABLE")) {
+      if (error instanceof ContentRevisionError) throw error;
+      throw new ContentRevisionError("INTEGRITY", "Revision payload is unreadable");
+    }
+  }
+  if (!payload) {
+    return {
+      ...item,
+      before: null,
+      after: null,
+      documents: [],
+      media: [],
+      payloadUnavailable: true,
+      afterUnavailable: false,
+    };
   }
   const next = nextRevisionPayload(item);
   let afterPayload: ContentRevisionPayloadBody | null = null;
+  let afterUnavailable = false;
   if (next) {
     try {
       afterPayload = await hydrateRevisionPayload(next);
     } catch (error) {
-      if (error instanceof ContentRevisionError) throw error;
-      throw new ContentRevisionError("INTEGRITY", "Revision payload blob is unavailable");
+      if (error instanceof ContentRevisionError && error.code === "UNAVAILABLE") {
+        // Never substitute the live object for a deleted or unreadable neighbour.
+        afterUnavailable = true;
+      } else if (error instanceof ContentRevisionError) {
+        throw error;
+      } else {
+        throw new ContentRevisionError("INTEGRITY", "Revision payload is unreadable");
+      }
     }
   }
-  // A deletion ends the object's visible life; the live table may already hold a
-  // different object under the same key, which is not this revision's result.
-  if (!afterPayload && isPlaybookRevisionDomain(item.domain) && item.changeKind !== "delete") {
+  // The live table may already hold a different object under the same key.
+  if (
+    !afterPayload &&
+    !afterUnavailable &&
+    isPlaybookRevisionDomain(item.domain) &&
+    !hasNoAfterState(item.changeKind)
+  ) {
     afterPayload = await currentPlaybookRevisionPayload(item);
   }
   const media =
@@ -1153,6 +1255,8 @@ export async function getContentRevision(id: string): Promise<ContentRevisionDet
     after: revisionState(afterPayload),
     documents,
     media,
+    payloadUnavailable: false,
+    afterUnavailable,
   };
 }
 

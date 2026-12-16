@@ -6,6 +6,8 @@ import { Glob } from "bun";
  * write, and a mention inside a comment or string does not count either.
  */
 const CONTENT_TABLES = "posts|playbookContentObjects|playbookDrafts";
+/** Cheap file prefilter; missing a table here would skip its writes silently. */
+const TABLE_MENTION = new RegExp(CONTENT_TABLES);
 
 /** Direct recorders and the indirect one that passes `revision` into the writer. */
 const RECORDERS = [
@@ -42,13 +44,13 @@ const WRITE = new RegExp(
 
 /** Raw SQL that writes a content table, which no drizzle call site would reveal. */
 const RAW_WRITE =
-  /(?:\.run|\.exec|\.prepare)\(\s*[`"']\s*(?:insert\s+(?:into\s+)?|update\s+|delete\s+from\s+)(posts|playbook_content_objects|playbook_drafts)\b/iu;
+  /(?:\.run|\.exec|\.prepare)\(\s*[`"']\s*(?:insert\s+(?:into\s+)?|update\s+|delete\s+from\s+)(posts|playbook_content_objects|playbook_drafts)\b/giu;
 
 /**
  * Blank comments and string bodies while keeping every index in place, so braces
  * inside them never look like code and line numbers stay true.
  */
-function stripNonCode(source: string): string {
+function stripNonCode(source: string, blankStrings = true): string {
   const out = source.split("");
   let index = 0;
   const blank = (from: number, to: number) => {
@@ -71,7 +73,7 @@ function stripNonCode(source: string): string {
       index = stop;
       continue;
     }
-    if (char === '"' || char === "'" || char === "`") {
+    if (blankStrings && (char === '"' || char === "'" || char === "`")) {
       let cursor = index + 1;
       while (cursor < source.length) {
         if (source[cursor] === "\\") {
@@ -111,10 +113,11 @@ for (const file of files.sort()) {
   if (file.includes(".test.")) continue;
   if (EXEMPT.has(file)) continue;
   const source = await Bun.file(file).text();
-  if (!source.includes("posts") && !source.includes("playbookContentObjects")) continue;
+  if (!TABLE_MENTION.test(source)) continue;
   const code = stripNonCode(source);
+  // Raw SQL lives inside a string, which `code` blanks: this copy keeps strings.
+  const commentFree = stripNonCode(source, false);
   const lines = source.split("\n");
-  const codeLines = code.split("\n");
   const blocks = blockRanges(code);
   const reported = new Set<number>();
 
@@ -134,14 +137,19 @@ for (const file of files.sort()) {
     const scope = blocks
       .filter((block) => block.start < position && block.end > position)
       .sort((left, right) => right.start - left.start)[0];
-    const scopeText = scope ? source.slice(scope.start, scope.end + 1) : source;
+    // The block is matched in stripped code, so a comment or string that merely
+    // mentions a recorder cannot cover the write.
+    const scopeText = scope ? code.slice(scope.start, scope.end + 1) : code;
     if (!RECORDERS.some((recorder) => scopeText.includes(recorder)))
       report(line, `content-table write ${match[0]} without a revision recorder in its block`);
   }
 
-  codeLines.forEach((text, index) => {
-    if (RAW_WRITE.test(text) && !exemptAt(index)) report(index, "raw SQL write to a content table");
-  });
+  // A statement split across lines still starts at its call site; the regex sees
+  // the whole file, so a multi-line template string cannot hide it.
+  for (const match of commentFree.matchAll(RAW_WRITE)) {
+    const line = lineOf(match.index ?? 0);
+    if (!exemptAt(line)) report(line, "raw SQL write to a content table");
+  }
 }
 
 if (violations.length > 0) {

@@ -55,14 +55,24 @@ export function HistoryPage() {
     const last = new Date(visibleMonth.year, visibleMonth.month + 1, 0, 23, 59, 59, 999);
     return { from: first.getTime(), to: last.getTime() };
   }, [visibleMonth]);
+  // The grid highlights days in this browser's zone, so the server buckets by it too.
+  const offsetMinutes = -new Date().getTimezoneOffset();
   // The picker marks the days that changed; the marks follow the domain filter.
   const days = useQuery({
-    queryKey: ["content-history", "days", monthWindow.from, monthWindow.to, search.domain ?? null],
+    queryKey: [
+      "content-history",
+      "days",
+      monthWindow.from,
+      monthWindow.to,
+      search.domain ?? null,
+      offsetMinutes,
+    ],
     queryFn: () =>
       adminApi.listContentHistoryDays({
         from: monthWindow.from,
         to: monthWindow.to,
         domain: search.domain,
+        offsetMinutes,
       }),
     staleTime: 60_000,
   });

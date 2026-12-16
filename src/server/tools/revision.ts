@@ -39,5 +39,5 @@ export const reasonField = z
 
 /** Revision errors use the tool catalog codes; integrity failures are internal. */
 export function contentRevisionToolCode(code: ContentRevisionError["code"]): ToolErrorCode {
-  return code === "INTEGRITY" ? "INTERNAL" : code;
+  return code === "VALIDATION" || code === "NOT_FOUND" ? code : "INTERNAL";
 }

@@ -2284,6 +2284,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: "补充 Effect 边界与依赖数组的说明",
     contentHash: demoDigest("hooks-3"),
     payloadVersion: 1,
+    payloadUnavailable: false,
+    afterUnavailable: false,
     before: demoSnapshot({ ...demoHooksBase, body: demoDocumentBody(demoHooksBefore) }),
     after: demoSnapshot({
       ...demoHooksBase,
@@ -2327,6 +2329,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     approvalId: null,
     reason: null,
     contentHash: demoDigest("hooks-2"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
     payloadVersion: 1,
     before: demoSnapshot({
       ...demoHooksBase,
@@ -2363,6 +2367,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     approvalId: null,
     reason: null,
     contentHash: demoDigest("redis-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
     payloadVersion: 1,
     before: demoSnapshot({ ...demoRedisBase, body: demoDocumentBody(demoRedisBefore) }),
     after: demoSnapshot({
@@ -2407,6 +2413,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     approvalId: null,
     reason: "记录 Web Demo 剪藏流程的验证结论",
     contentHash: demoDigest("memo-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
     payloadVersion: 1,
     before: null,
     after: demoSnapshot({ ...demoMemoBase, body: demoDocumentBody(demoMemoDocument) }),
@@ -2439,6 +2447,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     reason: "收敛主题边界并补充验证步骤",
     contentHash: demoDigest("topic-4"),
     payloadVersion: 1,
+    payloadUnavailable: false,
+    afterUnavailable: false,
     // Playbook states carry the object identity, its document path and fingerprint.
     before: {
       kind: "topic",
@@ -2489,6 +2499,8 @@ const demoContentHistory: ContentHistoryDetailDto[] = [
     approvalId: null,
     reason: null,
     contentHash: demoDigest("archived-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
     payloadVersion: 1,
     before: demoSnapshot({
       ...demoArchivedBase,

@@ -1483,6 +1483,8 @@ export const adminApi = {
     to: number;
     domain?: ContentRevisionDomain;
     actorKind?: ContentRevisionActorKind;
+    /** The reader's offset east of UTC, so day buckets match its calendar. */
+    offsetMinutes?: number;
   }) =>
     adminRequest<{ days: ContentRevisionDayActivity[] }>(
       `/api/admin/content-history/days${buildSearch(params)}`

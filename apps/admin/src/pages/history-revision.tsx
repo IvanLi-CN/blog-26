@@ -157,6 +157,17 @@ export function HistoryRevisionPage() {
           ) : null}
 
           <CardContent className="space-y-5 py-5">
+            {revision.payloadUnavailable ? (
+              <Alert tone="warning">
+                修订正文不可用：payload
+                文件记录缺失或摘要不符。元数据仍可读，正文不会用其他字节替代。
+              </Alert>
+            ) : null}
+            {revision.afterUnavailable ? (
+              <Alert tone="warning">
+                变更后状态不可用：下一条修订的 payload 文件记录缺失或摘要不符。
+              </Alert>
+            ) : null}
             <div className="space-y-2">
               {selected ? (
                 <>

@@ -98,6 +98,8 @@ function serializeDetail(detail: ContentRevisionDetail) {
     after: detail.after,
     documents: detail.documents,
     media: detail.media,
+    payloadUnavailable: detail.payloadUnavailable,
+    afterUnavailable: detail.afterUnavailable,
   };
 }
 
@@ -140,7 +142,7 @@ export const historyTools: AnyToolDescriptor[] = [
     name: "revision.get",
     title: "Get a content revision",
     description:
-      "Read one content revision with its before and after state and its media manifest. Read-only; unavailable media is marked instead of substituted.",
+      "Read one content revision with its before and after state and its media manifest. Read-only; unavailable media or an unreadable payload is flagged instead of substituted or failing the read.",
     input: getSchema,
     capabilities: ["content.history"],
     approval: "none",

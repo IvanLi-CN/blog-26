@@ -7,11 +7,13 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
+import { playbookObjectPaths } from "@/lib/playbook/authoring";
 import { contentFiles, contentRevisionFiles, contentRevisions, posts } from "@/lib/schema";
 import { deleteContentFile, ensureContentFile } from "./content-files";
 import {
   CONTENT_REVISION_PAYLOAD_BLOB_LIMIT,
   CONTENT_REVISION_RETENTION_MS,
+  type ContentRevisionChangeKind,
   ContentRevisionError,
   contentRevisionDayCounts,
   contentRevisionRootShas,
@@ -338,6 +340,63 @@ describe("content revision history", () => {
     ]);
   });
 
+  test("buckets days in the caller's zone, not the server's", async () => {
+    const row = postFixture();
+    await db.insert(posts).values(row);
+    for (const stamp of [Date.UTC(2026, 4, 10, 18, 0, 0), Date.UTC(2026, 4, 10, 3, 0, 0)]) {
+      const id = db.transaction((tx) =>
+        recordContentRevision(tx, { row, changeKind: "update", actor: actor("改正文") })
+      );
+      db.update(contentRevisions)
+        .set({ createdAt: stamp })
+        .where(eq(contentRevisions.id, id))
+        .run();
+    }
+    const window = { from: Date.UTC(2026, 4, 1), to: Date.UTC(2026, 4, 31, 23, 59, 59, 999) };
+
+    // 18:00Z is the 11th east of UTC and the 10th at UTC: the reader's zone decides.
+    expect(await contentRevisionDayCounts({ ...window, offsetMinutes: 0 })).toEqual([
+      { date: "2026-05-10", count: 2 },
+    ]);
+    expect(await contentRevisionDayCounts({ ...window, offsetMinutes: 480 })).toEqual([
+      { date: "2026-05-10", count: 1 },
+      { date: "2026-05-11", count: 1 },
+    ]);
+  });
+
+  test("takes an after-state only from the same revision chain", async () => {
+    const documentPath = playbookObjectPaths("topic", "chain-topic").document;
+    const record = (changeKind: ContentRevisionChangeKind, body: string) =>
+      db.transaction((tx) =>
+        recordPlaybookRevision(tx, {
+          domain: "playbook_topic",
+          object: {
+            kind: "topic",
+            slug: "chain-topic",
+            path: documentPath,
+            contentHash: "object-hash",
+            revision: 0,
+          },
+          files: [{ path: documentPath, sha256: "sha-" + body, text: body }],
+          changeKind,
+          actor: actor("改草稿"),
+        })
+      );
+
+    const draftSave = record("update_draft", "draft A");
+    record("publish_batch", "published A");
+
+    // The publication's pre-state is the published copy; using it would render the
+    // draft save as an untouched file.
+    const mixed = await getContentRevision(draftSave);
+    expect(mixed.documents[0]?.after).toBeNull();
+
+    // A later save in the same chain is still the draft save's result.
+    record("update_draft", "draft B");
+    const chained = await getContentRevision(draftSave);
+    expect(chained.documents[0]?.after).toBe("draft B");
+  });
+
   test("spills an oversized content payload and keeps every media root", async () => {
     const media = await ensureContentFile({
       bytes: new TextEncoder().encode("image-bytes"),
@@ -370,5 +429,136 @@ describe("content revision history", () => {
       .map((entry) => entry.sha256);
     expect(roots).toContain(media.sha256);
     expect(roots).toContain(payload.sha256);
+  });
+
+  test("rejects a spilled payload whose version is unsupported", async () => {
+    const blob = await ensureContentFile({
+      bytes: new TextEncoder().encode(JSON.stringify({ version: 2, kind: "content" })),
+      mime: "application/json",
+    });
+    const id = "revision-future-version";
+    db.insert(contentRevisions)
+      .values({
+        id,
+        domain: "post",
+        contentKey: "post-a",
+        revision: 1,
+        slug: "post-a",
+        changeKind: "update",
+        createdAt: Date.now(),
+        actorKind: "mcp",
+        actorId: "pat-1",
+        surface: "mcp",
+        tool: "post.update",
+        reason: "未来版本",
+        contentHash: "hash-a",
+        payloadVersion: 1,
+        payload: JSON.stringify({ version: 1, kind: "blob", sha256: blob.sha256, files: [] }),
+      })
+      .run();
+
+    await expect(getContentRevision(id)).rejects.toThrow("Unsupported revision payload version");
+  });
+  test("keeps a revision readable when its payload blob is gone", async () => {
+    const id = "revision-lost-payload";
+    db.insert(contentRevisions)
+      .values({
+        id,
+        domain: "post",
+        contentKey: "post-a",
+        revision: 1,
+        slug: "post-a",
+        changeKind: "update",
+        createdAt: Date.now(),
+        actorKind: "mcp",
+        actorId: "pat-1",
+        surface: "mcp",
+        tool: "post.update",
+        reason: "丢失的 payload",
+        contentHash: "hash-a",
+        payloadVersion: 1,
+        payload: JSON.stringify({ version: 1, kind: "blob", sha256: "0".repeat(64), files: [] }),
+      })
+      .run();
+
+    const detail = await getContentRevision(id);
+    expect(detail.payloadUnavailable).toBe(true);
+    expect(detail.before).toBeNull();
+    expect(detail.after).toBeNull();
+    expect(detail.documents).toEqual([]);
+    expect(detail.media).toEqual([]);
+    expect(detail.reason).toBe("丢失的 payload");
+  });
+
+  test("fingerprints the document, not the media manifest", async () => {
+    const first = await ensureContentFile({
+      bytes: new TextEncoder().encode("first-image"),
+      mime: "image/png",
+    });
+    const second = await ensureContentFile({
+      bytes: new TextEncoder().encode("second-image"),
+      mime: "image/png",
+    });
+    const withMedia = (sha256: string) =>
+      postFixture({
+        metadata: JSON.stringify({
+          media: [{ path: "/uploads/images/post-a.png", role: "content", sha256 }],
+        }),
+      });
+    db.transaction((tx) =>
+      recordContentRevision(tx, {
+        row: withMedia(first.sha256),
+        changeKind: "update",
+        actor: actor("换附件"),
+      })
+    );
+    const swapped = withMedia(second.sha256);
+    db.transaction((tx) =>
+      recordContentRevision(tx, { row: swapped, changeKind: "update", actor: actor("再换附件") })
+    );
+    db.transaction((tx) =>
+      recordContentRevision(tx, {
+        row: { ...swapped, body: "rewritten body" },
+        changeKind: "update",
+        actor: actor("改正文"),
+      })
+    );
+
+    const items = (await listContentRevisions({ domain: "post", slug: "post-a" })).items.sort(
+      (left, right) => left.revision - right.revision
+    );
+    expect(items[0]?.contentHash).toBe(items[1]?.contentHash);
+    expect(items[2]?.contentHash).not.toBe(items[1]?.contentHash);
+  });
+
+  test("fingerprints the Playbook document, not its binary resources", async () => {
+    const documentPath = playbookObjectPaths("topic", "fingerprint-topic").document;
+    const record = (binarySha: string) =>
+      db.transaction((tx) =>
+        recordPlaybookRevision(tx, {
+          domain: "playbook_topic",
+          object: {
+            kind: "topic",
+            slug: "fingerprint-topic",
+            path: documentPath,
+            contentHash: "object-hash",
+            revision: 1,
+          },
+          files: [
+            { path: documentPath, sha256: "document-sha", text: "# Topic" },
+            { path: "topics/fingerprint-topic/assets/cover.png", sha256: binarySha },
+          ],
+          changeKind: "update_draft",
+          actor: actor("换封面"),
+        })
+      );
+    record("binary-one");
+    record("binary-two");
+
+    const items = (
+      await listContentRevisions({ domain: "playbook_topic", slug: "fingerprint-topic" })
+    ).items.sort((left, right) => left.revision - right.revision);
+    expect(items).toHaveLength(2);
+    expect(items[0]?.contentHash).toBe(items[1]?.contentHash);
   });
 });

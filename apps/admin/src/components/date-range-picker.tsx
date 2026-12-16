@@ -233,6 +233,8 @@ export function DateRangePicker({
     setView({ year: next.getFullYear(), month: next.getMonth() });
   }
 
+  // The trigger's visible text carries the value, so its name repeats it: a bare
+  // `aria-label` would hide the selected range from screen readers.
   return (
     <Popover
       open={open}
@@ -246,7 +248,13 @@ export function DateRangePicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="field" aria-label={ariaLabel} className={className}>
+        {/* The visible text carries the value, so the name must repeat it:
+            a bare `aria-label` would hide the selected range from screen readers. */}
+        <Button
+          variant="field"
+          aria-label={`${ariaLabel}：${rangeLabel ?? placeholder}`}
+          className={className}
+        >
           <span className={cn("truncate", rangeLabel === null && "text-muted-foreground")}>
             {rangeLabel ?? placeholder}
           </span>

@@ -38,10 +38,10 @@
 ### REQ-CRH-002 — 修订记录
 
 - 每条修订 MUST 包含稳定 ID、内容身份、修订域、内容内递增序号、变更时 slug、变更类型、创建时间、actor 类型与标识、surface、工具名、requestId、approvalId、更改原因、内容指纹、payload 版本与 payload。
-- payload MUST 保存变更前状态；`create` 保存创建后状态；`delete` 保存删除前状态。
+- payload MUST 保存变更前状态；`create` 与 `create_draft` 保存创建后状态；`delete` 保存删除前状态。
 - payload MUST 包含变更时点的内容媒体清单，结构与活内容在 `metadata.media` 保存的清单一致。
 - 修订序号 MUST 按内容身份原子分配，并在同一内容内唯一。
-- 内容指纹 MUST 取规范化文档摘要，MUST NOT 复用 `posts.contentHash` 的既有值；它 MUST NOT 包含固定 `sha256`。
+- 内容指纹 MUST 取规范化文档摘要，MUST NOT 复用 `posts.contentHash` 的既有值；它 MUST NOT 包含固定 `sha256`。文章、Memo 与项目取 `title`、`excerpt`、`body` 的规范化摘要；Playbook 对象取对象文档文件的正文摘要，缺少可读文档时退化为对象标识摘要。
 - 修订触发 MUST NOT 只依赖内容指纹或正文哈希；媒体清单、附件引用或封面的变化 MUST 单独比较并产生修订。
 - 修订行 MUST 不可变；MUST NOT 外键引用 `posts` 或 Playbook 对象，内容删除后历史 MUST 仍可读。
 - 修订历史 MUST NOT 写入规范化内容文档，MUST NOT 推送到内容仓库。
@@ -69,6 +69,7 @@
 - Playbook payload MUST 保存对象文件集；二进制文件 MUST 只保存内容寻址媒体引用与 sha256。
 - Playbook payload 序列化后超过 256 KiB 时 MUST 整体存为一条不可变**文件记录**，payload 只保存 `{kind: "blob", sha256, files}`，`files` 为该 payload 固定使用的文件摘要列表；读取 MUST 解码还原，MUST NOT 截断文件集。该文件记录 MUST 在修订存活期间保持为回收根。
 - `create` 与 `create_draft` 的详情 MUST 把变更前视为空，文件按整份新增展示。
+- 草稿与内容库是同一内容身份下的两条状态链；变更后状态 MUST 取自同链的下一条修订或当前状态，MUST NOT 用另一条链的变更前状态顶替。`withdraw` 之后草稿不再存在，其变更后状态 MUST 为空。
 - Inputs: Playbook 草稿、批次、拉取与回滚操作。
 - Outputs: 按对象可恢复的修订行。
 
@@ -77,8 +78,8 @@
 - 修订历史 MUST 原样保存内容的媒体清单项 `(path, role, sha256, originalName, mime)`，MUST NOT 保存文件字节、存储键或绝对路径。
 - 文章修订 MUST 保存封面与正文媒体引用；Memo 修订 MUST 保存 `metadata.attachments` 与正文媒体引用；Playbook 修订 MUST 保存 payload 的文件集引用。
 - 附件或图片的新增、替换与移除 MUST 作为所属内容修订的一部分记录；MUST NOT 为单次上传创建独立修订。
-- 读取修订时 MUST 按固定 `sha256` 经文件记录解析，MUST NOT 按路径读取“当前文件”；`sha256` 为空的历史条目 MUST 标记为未固定，并 MAY 回退路径读取。
-- 文件记录或 blob 缺失时 MUST 标记为不可用，MUST NOT 阻断修订读取或用其他字节替代。
+- 读取修订时 MUST 按固定 `sha256` 经文件记录解析，MUST NOT 按路径读取“当前文件”；`sha256` 为空的历史条目 MUST 标记为未固定并视为不可用，MUST NOT 回退读取路径下的当前字节。
+- 文件记录或 blob 缺失时 MUST 标记为不可用，MUST NOT 阻断修订读取或用其他字节替代。修订 payload 自身落成的文件记录缺失或摘要不符时 MUST 在详情中标明正文不可用，MUST 保留元数据可读，MUST NOT 因此返回读取错误。
 - 修订历史 MUST NOT 写入、替换或删除 `content_file_refs`；该索引只由活内容的媒体清单派生。
 - 保留期回收 MUST NOT 删除仍被活内容引用的文件记录、blob 或同步基线。
 - 手动恢复内容 MUST 按修订中的 `sha256` 重新固定引用；缺失时 MUST 报告不可用，MUST NOT 伪造文件记录。
@@ -195,7 +196,8 @@
 
 - 系统 MUST 提供仅管理员可用的每日活动计数读取：后台 tRPC `contentHistory.days` 与 REST `GET /api/admin/content-history/days`。
 - 读取 MUST 要求显式传入 `from` 与 `to`，把窗口按闭区间解释；`from` 晚于 `to` MUST 返回 `BAD_REQUEST`，MUST NOT 返回空结果。
-- 日期桶 MUST 使用服务器的本地日历日 `YYYY-MM-DD`，MUST NOT 使用 UTC 日界。
+- 日期桶 MUST 按调用方声明的时区切日：读取 MUST 接受以分钟表示的 UTC 偏移 `offsetMinutes`（东为正），桶键取该时区下的本地日历日 `YYYY-MM-DD`；省略时 MUST 回退到服务器本地时区，MUST NOT 固定使用 UTC 日界。
+- 后台日历 MUST 用与当前浏览器一致的 `offsetMinutes` 请求；高亮日与点击后发送的窗口 MUST 属于同一时区，MUST NOT 出现“被标记的日点击后查不到那条修订”。
 - 读取 MUST 支持与列表同名的可选 `domain`（修订域）与 `actorKind`（actor 类型）过滤，取值语义与列表一致。
 - 读取 MUST 只返回窗口内有修订的日期与条数，按日期升序；MUST NOT 读取 payload、原因或正文。
 - 结果 MUST 使用 `{ days }` 包络；REST 响应 MUST 声明 `no-store`，MUST NOT 进入共享缓存。

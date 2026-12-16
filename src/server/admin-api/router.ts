@@ -1171,6 +1171,8 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       const params = url.searchParams;
       const from = Number(params.get("from"));
       const to = Number(params.get("to"));
+      const offsetRaw = params.get("offsetMinutes");
+      const offsetMinutes = offsetRaw === null || offsetRaw === "" ? undefined : Number(offsetRaw);
       if (!Number.isFinite(from) || !Number.isFinite(to))
         return json(
           {
@@ -1182,12 +1184,21 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
           { status: 400 },
           resHeaders
         );
+      if (offsetMinutes !== undefined && !Number.isFinite(offsetMinutes))
+        return json(
+          {
+            error: { code: "BAD_REQUEST", message: "offsetMinutes must be numeric" },
+          },
+          { status: 400 },
+          resHeaders
+        );
       return json(
         await caller.admin.contentHistory.days({
           from,
           to,
           domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
           actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+          offsetMinutes,
         }),
         { status: 200, headers: { "cache-control": "no-store" } },
         resHeaders

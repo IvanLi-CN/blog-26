@@ -493,10 +493,18 @@ export const adminPostsRouter = createTRPCRouter({
                   actor: adminRevisionContext("post.batchPublish"),
                   batchId,
                 });
+              // The update follows the same rows as the revisions: publishing an
+              // already published row must not move updateDate without a record.
+              if (rows.length === 0) return null;
               return tx
                 .update(posts)
                 .set({ draft: false, public: true, updateDate: Date.now() })
-                .where(inArray(posts.id, ids))
+                .where(
+                  inArray(
+                    posts.id,
+                    rows.map((row) => row.id)
+                  )
+                )
                 .run();
             });
             break;
@@ -517,10 +525,16 @@ export const adminPostsRouter = createTRPCRouter({
                   actor: adminRevisionContext("post.batchUnpublish"),
                   batchId,
                 });
+              if (rows.length === 0) return null;
               return tx
                 .update(posts)
                 .set({ draft: true, updateDate: Date.now() })
-                .where(inArray(posts.id, ids))
+                .where(
+                  inArray(
+                    posts.id,
+                    rows.map((row) => row.id)
+                  )
+                )
                 .run();
             });
             break;
