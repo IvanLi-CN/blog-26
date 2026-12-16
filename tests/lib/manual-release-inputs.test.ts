@@ -5,6 +5,7 @@ import {
   DEFAULT_RELEASE_MEDIA_DOWNLOAD_CONCURRENCY,
   fetchPublicSnapshot,
   MAX_RELEASE_MEDIA_DOWNLOAD_CONCURRENCY,
+  releaseBuildEnv,
   resolveReleaseMediaDownloadConcurrency,
 } from "../../src/lib/release/inputs";
 
@@ -235,5 +236,20 @@ describe("manual release snapshot acquisition", () => {
     expect(await result.text()).toBe("complete");
     expect(calls).toBe(3);
     expect(fallbackCalls).toBe(1);
+  });
+});
+
+describe("release build environment", () => {
+  test("applies frozen public inputs after credential scrubbing", () => {
+    const env = releaseBuildEnv(
+      {
+        GH_TOKEN: "ambient-gh",
+        PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET: "ambient-secret",
+      },
+      { PUBLIC_TOKEN_NE_METRICS_BASE_URL: "https://token-ne.ivanli.cc" }
+    );
+    expect(env.PUBLIC_TOKEN_NE_METRICS_BASE_URL).toBe("https://token-ne.ivanli.cc");
+    expect(env.GH_TOKEN).toBeUndefined();
+    expect(env.PUBLIC_MEDIA_INTERNAL_SOURCE_SECRET).toBeUndefined();
   });
 });
