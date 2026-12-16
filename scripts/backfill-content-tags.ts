@@ -414,7 +414,42 @@ function applyPlan(
   }
   return changed;
 }
+
+type TagRowSnapshot = Record<string, string | number | null>;
+
+/**
+ * 迁移既改目标行又删来源行，两条都要留快照，否则备份还原不回被删掉的元数据。
+ */
+export function buildBackupPayload(
+  sqlite: Database,
+  plans: RowPlan[],
+  orphanGroups: OrphanGroup[],
+  migrations: TagMigration[]
+) {
+  const readTagRow = sqlite.query("SELECT * FROM tags WHERE id = ?");
+  return {
+    rows: plans.filter(isChanged).map((plan) => ({
+      id: plan.row.id,
+      type: plan.row.type,
+      slug: plan.row.slug,
+      previousTags: plan.previousTags,
+      nextTags: plan.nextTags,
+      previousBody: plan.previousBody,
+      previousMetadata: plan.row.metadata,
+      previousContentHash: plan.row.content_hash,
+      previousLastModified: plan.row.last_modified,
+    })),
+    orphanGroups,
+    tagMigrations: migrations.map((pair) => ({
+      ...pair,
+      fromRow: (readTagRow.get(pair.from) as TagRowSnapshot | null) ?? null,
+      toRow: (readTagRow.get(pair.to) as TagRowSnapshot | null) ?? null,
+    })),
+  };
+}
+
 function writeBackup(
+  sqlite: Database,
   plans: RowPlan[],
   orphanGroups: OrphanGroup[],
   migrations: TagMigration[]
@@ -426,25 +461,7 @@ function writeBackup(
   );
   writeFileSync(
     file,
-    `${JSON.stringify(
-      {
-        rows: plans.filter(isChanged).map((plan) => ({
-          id: plan.row.id,
-          type: plan.row.type,
-          slug: plan.row.slug,
-          previousTags: plan.previousTags,
-          nextTags: plan.nextTags,
-          previousBody: plan.previousBody,
-          previousMetadata: plan.row.metadata,
-          previousContentHash: plan.row.content_hash,
-          previousLastModified: plan.row.last_modified,
-        })),
-        orphanGroups,
-        tagMigrations: migrations,
-      },
-      null,
-      2
-    )}\n`
+    `${JSON.stringify(buildBackupPayload(sqlite, plans, orphanGroups, migrations), null, 2)}\n`
   );
   return file;
 }
@@ -519,7 +536,7 @@ function main() {
       return;
     }
 
-    const backup = writeBackup(plans, orphanGroups, migrations);
+    const backup = writeBackup(sqlite, plans, orphanGroups, migrations);
     const changed = applyPlan(sqlite, plans, orphanGroups, migrations);
     console.log(`backup=${backup}`);
     console.log(`applied_rows=${changed}`);

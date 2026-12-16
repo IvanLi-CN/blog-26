@@ -372,6 +372,41 @@ describe("tag.rename", () => {
     expect(JSON.parse(row?.tags ?? "[]")).toEqual(["Beta", "Beta/CLI"]);
   });
 
+  test("leaves the reading projection alone when it is not the authored body", async () => {
+    await db.insert(posts).values({
+      ...content({ id: "Memos/projected.md", type: "memo", tags: ["Tools"] }),
+      body: "摘要正文 #Tools",
+      metadata: JSON.stringify({ tags: ["Tools"], content: "想法 #Tools", public: false }),
+    });
+    await db.insert(tagsTable).values([tagRow({ id: "Tools", categoryKey: "dev" })]);
+
+    data(await execute(admin, { from: "Tools", to: "Beta" }));
+
+    const row = await db.select().from(posts).where(eq(posts.id, "Memos/projected.md")).get();
+    expect(row?.body).toBe("摘要正文 #Tools");
+    expect(JSON.parse(row?.metadata ?? "{}")).toMatchObject({
+      content: "想法 #Beta",
+      public: false,
+    });
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["Beta"]);
+  });
+
+  test("rejects a target the inline grammar would truncate on the next save", async () => {
+    await db.insert(posts).values({
+      ...content({ id: "Memos/inline.md", type: "memo", tags: ["Tools"] }),
+      body: "想法 #Tools",
+      metadata: JSON.stringify({ tags: ["Tools"], content: "想法 #Tools" }),
+    });
+    await db.insert(tagsTable).values([tagRow({ id: "Tools", categoryKey: "dev" })]);
+
+    const result = await execute(admin, { from: "Tools", to: "Node.js" });
+    expect(result).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+
+    const row = await db.select().from(posts).where(eq(posts.id, "Memos/inline.md")).get();
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["Tools"]);
+    expect(row?.body).toBe("想法 #Tools");
+  });
+
   test("rolls back content and metadata when the transaction fails", async () => {
     await db.insert(posts).values(baseContent());
     await db

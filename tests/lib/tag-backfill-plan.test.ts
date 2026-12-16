@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { type ContentRow, planRow } from "../../scripts/backfill-content-tags";
+import { buildBackupPayload, type ContentRow, planRow } from "../../scripts/backfill-content-tags";
 
 function row(
   overrides: Partial<ContentRow> & Pick<ContentRow, "type" | "body" | "tags">
@@ -171,5 +172,40 @@ describe("backfill planner", () => {
     expect(second.nextBody).toBe(first.nextBody);
     expect(second.nextMetadata).toBe(first.nextMetadata);
     expect(second.nextTags).toEqual(first.nextTags);
+  });
+
+  it("snapshots both sides of a synonym migration so the deleted row can be restored", () => {
+    const sqlite = new Database(":memory:");
+    sqlite.run(
+      `CREATE TABLE tags (id TEXT PRIMARY KEY, category_key TEXT, category_title TEXT, icon TEXT,
+                          description TEXT, post_count INTEGER, memo_count INTEGER,
+                          created_at INTEGER, updated_at INTEGER)`
+    );
+    sqlite.run(
+      `INSERT INTO tags (id, category_key, icon, description, post_count, memo_count, created_at, updated_at)
+       VALUES ('Open-Source', 'src-group', 'mdi:source', 'Source description', 7, 9, 1, 1)`
+    );
+
+    const payload = buildBackupPayload(
+      sqlite,
+      [],
+      [],
+      [{ from: "Open-Source", to: "OpenSource", deleted: true }]
+    );
+
+    expect(payload.tagMigrations[0]).toMatchObject({
+      from: "Open-Source",
+      to: "OpenSource",
+      deleted: true,
+      fromRow: {
+        category_key: "src-group",
+        icon: "mdi:source",
+        description: "Source description",
+        post_count: 7,
+        memo_count: 9,
+      },
+      toRow: null,
+    });
+    sqlite.close();
   });
 });

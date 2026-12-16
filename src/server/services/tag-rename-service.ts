@@ -15,7 +15,7 @@ import { db, initializeDB } from "@/lib/db";
 import { projectCatalog } from "@/lib/project-catalog";
 import { memoClippings, type Post, posts, tags as tagsTable } from "@/lib/schema";
 import { normalizeTagPath, normalizeTags } from "@/lib/tag-directory";
-import { rewriteInlineTags } from "@/lib/tag-parser";
+import { extractInlineTagDetails, rewriteInlineTags } from "@/lib/tag-parser";
 import { storedAuthoredBody } from "@/server/clipping/store";
 import { toContentRecord } from "./content-authority-writer";
 
@@ -246,6 +246,9 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
   }
 
   const rename: RenameFn = (tag) => renameInSubtree(tag, from, to);
+  // 内联语法解析不了的目标（`#Node.js`、`#C++`）会在下一次保存时被截断成
+  // `Node`、`C` 并被写回存储值，因此只要正文真的写了来源标签就直接拒绝。
+  const inlineWritable = extractInlineTagDetails(`#${to}`)[0]?.name === to;
   const now = Date.now();
   const contentUpdates: Array<{
     id: string;
@@ -267,6 +270,12 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
         ? rewriteInlineTags(authored, (name) => rename(normalizeTagPath(name)))
         : authored;
     const authoredChanged = nextAuthored !== authored;
+    if (authoredChanged && !inlineWritable) {
+      throw new TagRenameError(
+        "VALIDATION",
+        `Target tag cannot be written as an inline tag: #${to}`
+      );
+    }
     if (!nextTags.changed && !nextMetadataTags && !authoredChanged) continue;
 
     const tags = JSON.stringify(nextTags.tags);

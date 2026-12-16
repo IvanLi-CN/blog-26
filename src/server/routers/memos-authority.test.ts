@@ -299,7 +299,7 @@ test("updating and deleting a memo under database authority touch only the row",
   });
   const afterRemoval = db.select().from(posts).where(eq(posts.id, created.id)).get();
   expect(JSON.parse(afterRemoval?.tags ?? "[]")).toEqual(["b"]);
-  expect(row?.public).toBe(true);
+  expect(afterRemoval?.public).toBe(true);
 
   await caller().delete({ id: created.id });
   expect(db.select().from(posts).where(eq(posts.id, created.id)).get()).toBeUndefined();
