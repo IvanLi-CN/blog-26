@@ -68,7 +68,8 @@ function readTime(value: unknown): number | undefined {
       : typeof value === "string" && value.trim()
         ? Number(value)
         : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : undefined;
+  // The API takes epoch milliseconds; a fraction would fail its integer schema.
+  return Number.isInteger(parsed) ? parsed : undefined;
 }
 
 /** Drops unknown filters so an edited URL cannot reach the API as an invalid enum. */

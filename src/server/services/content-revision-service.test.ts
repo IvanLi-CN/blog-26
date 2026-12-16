@@ -27,6 +27,7 @@ import {
   runContentWriteTransaction,
 } from "./content-revision-service";
 import { transitionContent } from "./content-tool-service";
+import { PlaybookActionStore } from "./playbook-action-store";
 
 const environment = { ...process.env };
 let root: string;
@@ -151,11 +152,15 @@ describe("content revision history", () => {
       })
     ).toThrow(contention.message);
     expect(attempts).toBe(5);
+    let nonRetryableAttempts = 0;
     expect(() =>
       runContentWriteTransaction(() => {
+        nonRetryableAttempts += 1;
         throw new Error("CHECK constraint failed: posts");
       })
     ).toThrow("CHECK constraint failed: posts");
+    // A single run proves the error was not retried; the message alone would not.
+    expect(nonRetryableAttempts).toBe(1);
   });
 
   test("requires a reason for MCP callers and stores null elsewhere", () => {
@@ -531,9 +536,53 @@ describe("content revision history", () => {
     expect(items[2]?.contentHash).not.toBe(items[1]?.contentHash);
   });
 
+  test("keeps a published revision out of the pending draft's state", async () => {
+    const documentPath = playbookObjectPaths("topic", "chain-topic").document;
+    new PlaybookActionStore().saveDraft({
+      key: "topic:chain-topic",
+      kind: "topic",
+      slug: "chain-topic",
+      operation: "update",
+      targetSlug: null,
+      baseHash: null,
+      baseCommit: null,
+      status: "draft",
+      files: [{ path: documentPath, data: Buffer.from("# Draft only").toString("base64") }],
+      baseFiles: [],
+      pushedHash: null,
+      actor: "admin",
+      source: "admin",
+      commit: null,
+      error: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const published = db.transaction((tx) =>
+      recordPlaybookRevision(tx, {
+        domain: "playbook_topic",
+        object: {
+          kind: "topic",
+          slug: "chain-topic",
+          path: documentPath,
+          contentHash: "object-hash",
+          revision: 1,
+        },
+        files: [{ path: documentPath, sha256: "published-sha", text: "# Published" }],
+        changeKind: "publish_batch",
+        actor: actor("发布"),
+      })
+    );
+
+    const detail = await getContentRevision(published);
+    // No stored object exists, so the published revision has no after-state; the
+    // pending draft must not be shown as its outcome.
+    expect(detail.after).toBeNull();
+    expect(detail.documents[0]?.after).toBeNull();
+  });
+
   test("fingerprints the Playbook document, not its binary resources", async () => {
     const documentPath = playbookObjectPaths("topic", "fingerprint-topic").document;
-    const record = (binarySha: string) =>
+    const record = (binarySha: string, documentText = "# Topic") =>
       db.transaction((tx) =>
         recordPlaybookRevision(tx, {
           domain: "playbook_topic",
@@ -545,7 +594,11 @@ describe("content revision history", () => {
             revision: 1,
           },
           files: [
-            { path: documentPath, sha256: "document-sha", text: "# Topic" },
+            {
+              path: documentPath,
+              sha256: `document-sha-${documentText.length}`,
+              text: documentText,
+            },
             { path: "topics/fingerprint-topic/assets/cover.png", sha256: binarySha },
           ],
           changeKind: "update_draft",
@@ -554,11 +607,14 @@ describe("content revision history", () => {
       );
     record("binary-one");
     record("binary-two");
+    record("binary-two", "# Topic\n\nEdited body\n");
 
     const items = (
       await listContentRevisions({ domain: "playbook_topic", slug: "fingerprint-topic" })
     ).items.sort((left, right) => left.revision - right.revision);
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
+    // Swapping only the binary keeps the fingerprint; editing the document must move it.
     expect(items[0]?.contentHash).toBe(items[1]?.contentHash);
+    expect(items[2]?.contentHash).not.toBe(items[1]?.contentHash);
   });
 });

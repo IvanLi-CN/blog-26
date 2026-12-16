@@ -3,11 +3,14 @@ import { Glob } from "bun";
 /**
  * Content writes must record a revision in the same block, or say why they do not.
  * The check is per call site: a recorder elsewhere in the file does not cover a new
- * write, and a mention inside a comment or string does not count either.
+ * write, and a mention inside a comment or string does not count either. A recorder
+ * anywhere in the innermost block counts, including one in a nested helper.
  */
 const CONTENT_TABLES = "posts|playbookContentObjects|playbookDrafts";
 /** Cheap file prefilter; missing a table here would skip its writes silently. */
 const TABLE_MENTION = new RegExp(CONTENT_TABLES);
+/** An aliased import hides the table name from the write pattern below. */
+const TABLE_ALIAS = new RegExp(String.raw`\b(?:${CONTENT_TABLES})\s+as\s+[A-Za-z_$]`, "u");
 
 /** Direct recorders and the indirect one that passes `revision` into the writer. */
 const RECORDERS = [
@@ -149,6 +152,13 @@ for (const file of files.sort()) {
   for (const match of commentFree.matchAll(RAW_WRITE)) {
     const line = lineOf(match.index ?? 0);
     if (!exemptAt(line)) report(line, "raw SQL write to a content table");
+  }
+
+  // An alias would make `db.update(renamed).…` invisible to the scan above, so the
+  // import itself is the violation: import the table under its own name.
+  for (const [line, text] of lines.entries()) {
+    if (TABLE_ALIAS.test(text) && !exemptAt(line))
+      report(line, "content table imported under an alias the write scan cannot follow");
   }
 }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type ContentRevisionActorKind,
   type ContentRevisionChangeKind,
   type ContentRevisionDetail,
   type ContentRevisionDomain,

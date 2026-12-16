@@ -1060,8 +1060,12 @@ function hasNoAfterState(changeKind: ContentRevisionChangeKind): boolean {
 async function currentPlaybookRevisionPayload(
   current: ContentRevisionListItem
 ): Promise<PlaybookRevisionPayload | null> {
-  // A pending draft is the object's current state; the published object lags it.
-  const draft = new PlaybookActionStore().getDraft(current.contentKey);
+  // Each chain reads only its own store: a pending draft is the draft chain's
+  // current state, never the outcome of a published revision.
+  const draft =
+    revisionChain(current.changeKind) === "draft"
+      ? new PlaybookActionStore().getDraft(current.contentKey)
+      : null;
   if (draft) {
     const kind = draft.kind as PlaybookObjectKind;
     const slug = draft.targetSlug ?? draft.slug;

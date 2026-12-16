@@ -92,6 +92,8 @@ export function HistoryPage() {
     search.from !== undefined ||
     search.to !== undefined;
   const clearFilters = useCallback(() => {
+    // Reset the input too, or its pending debounce re-applies the typed slug.
+    setSlugInput("");
     void navigate({ to: "/history", search: {}, replace: true });
   }, [navigate]);
   const range = historyRange(search);

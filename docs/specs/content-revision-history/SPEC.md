@@ -29,7 +29,7 @@
 
 - 系统 MUST 记录文章、Memo 与项目的 `create`、`update`、`publish`、`unpublish`、`archive`、`restore`、`delete`，以及内容仓库拉取覆盖与远端删除。
 - 系统 MUST 记录 Playbook `topic`、`project`、`policy` 对象的 `create_draft`、`update_draft`、`withdraw`、`publish_batch`、`pull`、`rollback`。
-- 系统 MUST NOT 为评论、配置、媒体、标签、内容权威切换、首次导入或文件模式全量同步创建内容修订。
+- 系统 MUST NOT 为评论、配置、媒体、标签、内容权威切换、引导式全量导入或文件模式全量同步创建内容修订；Playbook 首次拉取不是引导式导入，按 REQ-CRH-004 记一条 `create`。
 - 媒体上传本身 MUST NOT 创建内容修订；引用该媒体的内容写入 MUST 创建。
 - 实现上线时 MUST NOT 为存量内容回填基线修订；存量内容的保护来自它第一次变更时记录的变更前状态。
 - Inputs: 来自任意 surface 的内容变更。
@@ -90,7 +90,7 @@
 
 - MCP 发起的内容变更 MUST 提供非空 `reason`；`create`、`create_draft`、生命周期变更与 Playbook 批次、撤回、拉取、回滚 MUST 同样要求。
 - `reason` MUST 在 trim 后为 1 至 500 个字符，MUST NOT 为纯空白；控制字符 MUST 被移除。
-- 非 MCP surface MAY 省略 `reason`；省略时修订行 MUST 保存 null。
+- 非 MCP surface MAY 省略 `reason`；省略时修订行 MUST 保存 null。非 MCP 调用提供但 trim 后为空的原因 MUST 按省略处理并存 null；MCP 的空白原因 MUST 被拒绝。
 - `reason` MUST 只保存在修订行，MUST NOT 写入工具审计。
 - 工具输入 schema MUST 只有一份，把 `reason` 表达为可选字段并在描述中标明 MCP 必填；MUST NOT 为 MCP 维护第二份 input schema。
 - 执行时 MUST 在 surface 为 `mcp` 且 `reason` 缺失或无效时返回 `VALIDATION`；其他 surface MUST NOT 因缺少 `reason` 失败。
@@ -125,7 +125,7 @@
 - diff MUST 使用编辑器的代码高亮，并 MUST 同时提供行内与双栏两种只读视图；MUST NOT 提供合并、采用、回退或保存操作。
 - 缺少变更前或变更后状态时 MUST 说明原因，MUST NOT 伪装成整篇删除。
 
-- 详情 MUST 能把某个快照载入编辑器作为未保存草稿；MUST NOT 通过该入口写入内容，保存仍走正常内容写入并产生新修订。
+- 详情 MUST 能把某个快照载入编辑器作为未保存草稿：存在变更前状态时载入它，创建类修订载入变更后状态，入口文案 MUST 标明所载入的一侧；MUST NOT 通过该入口写入内容，保存仍走正常内容写入并产生新修订。
 - 载入的草稿 MUST 同时带上快照中不属于结构化字段的作者元数据（附件清单、封面等）；MUST NOT 只复制标题、正文等字段而让附件引用在保存后消失，也 MUST NOT 复制发布与归档状态。
 - Playbook 对象页 MAY 在后续版本增加历史入口；v1 MUST 能通过统一页按 slug 过滤。
 - Inputs: 管理员查询。
@@ -136,7 +136,7 @@
 - 系统 MUST 提供只读工具 `revision.list` 与 `revision.get`，所需能力为 `content.history`。
 - 两个工具 MUST 仅注册到 `mcp` surface，MUST 标记为只读且不要求审批。
 - 管理员 principal MUST 自动拥有 `content.history`；读者与访客 MUST NOT 拥有；PAT MUST 在创建或更新时显式勾选。
-- `revision.list` MUST 使用稳定游标与有界 limit；`revision.get` MUST 返回可解码的 payload。
+- `revision.list` MUST 使用稳定游标与有界 limit；`revision.get` MUST 返回可解码的 payload。payload 文件记录缺失或摘要不符时 MUST 返回可解码的包络并带 `payloadUnavailable` / `afterUnavailable` 标记，MUST NOT 返回错误或用其他字节替代。
 - 工具结果 MUST 使用统一结果包络；错误 MUST 使用稳定错误码；时间 MUST 使用 ISO 8601。
 - PAT scope 文案 MUST 说明该能力可读取草稿与已归档内容的正文。
 - Inputs: MCP 读取调用。

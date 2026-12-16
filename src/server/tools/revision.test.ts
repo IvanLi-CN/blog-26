@@ -30,7 +30,8 @@ describe("content revision attribution", () => {
   });
 
   test("leaves the reason empty on other surfaces", () => {
-    expect(revisionActor(context("admin"), "memo.update", undefined).reason).toBeNull();
+    // Admin writes never reach the tool layer; command is the interactive surface here.
+    expect(revisionActor(context("command"), "memo.update", undefined).reason).toBeNull();
     expect(normalizeContentRevisionReason("assistant", undefined)).toBeNull();
   });
 

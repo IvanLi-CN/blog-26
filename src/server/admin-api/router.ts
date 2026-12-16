@@ -1169,10 +1169,24 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     if (pathname === "/content-history/days") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       const params = url.searchParams;
-      const from = Number(params.get("from"));
-      const to = Number(params.get("to"));
+      const rawFrom = params.get("from");
+      const rawTo = params.get("to");
       const offsetRaw = params.get("offsetMinutes");
       const offsetMinutes = offsetRaw === null || offsetRaw === "" ? undefined : Number(offsetRaw);
+      // `Number(null)` is 0, so a missing bound must be rejected before conversion.
+      if (rawFrom === null || rawFrom === "" || rawTo === null || rawTo === "")
+        return json(
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "from and to are required and must be numeric",
+            },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      const from = Number(rawFrom);
+      const to = Number(rawTo);
       if (!Number.isFinite(from) || !Number.isFinite(to))
         return json(
           {
