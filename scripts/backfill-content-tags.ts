@@ -55,6 +55,9 @@ type DroppedTag = { tag: string; reason: DropReason };
 
 type OrphanGroup = { id: string; categoryKey: string | null; categoryTitle: string | null };
 
+/** 同义合并：旧身份元数据搬到目标 id；`deleted` 为假表示仍有归档内容或项目引用它。 */
+type TagMigration = { from: string; to: string; deleted: boolean };
+
 export type RowPlan = {
   row: ContentRow;
   previousTags: string[];
@@ -79,8 +82,9 @@ const SYNONYMS: Record<string, string> = {
 
 const NUMERIC = /^\d+$/;
 const HEX_COLOR = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/;
-// 合法标签路径的形状：任何越界字符都说明这个值不可能是解析产物，也当不了人工标签。
-const TAG_SHAPE = /^[\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*$/;
+// 合法标签路径的形状：只排除标点残片（`)。` 这类夹带物），保留 `Café/Roast`、
+// `Node.js`、`USB-C PD + PPS`、`I²C` 这些人工指派里真实存在的写法。
+const TAG_SHAPE = /^[\p{L}\p{N}\p{Zs}._+-]+(?:\/[\p{L}\p{N}\p{Zs}._+-]+)*$/u;
 
 // 与 `src/lib/tag-parser.ts` 同一套起始/结束边界：`#` 紧邻标识符、路径或 URL 字符时不是标签，
 // 更长标签的前缀（`#Tools/CLI` 里的 `Tools`）也不算该值的出现。
@@ -189,6 +193,7 @@ function renameInlineTags(body: string): string {
 function isChanged(plan: RowPlan): boolean {
   return (
     (plan.previousBody ?? "") !== plan.nextBody ||
+    plan.row.metadata !== plan.nextMetadata ||
     plan.previousAuthored !== plan.nextAuthored ||
     plan.previousTags.join("\u0000") !== plan.nextTags.join("\u0000")
   );
@@ -212,9 +217,7 @@ function authoredOf(row: ContentRow): { authored: string; inMetadata: boolean } 
   if (!row.metadata) return { authored: body, inMetadata: false };
   try {
     const content = (JSON.parse(row.metadata) as { content?: unknown }).content;
-    if (typeof content === "string" && content !== body) {
-      return { authored: content, inMetadata: true };
-    }
+    if (typeof content === "string") return { authored: content, inMetadata: true };
   } catch {
     /* metadata 损坏时按正文处理。 */
   }
@@ -269,21 +272,21 @@ export function planRow(row: ContentRow): RowPlan {
 
   // 同义合并只作用于闪念正文；文章里的 `#` 按普通文本处理。
   const nextAuthored = row.type === "memo" ? renameInlineTags(authored) : authored;
-  // 剪藏行的 `body` 是阅读投影：原稿改动写回 `metadata.content`，投影保持不动。
-  const nextBody = authoredInMetadata ? body : nextAuthored;
-  const nextMetadata =
-    authoredInMetadata && row.metadata
-      ? (() => {
-          try {
-            return JSON.stringify({
-              ...(JSON.parse(row.metadata) as Record<string, unknown>),
-              content: nextAuthored,
-            });
-          } catch {
-            return row.metadata;
-          }
-        })()
-      : row.metadata;
+  // `body` 只在它就是作者原稿时才跟随改写（普通闪念、旧行）。剪藏行的 `body` 是阅读投影，
+  // 原稿写在 `metadata.content`，改写落回那里，投影保持不动。两者相等时一起写，
+  // 否则下一次运行会把旧投影当成作者原稿，脚本就不再幂等。
+  const nextBody = row.body === authored ? nextAuthored : body;
+  const nextMetadata = row.metadata
+    ? (() => {
+        try {
+          const metadata = JSON.parse(row.metadata) as Record<string, unknown>;
+          if (typeof metadata.content !== "string") return row.metadata;
+          return JSON.stringify({ ...metadata, content: nextAuthored });
+        } catch {
+          return row.metadata;
+        }
+      })()
+    : row.metadata;
 
   return {
     row,
@@ -305,7 +308,7 @@ function printSummary(
   plans: RowPlan[],
   orphanGroups: OrphanGroup[],
   candidateTags: number,
-  migrations: Array<{ from: string; to: string }>
+  migrations: TagMigration[]
 ): void {
   const changed = plans.filter(isChanged);
   const dropped = plans.flatMap((plan) => plan.dropped.map((item) => ({ ...item, plan })));
@@ -343,7 +346,9 @@ function printSummary(
     console.log(`  ungroup ${JSON.stringify(group.id)}`);
   }
   for (const pair of migrations) {
-    console.log(`  migrate ${JSON.stringify(pair.from)} -> ${JSON.stringify(pair.to)}`);
+    console.log(
+      `  migrate ${JSON.stringify(pair.from)} -> ${JSON.stringify(pair.to)}${pair.deleted ? "" : " (keep row)"}`
+    );
   }
 }
 
@@ -351,18 +356,16 @@ function applyPlan(
   sqlite: Database,
   plans: RowPlan[],
   orphanGroups: OrphanGroup[],
-  migrations: Array<{ from: string; to: string }>
+  migrations: TagMigration[]
 ): number {
-  const updateWithBody = sqlite.query(
+  // 一次写入正文与元数据：传 null 表示该列不变，避免把既有的 NULL 正文写成空串。
+  const updateRow = sqlite.query(
     `UPDATE posts
-     SET body = ?, tags = ?, content_hash = ?, last_modified = ?
+     SET body = COALESCE(?, body), metadata = COALESCE(?, metadata), tags = ?, content_hash = ?,
+         last_modified = ?
      WHERE id = ?`
   );
-  const updateWithAuthored = sqlite.query(
-    `UPDATE posts
-     SET metadata = ?, tags = ?, content_hash = ?, last_modified = ?
-     WHERE id = ?`
-  );
+
   const updateTagsOnly = sqlite.query(
     `UPDATE posts
      SET tags = ?, content_hash = ?, last_modified = ?
@@ -395,7 +398,7 @@ function applyPlan(
     for (const pair of migrations) {
       if (!hasTagRow.get(pair.from)) continue;
       migrateTagRow.run(pair.to, now, pair.from);
-      deleteTagRow.run(pair.from);
+      if (pair.deleted) deleteTagRow.run(pair.from);
     }
     for (const plan of plans) {
       if (!isChanged(plan)) continue;
@@ -407,10 +410,17 @@ function applyPlan(
       });
       // 行正文为 NULL 时不要把 NULL 写成空串：只在正文确实变化时更新该列。
       // 剪藏行的正文改动落回 `metadata.content`，`body` 留给投影重建。
-      if (plan.authoredInMetadata && plan.previousAuthored !== plan.nextAuthored) {
-        updateWithAuthored.run(plan.nextMetadata, tags, contentHash, now, plan.row.id);
-      } else if ((plan.previousBody ?? "") !== plan.nextBody) {
-        updateWithBody.run(plan.nextBody, tags, contentHash, now, plan.row.id);
+      const bodyChanged = (plan.previousBody ?? "") !== plan.nextBody;
+      const metadataChanged = plan.row.metadata !== plan.nextMetadata;
+      if (bodyChanged || metadataChanged) {
+        updateRow.run(
+          bodyChanged ? plan.nextBody : null,
+          metadataChanged ? plan.nextMetadata : null,
+          tags,
+          contentHash,
+          now,
+          plan.row.id
+        );
       } else {
         updateTagsOnly.run(tags, contentHash, now, plan.row.id);
       }
@@ -424,8 +434,11 @@ function applyPlan(
   }
   return changed;
 }
-
-function writeBackup(plans: RowPlan[], orphanGroups: OrphanGroup[]): string {
+function writeBackup(
+  plans: RowPlan[],
+  orphanGroups: OrphanGroup[],
+  migrations: TagMigration[]
+): string {
   mkdirSync(backupDir, { recursive: true });
   const file = path.join(
     backupDir,
@@ -447,6 +460,7 @@ function writeBackup(plans: RowPlan[], orphanGroups: OrphanGroup[]): string {
           previousLastModified: plan.row.last_modified,
         })),
         orphanGroups,
+        tagMigrations: migrations,
       },
       null,
       2
@@ -468,12 +482,6 @@ function main() {
       .all() as ContentRow[];
 
     const plans = rows.map(planRow);
-
-    // 同义合并后旧身份要被搬运并删除，不能当成「无人引用的分组」去清空。
-    const migrations = [
-      ...new Map(plans.flatMap((plan) => plan.renamed).map((pair) => [pair.from, pair])).values(),
-    ];
-    const migratedIds = new Set(migrations.map((pair) => normalizeTagPath(pair.from)));
 
     const publicDirectory = new Set<string>();
     const referencedTags = new Set<string>();
@@ -498,6 +506,13 @@ function main() {
     for (const project of projectCatalog) {
       collectAncestors(project.techTags ?? [], referencedTags);
     }
+
+    // 同义合并后旧身份要被搬运：删掉不能只看当前公开行，归档内容或项目分类仍在引用
+    // 旧 id 时保留该行（只把分组、图标、描述搬到目标），否则归档页的标签会失去元数据。
+    const migrations = [
+      ...new Map(plans.flatMap((plan) => plan.renamed).map((pair) => [pair.from, pair])).values(),
+    ].map((pair) => ({ ...pair, deleted: !referencedTags.has(normalizeTagPath(pair.from)) }));
+    const migratedIds = new Set(migrations.map((pair) => normalizeTagPath(pair.from)));
 
     // 只清理确实无人引用的分组；草稿、归档内容与项目分类仍在用的标签保留分组。
     const groupedRows = sqlite
@@ -524,7 +539,7 @@ function main() {
       return;
     }
 
-    const backup = writeBackup(plans, orphanGroups);
+    const backup = writeBackup(plans, orphanGroups, migrations);
     const changed = applyPlan(sqlite, plans, orphanGroups, migrations);
     console.log(`backup=${backup}`);
     console.log(`applied_rows=${changed}`);

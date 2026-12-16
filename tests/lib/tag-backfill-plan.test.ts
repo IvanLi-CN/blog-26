@@ -140,4 +140,36 @@ describe("backfill planner", () => {
     expect(plan.nextTags).toEqual([]);
     expect(plan.dropped).toEqual([{ tag: "design-tools-simulation)。TPS2121", reason: "shape" }]);
   });
+
+  it("keeps manual tags whose characters the tag system supports", () => {
+    const plan = planRow(
+      row({ type: "post", body: "正文", tags: '["Café/Roast","Node.js","USB-C PD + PPS","I²C"]' })
+    );
+
+    expect(plan.nextTags).toEqual(["Café/Roast", "Node.js", "USB-C PD + PPS", "I²C"]);
+    expect(plan.dropped).toEqual([]);
+  });
+
+  it("keeps metadata.content in step with the body so a second run changes nothing", () => {
+    const metadata = JSON.stringify({ content: "见 #Open-Source" });
+    const first = planRow(
+      row({ type: "memo", body: "见 #Open-Source", metadata, tags: '["Open-Source"]' })
+    );
+
+    expect(first.nextBody).toBe("见 #OpenSource");
+    expect(JSON.parse(first.nextMetadata ?? "{}").content).toBe("见 #OpenSource");
+
+    const second = planRow(
+      row({
+        type: "memo",
+        body: first.nextBody,
+        metadata: first.nextMetadata,
+        tags: JSON.stringify(first.nextTags),
+      })
+    );
+
+    expect(second.nextBody).toBe(first.nextBody);
+    expect(second.nextMetadata).toBe(first.nextMetadata);
+    expect(second.nextTags).toEqual(first.nextTags);
+  });
 });
