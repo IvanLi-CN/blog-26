@@ -54,6 +54,17 @@ const NUMERIC_TAG = /^\d+$/;
 const HEX_COLOR_TAG = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/;
 
 /**
+ * 围栏可能挂在引用或列表容器里（`> ```sh`、`- ```sh`），判定前先剥掉容器前缀。
+ * 只影响判定视图，遮蔽仍按原始行宽进行，字符索引不变。
+ */
+function fenceView(line: string): string {
+  return line
+    .trimStart()
+    .replace(/^(?:>[ \t]*)+/, "")
+    .replace(/^(?:[-*+]|\d+[.)])[ \t]+/, "")
+    .trimStart();
+}
+/**
  * 用等长空白遮蔽代码区域，使字符索引与原文一致。
  *
  * - 成对的围栏代码块整块遮蔽；未闭合的围栏按正文处理，避免吞掉其后内容。
@@ -67,7 +78,7 @@ export function maskCodeRegions(content: string): string {
   let openLine = -1;
   let marker = "";
   for (let index = 0; index < lines.length; index += 1) {
-    const stripped = lines[index].trimStart();
+    const stripped = fenceView(lines[index]);
     if (openLine === -1) {
       if (stripped.startsWith("```") || stripped.startsWith("~~~")) {
         openLine = index;

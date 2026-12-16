@@ -45,6 +45,22 @@ describe("tag-parser", () => {
     expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
   });
 
+  it("should ignore fences that hang off a blockquote or a list item", () => {
+    const content = [
+      "> ```sh",
+      "> #nvm install 20",
+      "> ```",
+      "- ```sh",
+      "  #echo 输出",
+      "  ```",
+      "",
+      "引用里贴的脚本不是标签，真正的标签是 #笔记",
+    ].join("\n");
+    const result = parseContentTags(content);
+
+    expect(result.tags.map((tag) => tag.name)).toEqual(["笔记"]);
+  });
+
   it("should mask inline code wrapped in double backticks", () => {
     const content = "用 ``#双反引号`` 包住的反引号代码，真正的标签是 #笔记";
     const result = parseContentTags(content);
