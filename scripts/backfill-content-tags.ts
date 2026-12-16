@@ -67,6 +67,8 @@ const HEX_COLOR = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-
 // 与 `src/lib/tag-parser.ts` 同一套起始/结束边界：`#` 紧邻标识符、路径或 URL 字符时不是标签，
 // 更长标签的前缀（`#Tools/CLI` 里的 `Tools`）也不算该值的出现。
 const TAG_START_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;
+// 与 `src/lib/tag-parser.ts` 相同的层级标签形状，用于按位置逐个改写同义标签。
+const INLINE_TAG = /#([\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*)/;
 const TAG_NAME_CHAR = /[\w\u4e00-\u9fff-]/;
 
 const args = new Set(process.argv.slice(2));
@@ -129,8 +131,12 @@ function classifyTag(
 ): DropReason | null {
   const mentions = occurrences(body, `#${tag}`);
   if (mentions.length === 0) return null;
+  // 只有 `#` 所在位置的边界本身非法（标识符、路径或 URL 字符紧邻）才算脏值。
+  // 命中位置属于更长的标签（正文写的是 `#foobar`，存的是 `foo`）说明正文没独立提过该值，
+  // 按人工指派保留，否则会把 `foo`、`Tools` 这类前缀标签误删。
+  if (!mentions.some((index) => isTagStartAt(body, index))) return "boundary";
   const offsets = mentions.filter((index) => isCompleteOccurrence(body, index, tag));
-  if (offsets.length === 0) return "boundary";
+  if (offsets.length === 0) return null;
   if (NUMERIC.test(tag)) return "numeric";
   if (HEX_COLOR.test(tag) && /\d/.test(tag)) return "hex-color";
   if (offsets.every((index) => isPartOfUrlHash(masked, index))) return "url-fragment";
@@ -144,14 +150,22 @@ function classifyTag(
  * 只改写解析器认定的内联标签位置：代码区域、URL 片段与文章正文里的 `#` 一律不动。
  */
 function renameInlineTags(body: string): string {
-  const details = extractInlineTagDetails(body);
-  let next = body;
-  for (let index = details.length - 1; index >= 0; index -= 1) {
-    const tag = details[index];
-    const target = SYNONYMS[normalizeTagPath(tag.name)];
+  // 按原始位置逐次匹配，而不是用按名字去重的解析结果：同一正文里重复出现的旧值
+  // 只改首处会让下一轮又从残留的 `#旧名` 把旧标签补回来（非幂等）。
+  const masked = maskCodeRegions(body);
+  const pattern = new RegExp(INLINE_TAG.source, "g");
+  const edits: Array<{ start: number; end: number; target: string }> = [];
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    const start = match.index;
+    const target = SYNONYMS[normalizeTagPath(match[1])];
     if (!target) continue;
-    const end = tag.position.start + tag.raw.length;
-    next = `${next.slice(0, tag.position.start)}#${target}${next.slice(end)}`;
+    if (!isTagStartAt(masked, start) || isPartOfUrlHash(masked, start)) continue;
+    edits.push({ start, end: start + match[0].length, target });
+  }
+  let next = body;
+  for (let index = edits.length - 1; index >= 0; index -= 1) {
+    const edit = edits[index];
+    next = `${next.slice(0, edit.start)}#${edit.target}${next.slice(edit.end)}`;
   }
   return next;
 }
@@ -200,12 +214,16 @@ function planRow(row: ContentRow): RowPlan {
 
   // 正文解析结果随写入落库：库里缺的值在这里补上（此前只在读取时临时叠加）。
   const filled = [...accepted].filter((tag) => !previousTags.includes(tag));
-  const nextTags = [...new Set([...kept, ...accepted])].map((tag) => {
-    const target = SYNONYMS[tag];
-    if (!target) return tag;
-    renamed.push({ from: tag, to: target });
-    return target;
-  });
+  const nextTags = [
+    ...new Set(
+      [...new Set([...kept, ...accepted])].map((tag) => {
+        const target = SYNONYMS[tag];
+        if (!target) return tag;
+        renamed.push({ from: tag, to: target });
+        return target;
+      })
+    ),
+  ];
 
   // 同义合并只作用于闪念正文；文章里的 `#` 按普通文本处理。
   const nextBody = row.type === "memo" ? renameInlineTags(body) : body;
