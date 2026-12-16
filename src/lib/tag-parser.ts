@@ -303,7 +303,9 @@ export function mergeAuthoredTags(
   const inline = content ? parseContentTags(content).tags.map((tag) => tag.name) : [];
   const next = new Set(normalizeTags(inline));
   const previous = new Set(
-    previousContent ? parseContentTags(previousContent).tags.map((tag) => tag.name) : []
+    previousContent
+      ? normalizeTags(parseContentTags(previousContent).tags.map((tag) => tag.name))
+      : []
   );
   const retained = normalizeTags(explicit).filter((tag) => !previous.has(tag) || next.has(tag));
   return [...new Set([...retained, ...normalizeTags(inline)])];

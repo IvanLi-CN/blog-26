@@ -36,17 +36,20 @@ type ContentRow = {
   draft: number;
   archived_at: number | null;
   content_hash: string;
+  last_modified: number | null;
 };
 
-type DropReason = "numeric" | "hex-color" | "url-fragment" | "code-fence";
+type DropReason = "numeric" | "hex-color" | "url-fragment" | "code-fence" | "boundary";
 
 type DroppedTag = { tag: string; reason: DropReason };
+
+type OrphanGroup = { id: string; categoryKey: string | null; categoryTitle: string | null };
 
 type RowPlan = {
   row: ContentRow;
   previousTags: string[];
   nextTags: string[];
-  previousBody: string;
+  previousBody: string | null;
   nextBody: string;
   dropped: DroppedTag[];
   filled: string[];
@@ -60,6 +63,11 @@ const SYNONYMS: Record<string, string> = {
 
 const NUMERIC = /^\d+$/;
 const HEX_COLOR = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{4}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/;
+
+// 与 `src/lib/tag-parser.ts` 同一套起始/结束边界：`#` 紧邻标识符、路径或 URL 字符时不是标签，
+// 更长标签的前缀（`#Tools/CLI` 里的 `Tools`）也不算该值的出现。
+const TAG_START_BLOCKER = /[A-Za-z0-9_\-./+&%#]/;
+const TAG_NAME_CHAR = /[\w\u4e00-\u9fff-]/;
 
 const args = new Set(process.argv.slice(2));
 const shouldApply = args.has("--apply");
@@ -98,6 +106,18 @@ function isEligible(row: ContentRow): boolean {
   return row.public === 1 && row.draft === 0 && row.archived_at === null;
 }
 
+function isTagStartAt(body: string, index: number): boolean {
+  if (index === 0) return true;
+  return !TAG_START_BLOCKER.test(body[index - 1]);
+}
+
+function isCompleteOccurrence(body: string, index: number, tag: string): boolean {
+  if (!isTagStartAt(body, index)) return false;
+  const after = body.slice(index + 1 + tag.length);
+  if (TAG_NAME_CHAR.test(after[0] ?? "")) return false;
+  return !(after[0] === "/" && TAG_NAME_CHAR.test(after[1] ?? ""));
+}
+
 /**
  * 存储值只在解析器会拒绝的位置出现时才算脏值；正文完全没提到的值属于人工指派，必须保留。
  */
@@ -107,26 +127,40 @@ function classifyTag(
   masked: string,
   tag: string
 ): DropReason | null {
+  const mentions = occurrences(body, `#${tag}`);
+  if (mentions.length === 0) return null;
+  const offsets = mentions.filter((index) => isCompleteOccurrence(body, index, tag));
+  if (offsets.length === 0) return "boundary";
   if (NUMERIC.test(tag)) return "numeric";
   if (HEX_COLOR.test(tag) && /\d/.test(tag)) return "hex-color";
-  const offsets = occurrences(body, `#${tag}`);
-  if (offsets.length === 0) return null;
   if (offsets.every((index) => isPartOfUrlHash(masked, index))) return "url-fragment";
+  // 围栏代码里的值只在公开内容上清理：草稿/私密行可能把它当人工标签，发布后再跑一次回填。
   if (!isEligible(row)) return null;
   const insideFence = offsets.every((index) => masked[index] === " " && body[index] !== " ");
   return insideFence ? "code-fence" : null;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * 只改写解析器认定的内联标签位置：代码区域、URL 片段与文章正文里的 `#` 一律不动。
+ */
+function renameInlineTags(body: string): string {
+  const details = extractInlineTagDetails(body);
+  let next = body;
+  for (let index = details.length - 1; index >= 0; index -= 1) {
+    const tag = details[index];
+    const target = SYNONYMS[normalizeTagPath(tag.name)];
+    if (!target) continue;
+    const end = tag.position.start + tag.raw.length;
+    next = `${next.slice(0, tag.position.start)}#${target}${next.slice(end)}`;
+  }
+  return next;
 }
 
-function renameInlineTag(body: string, from: string, to: string): string {
-  const pattern = new RegExp(
-    `#${escapeRegExp(from)}(?![\\w\\u4e00-\\u9fff-]|/[\\w\\u4e00-\\u9fff-])`,
-    "g"
+function isChanged(plan: RowPlan): boolean {
+  return (
+    (plan.previousBody ?? "") !== plan.nextBody ||
+    plan.previousTags.join("\u0000") !== plan.nextTags.join("\u0000")
   );
-  return body.replace(pattern, `#${to}`);
 }
 
 function collectAncestors(tags: Iterable<string>, into: Set<string>): void {
@@ -173,50 +207,66 @@ function planRow(row: ContentRow): RowPlan {
     return target;
   });
 
-  let nextBody = body;
-  for (const [from, to] of Object.entries(SYNONYMS)) {
-    nextBody = renameInlineTag(nextBody, from, to);
-  }
+  // 同义合并只作用于闪念正文；文章里的 `#` 按普通文本处理。
+  const nextBody = row.type === "memo" ? renameInlineTags(body) : body;
 
-  return { row, previousTags, nextTags, previousBody: body, nextBody, dropped, renamed, filled };
+  return {
+    row,
+    previousTags,
+    nextTags,
+    previousBody: row.body,
+    nextBody,
+    dropped,
+    renamed,
+    filled,
+  };
 }
 
-function printSummary(plans: RowPlan[], orphanGroupRows: string[], directorySize: number): void {
-  const changed = plans.filter(
-    (plan) =>
-      plan.previousBody !== plan.nextBody ||
-      plan.previousTags.join("\u0000") !== plan.nextTags.join("\u0000")
-  );
-  const dropped = plans.flatMap((plan) => plan.dropped);
-  const filled = plans.flatMap((plan) => plan.filled);
+function printSummary(plans: RowPlan[], orphanGroups: OrphanGroup[], candidateTags: number): void {
+  const changed = plans.filter(isChanged);
+  const dropped = plans.flatMap((plan) => plan.dropped.map((item) => ({ ...item, plan })));
+  const filled = plans.flatMap((plan) => plan.filled.map((tag) => ({ tag, plan })));
   const renamed = plans.flatMap((plan) => plan.renamed);
 
   console.log(`DB_PATH=${dbPath}`);
   console.log(`mode=${shouldApply ? "apply" : "dry-run"}`);
-  console.log(`content_directory=${directorySize}`);
+  // 读侧还会剔除素材不可用的内容，所以这里是候选规模，不是部署后的真实计数。
+  console.log(`content_tags_candidate=${candidateTags}`);
   console.log(`changed_rows=${changed.length}`);
   console.log(`filled_values=${filled.length}`);
   console.log(`dropped_values=${dropped.length}`);
   console.log(`renamed_values=${renamed.length}`);
-  console.log(`orphan_group_rows=${orphanGroupRows.length}`);
-  for (const tag of filled) {
-    console.log(`  fill ${JSON.stringify(tag)}`);
-  }
+  const rewrites = plans.filter((plan) => (plan.previousBody ?? "") !== plan.nextBody);
+  console.log(`body_rewrites=${rewrites.length}`);
+  console.log(`orphan_group_rows=${orphanGroups.length}`);
   for (const item of dropped) {
-    console.log(`  drop ${JSON.stringify(item.tag)} (${item.reason})`);
+    console.log(
+      `  drop ${JSON.stringify(item.tag)} (${item.reason}) ${item.plan.row.type}:${item.plan.row.slug}`
+    );
+  }
+  for (const item of filled) {
+    console.log(`  fill ${JSON.stringify(item.tag)} ${item.plan.row.type}:${item.plan.row.slug}`);
+  }
+  for (const plan of rewrites) {
+    console.log(`  body ${plan.row.type}:${plan.row.slug}`);
   }
   for (const item of renamed) {
     console.log(`  rename ${JSON.stringify(item.from)} -> ${JSON.stringify(item.to)}`);
   }
-  for (const id of orphanGroupRows) {
-    console.log(`  ungroup ${JSON.stringify(id)}`);
+  for (const group of orphanGroups) {
+    console.log(`  ungroup ${JSON.stringify(group.id)}`);
   }
 }
 
-function applyPlan(sqlite: Database, plans: RowPlan[], orphanGroupRows: string[]): number {
-  const updatePost = sqlite.query(
+function applyPlan(sqlite: Database, plans: RowPlan[], orphanGroups: OrphanGroup[]): number {
+  const updateWithBody = sqlite.query(
     `UPDATE posts
      SET body = ?, tags = ?, content_hash = ?, last_modified = ?
+     WHERE id = ?`
+  );
+  const updateTagsOnly = sqlite.query(
+    `UPDATE posts
+     SET tags = ?, content_hash = ?, last_modified = ?
      WHERE id = ?`
   );
   const clearGroup = sqlite.query(
@@ -229,26 +279,22 @@ function applyPlan(sqlite: Database, plans: RowPlan[], orphanGroupRows: string[]
   sqlite.run("BEGIN");
   try {
     for (const plan of plans) {
-      if (
-        plan.previousBody === plan.nextBody &&
-        plan.previousTags.join("\u0000") === plan.nextTags.join("\u0000")
-      ) {
-        continue;
+      if (!isChanged(plan)) continue;
+      const tags = JSON.stringify(plan.nextTags);
+      const contentHash = computePostContentHash({
+        title: plan.row.title,
+        excerpt: plan.row.excerpt,
+        body: plan.nextBody,
+      });
+      // 行正文为 NULL 时不要把 NULL 写成空串：只在正文确实变化时更新该列。
+      if ((plan.previousBody ?? "") !== plan.nextBody) {
+        updateWithBody.run(plan.nextBody, tags, contentHash, now, plan.row.id);
+      } else {
+        updateTagsOnly.run(tags, contentHash, now, plan.row.id);
       }
-      updatePost.run(
-        plan.nextBody,
-        JSON.stringify(plan.nextTags),
-        computePostContentHash({
-          title: plan.row.title,
-          excerpt: plan.row.excerpt,
-          body: plan.nextBody,
-        }),
-        now,
-        plan.row.id
-      );
       changed += 1;
     }
-    for (const id of orphanGroupRows) clearGroup.run(now, id);
+    for (const group of orphanGroups) clearGroup.run(now, group.id);
     sqlite.run("COMMIT");
   } catch (error) {
     sqlite.run("ROLLBACK");
@@ -257,7 +303,7 @@ function applyPlan(sqlite: Database, plans: RowPlan[], orphanGroupRows: string[]
   return changed;
 }
 
-function writeBackup(plans: RowPlan[], orphanGroupRows: string[]): string {
+function writeBackup(plans: RowPlan[], orphanGroups: OrphanGroup[]): string {
   mkdirSync(backupDir, { recursive: true });
   const file = path.join(
     backupDir,
@@ -267,19 +313,17 @@ function writeBackup(plans: RowPlan[], orphanGroupRows: string[]): string {
     file,
     `${JSON.stringify(
       {
-        rows: plans
-          .filter(
-            (plan) =>
-              plan.previousBody !== plan.nextBody ||
-              plan.previousTags.join("\u0000") !== plan.nextTags.join("\u0000")
-          )
-          .map((plan) => ({
-            slug: plan.row.slug,
-            previousTags: plan.previousTags,
-            nextTags: plan.nextTags,
-            previousBody: plan.previousBody,
-          })),
-        orphanGroupRows,
+        rows: plans.filter(isChanged).map((plan) => ({
+          id: plan.row.id,
+          type: plan.row.type,
+          slug: plan.row.slug,
+          previousTags: plan.previousTags,
+          nextTags: plan.nextTags,
+          previousBody: plan.previousBody,
+          previousContentHash: plan.row.content_hash,
+          previousLastModified: plan.row.last_modified,
+        })),
+        orphanGroups,
       },
       null,
       2
@@ -293,7 +337,8 @@ function main() {
   try {
     const rows = sqlite
       .query(
-        `SELECT id, slug, type, title, excerpt, body, tags, public, draft, archived_at, content_hash
+        `SELECT id, slug, type, title, excerpt, body, tags, public, draft, archived_at, content_hash,
+                last_modified
          FROM posts
          WHERE type IN ('post', 'memo') AND archived_at IS NULL`
       )
@@ -316,21 +361,27 @@ function main() {
 
     // 只清理公共索引里确实无人引用的分组；草稿仍在用的标签保留分组。
     const groupedRows = sqlite
-      .query("SELECT id FROM tags WHERE category_key IS NOT NULL ORDER BY id")
-      .all() as Array<{ id: string }>;
-    const orphanGroupRows = groupedRows
-      .map((row) => row.id)
-      .filter((id) => !referencedTags.has(normalizeTagPath(id)));
+      .query(
+        "SELECT id, category_key, category_title FROM tags WHERE category_key IS NOT NULL ORDER BY id"
+      )
+      .all() as Array<{ id: string; category_key: string | null; category_title: string | null }>;
+    const orphanGroups = groupedRows
+      .filter((row) => !referencedTags.has(normalizeTagPath(row.id)))
+      .map((row) => ({
+        id: row.id,
+        categoryKey: row.category_key,
+        categoryTitle: row.category_title,
+      }));
 
-    printSummary(plans, orphanGroupRows, publicDirectory.size);
+    printSummary(plans, orphanGroups, publicDirectory.size);
 
     if (!shouldApply) {
       console.log("result=no-write");
       return;
     }
 
-    const backup = writeBackup(plans, orphanGroupRows);
-    const changed = applyPlan(sqlite, plans, orphanGroupRows);
+    const backup = writeBackup(plans, orphanGroups);
+    const changed = applyPlan(sqlite, plans, orphanGroups);
     console.log(`backup=${backup}`);
     console.log(`applied_rows=${changed}`);
     console.log("result=applied");
