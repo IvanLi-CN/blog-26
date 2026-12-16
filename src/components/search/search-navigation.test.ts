@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { normalizeSearchModeParam } from "@/lib/search/settings";
 import {
   buildSearchHref,
   readSearchQueryFromHref,
   shouldPushSearchHref,
+  stripLegacySearchMode,
 } from "./search-navigation";
 
 describe("search navigation", () => {
@@ -61,5 +63,15 @@ describe("search navigation", () => {
       )
     ).toBe(true);
     expect(shouldPushSearchHref(href, "SQLite", "rag", "all")).toBe(false);
+  });
+
+  test("degrades a removed search mode to keyword for links and requests", () => {
+    const legacy = new URL("http://example.test/search?q=Node&mode=rewrite");
+    expect(stripLegacySearchMode(legacy)).toBe(true);
+    expect(legacy.searchParams.get("mode")).toBe("keyword");
+    expect(normalizeSearchModeParam("rewrite")).toBe("keyword");
+    expect(normalizeSearchModeParam("rag")).toBe("rag");
+    expect(stripLegacySearchMode(new URL("http://example.test/search?mode=rag"))).toBe(false);
+    expect(stripLegacySearchMode(new URL("http://example.test/search"))).toBe(false);
   });
 });

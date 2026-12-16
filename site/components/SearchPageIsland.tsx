@@ -10,11 +10,17 @@ import {
 import {
   buildSearchHref,
   shouldPushSearchHref,
+  stripLegacySearchMode,
   stripLegacySearchPlaybookIdentity,
 } from "@/components/search/search-navigation";
 import type { SearchSuggestionItem, SearchSuggestionReason } from "@/lib/ai/search-suggestions";
 import { publicErrorMessage } from "@/lib/public-error-presets";
-import { type SearchMode, type SearchReason, searchModeSchema } from "@/lib/search/settings";
+import {
+  normalizeSearchModeParam,
+  type SearchMode,
+  type SearchReason,
+  searchModeSchema,
+} from "@/lib/search/settings";
 import { webDemoFetch } from "@/lib/web-demo-fetch";
 import {
   isWebDemoBuildEnabled,
@@ -277,12 +283,16 @@ export default function SearchPageIsland({
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     const location = new URL(window.location.href);
-    if (stripLegacySearchPlaybookIdentity(location)) {
+    const strippedIdentity = stripLegacySearchPlaybookIdentity(location);
+    const strippedMode = stripLegacySearchMode(location);
+    if (strippedIdentity || strippedMode) {
       window.history.replaceState(window.history.state, "", location.toString());
     }
     const params = location.searchParams;
     const current = params.get("q") || "";
-    const selected = searchModeSchema.safeParse(params.get("mode") ?? "keyword");
+    const selected = searchModeSchema.safeParse(
+      normalizeSearchModeParam(params.get("mode") ?? "keyword")
+    );
     setEffectiveMode(undefined);
     setReason(undefined);
     if (!selected.success) {

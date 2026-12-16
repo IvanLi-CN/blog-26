@@ -4,6 +4,13 @@ export const searchModeSchema = z.enum(["rag", "keyword"]);
 export type SearchMode = z.infer<typeof searchModeSchema>;
 export const aiSearchModeSchema = z.enum(["rag"]);
 export type AiSearchMode = z.infer<typeof aiSearchModeSchema>;
+/** Modes an earlier release offered; anything still carrying one reads as its replacement. */
+const removedSearchModes: Record<string, string> = { rewrite: "keyword" };
+
+/** Maps a removed mode name before validation; other values pass through untouched. */
+export function normalizeSearchModeParam(value: string): string {
+  return removedSearchModes[value] ?? value;
+}
 const base = {
   enabled: z.boolean(),
   model: z.string().trim().min(1).max(200).nullable(),

@@ -3467,6 +3467,28 @@ public: false
   );
 
   it.skipIf(process.platform !== "linux")(
+    "reads a removed query-rewrite mode URL as keyword search",
+    async () => {
+      await seedPost({
+        slug: "legacy-mode-search",
+        type: "post",
+        title: "Legacy mode search",
+        body: "This result answers a URL that still selects the removed mode.",
+        public: true,
+        draft: false,
+      });
+
+      const response = await handlePublicApiRequest(
+        buildRequest("/api/public/search?q=legacy%20mode%20search&mode=rewrite"),
+        "/search"
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Search-Effective-Mode")).toBe("keyword");
+    }
+  );
+
+  it.skipIf(process.platform !== "linux")(
     "rechecks canonical clipping visibility before returning public search results",
     async () => {
       const relativePath = "Memos/private-search-clipping.md";
