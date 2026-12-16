@@ -1,7 +1,10 @@
-import { db } from "@/lib/db";
 import { computePlaybookContentHash } from "@/lib/playbook/manifest";
 import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import type { PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
+import {
+  type ContentRevisionContext,
+  runContentWriteTransaction,
+} from "./content-revision-service";
 import { writePlaybookContentImport, writePlaybookSyncBaselinesTx } from "./playbook-content-store";
 import {
   getPlaybookSnapshotStore,
@@ -23,6 +26,8 @@ export interface PublishPlaybookContentInput {
     snapshot: PlaybookSourceSnapshot;
     preserveKeys?: ReadonlySet<string>;
   };
+  /** Set by the action layer so each changed object records a revision. */
+  revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
 }
 
 export interface PublishPlaybookContentResult {
@@ -57,7 +62,9 @@ export function publishPlaybookContent(
   };
 
   const store = getPlaybookSnapshotStore();
-  return db.transaction((tx) => {
+  // Publish is the dominant producer of Playbook revisions, so it allocates the
+  // revision number under the same write lock and replay as every other recorder.
+  return runContentWriteTransaction((tx) => {
     const adoption = store.writeAdoption(tx, candidate, {
       checkedAt: now,
       adoptedAt: now,
@@ -69,6 +76,7 @@ export function publishPlaybookContent(
       batchId: input.batchId,
       now,
       forceNewRevision: true,
+      revision: input.revision,
     });
     if (input.baseline) {
       writePlaybookSyncBaselinesTx(tx, input.baseline.snapshot, now, input.baseline.preserveKeys);

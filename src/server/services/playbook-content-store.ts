@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { type PlaybookObjectKind, playbookObjectKey } from "@/lib/playbook/authoring";
 import { sha256 } from "@/lib/playbook/manifest";
@@ -17,6 +17,14 @@ import {
 } from "@/lib/schema";
 import { replacePlaybookFileRefs } from "./content-file-index";
 import { recordExistingContentFileSync } from "./content-files";
+import {
+  type ContentRevisionContext,
+  type ContentRevisionDomain,
+  type PlaybookRevisionFile,
+  playbookRevisionFiles,
+  recordPlaybookRevision,
+  runContentWriteTransaction,
+} from "./content-revision-service";
 import { recordMediaIdentity } from "./media-identity";
 
 export interface PlaybookContentObjectRecord {
@@ -295,6 +303,7 @@ export function compactPlaybookContentPayloads(): number {
       (candidate) => candidate.kind === row.kind && candidate.slug === row.slug
     );
     if (!object) continue;
+    // revision-exempt: payload compaction rewrites the encoding, not the content
     db.update(playbookContentObjects)
       .set({ payload: encodePlaybookObjectPayload(object, snapshot.sourceRevision, snapshot.tree) })
       .where(eq(playbookContentObjects.key, row.key))
@@ -385,9 +394,10 @@ export function importPlaybookSourceSnapshot(
     now?: number;
     recordBaseline?: boolean;
     forceNewRevision?: boolean;
+    revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
   }
 ): PlaybookContentImportResult {
-  return db.transaction((tx) => writePlaybookContentImport(tx, snapshot, options));
+  return runContentWriteTransaction((tx) => writePlaybookContentImport(tx, snapshot, options));
 }
 
 export function writePlaybookContentImport(
@@ -400,6 +410,7 @@ export function writePlaybookContentImport(
     now?: number;
     recordBaseline?: boolean;
     forceNewRevision?: boolean;
+    revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
   }
 ): PlaybookContentImportResult {
   const now = options.now ?? Date.now();
@@ -433,6 +444,33 @@ export function writePlaybookContentImport(
     revision = revisionRow.revision;
   }
 
+  // One read for every object: the pre-state lookup and the unchanged check share it.
+  const existingByKey = new Map(
+    keys.size === 0
+      ? []
+      : tx
+          .select()
+          .from(playbookContentObjects)
+          .where(inArray(playbookContentObjects.key, [...keys]))
+          .all()
+          .map((row) => [row.key, row] as const)
+  );
+
+  const replacedRows = new Map<string, PlaybookContentObjectRecord>();
+  const createdObjects = new Map<string, PlaybookSourceObject>();
+  if (options.revision) {
+    for (const object of objects) {
+      const key = playbookObjectKey(object.kind, object.slug);
+      const row = existingByKey.get(key);
+      if (!row) {
+        createdObjects.set(key, object);
+        continue;
+      }
+      if (row.contentHash === object.sourceHash) continue;
+      replacedRows.set(key, mapObjectRow(row));
+    }
+  }
+
   for (const object of objects) {
     const key = playbookObjectKey(object.kind, object.slug);
     const values = {
@@ -449,6 +487,47 @@ export function writePlaybookContentImport(
       .values(values)
       .onConflictDoUpdate({ target: playbookContentObjects.key, set: values })
       .run();
+    // Record beside the write so the pre-state captured above and this object's
+    // history stay in one scope; the maps were filled before any write ran.
+    if (options.revision) {
+      const { changeKind, actor } = options.revision;
+      const created = createdObjects.get(key);
+      if (created)
+        recordPlaybookRevision(tx, {
+          domain: `playbook_${created.kind}` as ContentRevisionDomain,
+          object: {
+            kind: created.kind,
+            slug: created.slug,
+            path: created.path,
+            contentHash: created.sourceHash,
+            revision,
+          },
+          files: objectRevisionFiles(created),
+          changeKind: "create",
+          actor,
+          batchId: options.batchId ?? null,
+          createdAt: now,
+        });
+      else {
+        const replaced = replacedRows.get(key);
+        if (replaced)
+          recordPlaybookRevision(tx, {
+            domain: `playbook_${replaced.kind}` as ContentRevisionDomain,
+            object: {
+              kind: replaced.kind,
+              slug: replaced.slug,
+              path: replaced.path,
+              contentHash: replaced.contentHash,
+              revision: replaced.revision,
+            },
+            files: objectRevisionFiles(replaced.object),
+            changeKind,
+            actor,
+            batchId: options.batchId ?? null,
+            createdAt: now,
+          });
+      }
+    }
   }
 
   const removedRows = tx
@@ -461,7 +540,7 @@ export function writePlaybookContentImport(
             sql`, `
           )})`
     )
-    .returning({ key: playbookContentObjects.key, kind: playbookContentObjects.kind })
+    .returning()
     .all();
   for (const row of removedRows)
     tx.delete(contentFileRefs)
@@ -472,6 +551,26 @@ export function writePlaybookContentImport(
         )
       )
       .run();
+
+  if (options.revision) {
+    const { actor } = options.revision;
+    for (const row of removedRows)
+      recordPlaybookRevision(tx, {
+        domain: `playbook_${row.kind}` as ContentRevisionDomain,
+        object: {
+          kind: row.kind,
+          slug: row.slug,
+          path: row.path,
+          contentHash: row.contentHash,
+          revision: row.revision,
+        },
+        files: objectRevisionFiles(mapObjectRow(row).object),
+        changeKind: "delete",
+        actor,
+        batchId: options.batchId ?? null,
+        createdAt: now,
+      });
+  }
 
   if (options.recordBaseline) {
     writePlaybookSyncBaselinesTx(tx, snapshot, now);
@@ -528,6 +627,43 @@ export function writePlaybookSyncBaselinesTx(
 
 export function writePlaybookSyncBaselines(snapshot: PlaybookSourceSnapshot, now = Date.now()) {
   db.transaction((tx) => writePlaybookSyncBaselinesTx(tx, snapshot, now));
+}
+
+/** Every file a stored Playbook object pins, text inline and binary by sha256. */
+function objectRevisionFiles(object: PlaybookSourceObject) {
+  const files = [...object.files, ...object.resources.map((resource) => resource.file)];
+  const record = (object as { record?: { path: string; sha256: string; text: string | null } })
+    .record;
+  if (record) files.push(record as (typeof files)[number]);
+  return playbookRevisionFiles(
+    files.map((file) => ({ path: file.path, sha256: file.sha256, text: file.text }))
+  );
+}
+
+/**
+ * Current object and the files it pins, for the after side of its latest
+ * revision. Returns null when the object no longer exists.
+ */
+export function readPlaybookObjectRevision(key: string): {
+  object: { kind: string; slug: string; path: string; contentHash: string; revision: number };
+  files: PlaybookRevisionFile[];
+} | null {
+  const row = db
+    .select()
+    .from(playbookContentObjects)
+    .where(eq(playbookContentObjects.key, key))
+    .get();
+  if (!row) return null;
+  return {
+    object: {
+      kind: row.kind,
+      slug: row.slug,
+      path: row.path,
+      contentHash: row.contentHash,
+      revision: row.revision,
+    },
+    files: objectRevisionFiles(mapObjectRow(row).object),
+  };
 }
 
 function mapObjectRow(

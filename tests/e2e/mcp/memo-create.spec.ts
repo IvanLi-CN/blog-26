@@ -87,7 +87,12 @@ test("create and publish a memo via MCP (PAT) then list it", async () => {
       method: "tools/call",
       params: {
         name: "memo.create",
-        arguments: { body: title, title, tags: [] },
+        arguments: {
+          body: title,
+          title,
+          tags: [],
+          reason: "E2E: verify MCP memo creation records a revision",
+        },
       },
     },
     TEST_PAT
@@ -106,13 +111,45 @@ test("create and publish a memo via MCP (PAT) then list it", async () => {
       jsonrpc: "2.0",
       id: "c2",
       method: "tools/call",
-      params: { name: "memo.publish", arguments: { slug: createdMemo.slug } },
+      params: {
+        name: "memo.publish",
+        arguments: {
+          slug: createdMemo.slug,
+          reason: "E2E: verify MCP memo publish records a revision",
+        },
+      },
     },
     TEST_PAT
   );
   expect(published.error).toBeFalsy();
   expect(published.result?.isError).toBeFalsy();
   expect(toolEnvelope(published.result).status).toBe("ok");
+
+  // The history row is the contract: a change without one is a silent data loss.
+  const revisions = await callMcpRpc(
+    {
+      jsonrpc: "2.0",
+      id: "c3",
+      method: "tools/call",
+      params: { name: "revision.list", arguments: { slug: createdMemo.slug, limit: 10 } },
+    },
+    TEST_PAT
+  );
+  expect(revisions.error).toBeFalsy();
+  const listEnvelope = toolEnvelope(revisions.result);
+  expect(listEnvelope.status).toBe("ok");
+  const revisionItems =
+    (
+      listEnvelope.data as {
+        items?: Array<{ changeKind: string; actorKind: string; reason: string | null }>;
+      }
+    )?.items ?? [];
+  expect(revisionItems.map((item) => item.changeKind)).toEqual(
+    expect.arrayContaining(["create", "publish"])
+  );
+  const createRevision = revisionItems.find((item) => item.changeKind === "create");
+  expect(createRevision?.actorKind).toBe("mcp");
+  expect(createRevision?.reason).toContain("E2E");
 
   const memo = await findMemoByTitle(title);
   expect(memo?.slug).toBe(createdMemo.slug);

@@ -1,6 +1,15 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
-import { ArrowLeft, Code2, Columns2, Eye, FilePlus2, ImagePlus, PenSquare } from "lucide-react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  ArrowLeft,
+  Code2,
+  Columns2,
+  Eye,
+  FilePlus2,
+  History as HistoryIcon,
+  ImagePlus,
+  PenSquare,
+} from "lucide-react";
 import { nanoid } from "nanoid";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorChangeMeta } from "@/editor/editor-change";
@@ -813,6 +822,121 @@ export function EditorPage() {
     createEmptyDraft(queryTitle);
   }, [createEmptyDraft, queryTitle]);
 
+  const queryRevision = useSearch({
+    strict: false,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("revision" in search)) return undefined;
+      return search.revision;
+    },
+  });
+  /** Which side of the revision to load; the detail page links one per side. */
+  const queryRevisionSide = useSearch({
+    strict: false,
+    select: (search) => {
+      if (!search || typeof search !== "object" || !("side" in search)) return undefined;
+      return search.side;
+    },
+  });
+  const navigate = useNavigate();
+  /** Clears the spent `revision` param without dropping the rest of the search. */
+  const clearRevisionParam = useCallback(() => {
+    void navigate({
+      to: "/posts/editor",
+      // The route's search type only knows the history filters; `revision` is runtime-only.
+      search: ((prev: Record<string, unknown>) => {
+        const next = { ...prev };
+        delete next.revision;
+        delete next.side;
+        return next;
+      }) as never,
+      replace: true,
+    });
+  }, [navigate]);
+
+  const appliedRevisionRef = useRef(false);
+  useEffect(() => {
+    if (appliedRevisionRef.current) return;
+    appliedRevisionRef.current = true;
+    if (typeof queryRevision !== "string" || !queryRevision) return;
+    // The param is spent either way; clearing it stops a remount re-applying it.
+    clearRevisionParam();
+    void adminApi
+      .getContentHistoryRevision(queryRevision)
+      .then((detail) => {
+        // Memo and project revisions share the snapshot shape; only posts belong here.
+        if (detail.domain !== "post") {
+          setErrorBanner({ message: "该修订不是文章修订，不能载入文章编辑器。" });
+          return;
+        }
+        // An explicit side wins; otherwise load the state the revision produced. A
+        // create revision only has `after` and a delete only `before`, so the missing
+        // side falls back to the one that exists.
+        const wantsBefore = queryRevisionSide === "before";
+        const snapshot = (
+          wantsBefore ? (detail.before ?? detail.after) : (detail.after ?? detail.before)
+        ) as {
+          title?: unknown;
+          body?: unknown;
+          slug?: unknown;
+          excerpt?: unknown;
+          tags?: unknown;
+          category?: unknown;
+          author?: unknown;
+          image?: unknown;
+          publishDate?: unknown;
+          updateDate?: unknown;
+          metadata?: unknown;
+        } | null;
+        if (!snapshot || typeof snapshot.body !== "string") {
+          setErrorBanner({ message: "该修订没有可载入编辑器的正文。" });
+          return;
+        }
+        const loadedSide = snapshot === detail.after ? "变更后" : "变更前";
+        const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
+        const title = typeof snapshot.title === "string" ? snapshot.title : "";
+        const slug = typeof snapshot.slug === "string" ? snapshot.slug : "";
+        const seed = Date.now();
+        const tabId = `revision:${detail.id}`;
+        setTabs((current) =>
+          insertEditorTabAtStart(current, {
+            id: tabId,
+            label: title || "历史快照",
+            kind: "database",
+            mode: "wysiwyg",
+            dirty: true,
+            database: {
+              postId: tabId,
+              slug,
+              title,
+              excerpt: typeof snapshot.excerpt === "string" ? snapshot.excerpt : "",
+              content: snapshot.body as string,
+              draft: true,
+              public: false,
+              source: "local",
+              filePath: normalizeArticlePath(undefined, slug || `revision-${seed}`),
+              isNew: true,
+              tags: Array.isArray(snapshot.tags)
+                ? snapshot.tags.filter((tag): tag is string => typeof tag === "string")
+                : [],
+              category: text(snapshot.category),
+              author: text(snapshot.author),
+              image: text(snapshot.image),
+              publishDate: typeof snapshot.publishDate === "number" ? snapshot.publishDate : null,
+              updateDate: typeof snapshot.updateDate === "number" ? snapshot.updateDate : null,
+              // Authored metadata (attachments, cover keys) lives outside the structured
+              // fields, so a restored draft must carry it until the save writes it back.
+              metadata: typeof snapshot.metadata === "string" ? snapshot.metadata : null,
+            },
+          })
+        );
+        setActiveTabId(tabId);
+        setNotice(
+          `已把该修订的${loadedSide}快照载入为未保存草稿（发布与归档状态不复制）；保存会生成新的修订。`
+        );
+      })
+      .catch((error) => setErrorBanner({ message: getErrorMessage(error) }));
+  }, [clearRevisionParam, queryRevision, queryRevisionSide]);
+
   const updateActiveTab = useCallback(
     (updater: (tab: EditorTab) => EditorTab) => {
       if (!activeTabId) return;
@@ -1028,7 +1152,12 @@ export function EditorPage() {
         };
 
         if (activeTab.database.isNew) {
-          const created = await adminApi.createPost(payload);
+          // A revision-restored draft carries authored metadata into its new row;
+          // an edit of an existing post keeps the row's metadata untouched.
+          const created = await adminApi.createPost({
+            ...payload,
+            metadata: activeTab.database.metadata ?? undefined,
+          });
           const createdTabId = `post:${created.post.id}`;
           upsertPostTab(created.post, { replaceTabId: activeTab.id });
           syncEditorWithSavedContent(createdTabId);
@@ -1785,6 +1914,14 @@ export function EditorPage() {
               ) : null}
               {tab.kind === "file" && isTextFileDraft(tab.file) ? (
                 <Badge tone="outline">纯文本</Badge>
+              ) : null}
+              {tab.kind === "database" && tab.database?.slug ? (
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/history" search={{ slug: tab.database.slug, domain: "post" }}>
+                    <HistoryIcon className="size-4" />
+                    历史
+                  </Link>
+                </Button>
               ) : null}
             </>
           ),

@@ -379,6 +379,13 @@
       "when": 1797153153396,
       "tag": "0053_data_migrations",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797250980377,
+      "tag": "0054_content_revisions",
+      "breakpoints": true
     }
   ]
 }

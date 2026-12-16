@@ -43,7 +43,15 @@ async function run(
   input: unknown,
   surface: "mcp" | "command" = "mcp"
 ) {
-  return executeTool({ name, input, ctx: context(principal, surface), clientRequestId: undefined });
+  // MCP callers must state why they change content; interactive surfaces may omit it.
+  const payload =
+    surface === "mcp" && input && typeof input === "object" ? { reason: "test", ...input } : input;
+  return executeTool({
+    name,
+    input: payload,
+    ctx: context(principal, surface),
+    clientRequestId: undefined,
+  });
 }
 
 function data<T>(result: ToolResult<unknown>): T {

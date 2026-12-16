@@ -34,6 +34,11 @@ import {
   resetAdminOidcSettings,
   updateAdminOidcSettings,
 } from "@/server/services/admin-oidc-settings";
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+} from "@/server/services/content-revision-service";
 import { getAdminLlmModelCatalog } from "@/server/services/llm-model-catalog";
 import {
   getAdminLlmSettingsPayload,
@@ -1113,6 +1118,121 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     if (pathname === "/content-repo/status") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       return json(await caller.admin.contentRepo.status(), { status: 200 }, resHeaders);
+    }
+    if (pathname === "/content-history") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const params = url.searchParams;
+      const numeric = (key: string) => {
+        const raw = params.get(key);
+        if (raw === null) return undefined;
+        // A supplied value must parse; only an omitted one falls back to the default,
+        // so `?limit=` is malformed rather than a silent 20.
+        return raw.trim() === "" ? Number.NaN : Number(raw);
+      };
+      const from = numeric("from");
+      const to = numeric("to");
+      const limit = numeric("limit");
+      const malformed = [
+        ["from", from],
+        ["to", to],
+        ["limit", limit],
+      ].filter(([, value]) => value !== undefined && !Number.isFinite(value));
+      if (malformed.length > 0)
+        return json(
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: `${malformed.map(([key]) => key).join(", ")} must be numeric`,
+            },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      return json(
+        await caller.admin.contentHistory.list({
+          domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
+          changeKind: (params.get("changeKind") ?? undefined) as
+            | ContentRevisionChangeKind
+            | undefined,
+          slug: params.get("slug") ?? undefined,
+          actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+          actorId: params.get("actorId") ?? undefined,
+          contentKey: params.get("contentKey") ?? undefined,
+          from,
+          to,
+          limit: limit ?? 20,
+          cursor: params.get("cursor") ?? undefined,
+        }),
+        { status: 200, headers: { "cache-control": "no-store" } },
+        resHeaders
+      );
+    }
+    if (pathname === "/content-history/days") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const params = url.searchParams;
+      const rawFrom = params.get("from");
+      const rawTo = params.get("to");
+      const offsetRaw = params.get("offsetMinutes");
+      const offsetMinutes = offsetRaw === null || offsetRaw === "" ? undefined : Number(offsetRaw);
+      // `Number(null)` is 0, so a missing bound must be rejected before conversion.
+      if (rawFrom === null || rawFrom === "" || rawTo === null || rawTo === "")
+        return json(
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "from and to are required and must be numeric",
+            },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      const from = Number(rawFrom);
+      const to = Number(rawTo);
+      if (!Number.isFinite(from) || !Number.isFinite(to))
+        return json(
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "from and to are required and must be numeric",
+            },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      if (offsetMinutes !== undefined && !Number.isFinite(offsetMinutes))
+        return json(
+          {
+            error: { code: "BAD_REQUEST", message: "offsetMinutes must be numeric" },
+          },
+          { status: 400 },
+          resHeaders
+        );
+      return json(
+        await caller.admin.contentHistory.days({
+          from,
+          to,
+          domain: (params.get("domain") ?? undefined) as ContentRevisionDomain | undefined,
+          actorKind: (params.get("actorKind") ?? undefined) as ContentRevisionActorKind | undefined,
+          offsetMinutes,
+        }),
+        { status: 200, headers: { "cache-control": "no-store" } },
+        resHeaders
+      );
+    }
+    if (pathname === "/content-history/get") {
+      if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
+      const id = url.searchParams.get("id");
+      if (!id)
+        return json(
+          { error: { code: "BAD_REQUEST", message: "id is required" } },
+          { status: 400 },
+          resHeaders
+        );
+      return json(
+        await caller.admin.contentHistory.get({ id }),
+        { status: 200, headers: { "cache-control": "no-store" } },
+        resHeaders
+      );
     }
     if (pathname === "/content-repo/media") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);

@@ -12,7 +12,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { getLocalPath, isLocalContentEnabled } from "@/config/paths";
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs, contentFiles } from "@/lib/schema";
+import { contentFileRefs, contentFiles, contentRevisionFiles } from "@/lib/schema";
 
 export type ContentFileStorageClass = "blob" | "playbook-legacy" | "local-legacy";
 export type ContentFileRetentionClass = "content" | "upload-library";
@@ -314,8 +314,14 @@ export async function deleteContentFile(
     .from(contentFileRefs)
     .where(eq(contentFileRefs.sha256, sha256))
     .get();
+  const revisionRoot = db
+    .select({ sha256: contentRevisionFiles.sha256 })
+    .from(contentRevisionFiles)
+    .where(eq(contentRevisionFiles.sha256, sha256))
+    .get();
   if (
     pinned ||
+    revisionRoot ||
     record.retentionClass === "upload-library" ||
     (options.createdBefore !== undefined && record.createdAt >= options.createdBefore)
   )
@@ -344,6 +350,7 @@ export async function deleteContentFile(
         and(
           eq(contentFiles.sha256, sha256),
           sql`not exists (select 1 from content_file_refs where sha256 = ${sha256})`,
+          sql`not exists (select 1 from content_revision_files where sha256 = ${sha256})`,
           sql`${contentFiles.retentionClass} <> 'upload-library'`,
           options.createdBefore === undefined
             ? undefined

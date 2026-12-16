@@ -29,6 +29,9 @@ export async function initializeDB(force: boolean = false): Promise<void> {
       // Use Bun's built-in SQLite driver
       const sqlite = new Database(currentResolvedDBPath);
       sqlite.exec("PRAGMA foreign_keys = ON");
+      // Writers wait for each other instead of failing: content writes take the
+      // write lock up front, so a loser queues here rather than aborting.
+      sqlite.exec("PRAGMA busy_timeout = 5000");
       db = drizzle(sqlite, { schema });
       console.log("Connected to the SQLite database at", currentResolvedDBPath);
       console.log("Drizzle ORM initialized.");

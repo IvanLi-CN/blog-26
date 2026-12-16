@@ -35,6 +35,8 @@ export type DatabaseDraft = {
   publishDate?: number | null;
   updateDate?: number | null;
   tags?: string[] | string | null;
+  /** Authored metadata restored from a revision; only a restored draft sets it. */
+  metadata?: string | null;
 };
 
 export type FileDraft = {

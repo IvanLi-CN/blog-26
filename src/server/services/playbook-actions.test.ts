@@ -32,6 +32,8 @@ import type {
   PlaybookSourceTreeEntry,
 } from "@/lib/playbook/source-snapshot-transport";
 import {
+  contentRevisionFiles,
+  contentRevisions,
   contentTasks,
   playbookActionAudits,
   playbookContentObjects,
@@ -42,6 +44,7 @@ import {
   playbookSnapshots,
   playbookSyncBaselines,
 } from "@/lib/schema";
+import { getContentRevision } from "./content-revision-service";
 import {
   PlaybookActionService,
   type PlaybookActor,
@@ -325,6 +328,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(contentRevisionFiles);
+  await db.delete(contentRevisions);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
   await db.delete(playbookActionAudits);
@@ -342,6 +347,66 @@ afterAll(() => {
 });
 
 describe("playbook action service", () => {
+  test("records a draft revision with the MCP reason and a batch revision per changed object", async () => {
+    const { service, source } = createHarness();
+    await adoptSource(source);
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error("topic missing");
+    const revision = {
+      actorKind: "mcp" as const,
+      actorId: "pat-1",
+      surface: "mcp",
+      tool: "playbook.update_draft",
+      requestId: null,
+      approvalId: null,
+      reason: "补充正文",
+    };
+
+    const update = await service.update(
+      {
+        actor,
+        kind: "topic",
+        slug: "delivery",
+        baseHash: current.value.baseHash,
+        body: "# Topic: 可靠交付\n\n补充后的正文。\n",
+      },
+      undefined,
+      revision
+    );
+    expect(update.ok).toBe(true);
+
+    const draftRows = db.select().from(contentRevisions).all();
+    expect(draftRows).toHaveLength(1);
+    expect(draftRows[0]?.changeKind).toBe("update_draft");
+    expect(draftRows[0]?.reason).toBe("补充正文");
+    expect(draftRows[0]?.tool).toBe("playbook.update_draft");
+
+    const draftRevisionId = draftRows[0]?.id;
+    if (!draftRevisionId) throw new Error("draft revision missing");
+    const detail = await getContentRevision(draftRevisionId);
+    expect(detail.before).not.toBeNull();
+    const documents = detail.documents.filter((entry) => entry.path.endsWith("/TOPIC.md"));
+    expect(documents).toHaveLength(1);
+    expect(documents[0]?.before).toContain("稳定发布。");
+    expect(documents[0]?.after).toContain("补充后的正文。");
+
+    const publish = await service.publish(
+      { actor, objects: [{ kind: "topic", slug: "delivery" }] },
+      undefined,
+      { ...revision, tool: "playbook.publish_batch", reason: "发布补充" }
+    );
+    expect(publish.status).toBe("published");
+
+    const batchRows = db
+      .select()
+      .from(contentRevisions)
+      .where(eq(contentRevisions.changeKind, "publish_batch"))
+      .all();
+    expect(batchRows).toHaveLength(1);
+    expect(batchRows[0]?.batchId).toBe(publish.batchId);
+    expect(batchRows[0]?.reason).toBe("发布补充");
+  });
+
   test("lists and reads public and private source objects without drafts", async () => {
     const { service } = createHarness();
     const listed = await service.list();
@@ -861,6 +926,58 @@ describe("playbook action service", () => {
     });
     expect(publish.status).toBe("published");
     expect(publish.commit).toBeNull();
+  });
+
+  test("records a moved pending create under the identity the draft now holds", async () => {
+    const { service } = createHarness();
+    const revision = {
+      actorKind: "mcp" as const,
+      actorId: "pat-1",
+      surface: "mcp",
+      tool: "playbook.move",
+      requestId: null,
+      approvalId: null,
+      reason: "改名",
+    };
+    const created = await service.create(
+      {
+        actor,
+        kind: "topic",
+        slug: "moving-topic",
+        body: "# Moving Topic\n\n## Definition\n\nMoved definition.",
+        frontmatter: {
+          catalog_visibility: "public",
+          catalog_categories: ["工程"],
+          related_projects: [],
+          routing: [{ group: "engineering", match: ["moving"] }],
+        },
+      },
+      undefined,
+      revision
+    );
+    expect(created.ok).toBe(true);
+
+    const moved = await service.move(
+      { actor, kind: "topic", slug: "moving-topic", toSlug: "moved-topic" },
+      undefined,
+      revision
+    );
+    expect(moved.ok).toBe(true);
+
+    const [row] = db
+      .select()
+      .from(contentRevisions)
+      .where(eq(contentRevisions.changeKind, "update_draft"))
+      .all();
+    expect(row?.contentKey).toBe("topic:moved-topic");
+    expect(row?.slug).toBe("moved-topic");
+    if (!row) throw new Error("move revision missing");
+
+    // The after state comes from the draft the move left behind, at its new key.
+    const detail = await getContentRevision(row.id);
+    expect(detail.afterUnavailable).toBe(false);
+    // The after side is the moved draft, not the library object still at the old key.
+    expect(detail.documents.some((entry) => entry.after?.includes("Moved definition"))).toBe(true);
   });
 
   test("keeps the content publish when the repository mirror fails", async () => {

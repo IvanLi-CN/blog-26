@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PlaybookObjectKind } from "@/lib/playbook/authoring";
+import { ContentRevisionError } from "@/server/services/content-revision-service";
 import {
   getPlaybookActionService,
   type PlaybookActionError,
@@ -9,6 +10,7 @@ import {
 import { getPlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
+import { contentRevisionToolCode, reasonField, revisionActor } from "../revision";
 import type { AnyToolDescriptor, ToolErrorCode, ToolExecutionContext, ToolResult } from "../types";
 
 const kindSchema = z.enum(["topic", "project", "policy"]);
@@ -22,6 +24,7 @@ const listInput = z.object({ kind: kindSchema.optional() });
 const getInput = z.object(objectShape);
 const createInput = z.object({
   ...objectShape,
+  reason: reasonField,
   frontmatter: z.record(z.string(), z.unknown()).optional(),
   body: z.string().max(1_000_000).default(""),
   record: z.record(z.string(), z.unknown()).optional(),
@@ -39,11 +42,13 @@ const createInput = z.object({
 const updateInput = z.object({
   ...objectShape,
   ...baseRefShape,
+  reason: reasonField,
   frontmatter: z.record(z.string(), z.unknown()).optional(),
   body: z.string().max(1_000_000).optional(),
   record: z.record(z.string(), z.unknown()).optional(),
 });
 const publishInput = z.object({
+  reason: reasonField,
   objects: z
     .array(
       z.object({
@@ -62,8 +67,9 @@ const publishInput = z.object({
     .min(1)
     .max(50),
 });
-const withdrawInput = z.object({ ...objectShape, ...baseRefShape });
+const withdrawInput = z.object({ ...objectShape, ...baseRefShape, reason: reasonField });
 const pullInput = z.object({
+  reason: reasonField,
   objects: z
     .array(
       z.object({
@@ -82,7 +88,7 @@ const pullInput = z.object({
     .max(50)
     .optional(),
 });
-const rollbackInput = z.object({});
+const rollbackInput = z.object({ reason: reasonField });
 
 const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
   validation: "VALIDATION",
@@ -94,6 +100,8 @@ const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
 };
 
 function playbookFailure<T>(error: unknown): ToolResult<T> {
+  if (error instanceof ContentRevisionError)
+    return toolError(contentRevisionToolCode(error.code), error.message);
   const failure = toPlaybookActionError(error);
   return toolError(ERROR_CODES[failure.code], failure.message, {
     ...(failure.path ? { path: failure.path } : {}),
@@ -212,8 +220,17 @@ export function createPlaybookTools(
       readOnly: false,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
-        const result = await service.create({ actor: actorFor(ctx), ...input });
-        return result.ok ? ok(result.value) : actionFailure(result.error);
+        try {
+          const { reason, ...rest } = input;
+          const result = await service.create(
+            { actor: actorFor(ctx), ...rest },
+            undefined,
+            revisionActor(ctx, "playbook.create_draft", reason)
+          );
+          return result.ok ? ok(result.value) : actionFailure(result.error);
+        } catch (error) {
+          return playbookFailure(error);
+        }
       },
     }),
 
@@ -228,8 +245,17 @@ export function createPlaybookTools(
       readOnly: false,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
-        const result = await service.update({ actor: actorFor(ctx), ...input });
-        return result.ok ? ok(result.value) : actionFailure(result.error);
+        try {
+          const { reason, ...rest } = input;
+          const result = await service.update(
+            { actor: actorFor(ctx), ...rest },
+            undefined,
+            revisionActor(ctx, "playbook.update_draft", reason)
+          );
+          return result.ok ? ok(result.value) : actionFailure(result.error);
+        } catch (error) {
+          return playbookFailure(error);
+        }
       },
     }),
 
@@ -245,7 +271,13 @@ export function createPlaybookTools(
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
-          return ok(await service.publish({ actor: actorFor(ctx), objects: input.objects }));
+          return ok(
+            await service.publish(
+              { actor: actorFor(ctx), objects: input.objects },
+              undefined,
+              revisionActor(ctx, "playbook.publish_batch", input.reason)
+            )
+          );
         } catch (error) {
           return playbookFailure(error);
         }
@@ -263,8 +295,16 @@ export function createPlaybookTools(
       readOnly: false,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
-        const result = await service.withdraw({ actor: actorFor(ctx), ...input });
-        return result.ok ? ok(result.value) : actionFailure(result.error);
+        try {
+          const { reason, ...rest } = input;
+          const result = await service.withdraw(
+            { actor: actorFor(ctx), ...rest },
+            revisionActor(ctx, "playbook.withdraw", reason)
+          );
+          return result.ok ? ok(result.value) : actionFailure(result.error);
+        } catch (error) {
+          return playbookFailure(error);
+        }
       },
     }),
 
@@ -283,7 +323,8 @@ export function createPlaybookTools(
           return ok(
             await service.pull(
               { actor: actorFor(ctx), objects: input.objects },
-              { signal: ctx.signal }
+              { signal: ctx.signal },
+              revisionActor(ctx, "playbook.pull", input.reason)
             )
           );
         } catch (error) {
@@ -301,9 +342,15 @@ export function createPlaybookTools(
       approval: "required",
       readOnly: false,
       surfaces: ["mcp", "assistant", "command"],
-      async execute(ctx) {
+      async execute(ctx, input) {
         try {
-          return ok(await service.rollback({ actor: actorFor(ctx) }));
+          return ok(
+            await service.rollback(
+              { actor: actorFor(ctx) },
+              undefined,
+              revisionActor(ctx, "playbook.rollback", input.reason)
+            )
+          );
         } catch (error) {
           return playbookFailure(error);
         }

@@ -3,6 +3,10 @@ import { vectorizeAll } from "@/lib/ai/vectorization";
 import { runAiUsageMaintenance } from "@/lib/ai-usage";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
 import { getContentSourceManager, LocalContentSource } from "@/lib/content-sources";
+import {
+  CONTENT_REVISION_RETENTION_MS,
+  pruneContentRevisions,
+} from "@/server/services/content-revision-service";
 import { runProjectStatusCheck } from "@/server/services/project-status";
 
 export type Logger = {
@@ -172,6 +176,20 @@ export const jobDefinitions: JobDefinition[] = [
     run: async (log) => {
       // 实际清理在 scheduler 内部统一处理（删除文件并回写 DB 标记）
       log.info("cleanup_scheduled", { keepDays: 7 });
+    },
+  },
+  {
+    key: "content-revision-prune",
+    name: "清理内容修订历史",
+    description: "每天清理三十天前的内容修订，并级联删除其文件根",
+    schedule: { kind: "dailyAt", hour: 4, minute: 0 },
+    run: async (log) => {
+      const result = await pruneContentRevisions();
+      log.info("content_revisions_pruned", {
+        deleted: result.deleted,
+        cutoff: new Date(result.cutoff).toISOString(),
+        retentionMs: CONTENT_REVISION_RETENTION_MS,
+      });
     },
   },
   {
