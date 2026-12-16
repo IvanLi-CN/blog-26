@@ -20,7 +20,11 @@ import { attachClippingReference } from "@/server/clipping/store";
 import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
-import { type ContentRevisionContext, recordContentRevision } from "./content-revision-service";
+import {
+  type ContentRevisionContext,
+  recordContentRevision,
+  runContentWriteTransaction,
+} from "./content-revision-service";
 
 export type ContentToolKind = "post" | "project" | "memo";
 
@@ -380,7 +384,7 @@ export async function createContent(
       filePath: id,
     };
     const prepared = await prepareContentFileRefs(values as Post);
-    await db.transaction((tx) => {
+    await runContentWriteTransaction((tx) => {
       tx.insert(posts)
         .values({ ...values, metadata: prepared.metadata })
         .run();
@@ -524,7 +528,7 @@ export async function updateContent(
     const prepared = await prepareContentFileRefs(nextRow, {
       previousMetadata: row.metadata,
     });
-    await db.transaction((tx) => {
+    await runContentWriteTransaction((tx) => {
       if (options.actor)
         recordContentRevision(tx, {
           row: tx.select().from(posts).where(eq(posts.id, row.id)).get() ?? row,
@@ -607,7 +611,7 @@ export async function transitionContent(
   const row = await requireRow(input.kind, input.slug);
   const patch = transitionPatch(row, transition);
   const apply = () =>
-    db.transaction((tx) => {
+    runContentWriteTransaction((tx) => {
       if (options.actor)
         recordContentRevision(tx, { row, changeKind: transition, actor: options.actor });
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();

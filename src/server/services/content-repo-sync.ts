@@ -69,7 +69,11 @@ import {
   syncContentFileRefsForContent,
 } from "./content-file-index";
 import { ensureContentFile, readContentFileBytes, resolveLegacyContentPath } from "./content-files";
-import { recordContentRevision, systemRevisionContext } from "./content-revision-service";
+import {
+  recordContentRevision,
+  runContentWriteTransaction,
+  systemRevisionContext,
+} from "./content-revision-service";
 import {
   beginContentTask,
   type ContentTask,
@@ -987,7 +991,7 @@ async function writeContentRowWithRefs(
 ): Promise<void> {
   const nextRow = { ...row, ...updated, contentHash } as ContentRow;
   const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
-  db.transaction((tx) => {
+  runContentWriteTransaction((tx) => {
     // The scan ran before this transaction; record the row it actually replaces.
     const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
     if (!current) throw new Error(`Content row disappeared during sync: ${row.id}`);
@@ -1680,7 +1684,7 @@ export async function acceptRemoteNew(
         filePath: item.path,
       } as ContentRow;
       const prepared = await prepareContentFileRefs(inserted, { previousMetadata: null });
-      db.transaction((tx) => {
+      runContentWriteTransaction((tx) => {
         tx.insert(posts)
           .values({ ...inserted, metadata: prepared.metadata })
           .run();
@@ -1761,7 +1765,7 @@ export async function removeRemoteDeleted(
         skipped.push({ path: item.path, reason: "missing-local-content" });
         continue;
       }
-      db.transaction((tx) => {
+      runContentWriteTransaction((tx) => {
         const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
         if (!current) return;
         recordContentRevision(tx, {

@@ -21,6 +21,7 @@ import {
   rebuildContentRevisionFiles,
   recordContentRevision,
   recordPlaybookRevision,
+  runContentWriteTransaction,
 } from "./content-revision-service";
 import { transitionContent } from "./content-tool-service";
 
@@ -114,6 +115,44 @@ describe("content revision history", () => {
     expect(detail.documents[0]?.before?.startsWith("---\n")).toBe(true);
     expect(detail.documents[0]?.before).toContain("original body");
     expect(detail.documents[0]?.after).toContain("changed body");
+  });
+
+  test("replays a write that lost its revision number to a concurrent writer", async () => {
+    const row = postFixture();
+    await db.insert(posts).values(row);
+
+    let attempts = 0;
+    runContentWriteTransaction((tx) => {
+      attempts += 1;
+      if (attempts === 1)
+        throw new Error(
+          "UNIQUE constraint failed: content_revisions.domain, content_revisions.content_key, content_revisions.revision"
+        );
+      recordContentRevision(tx, { row, changeKind: "update", actor: actor() });
+    });
+
+    const stored = await listContentRevisions({ domain: "post", slug: "post-a" });
+    expect(attempts).toBe(2);
+    expect(stored.items.map((item) => item.revision)).toEqual([1]);
+  });
+
+  test("keeps losing under contention within a bound and never retries other errors", () => {
+    const contention = new Error(
+      "UNIQUE constraint failed: content_revisions.domain, content_revisions.content_key, content_revisions.revision"
+    );
+    let attempts = 0;
+    expect(() =>
+      runContentWriteTransaction(() => {
+        attempts += 1;
+        throw contention;
+      })
+    ).toThrow(contention.message);
+    expect(attempts).toBe(5);
+    expect(() =>
+      runContentWriteTransaction(() => {
+        throw new Error("CHECK constraint failed: posts");
+      })
+    ).toThrow("CHECK constraint failed: posts");
   });
 
   test("requires a reason for MCP callers and stores null elsewhere", () => {

@@ -30,6 +30,7 @@ import {
   type ContentRevisionChangeKind,
   type ContentRevisionContext,
   recordContentRevision,
+  runContentWriteTransaction,
 } from "./content-revision-service";
 
 export type AuthoredKind = "post" | "project" | "memo";
@@ -292,7 +293,7 @@ export async function saveAuthoredContent(
   const persistedMetadata = prepared.metadata ?? values.metadata;
   const persistedValues = { ...values, metadata: persistedMetadata };
   const { id: _persistedId, ...persistedUpdateValues } = persistedValues;
-  db.transaction((tx) => {
+  runContentWriteTransaction((tx) => {
     const current = tx.select().from(posts).where(eq(posts.id, id)).get();
     tx.insert(posts)
       .values(persistedValues)
@@ -361,7 +362,7 @@ export async function deleteAuthoredContent(
   id: string,
   options: { actor?: ContentRevisionContext } = {}
 ): Promise<void> {
-  db.transaction((tx) => {
+  runContentWriteTransaction((tx) => {
     const existing = tx.select().from(posts).where(eq(posts.id, id)).get();
     if (existing) {
       if (options.actor)

@@ -23,6 +23,7 @@ import {
   type PlaybookRevisionFile,
   playbookRevisionFiles,
   recordPlaybookRevision,
+  runContentWriteTransaction,
 } from "./content-revision-service";
 import { recordMediaIdentity } from "./media-identity";
 
@@ -395,7 +396,7 @@ export function importPlaybookSourceSnapshot(
     revision?: { changeKind: "publish_batch" | "pull" | "rollback"; actor: ContentRevisionContext };
   }
 ): PlaybookContentImportResult {
-  return db.transaction((tx) => writePlaybookContentImport(tx, snapshot, options));
+  return runContentWriteTransaction((tx) => writePlaybookContentImport(tx, snapshot, options));
 }
 
 export function writePlaybookContentImport(

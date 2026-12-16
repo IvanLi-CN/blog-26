@@ -12,6 +12,7 @@ import { applyContentFileRefs, prepareContentFileRefs } from "@/server/services/
 import {
   adminRevisionContext,
   recordContentRevision,
+  runContentWriteTransaction,
 } from "@/server/services/content-revision-service";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../../lib/db";
@@ -252,7 +253,7 @@ export const adminPostsRouter = createTRPCRouter({
       };
 
       const prepared = await prepareContentFileRefs(newPost as PostRow);
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
         tx.insert(posts)
           .values({ ...newPost, metadata: prepared.metadata })
           .run();
@@ -347,7 +348,7 @@ export const adminPostsRouter = createTRPCRouter({
         previousMetadata: existingPost.metadata,
       });
 
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
         const currentPost = tx.select().from(posts).where(eq(posts.id, id)).get();
         if (!currentPost) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
         recordContentRevision(tx, {
@@ -399,7 +400,7 @@ export const adminPostsRouter = createTRPCRouter({
       }
 
       // 删除文章
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
         const currentPost = tx.select().from(posts).where(eq(posts.id, input.id)).get();
         if (!currentPost) return;
         recordContentRevision(tx, {
@@ -451,7 +452,7 @@ export const adminPostsRouter = createTRPCRouter({
 
         switch (action) {
           case "publish":
-            _result = await db.transaction((tx) => {
+            _result = await runContentWriteTransaction((tx) => {
               const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
               for (const row of rows)
                 recordContentRevision(tx, {
@@ -468,7 +469,7 @@ export const adminPostsRouter = createTRPCRouter({
             break;
 
           case "unpublish":
-            _result = await db.transaction((tx) => {
+            _result = await runContentWriteTransaction((tx) => {
               const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
               for (const row of rows)
                 recordContentRevision(tx, {
@@ -485,7 +486,7 @@ export const adminPostsRouter = createTRPCRouter({
             break;
 
           case "delete":
-            _result = await db.transaction((tx) => {
+            _result = await runContentWriteTransaction((tx) => {
               const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
               for (const row of rows) {
                 recordContentRevision(tx, {

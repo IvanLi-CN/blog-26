@@ -5,7 +5,6 @@ import {
   type ContentRepoTreeEntry,
   createContentRepoTransport,
 } from "@/lib/content-repo/github";
-import { db } from "@/lib/db";
 import {
   decodeBase64,
   decodeOptionalText,
@@ -56,6 +55,7 @@ import {
   encodePlaybookRevisionFilesSync,
   type RevisionTx,
   recordPlaybookRevision,
+  runContentWriteTransaction,
 } from "./content-revision-service";
 import {
   PlaybookActionStore,
@@ -1023,7 +1023,7 @@ export class PlaybookActionService {
           updatedAt: now,
         };
         if (revision)
-          db.transaction((tx) => {
+          runContentWriteTransaction((tx) => {
             this.store.saveDraft(draft);
             recordDraftRevision(tx, {
               kind: input.kind,
@@ -1181,7 +1181,7 @@ export class PlaybookActionService {
         );
         if (draft?.operation === "create") {
           if (revision)
-            db.transaction((tx) => {
+            runContentWriteTransaction((tx) => {
               recordDraftRevision(tx, {
                 kind: input.kind,
                 slug: draft.slug,
@@ -1249,7 +1249,7 @@ export class PlaybookActionService {
         );
         const slug = effectiveDraftSlug(draft);
         if (revision)
-          db.transaction((tx) => {
+          runContentWriteTransaction((tx) => {
             recordDraftRevision(tx, {
               kind: input.kind,
               slug: draft.slug,
@@ -2601,7 +2601,7 @@ export class PlaybookActionService {
       : created
         ? input.files
         : filesFromStored(input.baseFiles);
-    db.transaction((tx) => {
+    runContentWriteTransaction((tx) => {
       write();
       recordDraftRevision(tx, {
         kind: input.kind,

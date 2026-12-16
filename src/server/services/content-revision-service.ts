@@ -384,6 +384,49 @@ function insertRevisionRoots(tx: RevisionTx, revisionId: string, shas: Iterable<
     .run();
 }
 
+/** Attempts allowed when another writer already allocated the revision number. */
+const CONTENT_REVISION_WRITE_ATTEMPTS = 5;
+
+/** The transaction handle every recording write path receives. */
+export type ContentWriteTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** True when the error means a concurrent writer took this slot or holds the write lock. */
+function isRevisionNumberContention(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    /SQLITE_BUSY|SQLITE_LOCKED|database (?:table )?is locked/i.test(message) ||
+    /UNIQUE constraint failed: content_revisions\.[^,\n]*,[^\n]*revision/i.test(message)
+  );
+}
+
+/**
+ * Run one content write transaction, replaying it when a concurrent writer
+ * already allocated its revision number.
+ *
+ * Numbers come from `max(revision) + 1` inside the transaction, so two writers must
+ * not read that maximum at the same time. `immediate` takes the write lock before the
+ * first read, and a losing writer queues on `busy_timeout` until the winner commits,
+ * so it allocates against committed state. A writer that still loses the race is
+ * replayed on a fresh snapshot instead of failing the write; the attempt cap keeps a
+ * genuine conflict visible.
+ */
+export function runContentWriteTransaction<T>(write: (tx: ContentWriteTransaction) => T): T {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // `immediate` takes the write lock before the first read, so the number is
+      // allocated from a snapshot no other writer can commit past. A waiting writer
+      // queues on `busy_timeout` instead of reading a stale maximum.
+      return db.transaction(write, { behavior: "immediate" });
+    } catch (error) {
+      if (attempt >= CONTENT_REVISION_WRITE_ATTEMPTS || !isRevisionNumberContention(error)) {
+        throw error;
+      }
+      // The rollback already released this writer's lock, so the winner commits first.
+      Bun.sleepSync(attempt * 2);
+    }
+  }
+}
+
 /**
  * Record the pre-change state of a post, memo, or project row. Must run in the
  * same transaction as the write it describes; a failure rolls the write back.
