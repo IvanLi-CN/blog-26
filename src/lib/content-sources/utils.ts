@@ -524,24 +524,6 @@ function extractTags(frontmatter: Record<string, unknown>): string[] {
   return [];
 }
 
-/**
- * 合并frontmatter标签和内联标签
- * @param frontmatter frontmatter 数据
- * @param body 正文内容
- * @returns 合并后的标签数组
- */
-export function mergeFrontmatterAndInlineTags(
-  frontmatter: Record<string, unknown>,
-  body: string
-): string[] {
-  const frontmatterTags = extractTags(frontmatter);
-  const inlineTags = body ? [...new Set(parseContentTags(body).tags.map((t) => t.name))] : [];
-
-  // 合并并去重
-  const allTags = [...frontmatterTags, ...inlineTags];
-  return [...new Set(allTags)];
-}
-
 // ============================================================================
 // 验证工具
 // ============================================================================
