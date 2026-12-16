@@ -36,6 +36,29 @@ function revisionKindForUpdate(
   return "update";
 }
 
+/** Keys the content writer derives itself; a restored copy must not overwrite them. */
+const DERIVED_METADATA_KEYS = ["content", "media", "mediaVersion"] as const;
+
+/**
+ * Authored metadata restored from a revision. Only the keys the writer does not
+ * derive are kept, so an attachment list survives while the media manifest and
+ * the authored body stay owned by the write path.
+ */
+function restoredMetadata(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "metadata 不是合法的 JSON" });
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new TRPCError({ code: "BAD_REQUEST", message: "metadata 必须是 JSON 对象" });
+  const base = { ...(parsed as Record<string, unknown>) };
+  for (const key of DERIVED_METADATA_KEYS) delete base[key];
+  return Object.keys(base).length > 0 ? JSON.stringify(base) : null;
+}
+
 // 输入验证 schemas
 const getPostsSchema = z.object({
   page: z.number().min(1).default(1),
@@ -61,6 +84,11 @@ const createPostSchema = z.object({
   image: z.string().optional().nullable(),
   publishDate: z.number().optional(),
   updateDate: z.number().optional(),
+  /** Authored metadata restored from a revision; derived keys are dropped. */
+  metadata: z
+    .string()
+    .max(256 * 1024)
+    .optional(),
 });
 
 const updatePostSchema = z.object({
@@ -262,7 +290,9 @@ export const adminPostsRouter = createTRPCRouter({
         publishDate: extracted.publishDate ?? input.publishDate ?? now,
         updateDate: extracted.updateDate ?? input.updateDate ?? now,
         contentHash,
-        metadata: null,
+        // A revision-restored draft keeps its authored metadata; derived keys are
+        // rebuilt by `prepareContentFileRefs` below.
+        metadata: restoredMetadata(input.metadata),
         dataSource: "local",
         lastModified: now,
         source: "local",
@@ -292,6 +322,8 @@ export const adminPostsRouter = createTRPCRouter({
       if (error instanceof SlugConflictError) {
         throw new TRPCError({ code: "CONFLICT", message: error.message });
       }
+      // A rejected input must stay a caller error, not become an internal failure.
+      if (error instanceof TRPCError) throw error;
       console.error("创建文章失败:", error);
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",

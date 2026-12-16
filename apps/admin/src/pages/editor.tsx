@@ -871,6 +871,7 @@ export function EditorPage() {
           image?: unknown;
           publishDate?: unknown;
           updateDate?: unknown;
+          metadata?: unknown;
         } | null;
         if (!snapshot || typeof snapshot.body !== "string") {
           setErrorBanner({ message: "该修订没有可载入编辑器的正文。" });
@@ -907,6 +908,9 @@ export function EditorPage() {
               image: text(snapshot.image),
               publishDate: typeof snapshot.publishDate === "number" ? snapshot.publishDate : null,
               updateDate: typeof snapshot.updateDate === "number" ? snapshot.updateDate : null,
+              // Authored metadata (attachments, cover keys) lives outside the structured
+              // fields, so a restored draft must carry it until the save writes it back.
+              metadata: typeof snapshot.metadata === "string" ? snapshot.metadata : null,
             },
           })
         );
@@ -1133,7 +1137,12 @@ export function EditorPage() {
         };
 
         if (activeTab.database.isNew) {
-          const created = await adminApi.createPost(payload);
+          // A revision-restored draft carries authored metadata into its new row;
+          // an edit of an existing post keeps the row's metadata untouched.
+          const created = await adminApi.createPost({
+            ...payload,
+            metadata: activeTab.database.metadata ?? undefined,
+          });
           const createdTabId = `post:${created.post.id}`;
           upsertPostTab(created.post, { replaceTabId: activeTab.id });
           syncEditorWithSavedContent(createdTabId);
