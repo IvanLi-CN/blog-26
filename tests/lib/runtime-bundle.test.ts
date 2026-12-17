@@ -42,6 +42,7 @@ async function fixture() {
     "app/src/generated/version.json",
     "app/scripts/start-console.ts",
     "app/scripts/migrate.ts",
+    "app/scripts/backfill-content-tags.ts",
     "app/native/search/search.linux-x64.node",
     "app/admin-dist/index.html",
     "app/console-dist/server/entry.mjs",
