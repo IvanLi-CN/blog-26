@@ -57,4 +57,27 @@ describe("public tag index scope", () => {
       { key: "other", names: ["MemoOnly"] },
     ]);
   });
+
+  it("merges an auto group into a configured group that already uses its title", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      posts: [{ ...base.posts[0], tags: ["Systems/Linux", "Systems/Kernel"] }],
+      tags: {
+        ...base.tags,
+        groups: [{ key: "ops", title: "Systems", tags: ["Systems/Linux"] }],
+      },
+    });
+
+    const layout = getGroupedTags(snapshot).map((group) => ({
+      key: group.key,
+      names: group.items.map((item) => item.name),
+    }));
+
+    // 同名只渲染一个分区，裸父段与子标签都落进配置分组。
+    expect(layout).toEqual([
+      { key: "ops", names: ["Systems/Kernel", "Systems/Linux", "Systems"] },
+      { key: "other", names: ["MemoOnly", "React"] },
+    ]);
+  });
 });

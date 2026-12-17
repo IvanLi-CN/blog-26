@@ -371,10 +371,16 @@ export function getGroupedTags(snapshot: PublicSnapshot) {
     const slash = tag.name.indexOf("/");
     if (slash > 0) segments.add(tag.name.slice(0, slash));
   }
+  const configuredKeyByTitle = new Map(
+    groupMeta.map((group) => [group.title.toLocaleLowerCase("en"), group.key])
+  );
   const autoGroup = (name: string) => {
     const slash = name.indexOf("/");
     const segment = slash > 0 ? name.slice(0, slash) : name;
     if (!segments.has(segment)) return null;
+    // 自动分组的标题可能和已有配置分组同名，那样两个分区会读起来一模一样，并进配置的那个。
+    const sameTitle = configuredKeyByTitle.get(segment.toLocaleLowerCase("en"));
+    if (sameTitle) return { key: sameTitle, title: segment };
     return { key: `auto:${segment}`, title: segment };
   };
 

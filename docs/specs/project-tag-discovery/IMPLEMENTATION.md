@@ -12,9 +12,9 @@
 - REQ-TAGS-003: `src/lib/snapshot-tags.ts` 读取时重新组合当前目录、旧快照记录及可用公共元数据；保留原生成时间。
 - REQ-TAGS-004: tag-service、tags router 与既有管理/MCP 消费者共享目录；`tag-group-identity.ts` 保留 AI 标签规范身份。
 - REQ-TAGS-005: NativeTagLink 与 Astro 包装器共享静态呈现，首页/详情可导航，标签详情分区，索引显示三类计数，feed 保持 dated-only。桌面项目使用原生卡片、移动端使用连续阅读行；ProjectTagLogo 为全部项目提供方形 Logo/Icon 区域，8 项复用现有品牌资源，其余使用静态本地图标。非方形资源完整保留比例，单色 Logo 随主题着色。
-- REQ-TAGS-005: `/tags` 分组以标签行的 `category_key`/`category_title` 为准（`getGroupedTags` 读快照 `tags.groups`，来源是 `readTagGroupsFromDB`），未配置的层级标签按第一段自动成组（`Develop/Rust/Cargo` 与裸 `Develop` 同组），其余进 Other；配置过的标签永远留在配置分组里。生产实测：206 个索引标签从「38 归组 / 168 Other」变为「189 归组（9 配置 + 34 自动）/ 17 Other」。
 - REQ-TAGS-006: `src/lib/tag-parser.ts` 遮蔽成对围栏代码与行内代码、校验 `#` 前的标识符/路径/URL 边界、排除纯数字与十六进制色值；`src/lib/tag-backfill/` 用同一判据重建存量存储值、合并 `Open-Source`/`tools/CLI` 并清空无引用分组。CLI `scripts/backfill-content-tags.ts` 与计划任务 `tags-backfill` 复用同一实现：定时只 dry-run 并在有漂移时记 error 级日志，手动触发才写备份并提交。
 - REQ-TAGS-007: `mergeAuthoredTags` 是授权写入的唯一合并点：`saveAuthoredContent`（`kind=memo`）以作者上一次正文为基线，正文删掉的标签不会因调用方回传旧值而留下；文章 create/update 只取 frontmatter 标签。文件权威的扫描不经过它，`src/lib/content-sources/utils.ts` 按「frontmatter ∪ 正文」求并集，frontmatter 是文件里的显式声明，移除标签因此同时清掉 frontmatter 条目。`src/server/services/tag-content.ts` 与 `src/lib/snapshot-tags.ts` 只读存储值，不再叠加解析结果。改名走同一判据：`tag-rename-service.ts` 用 `rewriteInlineTags` 改写闪念作者原稿，下一次保存不会把旧身份解析回存储值；目标名必须能被内联语法原样解析，`#Node.js` 这类会被截断成 `Node` 的名字在写入前拒绝。改名只写数据库行，本地文件权威下由下一次同步按文件内容结算。
+- REQ-TAGS-008: `/tags` 分组以标签行的 `category_key`/`category_title` 为准（`getGroupedTags` 读快照 `tags.groups`，来源是 `readTagGroupsFromDB`），未配置的层级标签按第一段自动成组（`Develop/Rust/Cargo` 与裸 `Develop` 同组），第一段与某个配置分组标题重名时并入该配置分组，其余进 Other；配置过的标签永远留在配置分组里。生产快照推演：206 个索引标签从「38 归组 / 168 Other」变为「189 归组（9 配置 + 34 自动）/ 17 Other」。
 
 ## Verification
 
