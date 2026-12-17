@@ -40,7 +40,10 @@ describe("public tag index scope", () => {
       ],
       tags: {
         ...base.tags,
-        groups: [{ key: "frameworks", title: "Frameworks", tags: ["React"] }],
+        // 配置命中的标签即便第一段能自动成组，也必须留在配置分组里。
+        groups: [
+          { key: "frameworks", title: "Frameworks", tags: ["React", "Engineering/Architecture"] },
+        ],
       },
     });
 
@@ -51,9 +54,9 @@ describe("public tag index scope", () => {
 
     // 配置分组在前，自动分组居中，Other 始终收尾。
     expect(layout).toEqual([
-      { key: "frameworks", names: ["React"] },
+      { key: "frameworks", names: ["Engineering/Architecture", "React"] },
       // 组内按 lastSegment 排序，与 Other 的现有排序一致。
-      { key: "auto:Engineering", names: ["Engineering/Architecture", "Engineering"] },
+      { key: "auto:Engineering", names: ["Engineering"] },
       { key: "other", names: ["MemoOnly"] },
     ]);
   });
