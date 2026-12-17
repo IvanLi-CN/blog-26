@@ -460,6 +460,9 @@ _Avoid_: 搜索框、命令面板、AI 聊天框
 **命令键**：命令的稳定机器标识，例如 `open-admin` 或工具名 `memo.publish`；命令框按命令键、中文、英文三类字段检索，命令键优先。命令键不是快捷键。
 _Avoid_: 快捷键、命令别名、搜索关键词
 
+**仓库 Agent Skill**：签入本仓库、供站外 Agent 按路径加载的操作指南，位于 `skills/`，以 `SKILL.md` 为入口并在 `references/` 中渐进披露；它描述如何使用站点与 **MCP 会话** 背后的工具，不是 Policy Skill 那样的内容对象。
+_Avoid_: Skill、Policy Skill、MCP 文档
+
 ## MCP 访问
 
 **个人访问令牌（PAT）**：管理员创建、长期有效、按**工具能力**授权的程序化访问凭据；不是 OAuth 访问令牌。
