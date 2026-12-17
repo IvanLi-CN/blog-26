@@ -88,7 +88,7 @@ writer 修复候选 `5f3a4462590580fdc369c412aaa216f57177f770` 的源码构建�
 
 原生执行 `bun run search:native:build && bun run search:native:verify`，持久/权限测试为 `bun test src/server/services/content-search.test.ts src/server/services/search-index-recovery.test.ts src/server/services/search-ranking.test.ts`。全量测试使用仓库原有发现规则，环境显式允许 30 秒预算，并在非 root Linux 用户下运行故障注入。
 
-真实模型执行 `bun scripts/verify-search-empirical.ts --rewrite-timeout-ms 30000 --rewrite-output-tokens 4096`；凭据由现有配置提供，不放入日志或参数。该程序新建临时 DB 和索引，先通过各模式质量验证，再断言实际执行模式、关键词保全、概念发现及负例排除；实际成功不能由 mock 替代。
+真实模型执行 `bun scripts/verify-search-empirical.ts --rag-timeout-ms 30000 --rag-output-tokens 4096`；凭据由现有配置提供，不放入日志或参数。该程序新建临时 DB 和索引，先通过 RAG 质量验证，再断言实际执行模式、关键词保全、概念发现及负例排除；实际成功不能由 mock 替代。
 
 页面用 `bun run web-demo:build` 和 `bun run web-demo:preview`，测试 `tests/e2e/web-demo/search-modes.spec.ts`；组件用 `bun run build-storybook` 和 `bun tests/storybook/playbook-interactions.ts`。Demo 是独立构建资产，模型管理测试是内存模拟，不发送真实凭据。
 

@@ -998,7 +998,7 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     release();
     for (let i = 0; i < 100 && first.status === "running"; i++) await Bun.sleep(10);
     expect(first.status).toBe("failed");
-    expect(requestCount).toBeGreaterThan(0);
+    expect(requestCount).toBe(1);
   });
 
   test("a saved configuration change makes an in-flight RAG validation stale", async () => {

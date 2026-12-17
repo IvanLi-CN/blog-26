@@ -69,8 +69,12 @@ describe("search navigation", () => {
     const legacy = new URL("http://example.test/search?q=Node&mode=rewrite");
     expect(stripLegacySearchMode(legacy)).toBe(true);
     expect(legacy.searchParams.get("mode")).toBe("keyword");
+    expect(legacy.searchParams.get("q")).toBe("Node");
+    expect(legacy.toString()).toBe("http://example.test/search?q=Node&mode=keyword");
     expect(normalizeSearchModeParam("rewrite")).toBe("keyword");
     expect(normalizeSearchModeParam("rag")).toBe("rag");
+    expect(normalizeSearchModeParam("constructor")).toBe("constructor");
+    expect(normalizeSearchModeParam("toString")).toBe("toString");
     expect(stripLegacySearchMode(new URL("http://example.test/search?mode=rag"))).toBe(false);
     expect(stripLegacySearchMode(new URL("http://example.test/search"))).toBe(false);
   });

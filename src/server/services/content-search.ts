@@ -645,7 +645,6 @@ export async function executeContentModes(
     await reportKeywordResults(buildKeywordEnvelope(keyword));
     const literal = keyword.merged;
     let result: UnifiedCandidate[];
-    const snippetQueries = new Map<string, string>();
     {
       const policy = resolved.policy;
       const candidateLimit =
@@ -797,11 +796,7 @@ export async function executeContentModes(
     reportProgress(context, "complete");
     return {
       results: result.map((x) =>
-        resultForCandidate(
-          x,
-          isPlaybookCandidate(x) ? input.q : (snippetQueries.get(x.row.id) ?? input.q),
-          keywordIds.has(unifiedId(x)) ? "keyword" : "ai"
-        )
+        resultForCandidate(x, input.q, keywordIds.has(unifiedId(x)) ? "keyword" : "ai")
       ),
       requestedMode: input.mode,
       effectiveMode: input.mode,

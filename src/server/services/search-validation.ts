@@ -118,56 +118,53 @@ export async function startSearchValidation(mode: AiSearchMode, metering?: AiUsa
         )
           throw new SearchModelError(resolved.reason ?? "unconfigured");
         if (!resolved.resolved) throw new SearchModelError("unconfigured");
-        {
-          const vectorQuery = await embedSearchQuery(
-            resolved.resolved.embedding,
-            "嵌入式 SQL 数据库 SQLite",
-            10000,
-            { metering: validationMetering("embedding-query") }
+        const vectorQuery = await embedSearchQuery(
+          resolved.resolved.embedding,
+          "嵌入式 SQL 数据库 SQLite",
+          10000,
+          { metering: validationMetering("embedding-query") }
+        );
+        const related = await embedSearchQuery(
+          resolved.resolved.embedding,
+          "SQLite3 is an embedded SQL database supporting transactions.",
+          10000,
+          { metering: validationMetering("embedding-related") }
+        );
+        const unrelated = await embedSearchQuery(
+          resolved.resolved.embedding,
+          "Plant tomatoes in a garden in spring.",
+          10000,
+          { metering: validationMetering("embedding-unrelated") }
+        );
+        if (cosineSimilarity(vectorQuery, related) <= cosineSimilarity(vectorQuery, unrelated))
+          throw new SearchModelError("invalid-output");
+        for (const [index, sample] of ragCases.entries()) {
+          const output = await judgeSearchCandidates(
+            resolved.chat,
+            resolved.policy,
+            sample.query,
+            sample.candidates,
+            { metering: validationMetering(`rag-${index}`) }
           );
-          const related = await embedSearchQuery(
-            resolved.resolved.embedding,
-            "SQLite3 is an embedded SQL database supporting transactions.",
-            10000,
-            { metering: validationMetering("embedding-related") }
-          );
-          const unrelated = await embedSearchQuery(
-            resolved.resolved.embedding,
-            "Plant tomatoes in a garden in spring.",
-            10000,
-            { metering: validationMetering("embedding-unrelated") }
-          );
-          if (cosineSimilarity(vectorQuery, related) <= cosineSimilarity(vectorQuery, unrelated))
+          const byId = new Map(output.items.map((x) => [x.id, x]));
+          const supplied = new Set(sample.candidates.map((x) => x.id));
+          if (
+            output.items.length !== sample.candidates.length ||
+            byId.size !== sample.candidates.length ||
+            output.items.some((item) => !supplied.has(item.id)) ||
+            sample.relevant.some((id) => !byId.get(id)?.relevant) ||
+            sample.irrelevant.some((id) => byId.get(id)?.relevant !== false)
+          )
             throw new SearchModelError("invalid-output");
-          for (const [index, sample] of ragCases.entries()) {
-            const output = await judgeSearchCandidates(
-              resolved.chat,
-              resolved.policy,
-              sample.query,
-              sample.candidates,
-              { metering: validationMetering(`rag-${index}`) }
-            );
-            const byId = new Map(output.items.map((x) => [x.id, x]));
-            const supplied = new Set(sample.candidates.map((x) => x.id));
-            if (
-              output.items.length !== sample.candidates.length ||
-              byId.size !== sample.candidates.length ||
-              output.items.some((item) => !supplied.has(item.id)) ||
-              sample.relevant.some((id) => !byId.get(id)?.relevant) ||
-              sample.irrelevant.some((id) => byId.get(id)?.relevant !== false)
+          if (
+            sample.first &&
+            output.items.some(
+              (item) =>
+                item.id !== sample.first && item.rank <= (byId.get(sample.first ?? "")?.rank ?? 101)
             )
-              throw new SearchModelError("invalid-output");
-            if (
-              sample.first &&
-              output.items.some(
-                (item) =>
-                  item.id !== sample.first &&
-                  item.rank <= (byId.get(sample.first ?? "")?.rank ?? 101)
-              )
-            )
-              throw new SearchModelError("invalid-output");
-            run.completed++;
-          }
+          )
+            throw new SearchModelError("invalid-output");
+          run.completed++;
         }
         run.status = (await recordSearchQuality(mode, fingerprint, true)) ? "passed" : "stale";
       } catch (error) {

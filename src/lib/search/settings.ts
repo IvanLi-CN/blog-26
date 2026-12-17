@@ -9,7 +9,7 @@ const removedSearchModes: Record<string, string> = { rewrite: "keyword" };
 
 /** Maps a removed mode name before validation; other values pass through untouched. */
 export function normalizeSearchModeParam(value: string): string {
-  return removedSearchModes[value] ?? value;
+  return Object.hasOwn(removedSearchModes, value) ? removedSearchModes[value] : value;
 }
 const base = {
   enabled: z.boolean(),
