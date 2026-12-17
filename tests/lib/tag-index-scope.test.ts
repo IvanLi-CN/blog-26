@@ -27,4 +27,34 @@ describe("public tag index scope", () => {
     const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Harness");
     expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Harness"]);
   });
+
+  it("groups unconfigured hierarchical tags by their first segment", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      posts: [
+        {
+          ...base.posts[0],
+          tags: ["React", "Engineering", "Engineering/Architecture"],
+        },
+      ],
+      tags: {
+        ...base.tags,
+        groups: [{ key: "frameworks", title: "Frameworks", tags: ["React"] }],
+      },
+    });
+
+    const layout = getGroupedTags(snapshot).map((group) => ({
+      key: group.key,
+      names: group.items.map((item) => item.name),
+    }));
+
+    // 配置分组在前，自动分组居中，Other 始终收尾。
+    expect(layout).toEqual([
+      { key: "frameworks", names: ["React"] },
+      // 组内按 lastSegment 排序，与 Other 的现有排序一致。
+      { key: "auto:Engineering", names: ["Engineering/Architecture", "Engineering"] },
+      { key: "other", names: ["MemoOnly"] },
+    ]);
+  });
 });
