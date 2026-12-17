@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { isWebDemoBuildEnabled } from "@/lib/web-demo-runtime";
 import { CommandBoxTrigger } from "./CommandBox";
 import SearchHydrationSafeIcon from "./SearchHydrationSafeIcon";
-import SearchModeControl from "./SearchModeControl";
+import SearchModeControl, { SearchModeFallbackNote } from "./SearchModeControl";
 import SearchResultsList, { DEFAULT_AI_MARKER_ICON } from "./SearchResultsList";
 import {
   countSearchResultsByType,
@@ -395,8 +395,6 @@ export default function PublicSearchPage({
     window.history.replaceState(window.history.state, "", url);
   };
   const runRecommendedSearch = onRecommendedSearch ?? onQueryChange;
-  const hideNoResultsSummaryOnMobile =
-    activeQuery.length > 0 && !isLoading && !aiSupplementLoading && !hasResults;
 
   return (
     <div
@@ -422,12 +420,15 @@ export default function PublicSearchPage({
             </div>
 
             <form onSubmit={onSubmit} className="min-w-0">
-              <label
-                htmlFor={inputId}
-                className="sr-only sm:mb-2 sm:block sm:not-sr-only sm:text-sm sm:font-semibold sm:text-[color:var(--nature-text)]"
-              >
-                搜索关键词
-              </label>
+              <div className="mb-2 flex items-center justify-end gap-3">
+                <label
+                  htmlFor={inputId}
+                  className="sr-only sm:mr-auto sm:not-sr-only sm:text-sm sm:font-semibold sm:text-[color:var(--nature-text)]"
+                >
+                  搜索关键词
+                </label>
+                <SearchModeControl mode={mode} onModeChange={onModeChange} disabled={isBootstrap} />
+              </div>
               <div className="nature-input-shell nature-search-input-shell">
                 <label
                   htmlFor={inputId}
@@ -462,88 +463,66 @@ export default function PublicSearchPage({
                     />
                   )}
                 </label>
-                {trimmedQuery && !isLoading && onClear && (
+                <div className="flex shrink-0 items-center">
+                  {trimmedQuery && !isLoading && onClear && (
+                    <button
+                      type="button"
+                      onClick={onClear}
+                      aria-label="清除搜索关键词"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-[color:var(--nature-text-faint)] transition-colors hover:text-[color:var(--nature-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgba(var(--nature-accent-rgb),0.42)]"
+                    >
+                      <SearchHydrationSafeIcon name="tabler:x" className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
-                    type="button"
-                    onClick={onClear}
-                    aria-label="清除搜索关键词"
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[color:var(--nature-text-faint)] transition hover:bg-[rgba(var(--nature-accent-rgb),0.1)] hover:text-[color:var(--nature-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgba(var(--nature-accent-rgb),0.42)]"
+                    type="submit"
+                    disabled={!canSearch || isLoading}
+                    aria-label={isLoading ? "正在搜索" : "搜索"}
+                    className="nature-search-submit inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-65 sm:w-auto sm:px-4 lg:w-11 lg:px-0"
                   >
-                    <SearchHydrationSafeIcon name="tabler:x" className="h-4 w-4" />
+                    <SearchHydrationSafeIcon
+                      name={isLoading ? "tabler:loader-2" : "tabler:arrow-right"}
+                      className={cn("h-4 w-4", isLoading && "animate-spin")}
+                    />
+                    <span className="hidden sm:inline lg:hidden">
+                      {isLoading ? "搜索中" : "搜索"}
+                    </span>
                   </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={!canSearch || isLoading}
-                  aria-label={isLoading ? "正在搜索" : "搜索"}
-                  className="nature-search-submit inline-flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-65 sm:w-auto sm:px-4 lg:w-11 lg:px-0"
-                >
-                  <SearchHydrationSafeIcon
-                    name={isLoading ? "tabler:loader-2" : "tabler:arrow-right"}
-                    className={cn("h-4 w-4", isLoading && "animate-spin")}
-                  />
-                  <span className="hidden sm:inline lg:hidden">
-                    {isLoading ? "搜索中" : "搜索"}
-                  </span>
-                </button>
+                </div>
               </div>
             </form>
-            <SearchModeControl
+            <SearchModeFallbackNote
               mode={mode}
               effectiveMode={effectiveMode}
               reason={reason}
-              onModeChange={onModeChange}
-              disabled={isBootstrap}
               isLoading={isLoading}
             />
           </div>
 
           <div className="border-t border-[color:var(--nature-line)] bg-[rgba(var(--nature-surface-rgb),0.52)] px-4 py-1.5 sm:px-7 sm:py-4 lg:px-5 lg:py-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:flex-col lg:items-stretch lg:gap-5">
-              <div
-                className={cn(
-                  "text-sm text-[color:var(--nature-text-soft)]",
-                  hideNoResultsSummaryOnMobile && "hidden sm:block"
-                )}
-              >
-                {isLoading && activeQuery ? (
-                  <>
-                    正在搜索「<span data-search-query-text>{activeQuery}</span>」
-                  </>
-                ) : aiSupplementLoading && activeQuery ? (
-                  "全文结果已到，正在等待 AI 补充"
-                ) : hasResults ? (
-                  `关键词「${activeQuery}」 · 找到 ${groupedResults.length} 条内容`
-                ) : activeQuery ? (
-                  `还没有找到「${activeQuery}」`
-                ) : (
-                  "等待输入关键词"
-                )}
-              </div>
-              <fieldset className="flex flex-wrap items-center gap-2 lg:grid lg:grid-cols-2 lg:gap-1">
-                <legend className="sr-only lg:mb-3 lg:block lg:not-sr-only lg:text-sm lg:font-semibold">
-                  结果类型筛选
-                </legend>
-                {searchFilters.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => onFilterChange(item.key)}
-                    disabled={isBootstrap}
-                    className={cn(
-                      "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm transition lg:w-full lg:justify-between lg:rounded-lg lg:border-0",
-                      filter === item.key
-                        ? "border-[rgba(var(--nature-accent-rgb),0.42)] bg-[rgba(var(--nature-accent-rgb),0.14)] text-[color:var(--nature-accent-strong)]"
-                        : "border-[color:var(--nature-line)] bg-[rgba(var(--nature-surface-rgb),0.48)] text-[color:var(--nature-text-soft)] hover:border-[color:var(--nature-line-strong)] hover:text-[color:var(--nature-text)] lg:bg-transparent"
-                    )}
-                    aria-pressed={filter === item.key}
-                  >
-                    <span>{item.label}</span>
-                    <span className="text-xs opacity-70">{counts[item.key]}</span>
-                  </button>
-                ))}
-              </fieldset>
-            </div>
+            <fieldset className="flex flex-wrap items-center gap-2 lg:grid lg:grid-cols-2 lg:gap-1">
+              <legend className="sr-only lg:mb-3 lg:block lg:not-sr-only lg:text-sm lg:font-semibold">
+                结果类型筛选
+              </legend>
+              {searchFilters.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => onFilterChange(item.key)}
+                  disabled={isBootstrap}
+                  className={cn(
+                    "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm transition lg:w-full lg:justify-between lg:rounded-lg lg:border-0",
+                    filter === item.key
+                      ? "border-[rgba(var(--nature-accent-rgb),0.42)] bg-[rgba(var(--nature-accent-rgb),0.14)] text-[color:var(--nature-accent-strong)]"
+                      : "border-[color:var(--nature-line)] bg-[rgba(var(--nature-surface-rgb),0.48)] text-[color:var(--nature-text-soft)] hover:border-[color:var(--nature-line-strong)] hover:text-[color:var(--nature-text)] lg:bg-transparent"
+                  )}
+                  aria-pressed={filter === item.key}
+                >
+                  <span>{item.label}</span>
+                  <span className="text-xs opacity-70">{counts[item.key]}</span>
+                </button>
+              ))}
+            </fieldset>
           </div>
           {!hasResults && (isLoadingRecommendations || recommendedSearchTerms.length > 0) && (
             <section
@@ -682,9 +661,7 @@ export default function PublicSearchPage({
             className="mb-3 flex items-center gap-2 rounded-[var(--nature-radius-sm)] border border-[rgba(var(--nature-accent-rgb),0.18)] bg-[rgba(var(--nature-accent-rgb),0.08)] px-4 py-3 text-sm text-[color:var(--nature-text-soft)]"
           >
             <SearchHydrationSafeIcon name="tabler:loader-2" className="h-4 w-4 animate-spin" />
-            <span>
-              {`全文结果已到，正在等待 ${effectiveMode === "rewrite" ? "AI 改写查询补充" : "AI 补充"}相关内容…`}
-            </span>
+            <span>全文结果已到，正在等待 AI 补充相关内容…</span>
           </div>
         )}
 

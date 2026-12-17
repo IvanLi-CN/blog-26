@@ -1,78 +1,84 @@
 import { useId } from "react";
 import type { SearchMode, SearchReason } from "@/lib/search/settings";
 import { cn } from "@/lib/utils";
-export default function SearchModeControl({
+
+const fallbackReasonMessages: Record<SearchReason, string> = {
+  "explicit-query": "此查询使用精确检索语法。",
+  disabled: "AI 检索已停用。",
+  unconfigured: "AI 模型尚未配置。",
+  unvalidated: "AI 检索尚未通过质量验证。",
+  timeout: "AI 检索超时。",
+  "invalid-output": "AI 返回的结果未通过校验。",
+  "budget-exceeded": "已达到检索资源预算。",
+  unavailable: "AI 检索暂不可用。",
+  "empty-query": "没有可检索的关键词。",
+};
+
+export function SearchModeFallbackNote({
   mode,
   effectiveMode,
   reason,
-  onModeChange,
-  disabled = false,
   isLoading = false,
 }: {
   mode: SearchMode;
   effectiveMode?: SearchMode;
   reason?: SearchReason;
-  onModeChange?: (mode: SearchMode) => void;
-  disabled?: boolean;
   isLoading?: boolean;
 }) {
-  const descriptionId = useId();
+  if (isLoading || effectiveMode !== "keyword" || mode === "keyword") return null;
   return (
-    <div className="space-y-2">
-      <fieldset className="grid grid-cols-3 gap-1" aria-describedby={descriptionId}>
-        <legend className="mb-2 text-sm font-semibold">智能搜索</legend>
-        {(["keyword", "rag", "rewrite"] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            data-search-mode={item}
-            aria-pressed={mode === item}
-            disabled={disabled || !onModeChange}
-            onClick={() => onModeChange?.(item)}
-            className={cn(
-              "min-h-11 rounded-lg border px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--nature-accent-strong)]",
-              mode === item
-                ? "border-[color:var(--nature-accent-strong)] bg-[rgba(var(--nature-accent-rgb),0.14)] text-[color:var(--nature-accent-strong)]"
-                : "border-[color:var(--nature-line)] text-[color:var(--nature-text-soft)]"
-            )}
-          >
-            {{ rag: "RAG", rewrite: "AI 改写", keyword: "关闭" }[item]}
-          </button>
-        ))}
-      </fieldset>
-      <p
-        id={descriptionId}
-        data-search-mode-description
-        className="text-xs leading-5 text-[color:var(--nature-text-soft)]"
+    <p
+      role="status"
+      data-search-fallback
+      className="text-xs leading-5 text-[color:var(--nature-text-soft)]"
+    >
+      已使用原始关键词搜索。
+      {fallbackReasonMessages[reason ?? "unavailable"]}
+    </p>
+  );
+}
+
+export default function SearchModeControl({
+  mode,
+  onModeChange,
+  disabled = false,
+}: {
+  mode: SearchMode;
+  onModeChange?: (mode: SearchMode) => void;
+  disabled?: boolean;
+}) {
+  const switchId = useId();
+  const interactive = !disabled && Boolean(onModeChange);
+  const ragEnabled = mode === "rag";
+  return (
+    <div className="flex items-center gap-3">
+      <label
+        htmlFor={switchId}
+        className={cn(
+          "text-sm font-semibold",
+          interactive ? "cursor-pointer" : "cursor-not-allowed"
+        )}
       >
-        {
-          {
-            rag: "先返回全文命中，再由 AI 补充语义相关内容。",
-            rewrite: "先返回全文命中，再由 AI 改写查询补充结果。",
-            keyword: "关闭智能搜索，仅使用快速全文检索。",
-          }[mode]
-        }
-      </p>
-      {!isLoading && effectiveMode === "keyword" && mode !== "keyword" && (
-        <p
-          role="status"
-          data-search-fallback
-          className="text-xs leading-5 text-[color:var(--nature-text-soft)]"
-        >
-          已使用原始关键词搜索。
-          {reason === "explicit-query"
-            ? "此查询使用精确检索语法。"
-            : {
-                disabled: "AI 检索已停用。",
-                unconfigured: "AI 模型尚未配置。",
-                unvalidated: "AI 检索尚未通过质量验证。",
-                timeout: "AI 检索超时。",
-                "invalid-output": "AI 返回的结果未通过校验。",
-                "budget-exceeded": "已达到检索资源预算。",
-                unavailable: "AI 检索暂不可用。",
-              }[reason ?? "unavailable"]}
-        </p>
-      )}
+        智能搜索
+      </label>
+      <span className="relative inline-flex h-11 w-[3.1rem] shrink-0 items-center justify-center">
+        <input
+          id={switchId}
+          type="checkbox"
+          role="switch"
+          data-search-mode-switch
+          checked={ragEnabled}
+          aria-checked={ragEnabled}
+          disabled={!interactive}
+          onChange={(event) => onModeChange?.(event.target.checked ? "rag" : "keyword")}
+          className="nature-switch-input peer absolute inset-0 m-0 cursor-inherit opacity-0"
+        />
+        <span
+          className="nature-switch pointer-events-none"
+          data-state={ragEnabled ? "checked" : "unchecked"}
+          aria-disabled={interactive ? "false" : "true"}
+        />
+      </span>
     </div>
   );
 }

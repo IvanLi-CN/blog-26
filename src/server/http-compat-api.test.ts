@@ -352,7 +352,6 @@ describe("HTTP compatibility APIs", () => {
     }
     const policy = structuredClone(DEFAULT_SEARCH_POLICY);
     policy.rag.enabled = false;
-    policy.rewrite.timeoutMs = 4500;
     const saved = await handleAdminApiRequest(
       buildRequest(
         "/api/admin/search-settings",
@@ -382,19 +381,30 @@ describe("HTTP compatibility APIs", () => {
     const requested = await handleAdminApiRequest(
       buildRequest(
         "/api/admin/search-settings/validate",
-        { method: "POST", body: '{"mode":"rewrite"}' },
+        { method: "POST", body: '{"mode":"rag"}' },
         ADMIN_EMAIL
       ),
       "/search-settings/validate"
     );
     expect(requested.status).toBe(202);
     const run = await requested.json();
-    const polled = await handleAdminApiRequest(
-      buildRequest(`/api/admin/search-settings/validation/${run.id}`, {}, ADMIN_EMAIL),
-      `/search-settings/validation/${run.id}`
-    );
-    expect(polled.status).toBe(200);
-    expect(await polled.json()).toMatchObject({ mode: "rewrite", total: 4 });
+    let polledRun: Record<string, unknown> = {};
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const polled = await handleAdminApiRequest(
+        buildRequest(`/api/admin/search-settings/validation/${run.id}`, {}, ADMIN_EMAIL),
+        `/search-settings/validation/${run.id}`
+      );
+      expect(polled.status).toBe(200);
+      polledRun = await polled.json();
+      if (polledRun.status !== "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(polledRun).toMatchObject({
+      mode: "rag",
+      status: "failed",
+      reason: "disabled",
+      total: 4,
+    });
     const settings = await handleAdminApiRequest(
       buildRequest("/api/admin/search-settings", {}, ADMIN_EMAIL),
       "/search-settings"
@@ -3464,6 +3474,28 @@ public: false
       expect(payload).toEqual(
         expect.arrayContaining([expect.objectContaining({ slug: "fts-public-search" })])
       );
+    }
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "reads a removed query-rewrite mode URL as keyword search",
+    async () => {
+      await seedPost({
+        slug: "legacy-mode-search",
+        type: "post",
+        title: "Legacy mode search",
+        body: "This result answers a URL that still selects the removed mode.",
+        public: true,
+        draft: false,
+      });
+
+      const response = await handlePublicApiRequest(
+        buildRequest("/api/public/search?q=legacy%20mode%20search&mode=rewrite"),
+        "/search"
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Search-Effective-Mode")).toBe("keyword");
     }
   );
 

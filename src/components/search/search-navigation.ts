@@ -1,4 +1,4 @@
-import type { SearchMode } from "@/lib/search/settings";
+import { normalizeSearchModeParam, type SearchMode } from "@/lib/search/settings";
 import type { SearchFilter } from "./search-model";
 
 const LEGACY_PLAYBOOK_SEARCH_KEYS = ["edition", "sourceReleaseId", "sourceTag"] as const;
@@ -10,6 +10,15 @@ export function stripLegacySearchPlaybookIdentity(url: URL) {
     url.searchParams.delete(key);
   }
   return changed;
+}
+
+/** Rewrites a mode name the linked release removed into the keyword search it degrades to. */
+export function stripLegacySearchMode(url: URL) {
+  const raw = url.searchParams.get("mode");
+  if (raw === null || raw === "keyword") return false;
+  if (normalizeSearchModeParam(raw) !== "keyword") return false;
+  url.searchParams.set("mode", "keyword");
+  return true;
 }
 
 export function readSearchQueryFromHref(href: string) {

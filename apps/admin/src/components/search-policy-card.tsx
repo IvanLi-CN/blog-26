@@ -1,4 +1,4 @@
-import { BrainCircuit, WandSparkles } from "lucide-react";
+import { BrainCircuit } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   type AiSearchMode,
@@ -21,8 +21,8 @@ import {
   Switch,
 } from "~/components/ui";
 
-const labels: Record<AiSearchMode, string> = { rag: "AI 检索（RAG）", rewrite: "AI 改写" };
-const icons = { rag: BrainCircuit, rewrite: WandSparkles } as const;
+const labels: Record<AiSearchMode, string> = { rag: "AI 检索（RAG）" };
+const icons = { rag: BrainCircuit } as const;
 const reasons: Record<SearchReason, string> = {
   disabled: "已停用",
   unconfigured: "模型未配置",
@@ -69,13 +69,10 @@ export function SearchPolicyCard({
   validationStatus?: ReactNode;
 }) {
   const ModeIcon = icons[mode];
-  const numeric =
-    mode === "rag"
-      ? [
-          ["candidateLimit", "判断窗口", 1, 50],
-          ["contentCodePoints", "每条内容字符上限", 128, 4096],
-        ]
-      : [["maxQueries", "改写表达数", 1, 3]];
+  const numeric = [
+    ["candidateLimit", "判断窗口", 1, 50],
+    ["contentCodePoints", "每条内容字符上限", 128, 4096],
+  ] as const;
   const fields = [
     ["timeoutMs", "请求超时（毫秒）", 100, 30000],
     ["maxInputTokens", "输入 Token 预算", 256, 32768],
@@ -89,11 +86,7 @@ export function SearchPolicyCard({
           <ModeIcon className="size-5 text-primary" aria-hidden="true" />
           {labels[mode]}
         </CardTitle>
-        <CardDescription>
-          {mode === "rag"
-            ? "读取检索候选，判断相关性并排序。"
-            : "只改写查询，再调用全文搜索；模型不读取站内内容。"}
-        </CardDescription>
+        <CardDescription>读取检索候选，判断相关性并排序。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-3">

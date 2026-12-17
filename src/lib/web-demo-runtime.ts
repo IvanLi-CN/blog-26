@@ -47,7 +47,6 @@ export type WebDemoScene =
   | "playbook-index"
   | "playbook-topic"
   | "search-ready"
-  | "search-rewrite-ready"
   | "search-ai-unavailable"
   | "search-index-unavailable"
   | "assistant-ready"
@@ -220,7 +219,6 @@ const scenes = [
   "playbook-index",
   "playbook-topic",
   "search-ready",
-  "search-rewrite-ready",
   "search-ai-unavailable",
   "search-index-unavailable",
   "assistant-ready",
@@ -1026,11 +1024,6 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
         value: "search-ready",
         label: "搜索 · RAG 补充",
         description: "先显示全文命中，再展示 RAG 语义补充。",
-      },
-      {
-        value: "search-rewrite-ready",
-        label: "搜索 · AI 改写补充",
-        description: "先显示全文命中，再展示 AI 改写带来的补充结果。",
       },
       {
         value: "search-ai-unavailable",

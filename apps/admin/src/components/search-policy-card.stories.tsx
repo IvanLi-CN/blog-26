@@ -37,8 +37,7 @@ type Story = StoryObj<typeof meta>;
 export const Inherited: Story = {};
 export const OverrideModel: Story = {
   args: {
-    mode: "rewrite",
-    policy: { ...DEFAULT_SEARCH_POLICY.rewrite, model: "example-chat-model" },
+    policy: { ...DEFAULT_SEARCH_POLICY.rag, model: "example-chat-model" },
   },
 };
 export const Passed: Story = {

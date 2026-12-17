@@ -165,7 +165,7 @@ export const configTools: AnyToolDescriptor[] = [
     name: "config.search.update",
     title: "Update search settings",
     description:
-      "Replace the rag and rewrite search policy. Changing a mode invalidates its recorded quality result.",
+      "Replace the RAG search policy. Changing the policy invalidates its recorded quality result.",
     input: searchPolicySchema,
     capabilities: [...writeCapabilities],
     approval: "required",

@@ -1,9 +1,16 @@
 import { z } from "zod";
 
-export const searchModeSchema = z.enum(["rag", "rewrite", "keyword"]);
+export const searchModeSchema = z.enum(["rag", "keyword"]);
 export type SearchMode = z.infer<typeof searchModeSchema>;
-export const aiSearchModeSchema = z.enum(["rag", "rewrite"]);
+export const aiSearchModeSchema = z.enum(["rag"]);
 export type AiSearchMode = z.infer<typeof aiSearchModeSchema>;
+/** Modes an earlier release offered; anything still carrying one reads as its replacement. */
+const removedSearchModes: Record<string, string> = { rewrite: "keyword" };
+
+/** Maps a removed mode name before validation; other values pass through untouched. */
+export function normalizeSearchModeParam(value: string): string {
+  return Object.hasOwn(removedSearchModes, value) ? removedSearchModes[value] : value;
+}
 const base = {
   enabled: z.boolean(),
   model: z.string().trim().min(1).max(200).nullable(),
@@ -20,7 +27,6 @@ export const searchPolicySchema = z
         contentCodePoints: z.number().int().min(128).max(4096),
       })
       .strict(),
-    rewrite: z.object({ ...base, maxQueries: z.number().int().min(1).max(3) }).strict(),
   })
   .strict();
 export type SearchPolicy = z.infer<typeof searchPolicySchema>;
@@ -33,14 +39,6 @@ export const DEFAULT_SEARCH_POLICY: SearchPolicy = {
     maxOutputTokens: 2048,
     candidateLimit: 20,
     contentCodePoints: 2048,
-  },
-  rewrite: {
-    enabled: true,
-    model: null,
-    timeoutMs: 5000,
-    maxInputTokens: 4096,
-    maxOutputTokens: 1024,
-    maxQueries: 3,
   },
 };
 export type SearchReason =

@@ -215,7 +215,6 @@ export const Results: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: "搜索内容" })).toBeInTheDocument();
-    await expect(canvas.getByText(/找到 3 条内容/)).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "搜索" })).toBeVisible();
     await expect(canvas.getByRole("link", { name: /Arch Linux on Apple Silicon/ })).toBeVisible();
     await expect(canvasElement.querySelectorAll("mark").length).toBeGreaterThan(0);
@@ -379,7 +378,6 @@ export const SimpleAndQuery: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("textbox", { name: "搜索关键词" })).toHaveValue("Arch Linux");
-    await expect(canvas.getByText("关键词「Arch Linux」 · 找到 3 条内容")).toBeInTheDocument();
     await expect(canvas.getByRole("link", { name: /Arch Linux on Apple Silicon/ })).toBeVisible();
   },
 };
@@ -405,9 +403,6 @@ export const AdvancedQuery: Story = {
     await expect(canvas.getByRole("textbox", { name: "搜索关键词" })).toHaveValue(
       "title:Arch OR tags:linux"
     );
-    await expect(
-      canvas.getByText("关键词「title:Arch OR tags:linux」 · 找到 3 条内容")
-    ).toBeInTheDocument();
     await expect(canvas.getByRole("link", { name: /Arch Linux on Apple Silicon/ })).toBeVisible();
   },
 };
@@ -427,7 +422,6 @@ export const InvalidQueryLiteralRetry: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("textbox", { name: "搜索关键词" })).toHaveValue("title:Arch AND");
-    await expect(canvas.getByText("关键词「title:Arch AND」 · 找到 3 条内容")).toBeInTheDocument();
     await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
     await expect(canvas.getByRole("link", { name: /Arch Linux on Apple Silicon/ })).toBeVisible();
   },
@@ -446,7 +440,6 @@ export const Initial: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: "搜索内容" })).toBeInTheDocument();
-    await expect(canvas.getByText("等待输入关键词")).toBeInTheDocument();
     await expect(canvas.getByText("输入关键词开始搜索")).toBeInTheDocument();
     await expect(canvas.queryByText("换个方向搜")).not.toBeInTheDocument();
   },
@@ -469,7 +462,6 @@ export const Loading: Story = {
     await expect(canvas.getByRole("status", { name: "搜索结果加载中" })).toHaveTextContent(
       "正在检索「Arch」"
     );
-    await expect(canvas.queryByText("等待输入关键词")).not.toBeInTheDocument();
     await expect(canvas.queryByText("输入关键词开始搜索")).not.toBeInTheDocument();
   },
 };
@@ -496,9 +488,7 @@ export const KeywordFirstAiWaiting: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("status")).toBeInTheDocument();
-    await expect(
-      canvas.getByText("全文结果已到，正在等待 AI 补充", { exact: true })
-    ).toBeInTheDocument();
+    await expect(canvas.getByText("全文结果已到，正在等待 AI 补充相关内容…")).toBeVisible();
     await expect(canvas.getByRole("link", { name: /Arch Linux on Apple Silicon/ })).toBeVisible();
     await expect(canvas.queryByText("没有找到相关内容")).not.toBeInTheDocument();
   },
@@ -651,7 +641,6 @@ export const MobileEmpty: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("没有找到相关内容")).toBeVisible();
-    await expect(canvas.getByText("还没有找到「Zettelkasten」")).not.toBeVisible();
     const suggestionButtons = ["知识管理", "双链笔记", "Evergreen Notes", "卡片笔记"].map((term) =>
       canvas.getByRole("button", { name: new RegExp(term) })
     );

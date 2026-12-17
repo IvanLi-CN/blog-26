@@ -1690,15 +1690,14 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.getByRole("heading", { name: "搜索内容" })).toBeVisible();
   });
 
-  test("mobile search removes the redundant no-results summary", async ({ page }) => {
+  test("search results header states neither the query nor the count twice", async ({ page }) => {
     await page.setViewportSize({ width: 438, height: 852 });
     await gotoWithTheme(page, "/search/?q=SSH", "light");
 
     const queryPanel = page.locator("[data-search-island] [data-search-query-panel]");
-    const redundantSummary = queryPanel.getByText("还没有找到「SSH」", { exact: true });
-    await expect(redundantSummary).toHaveCount(1);
-    await expect(redundantSummary).toBeHidden();
     await expect(page.getByRole("heading", { name: "没有找到相关内容" })).toBeVisible();
+    await expect(queryPanel.getByText("还没有找到「SSH」", { exact: true })).toHaveCount(0);
+    await expect(queryPanel.getByText(/找到 \d+ 条内容/)).toHaveCount(0);
   });
 
   test("query stays visible while the search island is waiting to hydrate", async ({ page }) => {
@@ -1733,7 +1732,6 @@ test.describe("Nature frontend public coverage", () => {
       await expect(page.getByRole("textbox", { name: "搜索关键词" })).toHaveValue("SSH 排障");
       await expect(bootstrap.getByLabel("搜索结果加载中")).toBeVisible();
       await expect(bootstrap.getByText("正在检索「SSH 排障」")).toBeVisible();
-      await expect(bootstrap.getByText("等待输入关键词")).toBeHidden();
       await expect(bootstrap.getByText("输入关键词开始搜索")).toBeHidden();
 
       await routerIsland.dispatchEvent("public-search:error");
@@ -1754,7 +1752,6 @@ test.describe("Nature frontend public coverage", () => {
         "true"
       );
       await expect(page.locator("[data-search-bootstrap]")).toBeHidden();
-      await expect(page.getByText("等待输入关键词")).toBeVisible();
       await expect(page.getByText("输入关键词开始搜索")).toBeVisible();
     } finally {
       releaseSearchIsland?.();

@@ -54,6 +54,7 @@ import {
 import { resolveRuntimeContext } from "@/lib/runtime-context";
 import { posts, systemShareSubmissions } from "@/lib/schema";
 import { ContentSearchError } from "@/lib/search/native-query";
+import { normalizeSearchModeParam } from "@/lib/search/settings";
 import {
   composeSystemShareMemoContent,
   normalizeSystemShareEditor,
@@ -1261,7 +1262,7 @@ async function normalizePublicSearchTitles<
 function readPublicSearchInput(url: URL): unknown {
   return {
     q: (url.searchParams.get("q") || "").trim(),
-    mode: (url.searchParams.get("mode") ?? "keyword") as "rag" | "rewrite" | "keyword",
+    mode: normalizeSearchModeParam(url.searchParams.get("mode") ?? "keyword") as "rag" | "keyword",
     topK: Number(url.searchParams.get("topK") ?? 20),
     source: (url.searchParams.get("source") ?? "all") as "all" | "blog" | "playbook",
     type: (url.searchParams.get("type") ?? "all") as
