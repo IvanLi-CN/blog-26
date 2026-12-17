@@ -70,6 +70,13 @@ import {
 } from "./content-file-index";
 import { ensureContentFile, readContentFileBytes, resolveLegacyContentPath } from "./content-files";
 import {
+  adminRevisionContext,
+  type ContentRevisionContext,
+  recordContentRevision,
+  runContentWriteTransaction,
+  systemRevisionContext,
+} from "./content-revision-service";
+import {
   beginContentTask,
   type ContentTask,
   type ContentTaskOperation,
@@ -982,11 +989,20 @@ type ContentRow = typeof posts.$inferSelect;
 async function writeContentRowWithRefs(
   row: ContentRow,
   updated: Partial<ContentRow>,
-  contentHash: string
+  contentHash: string,
+  revision: ContentRevisionContext = systemRevisionContext("repo-sync", "content-repo.pull")
 ): Promise<void> {
   const nextRow = { ...row, ...updated, contentHash } as ContentRow;
   const prepared = await prepareContentFileRefs(nextRow, { previousMetadata: row.metadata });
-  db.transaction((tx) => {
+  runContentWriteTransaction((tx) => {
+    // The scan ran before this transaction; record the row it actually replaces.
+    const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+    if (!current) throw new Error(`Content row disappeared during sync: ${row.id}`);
+    recordContentRevision(tx, {
+      row: current,
+      changeKind: "repo_pull",
+      actor: revision,
+    });
     const result = tx
       .update(posts)
       .set({ ...updated, contentHash, metadata: prepared.metadata })
@@ -1463,7 +1479,9 @@ export async function saveResolvedContent(input: {
         updateDate: update.updateDate ?? row.updateDate,
         lastModified: Date.now(),
       },
-      document.contentHash
+      document.contentHash,
+      // A human resolving a conflict owns the change, unlike an unattended pull.
+      adminRevisionContext("content-repo.resolve")
     );
     clearSearchCache();
     return {
@@ -1671,10 +1689,15 @@ export async function acceptRemoteNew(
         filePath: item.path,
       } as ContentRow;
       const prepared = await prepareContentFileRefs(inserted, { previousMetadata: null });
-      db.transaction((tx) => {
+      runContentWriteTransaction((tx) => {
         tx.insert(posts)
           .values({ ...inserted, metadata: prepared.metadata })
           .run();
+        recordContentRevision(tx, {
+          row: { ...inserted, metadata: prepared.metadata } as ContentRow,
+          changeKind: "create",
+          actor: systemRevisionContext("repo-sync", "content-repo.pull"),
+        });
         applyContentFileRefs(tx, inserted, prepared);
       });
       persistBaselineRow({
@@ -1747,13 +1770,22 @@ export async function removeRemoteDeleted(
         skipped.push({ path: item.path, reason: "missing-local-content" });
         continue;
       }
-      db.transaction((tx) => {
+      runContentWriteTransaction((tx) => {
+        const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+        if (current) {
+          recordContentRevision(tx, {
+            row: current,
+            changeKind: "repo_remote_delete",
+            actor: systemRevisionContext("repo-sync", "content-repo.remoteDelete"),
+          });
+          tx.delete(posts).where(eq(posts.id, current.id)).run();
+        }
+        // The row may already be gone; refs and the baseline must not outlive it.
         tx.delete(contentFileRefs)
           .where(
             and(eq(contentFileRefs.contentKind, row.type), eq(contentFileRefs.contentId, row.id))
           )
           .run();
-        tx.delete(posts).where(eq(posts.id, row.id)).run();
         tx.delete(contentRepoBaselines).where(eq(contentRepoBaselines.path, item.path)).run();
       });
       removed.push(item.path);

@@ -9,8 +9,14 @@
  */
 import { readdir, rm, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
+import { eq, gte } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
-import { contentFileRefs, contentFiles } from "@/lib/schema";
+import {
+  contentFileRefs,
+  contentFiles,
+  contentRevisionFiles,
+  contentRevisions,
+} from "@/lib/schema";
 import {
   ContentFileError,
   type ContentFileRecord,
@@ -19,6 +25,7 @@ import {
   deleteContentFile,
   listContentFileRecords,
 } from "./content-files";
+import { CONTENT_REVISION_RETENTION_MS } from "./content-revision-service";
 
 export const CONTENT_FILE_GC_GRACE_MS = 24 * 60 * 60 * 1000;
 const TOMBSTONE_MARKER = ".deleting-";
@@ -66,9 +73,19 @@ export interface ContentFileGcOptions {
   sweepBlobs?: boolean;
 }
 
-function collectPinnedRoots(): Set<string> {
+/** Revision roots pin bytes only while the revision is inside its retention window. */
+function collectPinnedRoots(cutoff: number): Set<string> {
   const roots = new Set<string>();
   for (const row of db.select({ sha256: contentFileRefs.sha256 }).from(contentFileRefs).all()) {
+    if (!row.sha256) continue;
+    roots.add(row.sha256);
+  }
+  for (const row of db
+    .select({ sha256: contentRevisionFiles.sha256 })
+    .from(contentRevisionFiles)
+    .innerJoin(contentRevisions, eq(contentRevisionFiles.revisionId, contentRevisions.id))
+    .where(gte(contentRevisions.createdAt, cutoff))
+    .all()) {
     if (!row.sha256) continue;
     roots.add(row.sha256);
   }
@@ -81,7 +98,8 @@ export function contentFileGcRoots(
   if (!db) throw new Error("Database is not initialized");
   const now = options.now ?? Date.now();
   const graceMs = options.graceMs ?? CONTENT_FILE_GC_GRACE_MS;
-  const roots = collectPinnedRoots();
+  // Revision roots pin bytes only while the revision is inside its retention window.
+  const roots = collectPinnedRoots(now - CONTENT_REVISION_RETENTION_MS);
   for (const sha of options.revisionRoots ?? []) if (sha) roots.add(sha);
   for (const file of options.files ?? listContentFileRecords()) {
     if (file.retentionClass === "upload-library") roots.add(file.sha256);

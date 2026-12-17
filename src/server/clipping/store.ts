@@ -30,6 +30,20 @@ import {
 } from "@/lib/memo-clipping";
 import { posts } from "@/lib/schema";
 
+/**
+ * `metadata.content` 是作者写入的正文；`body` 是阅读投影（剪藏备注 + 摘要）。
+ * 需要「作者上一次写了什么」时用这个，不要用 `row.body`。
+ */
+export function storedAuthoredBody(row: { body: string; metadata: string | null }): string {
+  try {
+    const content = (JSON.parse(row.metadata ?? "{}") as { content?: unknown }).content;
+    if (typeof content === "string") return content;
+  } catch {
+    /* 旧数据 metadata 损坏时退回阅读投影。 */
+  }
+  return row.body;
+}
+
 const identitySchema = z
   .string()
   .regex(/^(?:[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
@@ -517,7 +531,33 @@ export async function projectClippingMemo(
   includeArticle = false,
   publicProjection = false
 ) {
-  const authored = await readAuthoredMemo(memoId);
+  return projectClippingMemoFromContent(
+    memoId,
+    await readAuthoredMemo(memoId),
+    store,
+    includeArticle,
+    publicProjection
+  );
+}
+
+/** Authored content a projection can be computed from, before it is persisted. */
+export interface ClippingAuthoredContent {
+  body: string;
+  frontmatter: Record<string, unknown>;
+}
+
+/**
+ * Project one clipping memo from authored content already in hand. The database
+ * writer passes the body it is about to store so the projection can be computed
+ * before the write, keeping one mutation in one transaction.
+ */
+export async function projectClippingMemoFromContent(
+  memoId: string,
+  authored: ClippingAuthoredContent,
+  store = new ClippingStore(),
+  includeArticle = false,
+  publicProjection = false
+) {
   const recognition = recognizeMemoClipping(authored.body, authored.frontmatter);
   if (!recognition.enabled) return null;
   const id = clippingIdForMemo(memoId, authored.frontmatter);

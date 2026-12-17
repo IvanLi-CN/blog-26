@@ -283,11 +283,22 @@ export async function buildCommand(
 ): Promise<void> {
   const child = Bun.spawn(args, {
     cwd,
-    env: withoutDeploymentCredentials(process.env, env),
+    env: releaseBuildEnv(process.env, env),
     stdout: "inherit",
     stderr: "inherit",
   });
   if ((await child.exited) !== 0) throw new Error(`Build command failed: ${args[0]}`);
+}
+/**
+ * Ambient credentials are scrubbed by name, so a frozen build input such as
+ * PUBLIC_TOKEN_NE_METRICS_BASE_URL must be applied afterwards or the release
+ * build silently drops that project's runtime source.
+ */
+export function releaseBuildEnv(
+  base: Record<string, string | undefined>,
+  inputs: Record<string, string | undefined> = {}
+) {
+  return { ...withoutDeploymentCredentials(base), ...inputs };
 }
 
 function baseImage(tag: string): string {

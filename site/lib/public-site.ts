@@ -37,6 +37,7 @@ import {
   stripPublicMediaRenderId,
 } from "@/lib/public-media";
 import { rebuildSnapshotTags } from "@/lib/snapshot-tags";
+import { isIndexedTag } from "@/lib/tag-directory";
 import type {
   PublicPostRecord,
   PublicSnapshot,
@@ -373,6 +374,8 @@ export function getGroupedTags(snapshot: PublicSnapshot) {
   };
 
   for (const summary of snapshot.tags.summaries) {
+    // 项目分类不出现在公共索引，但仍可经项目页进入其标签详情。
+    if (!isIndexedTag(summary)) continue;
     const meta = tagToGroup.get(summary.name);
     if (meta) {
       ensureGroup(meta.key, meta.title).items.push(summary);

@@ -118,7 +118,7 @@ export const tagTools: AnyToolDescriptor[] = [
     name: "tag.rename",
     title: "Rename tag",
     description:
-      "Rename a tag and all of its descendants across posts, projects, and memos, moving its icon, description, group, and counts to the new identity. Rejects an existing target, and rejects tags owned by the build-time project catalog, which must be updated in code. Requires administrator confirmation.",
+      "Rename a tag and all of its descendants across posts, projects, and memos, moving its icon, description, group, and counts to the new identity. Rejects an existing target, tags owned by the build-time project catalog (which must be updated in code), and targets the inline grammar cannot re-parse while a memo body writes the old name. Requires administrator confirmation.",
     input: renameInput,
     capabilities: [...writeCapabilities],
     approval: "required",

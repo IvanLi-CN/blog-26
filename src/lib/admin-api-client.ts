@@ -1,4 +1,20 @@
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDayActivity,
+  ContentRevisionDetail,
+  ContentRevisionDomain,
+  ContentRevisionListItem,
+} from "@/server/services/content-revision-service";
 import type { UnifiedContentSyncStatus } from "@/server/services/content-sync-status";
+
+/** Admin transport shape: revision timestamps are ISO strings, not epoch millis. */
+export type ContentHistoryItemDto = Omit<ContentRevisionListItem, "createdAt"> & {
+  createdAt: string;
+};
+export type ContentHistoryDetailDto = Omit<ContentRevisionDetail, "createdAt"> & {
+  createdAt: string;
+};
 
 export type { UnifiedContentSyncStatus };
 
@@ -610,6 +626,7 @@ export type PersonalAccessTokenScope =
   | "content.read"
   | "content.write"
   | "content.publish"
+  | "content.history"
   | "comment.create"
   | "comment.moderate"
   | "config.read"
@@ -1443,6 +1460,44 @@ export const adminApi = {
       body: JSON.stringify(input),
     }),
   listJobs: () => adminRequest<JobOverview[]>("/api/admin/jobs"),
+  listContentHistory: (
+    params: {
+      domain?: ContentRevisionDomain;
+      changeKind?: ContentRevisionChangeKind;
+      slug?: string;
+      actorKind?: ContentRevisionActorKind;
+      actorId?: string;
+      contentKey?: string;
+      from?: number;
+      to?: number;
+      limit?: number;
+      cursor?: string;
+    } = {}
+  ) =>
+    adminRequest<{ items: ContentHistoryItemDto[]; nextCursor: string | null }>(
+      `/api/admin/content-history${buildSearch(params)}`
+    ),
+  /** Revisions per local calendar day, so the range picker can mark active days. */
+  listContentHistoryDays: (params: {
+    from: number;
+    to: number;
+    domain?: ContentRevisionDomain;
+    actorKind?: ContentRevisionActorKind;
+    /** The reader's offset east of UTC, so day buckets match its calendar. */
+    offsetMinutes?: number;
+  }) =>
+    adminRequest<{ days: ContentRevisionDayActivity[] }>(
+      `/api/admin/content-history/days${buildSearch(params)}`
+    ),
+  getContentHistoryRevision: (id: string) => {
+    const revisionId = id.trim();
+    // An empty id would ask the endpoint for a revision that cannot exist.
+    if (!revisionId)
+      return Promise.reject(new AdminApiError("修订 id 不能为空", 400, "BAD_REQUEST"));
+    return adminRequest<ContentHistoryDetailDto>(
+      `/api/admin/content-history/get${buildSearch({ id: revisionId })}`
+    );
+  },
   triggerJob: (key: string) =>
     adminRequest<Record<string, unknown>>("/api/admin/jobs/trigger", {
       method: "POST",

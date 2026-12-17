@@ -16,10 +16,16 @@ import { type Post, posts } from "@/lib/schema";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isClippingRowPublic, withClippingVisibilityLock } from "@/server/clipping/projection";
 import { notifyClippingChange } from "@/server/clipping/runtime";
-import { attachClippingReference } from "@/server/clipping/store";
+import { attachClippingReference, storedAuthoredBody } from "@/server/clipping/store";
 import { buildPublicMediaCollection, rewritePublicMemoAttachments } from "@/server/public-media";
 import { authoredExcerpt, saveAuthoredContent } from "./content-authority-writer";
 import { applyContentFileRefs, prepareContentFileRefs } from "./content-file-index";
+import {
+  type ContentRevisionContext,
+  ContentRevisionError,
+  recordContentRevision,
+  runContentWriteTransaction,
+} from "./content-revision-service";
 
 export type ContentToolKind = "post" | "project" | "memo";
 
@@ -321,7 +327,8 @@ function resolvePublishDate(value: string | number | undefined): number {
 /** New content is always an unpublished draft; `publish` is a separate transition. */
 export async function createContent(
   principalId: string | null,
-  input: CreateContentInput
+  input: CreateContentInput,
+  options: { actor?: ContentRevisionContext } = {}
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const body = input.body.trim();
@@ -378,10 +385,16 @@ export async function createContent(
       filePath: id,
     };
     const prepared = await prepareContentFileRefs(values as Post);
-    await db.transaction((tx) => {
+    await runContentWriteTransaction((tx) => {
       tx.insert(posts)
         .values({ ...values, metadata: prepared.metadata })
         .run();
+      if (options.actor)
+        recordContentRevision(tx, {
+          row: { ...values, metadata: prepared.metadata } as Post,
+          changeKind: "create",
+          actor: options.actor,
+        });
       applyContentFileRefs(tx, { ...values, metadata: prepared.metadata } as Post, prepared);
     });
     clearSearchCache();
@@ -413,6 +426,7 @@ export async function createContent(
       createdVia,
       dataSource: "database",
       source: "database",
+      revision: options.actor ? { changeKind: "create", actor: options.actor } : undefined,
     });
 
   try {
@@ -425,6 +439,12 @@ export async function createContent(
     }
   } catch (error) {
     if (error instanceof ContentToolError) throw error;
+    if (error instanceof ContentRevisionError)
+      // A rejected reason is a caller error, not an internal failure.
+      throw new ContentToolError(
+        error.code === "VALIDATION" ? "VALIDATION" : "INTERNAL",
+        error.message
+      );
     if (error instanceof SlugConflictError)
       throw new ContentToolError("CONFLICT", error.message, { slug: error.slug });
     throw new ContentToolError(
@@ -453,7 +473,10 @@ export type UpdateContentInput = {
  * Update keeps the current lifecycle: an archive/unpublish is never undone by
  * editing the body, and the draft/public flags are copied from the stored row.
  */
-export async function updateContent(input: UpdateContentInput): Promise<ContentToolView> {
+export async function updateContent(
+  input: UpdateContentInput,
+  options: { actor?: ContentRevisionContext } = {}
+): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await requireRow(input.kind, input.slug);
   if (input.body !== undefined && !input.body.trim())
@@ -489,7 +512,9 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
   frontmatter.draft = row.draft;
   frontmatter.public = row.public;
 
-  const body = input.body ?? row.body;
+  // 剪藏 memo 的 `posts.body` 是阅读投影（备注 + 摘要）。只改元数据时必须回写
+  // authored body，否则投影会被当成作者正文写回，正文标签也随之重算丢失。
+  const body = input.body ?? (input.kind === "memo" ? storedAuthoredBody(row) : row.body);
   if (input.kind === "project") {
     const metadata = { ...frontmatter, content: body };
     const patch = {
@@ -512,7 +537,14 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
     const prepared = await prepareContentFileRefs(nextRow, {
       previousMetadata: row.metadata,
     });
-    await db.transaction((tx) => {
+    await runContentWriteTransaction((tx) => {
+      // Read the row inside the transaction: if another writer deleted it after
+      // the lookup above, recording the stale copy would claim a change that the
+      // update no longer makes.
+      const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+      if (!current) throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
+      if (options.actor)
+        recordContentRevision(tx, { row: current, changeKind: "update", actor: options.actor });
       tx.update(posts).set(patch).where(eq(posts.id, row.id)).run();
       applyContentFileRefs(tx, nextRow, prepared);
     });
@@ -538,6 +570,7 @@ export async function updateContent(input: UpdateContentInput): Promise<ContentT
       publishDate:
         input.publishDate !== undefined ? resolvePublishDate(input.publishDate) : row.publishDate,
       updateDate: Date.now(),
+      revision: options.actor ? { changeKind: "update", actor: options.actor } : undefined,
     });
 
   if (input.kind === "memo") {
@@ -581,12 +614,22 @@ function transitionPatch(
 
 export async function transitionContent(
   input: { kind: ContentToolKind; slug: string },
-  transition: Transition
+  transition: Transition,
+  options: { actor?: ContentRevisionContext } = {}
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await requireRow(input.kind, input.slug);
-  const patch = transitionPatch(row, transition);
-  const apply = () => db.update(posts).set(patch).where(eq(posts.id, row.id)).run();
+  const apply = () =>
+    runContentWriteTransaction((tx) => {
+      // Read inside the transaction: the lifecycle guard and the recorded pre-state
+      // must describe the row this write actually replaces.
+      const current = tx.select().from(posts).where(eq(posts.id, row.id)).get();
+      if (!current) throw new ContentToolError("NOT_FOUND", "Content not found");
+      const patch = transitionPatch(current, transition);
+      if (options.actor)
+        recordContentRevision(tx, { row: current, changeKind: transition, actor: options.actor });
+      tx.update(posts).set(patch).where(eq(posts.id, current.id)).run();
+    });
   if (input.kind === "memo") {
     await withClippingVisibilityLock(apply);
     notifyClippingChange(row.id);

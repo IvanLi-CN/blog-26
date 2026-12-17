@@ -1,8 +1,15 @@
+import path from "node:path";
 import { isLocalContentEnabled, SYSTEM_CONFIG } from "@/config/paths";
 import { vectorizeAll } from "@/lib/ai/vectorization";
 import { runAiUsageMaintenance } from "@/lib/ai-usage";
 import { isDatabaseContentAuthority } from "@/lib/content-authority";
 import { getContentSourceManager, LocalContentSource } from "@/lib/content-sources";
+import { resolveJobLogsBaseDir } from "@/lib/job-logger";
+import { runTagBackfill } from "@/lib/tag-backfill/apply";
+import {
+  CONTENT_REVISION_RETENTION_MS,
+  pruneContentRevisions,
+} from "@/server/services/content-revision-service";
 import { runProjectStatusCheck } from "@/server/services/project-status";
 
 export type Logger = {
@@ -175,6 +182,20 @@ export const jobDefinitions: JobDefinition[] = [
     },
   },
   {
+    key: "content-revision-prune",
+    name: "清理内容修订历史",
+    description: "每天清理三十天前的内容修订，并级联删除其文件根",
+    schedule: { kind: "dailyAt", hour: 4, minute: 0 },
+    run: async (log) => {
+      const result = await pruneContentRevisions();
+      log.info("content_revisions_pruned", {
+        deleted: result.deleted,
+        cutoff: new Date(result.cutoff).toISOString(),
+        retentionMs: CONTENT_REVISION_RETENTION_MS,
+      });
+    },
+  },
+  {
     key: "project-entry-status",
     name: "项目入口状态检查",
     description: "启动时检查一次，之后每6小时检查共享目录中的外部入口",
@@ -187,6 +208,43 @@ export const jobDefinitions: JobDefinition[] = [
         signal: context?.signal,
       });
       log.info("project_status_completed", result);
+    },
+  },
+  {
+    key: "tags-backfill",
+    name: "标签回填",
+    description: "按写入规则重建存量标签；定时只巡检并记录漂移，手动触发才写入",
+    schedule: { kind: "dailyAt", hour: 4, minute: 30 },
+    run: async (log, context) => {
+      // 定时只读：按天写入会把写路径缺陷掩盖成「数据自己好了」，人工触发才改数据。
+      const mode = context?.triggeredBy === "manual" ? "apply" : "dry-run";
+      const result = runTagBackfill({
+        dbPath: path.resolve(process.cwd(), process.env.DB_PATH || "./sqlite.db"),
+        backupDir: path.join(resolveJobLogsBaseDir(), "tag-backfill"),
+        mode,
+      });
+      const counts = {
+        candidateTags: result.candidateTags,
+        changedRows: result.changedRows,
+        filled: result.filled,
+        dropped: result.dropped,
+        renamed: result.renamed,
+        bodyRewrites: result.bodyRewrites,
+        orphanGroups: result.orphanGroups,
+      };
+      if (mode === "dry-run") {
+        if (result.changedRows > 0 || result.orphanGroups > 0) {
+          log.error("tag_backfill_drift", counts);
+        } else {
+          log.info("tag_backfill_clean", counts);
+        }
+        return;
+      }
+      log.info("tag_backfill_applied", {
+        ...counts,
+        appliedRows: result.appliedRows,
+        backup: result.backupPath,
+      });
     },
   },
 ];

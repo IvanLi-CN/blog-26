@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EmbeddingsRepository, type VectorizationStatus } from "@/lib/ai/embeddings-repo";
 import { clearSearchCache } from "@/lib/ai/search-cache";
@@ -9,10 +9,55 @@ import { computePostContentHash } from "@/lib/post-body-contract-server";
 import { buildContentSearchCondition } from "@/lib/search/content-search";
 import { isSearchQueryWithinBudget } from "@/lib/search/query";
 import { applyContentFileRefs, prepareContentFileRefs } from "@/server/services/content-file-index";
+import {
+  adminRevisionContext,
+  type ContentRevisionChangeKind,
+  recordContentRevision,
+  runContentWriteTransaction,
+} from "@/server/services/content-revision-service";
 import { getResolvedLlmConfig } from "@/server/services/llm-settings";
 import { db } from "../../../lib/db";
 import { contentFileRefs, type Post as PostRow, posts } from "../../../lib/schema";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
+
+/**
+ * The change kind an edit actually performs. An update that only flips a lifecycle
+ * flag is a publish or unpublish, not a body edit, so the history filter agrees
+ * with the lifecycle buttons; archive and restore come from the tool transition.
+ */
+function revisionKindForUpdate(
+  current: PostRow,
+  next: { draft: boolean; public: boolean }
+): ContentRevisionChangeKind {
+  // Archive and restore never reach this path: the update input carries no
+  // `archivedAt`, so they are recorded from the tool layer's transition.
+  if (next.draft !== current.draft || next.public !== current.public)
+    return next.draft ? "unpublish" : "publish";
+  return "update";
+}
+
+/** Keys the content writer derives itself; a restored copy must not overwrite them. */
+const DERIVED_METADATA_KEYS = ["content", "media", "mediaVersion"] as const;
+
+/**
+ * Authored metadata restored from a revision. Only the keys the writer does not
+ * derive are kept, so an attachment list survives while the media manifest and
+ * the authored body stay owned by the write path.
+ */
+function restoredMetadata(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "metadata 不是合法的 JSON" });
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new TRPCError({ code: "BAD_REQUEST", message: "metadata 必须是 JSON 对象" });
+  const base = { ...(parsed as Record<string, unknown>) };
+  for (const key of DERIVED_METADATA_KEYS) delete base[key];
+  return Object.keys(base).length > 0 ? JSON.stringify(base) : null;
+}
 
 // 输入验证 schemas
 const getPostsSchema = z.object({
@@ -39,6 +84,11 @@ const createPostSchema = z.object({
   image: z.string().optional().nullable(),
   publishDate: z.number().optional(),
   updateDate: z.number().optional(),
+  /** Authored metadata restored from a revision; derived keys are dropped. */
+  metadata: z
+    .string()
+    .max(256 * 1024)
+    .optional(),
 });
 
 const updatePostSchema = z.object({
@@ -240,7 +290,9 @@ export const adminPostsRouter = createTRPCRouter({
         publishDate: extracted.publishDate ?? input.publishDate ?? now,
         updateDate: extracted.updateDate ?? input.updateDate ?? now,
         contentHash,
-        metadata: null,
+        // A revision-restored draft keeps its authored metadata; derived keys are
+        // rebuilt by `prepareContentFileRefs` below.
+        metadata: restoredMetadata(input.metadata),
         dataSource: "local",
         lastModified: now,
         source: "local",
@@ -248,10 +300,15 @@ export const adminPostsRouter = createTRPCRouter({
       };
 
       const prepared = await prepareContentFileRefs(newPost as PostRow);
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
         tx.insert(posts)
           .values({ ...newPost, metadata: prepared.metadata })
           .run();
+        recordContentRevision(tx, {
+          row: { ...newPost, metadata: prepared.metadata } as PostRow,
+          changeKind: "create",
+          actor: adminRevisionContext("post.create"),
+        });
         applyContentFileRefs(tx, newPost as PostRow, prepared);
       });
       clearSearchCache();
@@ -265,6 +322,8 @@ export const adminPostsRouter = createTRPCRouter({
       if (error instanceof SlugConflictError) {
         throw new TRPCError({ code: "CONFLICT", message: error.message });
       }
+      // A rejected input must stay a caller error, not become an internal failure.
+      if (error instanceof TRPCError) throw error;
       console.error("创建文章失败:", error);
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
@@ -338,7 +397,17 @@ export const adminPostsRouter = createTRPCRouter({
         previousMetadata: existingPost.metadata,
       });
 
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
+        const currentPost = tx.select().from(posts).where(eq(posts.id, id)).get();
+        if (!currentPost) throw new TRPCError({ code: "NOT_FOUND", message: "文章不存在" });
+        recordContentRevision(tx, {
+          row: currentPost,
+          changeKind: revisionKindForUpdate(currentPost, {
+            draft: updatedData.draft,
+            public: updatedData.public,
+          }),
+          actor: adminRevisionContext("post.update"),
+        });
         const updated = tx
           .update(posts)
           .set({ ...updatedData, contentHash })
@@ -383,11 +452,18 @@ export const adminPostsRouter = createTRPCRouter({
       }
 
       // 删除文章
-      await db.transaction((tx) => {
+      await runContentWriteTransaction((tx) => {
+        const currentPost = tx.select().from(posts).where(eq(posts.id, input.id)).get();
+        if (!currentPost) return;
+        recordContentRevision(tx, {
+          row: currentPost,
+          changeKind: "delete",
+          actor: adminRevisionContext("post.delete"),
+        });
         tx.delete(contentFileRefs)
           .where(
             and(
-              eq(contentFileRefs.contentKind, existingPost.type),
+              eq(contentFileRefs.contentKind, currentPost.type),
               eq(contentFileRefs.contentId, input.id)
             )
           )
@@ -422,33 +498,87 @@ export const adminPostsRouter = createTRPCRouter({
     )
     .mutation(async ({ input }) => {
       const { ids, action } = input;
+      // One batch is one history unit: every row it really changes shares an id.
+      const batchId = crypto.randomUUID();
 
       try {
         let _result: unknown;
 
         switch (action) {
           case "publish":
-            _result = await db
-              .update(posts)
-              .set({ draft: false, public: true, updateDate: Date.now() })
-              .where(inArray(posts.id, ids));
+            _result = await runContentWriteTransaction((tx) => {
+              // Only rows that actually change get a revision; publishing an already
+              // published row would claim a transition that did not happen.
+              const rows = tx
+                .select()
+                .from(posts)
+                .where(
+                  and(inArray(posts.id, ids), or(eq(posts.draft, true), eq(posts.public, false)))
+                )
+                .all();
+              for (const row of rows)
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "publish",
+                  actor: adminRevisionContext("post.batchPublish"),
+                  batchId,
+                });
+              // The update follows the same rows as the revisions: publishing an
+              // already published row must not move updateDate without a record.
+              if (rows.length === 0) return null;
+              return tx
+                .update(posts)
+                .set({ draft: false, public: true, updateDate: Date.now() })
+                .where(
+                  inArray(
+                    posts.id,
+                    rows.map((row) => row.id)
+                  )
+                )
+                .run();
+            });
             break;
 
           case "unpublish":
-            _result = await db
-              .update(posts)
-              .set({ draft: true, updateDate: Date.now() })
-              .where(inArray(posts.id, ids));
+            _result = await runContentWriteTransaction((tx) => {
+              const rows = tx
+                .select()
+                .from(posts)
+                .where(
+                  and(inArray(posts.id, ids), or(eq(posts.public, true), eq(posts.draft, false)))
+                )
+                .all();
+              for (const row of rows)
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "unpublish",
+                  actor: adminRevisionContext("post.batchUnpublish"),
+                  batchId,
+                });
+              if (rows.length === 0) return null;
+              return tx
+                .update(posts)
+                .set({ draft: true, updateDate: Date.now() })
+                .where(
+                  inArray(
+                    posts.id,
+                    rows.map((row) => row.id)
+                  )
+                )
+                .run();
+            });
             break;
 
           case "delete":
-            _result = await db.transaction((tx) => {
-              const rows = tx
-                .select({ id: posts.id, type: posts.type })
-                .from(posts)
-                .where(inArray(posts.id, ids))
-                .all();
-              for (const row of rows)
+            _result = await runContentWriteTransaction((tx) => {
+              const rows = tx.select().from(posts).where(inArray(posts.id, ids)).all();
+              for (const row of rows) {
+                recordContentRevision(tx, {
+                  row,
+                  changeKind: "delete",
+                  actor: adminRevisionContext("post.batchDelete"),
+                  batchId,
+                });
                 tx.delete(contentFileRefs)
                   .where(
                     and(
@@ -457,6 +587,7 @@ export const adminPostsRouter = createTRPCRouter({
                     )
                   )
                   .run();
+              }
               return tx.delete(posts).where(inArray(posts.id, ids)).run();
             });
             break;

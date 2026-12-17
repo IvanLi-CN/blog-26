@@ -243,13 +243,29 @@ describe("tag-service", () => {
         body: "![missing](missing-image.png)",
       });
       await seedPost({ slug: "private", public: false, tags: '["PrivateTag"]' });
-      await seedPost({ slug: "draft-memo", type: "memo", draft: true, body: "#DraftTag" });
-      await seedPost({ slug: "inline-public", type: "memo", body: "#PublicInlineTag" });
+      await seedPost({
+        slug: "draft-memo",
+        type: "memo",
+        draft: true,
+        tags: '["DraftTag"]',
+        body: "#DraftTag",
+      });
+      await seedPost({
+        slug: "inline-public",
+        type: "memo",
+        tags: '["PublicInlineTag"]',
+        body: "#PublicInlineTag",
+      });
+      await seedPost({ slug: "unstored-inline", type: "memo", body: "#UnstoredInlineTag" });
       const content = await readEligibleContent();
       expect(content.posts).toEqual([]);
-      expect(content.memos.map((memo) => memo.slug)).toEqual(["inline-public"]);
+      expect(content.memos.map((memo) => memo.slug).sort()).toEqual([
+        "inline-public",
+        "unstored-inline",
+      ]);
       const names = (await getTagSummaries()).map((tag) => tag.name);
       expect(names).toContain("PublicInlineTag");
+      expect(names).not.toContain("UnstoredInlineTag");
       expect(names).not.toContain("MissingMediaTag");
       expect(names).not.toContain("PrivateTag");
       expect(names).not.toContain("DraftTag");

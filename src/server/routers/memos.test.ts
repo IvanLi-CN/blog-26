@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
@@ -209,6 +211,36 @@ describe("memos router archive visibility", () => {
     const adminView = await caller(true).bySlug({ slug: "archived-memo" });
     expect(adminView.slug).toBe("archived-memo");
     expect(adminView.isPublic).toBe(true);
+  });
+
+  it("writes merged tags into the memo file so a rescan cannot restore a deleted tag", async () => {
+    await db.insert(posts).values({
+      ...memo({ id: "memo-tags", slug: "tags-memo" }),
+      body: "正文 #正文标签",
+      tags: JSON.stringify(["正文标签", "手工标签"]),
+      metadata: null,
+    });
+
+    const adminCaller = memosRouter.createCaller({
+      req: new Request("http://localhost/api/trpc"),
+      resHeaders: new Headers(),
+      isAdmin: true,
+      user: { id: "admin-memo", nickname: "Admin", email: "admin@example.com" },
+    });
+    await adminCaller.update({
+      id: "memo-tags",
+      content: "正文",
+      tags: ["正文标签", "手工标签"],
+      isPublic: true,
+      attachments: [],
+    });
+
+    const row = db.select().from(posts).where(eq(posts.id, "memo-tags")).get();
+    expect(JSON.parse(row?.tags ?? "[]")).toEqual(["手工标签"]);
+
+    const written = await readFile(join(root, "local", "Memos/tags-memo.md"), "utf-8");
+    expect(written).toContain("手工标签");
+    expect(written).not.toContain("正文标签");
   });
 });
 

@@ -1,5 +1,6 @@
 import { createTRPCRouter } from "../../trpc";
 import { adminCommentsRouter } from "./comments";
+import { adminContentHistoryRouter } from "./content-history";
 import { adminContentRepoRouter } from "./content-repo";
 import { adminContentSyncRouter } from "./content-sync";
 import { adminDashboardRouter } from "./dashboard";
@@ -22,6 +23,7 @@ export const adminRouter = createTRPCRouter({
   githubBinding: adminGithubBindingRouter,
   contentSync: adminContentSyncRouter,
   contentRepo: adminContentRepoRouter,
+  contentHistory: adminContentHistoryRouter,
   vectorize: adminVectorizeRouter,
   jobs: adminJobsRouter,
   files: filesRouter,

@@ -365,6 +365,7 @@ if (!ENABLE) {
         body: "hello from sdk smoke",
         title,
         tags: ["sdk-smoke"],
+        reason: "SDK smoke: create a memo draft",
       });
       const draft = expectOk<ContentView>(created);
       expect(draft).toMatchObject({ title, draft: true, public: false });
@@ -373,7 +374,9 @@ if (!ENABLE) {
       const hiddenItems = expectOk<{ items: ContentView[] }>(hidden).items;
       expect(hiddenItems.some((item) => item.slug === draft.slug)).toBe(false);
 
-      const published = expectOk<ContentView>(await callTool("memo.publish", { slug: draft.slug }));
+      const published = expectOk<ContentView>(
+        await callTool("memo.publish", { slug: draft.slug, reason: "SDK smoke: publish the memo" })
+      );
       expect(published).toMatchObject({ draft: false, public: true, status: "published" });
 
       const visible = await findContent("memo", title);
@@ -445,11 +448,14 @@ if (!ENABLE) {
           body: "hello from sdk post smoke",
           title,
           tags: ["mcp-smoke"],
+          reason: "SDK smoke: create a post draft",
         })
       );
       expect(draft).toMatchObject({ draft: true, public: false });
 
-      const published = expectOk<ContentView>(await callTool("post.publish", { slug: draft.slug }));
+      const published = expectOk<ContentView>(
+        await callTool("post.publish", { slug: draft.slug, reason: "SDK smoke: publish the post" })
+      );
       expect(published.public).toBe(true);
 
       const updated = expectOk<ContentView>(
@@ -457,6 +463,7 @@ if (!ENABLE) {
           slug: draft.slug,
           body: "## Updated\n\n| A | B |\n| - | - |\n| 1 | 2 |",
           tags: ["mcp-smoke", "updated"],
+          reason: "SDK smoke: update the published post",
         })
       );
       expect(updated.body).toContain("## Updated");
@@ -470,22 +477,44 @@ if (!ENABLE) {
     it("should archive, restore, and republish without silently making content public", async () => {
       const title = `sdk-lifecycle-${Date.now()}`;
       const draft = expectOk<ContentView>(
-        await callTool("post.create", { body: "lifecycle smoke", title })
+        await callTool("post.create", {
+          body: "lifecycle smoke",
+          title,
+          reason: "SDK smoke: create a lifecycle post",
+        })
       );
-      expectOk(await callTool("post.publish", { slug: draft.slug }));
+      expectOk(
+        await callTool("post.publish", {
+          slug: draft.slug,
+          reason: "SDK smoke: publish the lifecycle post",
+        })
+      );
 
-      const archived = expectOk<ContentView>(await callTool("post.archive", { slug: draft.slug }));
+      const archived = expectOk<ContentView>(
+        await callTool("post.archive", {
+          slug: draft.slug,
+          reason: "SDK smoke: archive the lifecycle post",
+        })
+      );
       expect(archived).toMatchObject({ status: "archived", public: false });
       expect(archived.archivedAt).toBeTruthy();
 
       expectError(await callTool("post.get", { slug: draft.slug }), "NOT_FOUND");
 
-      const restored = expectOk<ContentView>(await callTool("post.restore", { slug: draft.slug }));
+      const restored = expectOk<ContentView>(
+        await callTool("post.restore", {
+          slug: draft.slug,
+          reason: "SDK smoke: restore the lifecycle post",
+        })
+      );
       expect(restored).toMatchObject({ archivedAt: null, public: false });
       expectError(await callTool("post.get", { slug: draft.slug }), "NOT_FOUND");
 
       const republished = expectOk<ContentView>(
-        await callTool("post.publish", { slug: draft.slug })
+        await callTool("post.publish", {
+          slug: draft.slug,
+          reason: "SDK smoke: republish the restored post",
+        })
       );
       expect(republished.public).toBe(true);
       expect((await findContent("post", title))?.slug).toBe(draft.slug);

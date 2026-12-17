@@ -116,7 +116,7 @@ describe("MCP catalog", () => {
     const update = calls.find((call) => call.name === "memo.update");
     if (!update) throw new Error("memo.update was not registered");
     const payload = envelopeSchema.parse(
-      responseText(await update.handler({ slug: "missing-memo", body: "body" }))
+      responseText(await update.handler({ slug: "missing-memo", body: "body", reason: "test" }))
     );
     expect(payload).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
   });

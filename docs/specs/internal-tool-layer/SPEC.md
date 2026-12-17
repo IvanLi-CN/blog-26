@@ -26,6 +26,7 @@
 | `content.read` | 读取调用者获准访问的内容、标签、媒体与 Playbook |
 | `content.write` | 创建或修改草稿内容 |
 | `content.publish` | 发布、取消发布、归档、恢复与 Playbook 批次发布/撤回 |
+| `content.history` | 读取内容修订历史，包含草稿与已归档内容的正文 |
 | `comment.create` | 创建自己的评论 |
 | `comment.moderate` | 编辑、审核、归档任意评论 |
 | `config.read` | 读取管理员配置（密钥始终脱敏） |
@@ -40,7 +41,7 @@
 | `visitor` | 无；公开搜索与阅读走既有公开 API |
 | `reader` | `content.read`（仅公开内容）、`comment.create`（仅本人）、`ai.invoke`（受配额） |
 | `admin` | 全部能力 |
-| `pat` | 创建时显式选择的 scope，默认仅 `content.read`；写与 AI scope 必须逐项勾选 |
+| `pat` | 创建时显式选择的 scope，默认仅 `content.read`；写、AI 与 `content.history` scope 必须逐项勾选 |
 
 `admin` 不是可授予的能力；管理员由后台认证确定。任何工具都不能创建 PAT、授予管理员或扩大调用者能力。
 
@@ -61,6 +62,7 @@
 | Playbook | `playbook.create_draft` | `content.write` | 无 |
 | Playbook | `playbook.update_draft` | `content.write` | 必需 |
 | Playbook | `playbook.publish_batch` `playbook.withdraw` | `content.publish` | 必需 |
+| 内容历史 | `revision.list` `revision.get` | `content.history` | 无 |
 | 评论 | `comment.list` | `content.read` | 无 |
 | 评论 | `comment.create` | `comment.create` | 无 |
 | 评论 | `comment.update` `comment.moderate` `comment.archive` | `comment.moderate` | 必需 |
@@ -74,6 +76,8 @@
 | AI | `ai.ask` `ai.summarize` `ai.translate` `ai.rewrite` `ai.tag_suggest` | `ai.invoke` | 无 |
 
 审批列适用于 `assistant` 与 `command`；`mcp` 调用由 PAT scope 预授权，不返回 `approval_required`，但仍记录审计。
+
+MCP 发起的内容变更工具 MUST 提供非空 `reason`；其他 surface MAY 省略，字段格式与校验以 [内容修订历史](../content-revision-history/SPEC.md) 的 `REQ-CRH-006` 为准。修订记录、保留与读取面见该主题。
 
 `ai.web_search` 等内部检索能力不进入目录，只作为 `ai.ask` 的受控内部步骤。`post` 与 `project` 共享内容表，但工具名与列表语义保持区分。
 
@@ -106,7 +110,7 @@
 
 - 每次调用 MUST 同时校验 principal、工具所需能力、资源所有权与内容可见性。任一不满足 MUST 返回权限错误，且不得泄露目标是否存在。
 - `reader` MUST 只能读取公开内容、创建自己的评论并使用受配额限制的 AI 能力；不能发布、修改、归档内容或读取管理员配置。
-- `pat` MUST 只获得创建时选择的 scope；默认只读；写、发布、配置与 AI scope MUST 显式选择。MCP 写调用以 scope 作为人工预授权，不要求交互式审批，但 MUST 记录审计。
+- `pat` MUST 只获得创建时选择的 scope；默认只读；写、发布、配置、AI 与 `content.history` scope MUST 显式选择。MCP 写调用以 scope 作为人工预授权，不要求交互式审批，但 MUST 记录审计。
 - 任何工具 MUST NOT 创建 PAT、授予管理员、修改审批策略或扩大调用者能力。
 - 检索、读取与列表 MUST 沿用现有内容授权与可见性规则，不能依赖前端隐藏入口。
 

@@ -24,6 +24,7 @@ import {
   playbookContentObjects,
   playbookContentRevisions,
 } from "@/lib/schema";
+import { getContentRevision, listContentRevisions } from "./content-revision-service";
 import {
   buildPlaybookSourceSnapshotFromContent,
   countPlaybookContentObjects,
@@ -119,7 +120,9 @@ function policy(slug: string): PlaybookSourcePolicy {
   };
 }
 
-function snapshot(overrides: { removePolicy?: boolean; topicBody?: string } = {}) {
+function snapshot(
+  overrides: { removePolicy?: boolean; topicBody?: string; topicDocumentText?: string } = {}
+) {
   const assetPath = `${PLAYBOOK_SOURCE_PREFIXES.topics}alpha/assets/template.bin`;
   const asset: PlaybookSourceResource = {
     path: assetPath,
@@ -128,6 +131,12 @@ function snapshot(overrides: { removePolicy?: boolean; topicBody?: string } = {}
   };
   const alpha = topic("alpha", asset);
   if (overrides.topicBody) alpha.body = overrides.topicBody;
+  if (overrides.topicDocumentText) {
+    const document = file(alpha.path, new TextEncoder().encode(overrides.topicDocumentText));
+    alpha.files = [document, ...alpha.files.slice(1)];
+    alpha.body = overrides.topicDocumentText;
+    alpha.sourceHash = computePlaybookSourceContentHash(alpha.files);
+  }
   const files = [
     alpha,
     project("beta"),
@@ -301,4 +310,53 @@ test("builds a source snapshot from stored objects", () => {
   expect(built?.contentHash).toBe(computePlaybookSourceContentHash(built?.files ?? []));
   expect(built?.sourceRevision.commit).toBe(commit);
   expect(imported.imported).toBe(3);
+});
+
+test("a playbook revision compares every file on its own", async () => {
+  importPlaybookSourceSnapshot(snapshot(), { actor: "tester", source: "test" });
+  importPlaybookSourceSnapshot(snapshot({ topicDocumentText: "# Topic: alpha v2\n" }), {
+    actor: "tester",
+    source: "test",
+    revision: {
+      changeKind: "pull",
+      actor: { actorKind: "system", surface: "test" },
+    },
+  });
+
+  const list = await listContentRevisions({
+    domain: "playbook_topic",
+    changeKind: "pull",
+  });
+  const item = list.items.find((entry) => entry.slug === "alpha");
+  if (!item) throw new Error("expected a topic revision");
+  const detail = await getContentRevision(item.id);
+  const topicDocument = detail.documents.find((document) => document.path.endsWith("/TOPIC.md"));
+  const assetDocument = detail.documents.find((document) => document.path.endsWith("template.bin"));
+
+  expect(topicDocument?.before).toContain("# Topic: alpha\n");
+  expect(topicDocument?.after).toContain("# Topic: alpha v2");
+  expect(topicDocument?.changed).toBe(true);
+  expect(assetDocument?.binary).toBe(true);
+  expect(assetDocument?.changed).toBe(false);
+  expect(detail.documents.some((document) => document.before?.includes("<!--"))).toBe(false);
+});
+
+test("a pull that first imports objects records creation revisions", async () => {
+  importPlaybookSourceSnapshot(snapshot(), {
+    actor: "tester",
+    source: "test",
+    revision: { changeKind: "pull", actor: { actorKind: "system", surface: "test" } },
+  });
+
+  const list = await listContentRevisions({ domain: "playbook_topic", changeKind: "create" });
+  expect(list.items).toHaveLength(1);
+  const item = list.items[0];
+  if (!item) throw new Error("expected a creation revision");
+  const detail = await getContentRevision(item.id);
+  expect(detail.before).toBeNull();
+  expect(detail.documents.length).toBeGreaterThan(0);
+  expect(detail.documents.every((document) => document.before === null)).toBe(true);
+  expect(detail.documents.some((document) => document.after?.includes("# Topic: alpha"))).toBe(
+    true
+  );
 });

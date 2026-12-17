@@ -43,7 +43,15 @@ async function run(
   input: unknown,
   surface: "mcp" | "command" = "mcp"
 ) {
-  return executeTool({ name, input, ctx: context(principal, surface), clientRequestId: undefined });
+  // MCP callers must state why they change content; interactive surfaces may omit it.
+  const payload =
+    surface === "mcp" && input && typeof input === "object" ? { reason: "test", ...input } : input;
+  return executeTool({
+    name,
+    input: payload,
+    ctx: context(principal, surface),
+    clientRequestId: undefined,
+  });
 }
 
 function data<T>(result: ToolResult<unknown>): T {
@@ -258,6 +266,28 @@ describe("archived search visibility", () => {
     expect(row?.slug).toBe(created.slug);
     expect(row?.archivedAt).not.toBeNull();
     expect(row?.public).toBe(false);
+  });
+});
+
+describe("memo metadata updates", () => {
+  test("a metadata-only memo update keeps the authored body and its inline tags", async () => {
+    await db
+      .insert(posts)
+      .values(
+        memoRow(
+          "Memos/clipping.md",
+          5_000,
+          JSON.stringify({ clipping: true, content: "真实正文 #内联标签" })
+        )
+      );
+    // 剪藏行的阅读投影：备注 + 摘要，不含正文原样。
+    await db.update(posts).set({ body: "投影摘要" }).where(eq(posts.slug, "clipping"));
+
+    await run(admin, "memo.update", { slug: "clipping", tags: ["手工标签"] });
+
+    const row = await db.select().from(posts).where(eq(posts.slug, "clipping")).get();
+    expect(JSON.parse(row?.metadata ?? "{}").content).toBe("真实正文 #内联标签");
+    expect(JSON.parse(row?.tags ?? "[]").sort()).toEqual(["手工标签", "内联标签"].sort());
   });
 });
 

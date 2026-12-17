@@ -6,6 +6,8 @@ import type {
   AdminUsageMetric,
   AdminUsageUser,
   AdminUsersResponse,
+  ContentHistoryDetailDto,
+  ContentHistoryItemDto,
   ContentSyncSourceStatus,
   DashboardStats,
   DataSourceInfo,
@@ -58,6 +60,12 @@ import {
   type WebDemoEnvironment,
   waitForWebDemoRequest,
 } from "@/lib/web-demo-runtime";
+import type {
+  ContentRevisionActorKind,
+  ContentRevisionChangeKind,
+  ContentRevisionDomain,
+  ContentRevisionSnapshot,
+} from "@/server/services/content-revision-service";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
 import { handleDemoPlaybookRequest } from "./mock-playbook-api";
@@ -2029,6 +2037,693 @@ function unifiedSyncStatus(url: URL) {
   };
 }
 
+/** Deterministic 64-hex digest so demo fingerprints look like content hashes. */
+function demoDigest(seed: string): string {
+  let hash = 2166136261;
+  const bytes: string[] = [];
+  for (let index = 0; index < 32; index += 1) {
+    hash ^= seed.charCodeAt(index % seed.length) + index;
+    hash = Math.imul(hash, 16777619);
+    bytes.push(((hash >>> 24) & 0xff).toString(16).padStart(2, "0"));
+  }
+  return bytes.join("");
+}
+
+/** Canonical Markdown document used by the demo revision history. */
+function demoDocument(input: {
+  title: string;
+  slug: string;
+  date: string;
+  updateDate?: string;
+  draft: boolean;
+  public: boolean;
+  archivedAt?: string;
+  category?: string;
+  tags: string[];
+  body: string;
+}): string {
+  const lines = [
+    "---",
+    `title: ${input.title}`,
+    `slug: ${input.slug}`,
+    `date: '${input.date}'`,
+    ...(input.updateDate ? [`updateDate: '${input.updateDate}'`] : []),
+    `draft: ${input.draft}`,
+    `public: ${input.public}`,
+    ...(input.archivedAt ? [`archivedAt: '${input.archivedAt}'`] : []),
+    ...(input.category ? [`category: ${input.category}`] : []),
+    ...(input.tags.length > 0 ? ["tags:", ...input.tags.map((tag) => `  - ${tag}`)] : []),
+    "---",
+    "",
+    input.body,
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+/** Authored body of a demo document: everything after its frontmatter block. */
+function demoDocumentBody(document: string): string {
+  const match = /^---\n[\s\S]*?\n---\n+/u.exec(document);
+  return match ? document.slice(match[0].length) : document;
+}
+
+/**
+ * One complete revision side.
+ *
+ * The service stores all fourteen snapshot fields and the editor restores them, so
+ * a partial stub would break the demo's snapshot-to-draft flow.
+ */
+function demoSnapshot(input: {
+  slug: string;
+  title: string;
+  body: string;
+  /** ISO day the content was first published. */
+  date: string;
+  updateDate?: string;
+  draft?: boolean;
+  public?: boolean;
+  archivedAt?: string;
+  category?: string;
+  tags?: string[];
+  author?: string;
+  image?: string;
+  metadata?: string;
+  excerpt?: string;
+}): ContentRevisionSnapshot {
+  return {
+    slug: input.slug,
+    title: input.title,
+    excerpt: input.excerpt ?? input.body.replaceAll("#", "").trim().slice(0, 84),
+    body: input.body,
+    publishDate: Date.parse(input.date),
+    updateDate: input.updateDate ? Date.parse(input.updateDate) : null,
+    draft: input.draft ?? false,
+    public: input.public ?? true,
+    archivedAt: input.archivedAt ? Date.parse(input.archivedAt) : null,
+    category: input.category ?? null,
+    tags: input.tags ?? [],
+    author: input.author ?? "Ivan",
+    image: input.image ?? null,
+    metadata: input.metadata ?? null,
+  };
+}
+
+const demoHooksAfter = postBodies.hooks;
+const demoHooksBefore = demoHooksAfter
+  .replace(
+    "- Effect 只同步外部系统，不承担派生状态计算。",
+    "- Effect 可以在必要时承担派生状态计算。"
+  )
+  .replace(
+    "> 依赖数组不是优化开关，它描述 Effect 读取到的响应式输入。",
+    "> 依赖数组是性能优化开关，用来跳过不需要的 Effect。"
+  )
+  .replace(
+    "这篇文章记录 Hook 使用边界、重构策略和常见排错路径。",
+    "这篇文章记录 Hook 的常见写法。"
+  );
+const demoHooksDraft = demoHooksAfter
+  .replace("draft: false", "draft: true")
+  .replace("public: true", "public: false");
+const demoHooksBase = {
+  slug: "react-hooks-deep-dive",
+  title: "React Hooks 深度解析",
+  date: "2026-12-09",
+  category: "frontend",
+  tags: ["React", "Hooks"],
+};
+
+const demoRedisBase = {
+  slug: "redis-caching-strategies",
+  title: "Redis 缓存策略与坑位",
+  date: "2026-12-01",
+  category: "backend",
+  tags: ["Redis", "Backend"],
+};
+const demoRedisBefore = demoDocument({
+  title: "Redis 缓存策略与坑位",
+  slug: "redis-caching-strategies",
+  date: "2026-12-01",
+  draft: false,
+  public: true,
+  category: "backend",
+  tags: ["Redis", "Backend"],
+  body: "缓存不是简单地把查询结果放进 Redis。\n\n## 失效策略\n\n短 TTL 适合热读数据。",
+});
+const demoRedisAfter = demoDocument({
+  title: "Redis 缓存策略与坑位",
+  slug: "redis-caching-strategies",
+  date: "2026-12-01",
+  updateDate: "2026-12-12",
+  draft: false,
+  public: true,
+  category: "backend",
+  tags: ["Redis", "Backend"],
+  body: postBodies.redis,
+});
+
+// The memo revision reuses the memo that already exists in the demo file tree.
+const demoMemoBase = {
+  slug: "01-local-development-environment-setup",
+  title: "Local Development Environment Setup",
+  date: "2026-12-10",
+  tags: ["Web Demo", "验证"],
+};
+const demoMemoDocument = demoDocument({
+  title: demoMemoBase.title,
+  slug: demoMemoBase.slug,
+  date: demoMemoBase.date,
+  draft: false,
+  public: true,
+  tags: demoMemoBase.tags,
+  body: postBodies.memoLocalDev,
+});
+
+const demoPlaybookTopicBefore = `---
+title: Web Demo 主题
+visibility: public
+---
+
+## 目标
+
+说明 Web Demo 的只读边界。
+
+## 验证步骤
+
+- 打开页面
+`;
+const demoPlaybookTopicAfter = `---
+title: Web Demo 主题
+visibility: public
+---
+
+## 目标
+
+说明 Web Demo 的只读边界，并覆盖修订历史的查看路径。
+
+## 验证步骤
+
+- 打开修订历史列表，按内容域筛选。
+- 切换行内与双栏，确认没有合并入口。
+`;
+const demoPlaybookChecklist = `# 检查清单
+
+- 打开修订历史列表
+- 切换行内与双栏
+- 确认没有合并入口
+`;
+
+// An archived post is not in the live posts list, so this fixture has no live row.
+const demoArchivedBase = {
+  slug: "2025-api-design-retro",
+  title: "2025 API 设计复盘",
+  date: "2026-11-02",
+  category: "backend",
+  tags: ["API", "复盘"],
+};
+const demoArchivedDocument = demoDocument({
+  title: demoArchivedBase.title,
+  slug: demoArchivedBase.slug,
+  date: demoArchivedBase.date,
+  draft: false,
+  public: true,
+  category: demoArchivedBase.category,
+  tags: demoArchivedBase.tags,
+  body: "# 2025 API 设计复盘\n\n复盘接口版本策略与兼容边界。",
+});
+const demoArchivedDocumentAfter = demoDocument({
+  title: demoArchivedBase.title,
+  slug: demoArchivedBase.slug,
+  date: demoArchivedBase.date,
+  updateDate: "2026-12-13",
+  draft: false,
+  public: true,
+  archivedAt: "2026-12-13",
+  category: demoArchivedBase.category,
+  tags: demoArchivedBase.tags,
+  body: "# 2025 API 设计复盘\n\n复盘接口版本策略与兼容边界，并归档旧接口清单。",
+});
+
+/** Newest first; the API returns the same ordering. */
+const demoContentHistory: ContentHistoryDetailDto[] = [
+  {
+    id: "demo-rev-hooks-3",
+    domain: "post",
+    contentKey: "post-1",
+    revision: 3,
+    slug: "react-hooks-deep-dive",
+    changeKind: "update",
+    batchId: null,
+    createdAt: new Date(now - 25 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "post.update",
+    requestId: "req-demo-hooks-3",
+    approvalId: null,
+    reason: "补充 Effect 边界与依赖数组的说明",
+    contentHash: demoDigest("hooks-3"),
+    payloadVersion: 1,
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    before: demoSnapshot({ ...demoHooksBase, body: demoDocumentBody(demoHooksBefore) }),
+    after: demoSnapshot({
+      ...demoHooksBase,
+      updateDate: "2026-12-16",
+      body: demoDocumentBody(demoHooksAfter),
+    }),
+    documents: [
+      {
+        path: "blog/react-hooks-deep-dive.md",
+        before: demoHooksBefore,
+        after: demoHooksAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [
+      {
+        path: "/uploads/images/demo-hooks-cover.png",
+        role: "cover",
+        sha256: demoDigest("hooks-cover"),
+        originalName: "demo-hooks-cover.png",
+        mime: "image/png",
+        available: true,
+      },
+    ],
+  },
+  {
+    id: "demo-rev-hooks-2",
+    domain: "post",
+    contentKey: "post-1",
+    revision: 2,
+    slug: "react-hooks-deep-dive",
+    changeKind: "publish",
+    batchId: null,
+    createdAt: new Date(now - 3 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("hooks-2"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    payloadVersion: 1,
+    before: demoSnapshot({
+      ...demoHooksBase,
+      draft: true,
+      public: false,
+      body: demoDocumentBody(demoHooksDraft),
+    }),
+    after: demoSnapshot({ ...demoHooksBase, body: demoDocumentBody(demoHooksAfter) }),
+    documents: [
+      {
+        path: "blog/react-hooks-deep-dive.md",
+        before: demoHooksDraft,
+        after: demoHooksAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [],
+  },
+  {
+    id: "demo-rev-redis-1",
+    domain: "post",
+    contentKey: "post-5",
+    revision: 1,
+    slug: "redis-caching-strategies",
+    changeKind: "update",
+    batchId: null,
+    createdAt: new Date(now - 26 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("redis-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    payloadVersion: 1,
+    before: demoSnapshot({ ...demoRedisBase, body: demoDocumentBody(demoRedisBefore) }),
+    after: demoSnapshot({
+      ...demoRedisBase,
+      updateDate: "2026-12-12",
+      body: demoDocumentBody(demoRedisAfter),
+    }),
+    documents: [
+      {
+        path: "blog/redis-caching-strategies.md",
+        before: demoRedisBefore,
+        after: demoRedisAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [
+      {
+        path: "/uploads/images/demo-redis-diagram.png",
+        role: "content",
+        sha256: demoDigest("redis-diagram"),
+        originalName: "demo-redis-diagram.png",
+        mime: "image/png",
+        available: false,
+      },
+    ],
+  },
+  {
+    id: "demo-rev-memo-1",
+    domain: "memo",
+    contentKey: demoMemoBase.slug,
+    revision: 1,
+    slug: demoMemoBase.slug,
+    changeKind: "create",
+    batchId: null,
+    createdAt: new Date(now - 2 * 24 * 60 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "memo.create",
+    requestId: "req-demo-memo-1",
+    approvalId: null,
+    reason: "记录 Web Demo 剪藏流程的验证结论",
+    contentHash: demoDigest("memo-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    payloadVersion: 1,
+    before: null,
+    after: demoSnapshot({ ...demoMemoBase, body: demoDocumentBody(demoMemoDocument) }),
+    documents: [
+      {
+        path: `Memos/${demoMemoBase.slug}.md`,
+        before: null,
+        after: demoMemoDocument,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [],
+  },
+  {
+    id: "demo-rev-playbook-4",
+    domain: "playbook_topic",
+    contentKey: "topic:demo-topic",
+    revision: 4,
+    slug: "demo-topic",
+    changeKind: "update_draft",
+    batchId: null,
+    createdAt: new Date(now - 52 * 60 * 60_000).toISOString(),
+    actorKind: "mcp",
+    actorId: "pat-demo-agent",
+    surface: "mcp",
+    tool: "playbook.update_draft",
+    requestId: "req-demo-topic-4",
+    approvalId: null,
+    reason: "收敛主题边界并补充验证步骤",
+    contentHash: demoDigest("topic-4"),
+    payloadVersion: 1,
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    // Playbook states carry the object identity, its document path and fingerprint.
+    before: {
+      kind: "topic",
+      slug: "demo-topic",
+      path: "topics/demo-topic.md",
+      contentHash: demoDigest("topic-3"),
+      revision: 3,
+    },
+    after: {
+      kind: "topic",
+      slug: "demo-topic",
+      path: "topics/demo-topic.md",
+      contentHash: demoDigest("topic-4"),
+      revision: 4,
+    },
+    documents: [
+      {
+        path: "topics/demo-topic.md",
+        before: demoPlaybookTopicBefore,
+        after: demoPlaybookTopicAfter,
+        binary: false,
+        changed: true,
+      },
+      {
+        path: "resources/checklist.md",
+        before: null,
+        after: demoPlaybookChecklist,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [],
+  },
+  {
+    id: "demo-rev-archived-1",
+    domain: "post",
+    contentKey: "post-archived-1",
+    revision: 1,
+    slug: demoArchivedBase.slug,
+    changeKind: "archive",
+    batchId: null,
+    createdAt: new Date(now - 3 * 24 * 60 * 60_000).toISOString(),
+    actorKind: "admin",
+    actorId: "demo-admin",
+    surface: "admin",
+    tool: null,
+    requestId: null,
+    approvalId: null,
+    reason: null,
+    contentHash: demoDigest("archived-1"),
+    payloadUnavailable: false,
+    afterUnavailable: false,
+    payloadVersion: 1,
+    before: demoSnapshot({
+      ...demoArchivedBase,
+      body: demoDocumentBody(demoArchivedDocument),
+    }),
+    after: demoSnapshot({
+      ...demoArchivedBase,
+      updateDate: "2026-12-13",
+      archivedAt: "2026-12-13",
+      body: demoDocumentBody(demoArchivedDocumentAfter),
+    }),
+    documents: [
+      {
+        path: `blog/${demoArchivedBase.slug}.md`,
+        before: demoArchivedDocument,
+        after: demoArchivedDocumentAfter,
+        binary: false,
+        changed: true,
+      },
+    ],
+    media: [],
+  },
+];
+
+function demoHistoryItem(entry: ContentHistoryDetailDto): ContentHistoryItemDto {
+  return {
+    id: entry.id,
+    domain: entry.domain,
+    contentKey: entry.contentKey,
+    revision: entry.revision,
+    slug: entry.slug,
+    changeKind: entry.changeKind,
+    batchId: entry.batchId,
+    createdAt: entry.createdAt,
+    actorKind: entry.actorKind,
+    actorId: entry.actorId,
+    surface: entry.surface,
+    tool: entry.tool,
+    requestId: entry.requestId,
+    approvalId: entry.approvalId,
+    reason: entry.reason,
+    contentHash: entry.contentHash,
+    payloadVersion: entry.payloadVersion,
+  };
+}
+
+/** Enum vocabularies of the admin router; an unknown value is a caller error, not a page. */
+const DEMO_HISTORY_DOMAINS = [
+  "post",
+  "memo",
+  "project",
+  "playbook_topic",
+  "playbook_project",
+  "playbook_policy",
+] as const satisfies readonly ContentRevisionDomain[];
+
+const DEMO_HISTORY_CHANGE_KINDS = [
+  "create",
+  "update",
+  "publish",
+  "unpublish",
+  "archive",
+  "restore",
+  "delete",
+  "repo_pull",
+  "repo_remote_delete",
+  "create_draft",
+  "update_draft",
+  "withdraw",
+  "publish_batch",
+  "pull",
+  "rollback",
+] as const satisfies readonly ContentRevisionChangeKind[];
+
+const DEMO_HISTORY_ACTOR_KINDS = [
+  "admin",
+  "mcp",
+  "assistant",
+  "command",
+  "system",
+] as const satisfies readonly ContentRevisionActorKind[];
+
+function demoBadRequest(message: string) {
+  return json({ error: { code: "BAD_REQUEST", message } }, 400);
+}
+
+/** Reads one optional enum parameter: undefined when absent, null when unknown. */
+function demoHistoryEnum<T extends string>(url: URL, key: string, allowed: readonly T[]) {
+  const raw = url.searchParams.get(key);
+  if (raw === null || raw === "") return undefined;
+  return allowed.includes(raw as T) ? (raw as T) : null;
+}
+
+/** Reads one optional epoch-millisecond parameter: undefined when absent, null when invalid. */
+function demoHistoryTime(url: URL, key: string) {
+  const raw = url.searchParams.get(key);
+  if (raw === null || raw === "") return undefined;
+  const value = Number(raw);
+  return Number.isInteger(value) ? value : null;
+}
+
+type DemoHistoryFilter = {
+  domain?: ContentRevisionDomain;
+  changeKind?: ContentRevisionChangeKind;
+  actorKind?: ContentRevisionActorKind;
+  from?: number;
+  to?: number;
+};
+
+/** Same validation as the router: unknown enums, bad times and inverted windows are 400s. */
+function demoHistoryFilter(url: URL): DemoHistoryFilter | { message: string } {
+  const domain = demoHistoryEnum(url, "domain", DEMO_HISTORY_DOMAINS);
+  if (domain === null) return { message: "domain 参数无效" };
+  const changeKind = demoHistoryEnum(url, "changeKind", DEMO_HISTORY_CHANGE_KINDS);
+  if (changeKind === null) return { message: "changeKind 参数无效" };
+  const actorKind = demoHistoryEnum(url, "actorKind", DEMO_HISTORY_ACTOR_KINDS);
+  if (actorKind === null) return { message: "actorKind 参数无效" };
+  const from = demoHistoryTime(url, "from");
+  if (from === null) return { message: "from 参数无效" };
+  const to = demoHistoryTime(url, "to");
+  if (to === null) return { message: "to 参数无效" };
+  if (from !== undefined && to !== undefined && from > to) return { message: "from 必须不晚于 to" };
+  return { domain, changeKind, actorKind, from, to };
+}
+
+/** A supplied filter string is 1–200 characters; the router rejects anything else. */
+function demoHistoryText(
+  url: URL,
+  key: string
+): { value: string | undefined } | { message: string } {
+  const raw = url.searchParams.get(key);
+  if (raw === null) return { value: undefined };
+  if (raw.length === 0 || raw.length > 200) return { message: `${key} 参数无效` };
+  return { value: raw };
+}
+
+function demoHistoryEntries() {
+  return getWebDemoState(window.location, "admin").data === "empty" ? [] : demoContentHistory;
+}
+
+function listDemoContentHistory(url: URL) {
+  const filter = demoHistoryFilter(url);
+  if ("message" in filter) return demoBadRequest(filter.message);
+  const limitParam = url.searchParams.get("limit");
+  const limit = limitParam === null || limitParam === "" ? 20 : Number(limitParam);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return demoBadRequest("limit 参数无效");
+
+  const slug = demoHistoryText(url, "slug");
+  if ("message" in slug) return demoBadRequest(slug.message);
+  const actorId = demoHistoryText(url, "actorId");
+  if ("message" in actorId) return demoBadRequest(actorId.message);
+  const contentKey = demoHistoryText(url, "contentKey");
+  if ("message" in contentKey) return demoBadRequest(contentKey.message);
+  let entries = demoHistoryEntries();
+  if (filter.domain) entries = entries.filter((entry) => entry.domain === filter.domain);
+  if (filter.changeKind)
+    entries = entries.filter((entry) => entry.changeKind === filter.changeKind);
+  if (filter.actorKind) entries = entries.filter((entry) => entry.actorKind === filter.actorKind);
+  if (slug.value) entries = entries.filter((entry) => entry.slug === slug.value);
+  if (actorId.value) entries = entries.filter((entry) => entry.actorId === actorId.value);
+  if (contentKey.value) entries = entries.filter((entry) => entry.contentKey === contentKey.value);
+  const { from, to } = filter;
+  if (from !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) >= from);
+  if (to !== undefined) entries = entries.filter((entry) => Date.parse(entry.createdAt) <= to);
+
+  // The cursor is `epochMillis:id`; an id can contain colons, so split on the first one.
+  // Only an empty or overlong cursor is a bad request: the service treats a value
+  // that does not decode as absent and returns the first page.
+  const rawCursor = url.searchParams.get("cursor");
+  if (rawCursor !== null && (rawCursor.length === 0 || rawCursor.length > 200))
+    return demoBadRequest("cursor 参数无效");
+  const separator = rawCursor?.indexOf(":") ?? -1;
+  const cursorTime = rawCursor ? Number(rawCursor.slice(0, separator)) : Number.NaN;
+  const cursorId = rawCursor && separator > 0 ? rawCursor.slice(separator + 1) : "";
+  if (separator > 0 && Number.isFinite(cursorTime) && cursorId) {
+    entries = entries.filter((entry) => {
+      const createdAt = Date.parse(entry.createdAt);
+      return createdAt < cursorTime || (createdAt === cursorTime && entry.id < cursorId);
+    });
+  }
+
+  const page = entries.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(demoHistoryItem),
+    nextCursor: entries.length > limit && last ? `${Date.parse(last.createdAt)}:${last.id}` : null,
+  };
+}
+/** Calendar day at an offset east of UTC; the service buckets days the same way. */
+function demoDayKeyAtOffset(value: number, offsetMinutes: number): string {
+  const date = new Date(value + offsetMinutes * 60_000);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${month}-${day}`;
+}
+
+/** Revisions per local day in an inclusive window, mirroring contentRevisionDayCounts. */
+function listDemoContentHistoryDays(url: URL) {
+  const filter = demoHistoryFilter(url);
+  if ("message" in filter) return demoBadRequest(filter.message);
+  if (filter.from === undefined || filter.to === undefined)
+    return demoBadRequest("from 与 to 必填");
+  const { from, to } = filter;
+  const rawOffset = url.searchParams.get("offsetMinutes");
+  const offsetMinutes =
+    rawOffset === null || rawOffset === "" ? -new Date().getTimezoneOffset() : Number(rawOffset);
+  if (!Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 14 * 60)
+    return demoBadRequest("offsetMinutes 参数无效");
+  const counts = new Map<string, number>();
+  for (const entry of demoHistoryEntries()) {
+    if (filter.domain && entry.domain !== filter.domain) continue;
+    if (filter.actorKind && entry.actorKind !== filter.actorKind) continue;
+    const createdAt = Date.parse(entry.createdAt);
+    if (createdAt < from || createdAt > to) continue;
+    const key = demoDayKeyAtOffset(createdAt, offsetMinutes);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    days: [...counts]
+      .map(([date, count]) => ({ date, count }))
+      .sort((left, right) => left.date.localeCompare(right.date)),
+  };
+}
+
 async function handleAdminRequest(
   url: URL,
   method: string,
@@ -2185,6 +2880,24 @@ async function handleAdminRequest(
   if (path === "/api/admin/posts/batch")
     return json({ success: true, message: "已更新文章", affectedCount: bodyIds(body).length });
   if (path === "/api/admin/posts/vectorize") return json({ success: true, queued: true });
+  if (path === "/api/admin/content-history" && method === "GET") {
+    const result = listDemoContentHistory(url);
+    return result instanceof Response ? result : json(result);
+  }
+  if (path === "/api/admin/content-history/days" && method === "GET") {
+    const result = listDemoContentHistoryDays(url);
+    return result instanceof Response ? result : json(result);
+  }
+  if (path === "/api/admin/content-history/get" && method === "GET") {
+    const id = url.searchParams.get("id") ?? "";
+    // The router accepts 1–200 characters; a longer id fails validation, not lookup.
+    if (!id || id.length > 200) return demoBadRequest("id 参数无效");
+    // Empty-data mode hides every record, exactly like the list.
+    const revision = demoHistoryEntries().find((entry) => entry.id === id);
+    if (!revision)
+      return json({ error: { code: "NOT_FOUND", message: "Revision not found" } }, 404);
+    return json(revision);
+  }
   if (path === "/api/admin/comments") {
     const status = url.searchParams.get("status") || "all";
     const targetType = url.searchParams.get("targetType") || "all";
