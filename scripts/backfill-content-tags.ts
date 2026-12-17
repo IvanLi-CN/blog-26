@@ -68,7 +68,8 @@ function main() {
   }
   if (result.backupPath) console.log(`backup=${result.backupPath}`);
   console.log(`applied_rows=${result.appliedRows}`);
-  console.log("result=applied");
+  // 没有备份就等于没有写入：runbook 用 backup= 判断这一轮是否真的落了变更。
+  console.log(result.backupPath ? "result=applied" : "result=no-write");
 }
 
 // 直接执行时才连接数据库；测试与任务导入本模块只使用纯规划函数。

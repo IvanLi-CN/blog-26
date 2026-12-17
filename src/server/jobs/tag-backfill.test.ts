@@ -31,6 +31,7 @@ function run() {
 let directory = "";
 let dbPath = "";
 let backupDir = "";
+let previouslyPresent: string[] = [];
 let previousDbPath: string | undefined;
 
 function seed() {
@@ -68,19 +69,27 @@ function backupFiles() {
   return existsSync(backupDir) ? readdirSync(backupDir) : [];
 }
 
+/**
+ * 备份目录与生产共用（job 就写在那里），既有文件既不属于断言，也不归测试删除。
+ */
+function createdBackups() {
+  return backupFiles().filter((file) => !previouslyPresent.includes(file));
+}
+
 beforeEach(() => {
   previousDbPath = process.env.DB_PATH;
   directory = mkdtempSync(path.join(tmpdir(), "tag-backfill-job-"));
   dbPath = path.join(directory, "sqlite.db");
   process.env.DB_PATH = dbPath;
   backupDir = path.join(resolveJobLogsBaseDir(), "tag-backfill");
+  previouslyPresent = backupFiles();
   seed();
 });
 
 afterEach(() => {
   if (previousDbPath === undefined) delete process.env.DB_PATH;
   else process.env.DB_PATH = previousDbPath;
-  for (const file of backupFiles()) rmSync(path.join(backupDir, file), { force: true });
+  for (const file of createdBackups()) rmSync(path.join(backupDir, file), { force: true });
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -92,7 +101,7 @@ describe("tags-backfill job", () => {
     await run()(log, { triggeredBy: "scheduler" });
 
     expect(readRow()).toEqual(before);
-    expect(backupFiles()).toEqual([]);
+    expect(createdBackups()).toEqual([]);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       level: "error",
@@ -114,7 +123,7 @@ describe("tags-backfill job", () => {
       message: "tag_backfill_applied",
       data: { appliedRows: 1 },
     });
-    const files = backupFiles();
+    const files = createdBackups();
     expect(files).toHaveLength(1);
     const backup = JSON.parse(await Bun.file(path.join(backupDir, files[0])).text()) as {
       rows: Array<{ id: string; previousTags: string[] }>;
@@ -133,7 +142,7 @@ describe("tags-backfill job", () => {
       message: "tag_backfill_applied",
       data: { appliedRows: 0, backup: null },
     });
-    expect(backupFiles()).toHaveLength(1);
+    expect(createdBackups()).toHaveLength(1);
 
     const scheduled = collectLogs();
     await run()(scheduled.log, { triggeredBy: "scheduler" });
