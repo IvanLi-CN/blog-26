@@ -51,6 +51,10 @@ Source lives under `src/`, shared UI under `src/components/`, libraries under `s
 - Product pages and business components must not declare equivalent native controls, hand-written interaction roles, or direct `@radix-ui/*`/`vaul` imports. Native DOM for these controls belongs in the shared implementation module; third-party editor internals remain the dependency's responsibility.
 - `bun run check` runs `scripts/check-admin-ui-controls.ts`; use `bun run test:admin-ui` for the focused boundary regression suite. Do not weaken the scan with broad production-directory exemptions.
 
+## Agent Skills
+
+- Agent-facing skill documents live under `skills/`. `skills/blog-mcp/` explains the remote MCP endpoint for outside agents and does not replace [docs/mcp-http.md](docs/mcp-http.md). It is self-contained: the tool inventory and input schemas come from `tools/list`, and the references add only what those cannot express.
+
 ## Commits
 
 - Use Conventional Commits in English.
