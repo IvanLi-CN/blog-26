@@ -35,6 +35,7 @@ BASE=https://console.ivanli.cc/mcp
 INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 Q='Content-Type: application/json'
 A='Accept: application/json, text/event-stream'
+PAT="${BLOG_PAT:?请先设置 BLOG_PAT}"
 
 # 1. 无令牌必须 401
 curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$BASE" -H "$Q" -H "$A" -d "$INIT"

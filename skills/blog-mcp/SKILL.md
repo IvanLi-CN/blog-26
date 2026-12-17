@@ -17,7 +17,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 ## 先发现，再调用
 
 1. `tools/list` 拿到工具与 `inputSchema`，按 schema 组参数，不要凭记忆拼字段。
-2. 需要的工具不在列表里，就是该 PAT 没有对应 scope：换工具或重签，重试无意义。
+2. 需要的工具不在列表里，就是该 PAT 没有对应 scope：换工具，或到 `https://console.ivanli.cc/admin/pats` 给这个 PAT 补上 scope 后重试；工具不在列表里时重试本身无意义。
 3. 结果是 `{"status":"ok","data":…}` 或 `{"status":"error","error":{code,message,details?}}`；`details` 常带可恢复信息（冲突项、越界字段），先读它再决定下一步。
 
 ## 状态与可见性
