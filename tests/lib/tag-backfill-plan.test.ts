@@ -89,6 +89,29 @@ describe("backfill planner", () => {
     expect(plan.nextTags).toEqual(["OpenSource"]);
   });
 
+  it("merges a case-only variant of a parent tag and rewrites its occurrences", () => {
+    const plan = planRow(
+      row({
+        type: "memo",
+        body: "把 #tools 与 #tools/develop 分开写",
+        tags: '["tools","tools/develop","Tools/CLI"]',
+      })
+    );
+
+    expect(plan.nextTags).toEqual(["Tools", "Tools/develop", "Tools/CLI"]);
+    expect(plan.nextBody).toBe("把 #Tools 与 #Tools/develop 分开写");
+
+    const second = planRow(
+      row({
+        type: "memo",
+        body: plan.nextBody,
+        tags: JSON.stringify(plan.nextTags),
+      })
+    );
+    expect(second.nextBody).toBe(plan.nextBody);
+    expect(second.nextTags).toEqual(plan.nextTags);
+  });
+
   it("leaves post bodies untouched and never derives post tags from the body", () => {
     const plan = planRow(row({ type: "post", body: "正文 #正文标签", tags: "[]" }));
 

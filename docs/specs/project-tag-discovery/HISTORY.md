@@ -18,6 +18,7 @@
 - 2026-12-16: 第三次审查修复：围栏闭合改按 CommonMark（同字符、不短于开启、其后仅空白），```` 包着的 ``` 示例不再漏出 `#install`；标签改名同步用 `rewriteInlineTags` 改写闪念作者原稿，否则下一次保存会把旧身份解析回存储值。
 - 2026-12-17: 主人要求在计划任务里补回收入口。漂移是部署边界的阶跃加写路径缺陷的滴漏，不是时间驱动的累积，因此 `tags-backfill` 定时只 dry-run 并在有漂移时记 error 级日志，手动触发（`/schedules` 的既有按钮）才备份并写入；回填实现从脚本抽到 `src/lib/tag-backfill/`，CLI 与任务共用。
 - 2026-12-17: 主人要求 `Other` 收口。分组一直只来自标签行的 `category_key`（与 icon 同行，手工只维护 icon），手写配置仅 40 项，其余 168 项无从归类；改为未配置的层级标签按第一段自动成组，裸父段并入同一组，配置分组优先。生产推演：Other 168 → 17，自动组 34 个（3 个只有单成员）。
+- 2026-12-17: 主人追问 `Tools` 与 `tools` 为何各自成组。身份保留大小写（REQ-TAGS-002），写入路径不做大小写归一，而同义词表只有 `Open-Source`、`tools/CLI` 两条，于是 `tools`（3 条闪念）与 `tools/develop` 从未被折叠；`Tools` 本身不是任何内容的存值，只是 `Tools/CLI`、`Tools/Web` 的祖先合成项。补 `tools`、`tools/develop`、`Devtools/FE` 三条映射，由回填同时改写存值与正文。
 
 ## Related Changes
 

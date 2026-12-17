@@ -62,6 +62,11 @@ export type RowPlan = {
 const SYNONYMS: Record<string, string> = {
   "Open-Source": "OpenSource",
   "tools/CLI": "Tools/CLI",
+  // 身份保留大小写（REQ-TAGS-002），所以 `tools` 与 `Tools` 是两个真不同的标签，
+  // 写入路径不会自己合并。大小写变体只能在这里逐条声明，再由回填改写存值与正文。
+  tools: "Tools",
+  "tools/develop": "Tools/develop",
+  "Devtools/FE": "DevTools/FE",
 };
 
 const NUMERIC = /^\d+$/;
