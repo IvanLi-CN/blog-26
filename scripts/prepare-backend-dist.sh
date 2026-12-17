@@ -36,6 +36,9 @@ copy_file "scripts/content-repo-seed.ts" "${DIST_DIR}/scripts"
 copy_file "scripts/content-files-gc.ts" "${DIST_DIR}/scripts"
 copy_file "scripts/content-files-rebuild.ts" "${DIST_DIR}/scripts"
 copy_file "scripts/content-files-migrate.ts" "${DIST_DIR}/scripts"
+# ADR 0060 names this CLI as the operator entry for stored tags; the runtime bundle must
+# carry it or the documented `bun scripts/backfill-content-tags.ts --apply` cannot run.
+copy_file "scripts/backfill-content-tags.ts" "${DIST_DIR}/scripts"
 
 copy_tree "${ROOT_DIR}/src" "${DIST_DIR}/src"
 find "${DIST_DIR}/src" -type d -name "__tests__" -prune -exec rm -rf {} +
