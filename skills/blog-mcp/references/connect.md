@@ -17,8 +17,8 @@
 
 | 情形 | 响应 |
 | --- | --- |
-| 缺失或格式错的令牌 | 401 + `WWW-Authenticate: Bearer realm="mcp"` |
-| 未知、已撤销、前缀不符的令牌 | 401 + `WWW-Authenticate: Bearer realm="mcp", error="invalid_token"` |
+| 缺失令牌（没有 `Authorization` 头） | 401 + `WWW-Authenticate: Bearer realm="mcp"` |
+| 格式错、未知、已撤销、前缀不符的令牌 | 401 + `WWW-Authenticate: Bearer realm="mcp", error="invalid_token"` |
 | 认证依赖内部故障 | 500，不伪装成 401 |
 
 401 与 403 的响应体都是 JSON-RPC 错误并带 `Cache-Control: no-store`；失败的 `initialize` 不创建会话；响应与日志不含令牌、哈希或完整会话 ID。
@@ -42,7 +42,7 @@ scope 决定 `tools/list` 返回什么，也是签发令牌时唯一要人工判
 
 | scope | 覆盖的操作 |
 | --- | --- |
-| `content.read` | 读公开内容、标签、媒体、Playbook 公开投影；检索 |
+| `content.read` | 读公开内容、标签、媒体、Playbook 公开投影；检索；列评论 |
 | `content.write` | 建草稿、改内容与 Playbook 草稿 |
 | `content.publish` | 发布、取消发布、归档、恢复，以及 Playbook 批次发布、合并、撤回、回滚 |
 | `content.history` | 读修订历史，含草稿、已归档内容与 Playbook 对象的正文 |

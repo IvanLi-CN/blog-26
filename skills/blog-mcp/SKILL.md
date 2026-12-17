@@ -10,7 +10,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 ## 接入
 
 - 入口 `https://console.ivanli.cc/mcp`，唯一入口。`POST` 请求，`GET` 开 SSE，`DELETE` 收会话；每个请求带 `Authorization: Bearer <PAT>`。
-- PAT 在 `https://console.ivanli.cc/pats` 签发，明文只出现一次，scope 签发时定死，之后只能重签。
+- PAT 在 `https://console.ivanli.cc/admin/pats` 签发，明文只出现一次；scope 默认只有 `content.read`，之后可在同一页面修改，无需重签。
 - 首次 `initialize` 不带 `Mcp-Session-Id`，此后每个请求都带响应返回的会话头和同一个 PAT。
 - 状态码、会话生命周期、Origin 与协议版本的处理，全部在 `references/connect.md`。
 
@@ -28,7 +28,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 
 ## 冲突与幂等
 
-- `CONFLICT` 表示手上的版本旧了：重新读，在最新版本上重做。丢掉 `baseHash`、`expectedRevision` 或幂等键硬覆盖，等于覆盖别人的改动。
+- `CONFLICT` 多数表示手上的版本旧了：重新读，在最新版本上重做；改名撞名是例外，重试同一目标不会成功。丢掉 `baseHash`、`expectedRevision` 或幂等键硬覆盖，等于覆盖别人的改动。
 - 评论的 `submissionKey` 让重试不产生第二条。
 
 ## 检索
