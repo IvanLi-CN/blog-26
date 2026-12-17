@@ -279,7 +279,11 @@ function collectPlan(sqlite: Database): Planned {
  */
 export function runTagBackfill(input: TagBackfillInput): TagBackfillResult {
   // dry-run 只读：DB_PATH 指错时不会顺手建出空库，只读副本也能直接巡检。
-  const sqlite = new Database(input.dbPath, { readonly: input.mode === "dry-run" });
+  // 只给只读路径传选项对象：bun 1.4.2 的 `readonly: false` 会以 SQLITE_MISUSE 打开失败。
+  const sqlite =
+    input.mode === "dry-run"
+      ? new Database(input.dbPath, { readonly: true })
+      : new Database(input.dbPath);
   // 应用连接写锁优先排队而不是报错：短事务里等一会儿比失败好。
   sqlite.exec("PRAGMA busy_timeout = 5000");
   try {
