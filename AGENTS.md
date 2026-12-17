@@ -53,7 +53,7 @@ Source lives under `src/`, shared UI under `src/components/`, libraries under `s
 
 ## Agent Skills
 
-- Agent-facing skill documents live under `skills/`. `skills/blog-mcp/` explains the remote MCP endpoint for outside agents and does not replace [docs/mcp-http.md](docs/mcp-http.md). It is self-contained: the tool inventory and input schemas come from `tools/list`, and the references add only what those cannot express.
+- Agent-facing skill documents live under `skills/`. `skills/blog/` explains the remote MCP endpoint for outside agents and does not replace [docs/mcp-http.md](docs/mcp-http.md). It is self-contained: the tool inventory and input schemas come from `tools/list`, and the references add only what those cannot express.
 
 ## Commits
 

@@ -1,5 +1,5 @@
 ---
-name: blog-mcp
+name: blog
 description: Operate Ivan's Blog through its remote MCP endpoint at https://console.ivanli.cc/mcp — posts, projects, memos, Style Playbook drafts, comments, tags, media, search, and the site's AI tools. Use when a task reads, drafts, publishes, or archives that blog's content, or when diagnosing its MCP auth, scope, session, or tool errors.
 ---
 
