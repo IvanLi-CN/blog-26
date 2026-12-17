@@ -33,7 +33,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 
 ## 检索
 
-`search.query` 三档：`keyword` 确定、免费、可复现；`rag` 混合召回与重排；`rewrite` 先改写再检索。语义档可能降级，响应会说明实际生效的模式——照实报告，关键词结果不能当作语义检索结果。
+`search.query` 两档：`keyword` 确定、免费、可复现；`rag` 混合召回与重排。语义档可能降级，响应会说明实际生效的模式——照实报告，关键词结果不能当作语义检索结果。
 
 ## 危险动作
 
