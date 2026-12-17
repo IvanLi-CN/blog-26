@@ -12,7 +12,7 @@
 
 ## 运行时边界
 
-`src/server/services/content-search.ts` 是模式执行边界。每次请求先取得原始查询的合法关键词集合 K，再决定是否执行独立 AI 链；所有 AI 故障直接使用原始关键词集合返回，索引故障则为受控错误。K 在上限内完整保留，上限已满时补充不能替换它。 RAG 缓存有效判断，不缓存最终结果集合；每次重新检索并校验当前权限与内容版本。公共 JSON 入口保持兼容预算；正式页面的 RAG 请求使用 `/api/public/search/stream`，首事件和 2 秒心跳保护连接，流式模型预算上限 30 秒，取消信号会传入 embedding/chat。
+`src/server/services/content-search.ts` 是模式执行边界。每次请求先取得原始查询的合法关键词集合 K，再决定是否执行独立 AI 链；所有 AI 故障直接使用原始关键词集合返回，索引故障则为受控错误。K 在上限内完整保留，上限已满时补充不能替换它。RAG 缓存按查询有效判断，不缓存最终结果集合；每次重新检索并校验当前权限与内容版本。公共 JSON 入口保持兼容预算；正式页面的 RAG 请求使用 `/api/public/search/stream`，首事件和 2 秒心跳保护连接，流式模型预算上限 30 秒，取消信号会传入 embedding/chat。
 
 RAG 独立进行向量检索和候选判断。博客继续读取兼容的 `post_embeddings`，Playbook 使用 `search_semantic_embeddings` 的 source/parent/edition/model/content hash 身份；两者在统一执行器中按同一 RRF 规则合并。Playbook 资源正文使用不可信证据分隔传入模型，模型只能返回已提供候选的相关性、排名和证据；RAG 不读取未经授权的 Playbook。向量新鲜度使用现有 `buildEmbeddingInput` 或同版公开候选摘要，不能将文件源摘要当作跨版嵌入摘要。向量扫描限制为 10,000 行和 64 MiB，每页 200 行，维度、有限数及当前正文再次核验。关键词集合即使未进入判断窗口仍保全；同版语义投影不足时保留词法命中并报告来源覆盖不足。
 
@@ -36,7 +36,7 @@ prepare/rebuild 构建独立 generation，写入并同步 manifest，原子选�
 
 RAG 验证使用固定合成候选检查内容相关性与无关候选排除；验证结束清理探针目录，不修改生产数据库、索引或进程环境。
 
-公开页面使用关键词、RAG 两个可访问控件，选择保存在 URL，支持刷新、分享和历史导航；迟到请求不能覆盖新选择。页面现在只发一个带 source/type/mode/edition 的服务端请求，直接渲染统一顺序。 RAG 补充与关键词命中统一排序，同时保全合法关键词命中；HTTP 保持数组并通过 Search-Requested-Mode、Search-Effective-Mode、Search-Reason、Playbook edition 与来源不完整响应头暴露实际执行状态。新 tRPC/MCP 返回 envelope，旧 enhanced 保持数组及历史参数语义：`rerank=false` 关闭重排但保留语义检索，显式 `rerankerModel` 继续用于旧重排路径。HTTP/new tRPC 缺省 20、上限 100，MCP 缺省 20、上限 50，旧 enhanced/semantic 缺省 50，页面请求 50。
+公开页面使用关键词、RAG 两个可访问控件，选择保存在 URL，支持刷新、分享和历史导航；迟到请求不能覆盖新选择。页面现在只发一个带 source/type/mode/edition 的服务端请求，直接渲染统一顺序。RAG 补充与关键词命中统一排序，同时保全合法关键词命中；HTTP 保持数组并通过 Search-Requested-Mode、Search-Effective-Mode、Search-Reason、Playbook edition 与来源不完整响应头暴露实际执行状态。新 tRPC/MCP 返回 envelope，旧 enhanced 保持数组及历史参数语义：`rerank=false` 关闭重排但保留语义检索，显式 `rerankerModel` 继续用于旧重排路径。HTTP/new tRPC 缺省 20、上限 100，MCP 缺省 20、上限 50，旧 enhanced/semantic 缺省 50，页面请求 50。
 
 去除相关度百分比，只有实际命中词及其原文位置可高亮。关键词、回退、明确语法和错误空态使用确定性建议。页面证据来自正式路由 Web Demo，组件状态及交互来自 Storybook；Demo 构建与正式构建隔离，不能由正式页面的浏览器开关开启。
 
@@ -58,7 +58,7 @@ status 只读持久元信息。独立进程执行 prepare、check 或 rebuild �
 
 配置 chat/embedding 后，在现有管理页保存 RAG 搜索设置并验证 RAG 模式。`llm_settings` 是搜索运行时读取模型、Base URL 和 API Key 的唯一提供方来源；`search_settings` 只保存模式策略、可选模型覆盖与预算。启用且提供方配置完整时，质量尚未运行、失败或针对旧配置都不会阻止模型执行；这些状态通过 `qualityStatus` 作为诊断信息展示。实际提供方超时、不可用或返回非法结果时仍按现有规则回退关键词。默认 RAG 超时 10 秒、输入/输出 16,384/2,048 token，窗口 20 个内容、每个 2,048 码点。模型输入的 token 预算由提供方返回的 usage 校验，序列化请求另受独立字节上限保护，不能用 UTF-8 字节数直接代替 token 数。提供方需要更多预算时应显式保存并重新验证，不进行自动重试。
 
-实际提供方的固定合成验收可通过 `bun scripts/verify-search-empirical.ts` 执行；它创建隔离临时 DB 和索引，只发送固定样例，保留日志和临时目录用于检查。可显式传 `--rag-timeout-ms 30000 --rag-output-tokens 4096` 验证其他受支持预算；结果只支持这组策略，不证明默认 5 秒可靠性，不复制生产内容。不要将密钥放入命令行或提交文件。
+实际提供方的固定合成验收可通过 `bun scripts/verify-search-empirical.ts` 执行；它创建隔离临时 DB 和索引，只发送固定样例，保留日志和临时目录用于检查。可显式传 `--rag-timeout-ms 30000 --rag-output-tokens 4096` 验证其他受支持预算；结果只支持这组策略，不证明默认 10 秒可靠性，不复制生产内容。不要将密钥放入命令行或提交文件。
 
 ## Implementation Coverage
 
