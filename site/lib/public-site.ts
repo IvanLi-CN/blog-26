@@ -363,6 +363,27 @@ export function getGroupedTags(snapshot: PublicSnapshot) {
     }
   }
 
+  // 显式分组只覆盖手工/AI 编排过的少数标签。层级标签的第一段本身就是作者写下的
+  // 分类（Develop/Rust/Cargo 的 Develop），不加新配置也不该全落进 Other。
+  const indexed = snapshot.tags.summaries.filter(isIndexedTag);
+  const segments = new Set<string>();
+  for (const tag of indexed) {
+    const slash = tag.name.indexOf("/");
+    if (slash > 0) segments.add(tag.name.slice(0, slash));
+  }
+  const configuredKeyByTitle = new Map(
+    groupMeta.map((group) => [group.title.toLocaleLowerCase("en"), group.key])
+  );
+  const autoGroup = (name: string) => {
+    const slash = name.indexOf("/");
+    const segment = slash > 0 ? name.slice(0, slash) : name;
+    if (!segments.has(segment)) return null;
+    // 自动分组的标题可能和已有配置分组同名，那样两个分区会读起来一模一样，并进配置的那个。
+    const sameTitle = configuredKeyByTitle.get(segment.toLocaleLowerCase("en"));
+    if (sameTitle) return { key: sameTitle, title: segment };
+    return { key: `auto:${segment}`, title: segment };
+  };
+
   const grouped = new Map<string, { title: string; items: PublicTagSummary[] }>();
   const ensureGroup = (key: string, title: string) => {
     const existing = grouped.get(key);
@@ -373,10 +394,9 @@ export function getGroupedTags(snapshot: PublicSnapshot) {
     return created;
   };
 
-  for (const summary of snapshot.tags.summaries) {
+  for (const summary of indexed) {
     // 项目分类不出现在公共索引，但仍可经项目页进入其标签详情。
-    if (!isIndexedTag(summary)) continue;
-    const meta = tagToGroup.get(summary.name);
+    const meta = tagToGroup.get(summary.name) ?? autoGroup(summary.name);
     if (meta) {
       ensureGroup(meta.key, meta.title).items.push(summary);
     } else {
@@ -385,22 +405,30 @@ export function getGroupedTags(snapshot: PublicSnapshot) {
   }
 
   const collator = new Intl.Collator("zh-Hans", { numeric: true, sensitivity: "base" });
+  const sortItems = (items: PublicTagSummary[]) =>
+    [...items].sort((a, b) => collator.compare(a.lastSegment, b.lastSegment));
   const ordered = groupMeta
     .map((group) => ({
       key: group.key,
       title: group.title,
-      items: [...(grouped.get(group.key)?.items ?? [])].sort((a, b) =>
-        collator.compare(a.lastSegment, b.lastSegment)
-      ),
+      items: sortItems(grouped.get(group.key)?.items ?? []),
     }))
     .filter((group) => group.items.length > 0);
+
+  // 自动分组排在配置分组之后、Other 之前，配置过的标签永远留在配置分组里。
+  const configuredKeys = new Set(groupMeta.map((group) => group.key));
+  const autoGroups = [...grouped.entries()]
+    .filter(([key]) => key.startsWith("auto:") && !configuredKeys.has(key))
+    .map(([key, group]) => ({ key, title: group.title, items: sortItems(group.items) }))
+    .sort((a, b) => collator.compare(a.title, b.title));
+  ordered.push(...autoGroups);
 
   const other = grouped.get("other");
   if (other && other.items.length > 0) {
     ordered.push({
       key: "other",
       title: other.title,
-      items: [...other.items].sort((a, b) => collator.compare(a.lastSegment, b.lastSegment)),
+      items: sortItems(other.items),
     });
   }
 

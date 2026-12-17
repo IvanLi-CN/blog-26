@@ -27,4 +27,60 @@ describe("public tag index scope", () => {
     const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Harness");
     expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Harness"]);
   });
+
+  it("groups unconfigured hierarchical tags by their first segment", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      posts: [
+        {
+          ...base.posts[0],
+          tags: ["React", "Engineering", "Engineering/Architecture"],
+        },
+      ],
+      tags: {
+        ...base.tags,
+        // 配置命中的标签即便第一段能自动成组，也必须留在配置分组里。
+        groups: [
+          { key: "frameworks", title: "Frameworks", tags: ["React", "Engineering/Architecture"] },
+        ],
+      },
+    });
+
+    const layout = getGroupedTags(snapshot).map((group) => ({
+      key: group.key,
+      names: group.items.map((item) => item.name),
+    }));
+
+    // 配置分组在前，自动分组居中，Other 始终收尾。
+    expect(layout).toEqual([
+      { key: "frameworks", names: ["Engineering/Architecture", "React"] },
+      // 组内按 lastSegment 排序，与 Other 的现有排序一致。
+      { key: "auto:Engineering", names: ["Engineering"] },
+      { key: "other", names: ["MemoOnly"] },
+    ]);
+  });
+
+  it("merges an auto group into a configured group that already uses its title", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      posts: [{ ...base.posts[0], tags: ["Systems/Linux", "Systems/Kernel"] }],
+      tags: {
+        ...base.tags,
+        groups: [{ key: "ops", title: "Systems", tags: ["Systems/Linux"] }],
+      },
+    });
+
+    const layout = getGroupedTags(snapshot).map((group) => ({
+      key: group.key,
+      names: group.items.map((item) => item.name),
+    }));
+
+    // 同名只渲染一个分区，裸父段与子标签都落进配置分组。
+    expect(layout).toEqual([
+      { key: "ops", names: ["Systems/Kernel", "Systems/Linux", "Systems"] },
+      { key: "other", names: ["MemoOnly", "React"] },
+    ]);
+  });
 });
