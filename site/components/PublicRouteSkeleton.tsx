@@ -35,18 +35,8 @@ function Surface({ children, className = "" }: { children: ReactNode; className?
   );
 }
 
-function StructuralSurface({
-  children,
-  className = "",
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return <div className={`nature-surface nature-mobile-structural ${className}`}>{children}</div>;
-}
-
 function TileSurface({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`nature-surface ${className}`}>{children}</div>;
+  return <div className={`nature-panel nature-panel-soft ${className}`}>{children}</div>;
 }
 
 function Intro({ detail = false }: { detail?: boolean }) {
@@ -307,19 +297,17 @@ function TagsSkeleton() {
             <SkeletonBar className="public-skeleton-meta-chip" />
             <SkeletonBar className="public-skeleton-meta-line" />
           </div>
-          <StructuralSurface className="public-skeleton-tag-surface">
-            <div className="public-skeleton-tag-grid">
-              {skeletonKeys("tag-card", 6).map((cardKey) => (
-                <TileSurface key={cardKey} className="public-skeleton-tag-card">
-                  <SkeletonBlock className="public-skeleton-tag-icon" />
-                  <div>
-                    <SkeletonBar className="public-skeleton-card-title public-skeleton-card-title-short" />
-                    <SkeletonBar className="public-skeleton-copy public-skeleton-copy-short" />
-                  </div>
-                </TileSurface>
-              ))}
-            </div>
-          </StructuralSurface>
+          <div className="public-skeleton-tag-grid">
+            {skeletonKeys("tag-card", 6).map((cardKey) => (
+              <TileSurface key={cardKey} className="public-skeleton-tag-card">
+                <SkeletonBlock className="public-skeleton-tag-icon" />
+                <div>
+                  <SkeletonBar className="public-skeleton-card-title public-skeleton-card-title-short" />
+                  <SkeletonBar className="public-skeleton-copy public-skeleton-copy-short" />
+                </div>
+              </TileSurface>
+            ))}
+          </div>
         </section>
       ))}
     </section>
