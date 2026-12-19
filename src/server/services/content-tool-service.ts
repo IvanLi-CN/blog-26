@@ -218,11 +218,11 @@ function visibilityConditions(
   if (includeDrafts && includeArchived) return [];
   if (includeDrafts) return [isNull(posts.archivedAt)];
   if (includeArchived) {
-    const archivedOrPublic = or(
-      isNotNull(posts.archivedAt),
-      and(eq(posts.draft, false), eq(posts.public, true))
-    );
-    return archivedOrPublic ? [archivedOrPublic] : [];
+    const publishedOrArchived = or(eq(posts.public, true), isNotNull(posts.archivedAt));
+    const condition = publishedOrArchived
+      ? and(eq(posts.draft, false), publishedOrArchived)
+      : undefined;
+    return condition ? [condition] : [];
   }
   return publicSet;
 }

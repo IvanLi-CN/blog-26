@@ -64,7 +64,7 @@ const privatePat: ToolExecutionContext = {
   principal: {
     kind: "pat",
     userId: "reader-1",
-    scopes: ["content.read_public", "content.read_private"],
+    scopes: ["content.read_public", "content.read_private", "comment.create"],
   },
   surface: "mcp",
   requestId: "req-comment-private-pat",

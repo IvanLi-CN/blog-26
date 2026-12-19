@@ -1,22 +1,14 @@
 import type { FrontendPrincipal } from "@/lib/assistant-contracts";
-import { missingPatScopePrerequisites, patScopePrerequisiteClosure } from "@/lib/pat-scope-rules";
+import {
+  missingPatScopePrerequisites,
+  PAT_SCOPES,
+  patScopePrerequisiteClosure,
+} from "@/lib/pat-scope-rules";
 import type { Context } from "@/server/context";
 import type { McpAuthContext } from "@/server/mcp-auth-context";
 import type { ToolCapability, ToolPrincipal } from "./types";
 
-export const ALL_TOOL_CAPABILITIES = [
-  "content.read_public",
-  "content.read_private",
-  "content.write",
-  "content.publish",
-  "content.history",
-  "comment.create",
-  "comment.moderate",
-  "config.read",
-  "config.write",
-  "media.upload",
-  "ai.invoke",
-] as const satisfies readonly ToolCapability[];
+export const ALL_TOOL_CAPABILITIES = [...PAT_SCOPES] as const satisfies readonly ToolCapability[];
 
 /** Frontend readers may read public content, create their own comments, and use AI. */
 export const READER_TOOL_CAPABILITIES = [

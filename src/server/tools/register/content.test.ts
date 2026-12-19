@@ -381,6 +381,13 @@ describe("non-public content visibility", () => {
     const draft = data<ContentView>(
       await run(admin, "post.create", { title: "Draft post", body: "Draft body" })
     );
+    const archivedDraft = data<ContentView>(
+      await run(admin, "post.create", { title: "Archived draft", body: "Archived draft body" })
+    );
+    await db
+      .update(posts)
+      .set({ archivedAt: Date.now() })
+      .where(eq(posts.slug, archivedDraft.slug));
     const published = data<ContentView>(
       await run(admin, "post.create", { title: "Public post", body: "Public body" })
     );
@@ -419,7 +426,7 @@ describe("non-public content visibility", () => {
       })
     );
     expect(new Set(adminAll.items.map((item) => item.slug))).toEqual(
-      new Set([draft.slug, published.slug, archived.slug])
+      new Set([draft.slug, archivedDraft.slug, published.slug, archived.slug])
     );
 
     for (const principal of [reader, legacyWriter]) {
@@ -457,7 +464,7 @@ describe("non-public content visibility", () => {
       })
     );
     expect(new Set(privateAll.items.map((item) => item.slug))).toEqual(
-      new Set([draft.slug, published.slug, archived.slug])
+      new Set([draft.slug, archivedDraft.slug, published.slug, archived.slug])
     );
 
     await expect(run(privatePat, "post.get", { slug: draft.slug })).resolves.toMatchObject({
@@ -473,6 +480,16 @@ describe("non-public content visibility", () => {
     });
     await expect(
       run(privatePat, "post.get", { slug: archived.slug, includeArchived: true })
+    ).resolves.toMatchObject({ status: "ok" });
+    await expect(
+      run(privatePat, "post.get", { slug: archivedDraft.slug, includeArchived: true })
+    ).resolves.toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+    await expect(
+      run(privatePat, "post.get", {
+        slug: archivedDraft.slug,
+        includeDrafts: true,
+        includeArchived: true,
+      })
     ).resolves.toMatchObject({ status: "ok" });
 
     await expect(

@@ -1,3 +1,4 @@
+import type { PatScope } from "@/lib/pat-scope-rules";
 import type {
   ContentRevisionActorKind,
   ContentRevisionChangeKind,
@@ -622,18 +623,7 @@ export interface AdminUsersResponse {
   };
 }
 
-export type PersonalAccessTokenScope =
-  | "content.read_public"
-  | "content.read_private"
-  | "content.write"
-  | "content.publish"
-  | "content.history"
-  | "comment.create"
-  | "comment.moderate"
-  | "config.read"
-  | "config.write"
-  | "media.upload"
-  | "ai.invoke";
+export type PersonalAccessTokenScope = PatScope;
 
 export interface PersonalAccessTokenListRow {
   token: {

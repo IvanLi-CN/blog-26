@@ -3,6 +3,26 @@
  * A capability listed here is only effective when every transitive prerequisite
  * is granted alongside it.
  */
+export const PAT_SCOPES = [
+  "content.read_public",
+  "content.read_private",
+  "content.write",
+  "content.publish",
+  "content.history",
+  "comment.create",
+  "comment.moderate",
+  "config.read",
+  "config.write",
+  "media.upload",
+  "ai.invoke",
+] as const;
+
+export type PatScope = (typeof PAT_SCOPES)[number];
+
+export function isPatScope(value: unknown): value is PatScope {
+  return typeof value === "string" && (PAT_SCOPES as readonly string[]).includes(value);
+}
+
 export const PAT_SCOPE_PREREQUISITES: Readonly<Record<string, readonly string[]>> = {
   "content.read_private": ["content.read_public"],
   "content.write": ["content.read_private"],

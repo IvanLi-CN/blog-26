@@ -154,6 +154,26 @@ describe("capability checks", () => {
       userId: "pat-writer",
       scopes: ["content.read_public", "content.read_private", "content.write"],
     });
+    const legacyPublisher = principalFromMcpAuth({
+      isAdmin: false,
+      userId: "pat-legacy-publisher",
+      scopes: ["content.read_public", "content.publish"],
+    });
+    const publisher = principalFromMcpAuth({
+      isAdmin: false,
+      userId: "pat-publisher",
+      scopes: ["content.read_public", "content.read_private", "content.publish"],
+    });
+    const legacyHistoryReader = principalFromMcpAuth({
+      isAdmin: false,
+      userId: "pat-legacy-history",
+      scopes: ["content.read_public", "content.history"],
+    });
+    const historyReader = principalFromMcpAuth({
+      isAdmin: false,
+      userId: "pat-history",
+      scopes: ["content.read_public", "content.read_private", "content.history"],
+    });
     const orphanPrivate = principalFromMcpAuth({
       isAdmin: false,
       userId: "pat-orphan",
@@ -167,6 +187,10 @@ describe("capability checks", () => {
     expect(principalHasCapabilities(writer, ["content.write"])).toBe(true);
     expect(principalHasCapabilities(legacyWriter, ["content.publish"])).toBe(false);
     expect(principalHasCapabilities(writer, ["content.publish"])).toBe(false);
+    expect(principalHasCapabilities(legacyPublisher, ["content.publish"])).toBe(false);
+    expect(principalHasCapabilities(publisher, ["content.publish"])).toBe(true);
+    expect(principalHasCapabilities(legacyHistoryReader, ["content.history"])).toBe(false);
+    expect(principalHasCapabilities(historyReader, ["content.history"])).toBe(true);
   });
 
   test("principal keys bind kind and stable identity", () => {

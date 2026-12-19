@@ -38,7 +38,7 @@ import type {
   AdminLlmSettingsUpdateInput,
   AdminSecretState,
 } from "@/lib/llm-settings";
-import { missingPatScopePrerequisites } from "@/lib/pat-scope-rules";
+import { isPatScope, missingPatScopePrerequisites } from "@/lib/pat-scope-rules";
 import { rebasePersistedLocalLinks, rebasePersistedLocalReferences } from "@/lib/persisted-paths";
 import { getProjectStatusCatalogEntries } from "@/lib/project-catalog";
 import type { ProjectStatusResultDto } from "@/lib/project-status";
@@ -4792,8 +4792,20 @@ function createPatFromBody(body: Record<string, unknown>) {
 }
 
 function patScopeValidationError(body: Record<string, unknown>) {
-  if (!Array.isArray(body.scopes)) return null;
-  const scopes = body.scopes.filter((scope): scope is string => typeof scope === "string");
+  if (body.scopes === undefined) return null;
+  if (!Array.isArray(body.scopes)) {
+    return json(
+      { error: { code: "BAD_REQUEST", message: "Personal access token scopes must be an array" } },
+      400
+    );
+  }
+  const scopes: string[] = [];
+  for (const scope of body.scopes) {
+    if (!isPatScope(scope)) {
+      return json({ error: { code: "BAD_REQUEST", message: "Unknown tool capability" } }, 400);
+    }
+    scopes.push(scope);
+  }
   if (missingPatScopePrerequisites(scopes).length === 0) return null;
   return json({ error: { code: "BAD_REQUEST", message: "所选权限缺少前置权限" } }, 400);
 }
