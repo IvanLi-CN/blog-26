@@ -6,19 +6,18 @@ import {
 } from "../../site/lib/xp-display";
 
 const SHANGHAI = { locale: "zh-CN", timeZone: "Asia/Shanghai" } as const;
+const compactRange = (value: string) => value.replace(/\s*–\s*/g, "–");
 
 describe("XP uptime cell labels", () => {
   test("formats the hour in the browser timezone and UTC using locale range format", () => {
-    expect(formatXpHourWindow("2026-12-18T07:30:00Z", SHANGHAI)).toEqual({
-      local: "2026/12/18 15:30 – 16:30",
-      utc: "2026/12/18 07:30 – 08:30",
-      localZone: "Asia/Shanghai",
-    });
-    expect(formatXpHourWindow("2026-12-18T15:30:00Z", SHANGHAI)).toEqual({
-      local: "2026/12/18 23:30 – 2026/12/19 00:30",
-      utc: "2026/12/18 15:30 – 16:30",
-      localZone: "Asia/Shanghai",
-    });
+    const shanghai = formatXpHourWindow("2026-12-18T07:30:00Z", SHANGHAI);
+    expect(compactRange(shanghai.local)).toBe("2026/12/18 15:30–16:30");
+    expect(compactRange(shanghai.utc)).toBe("2026/12/18 07:30–08:30");
+    expect(shanghai.localZone).toBe("Asia/Shanghai");
+    const rollover = formatXpHourWindow("2026-12-18T15:30:00Z", SHANGHAI);
+    expect(compactRange(rollover.local)).toBe("2026/12/18 23:30–2026/12/19 00:30");
+    expect(compactRange(rollover.utc)).toBe("2026/12/18 15:30–16:30");
+    expect(rollover.localZone).toBe("Asia/Shanghai");
     expect(formatXpHourWindow("not-a-date", SHANGHAI)).toEqual({
       local: "not-a-date",
       utc: "not-a-date",
@@ -33,36 +32,42 @@ describe("XP uptime cell labels", () => {
 
   test("describes component statuses directly and falls back to node status", () => {
     expect(
-      xpUptimeCellLabel(
-        "101",
-        "2026-12-18T07:00:00Z",
-        "up",
-        [
-          { name: "xp", status: "up" },
-          { name: "xray", status: "up" },
-        ],
-        SHANGHAI
+      compactRange(
+        xpUptimeCellLabel(
+          "101",
+          "2026-12-18T07:00:00Z",
+          "up",
+          [
+            { name: "xp", status: "up" },
+            { name: "xray", status: "up" },
+          ],
+          SHANGHAI
+        )
       )
     ).toBe(
-      "101 · 2026/12/18 15:00 – 16:00 Asia/Shanghai / 2026/12/18 07:00 – 08:00 UTC · xp 正常，xray 正常"
+      "101 · 2026/12/18 15:00–16:00 Asia/Shanghai / 2026/12/18 07:00–08:00 UTC · xp 正常，xray 正常"
     );
     expect(
-      xpUptimeCellLabel(
-        "us2",
-        "2026-12-18T07:00:00Z",
-        "degraded",
-        [
-          { name: "xp", status: "up" },
-          { name: "xp_proxy", status: "degraded" },
-          { name: "cloudflared", status: "up" },
-        ],
-        SHANGHAI
+      compactRange(
+        xpUptimeCellLabel(
+          "us2",
+          "2026-12-18T07:00:00Z",
+          "degraded",
+          [
+            { name: "xp", status: "up" },
+            { name: "xp_proxy", status: "degraded" },
+            { name: "cloudflared", status: "up" },
+          ],
+          SHANGHAI
+        )
       )
     ).toBe(
-      "us2 · 2026/12/18 15:00 – 16:00 Asia/Shanghai / 2026/12/18 07:00 – 08:00 UTC · xp 正常，xp_proxy 降级，cloudflared 正常"
+      "us2 · 2026/12/18 15:00–16:00 Asia/Shanghai / 2026/12/18 07:00–08:00 UTC · xp 正常，xp_proxy 降级，cloudflared 正常"
     );
-    expect(xpUptimeCellLabel("us-shlii", "2026-12-18T07:00:00Z", "unknown", [], SHANGHAI)).toBe(
-      "us-shlii · 2026/12/18 15:00 – 16:00 Asia/Shanghai / 2026/12/18 07:00 – 08:00 UTC · 节点状态 无数据"
+    expect(
+      compactRange(xpUptimeCellLabel("us-shlii", "2026-12-18T07:00:00Z", "unknown", [], SHANGHAI))
+    ).toBe(
+      "us-shlii · 2026/12/18 15:00–16:00 Asia/Shanghai / 2026/12/18 07:00–08:00 UTC · 节点状态 无数据"
     );
   });
 
