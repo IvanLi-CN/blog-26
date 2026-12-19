@@ -10,7 +10,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 ## 接入
 
 - 入口 `https://console.ivanli.cc/mcp`，唯一入口。`POST` 请求，`GET` 开 SSE，`DELETE` 收会话；每个请求带 `Authorization: Bearer <PAT>`。
-- PAT 在 `https://console.ivanli.cc/admin/pats` 签发，明文只出现一次；scope 默认只有 `content.read`，之后可在同一页面修改，无需重签。
+- PAT 在 `https://console.ivanli.cc/admin/pats` 签发，明文只出现一次；scope 默认只有 `content.read_public`，之后可在同一页面修改，无需重签。
 - 首次 `initialize` 不带 `Mcp-Session-Id`，此后每个请求都带响应返回的会话头和同一个 PAT。
 - 状态码、会话生命周期、Origin 与协议版本的处理，全部在 `references/connect.md`。
 
@@ -23,7 +23,8 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 ## 状态与可见性
 
 - 没有硬删除：撤下用取消发布，留档用归档，恢复公开必须重新发布。
-- 读可见性由身份决定，不由 scope 决定：PAT 与读者只看到公开集。自己刚建的草稿用 `*.get` 也读不到，回读走 `revision.*`（需 `content.history`）。
+- PAT 默认只有 `content.read_public`，只看到公开集。带 `content.read_private` 时能读草稿、未发布与已归档内容：`*.list` 与 `*.get` 用 `includeDrafts` / `includeArchived` 分别控制（默认都是 `false`），`search.query` 需要显式 `visibility: "all"`，标签、Playbook 与评论目标可见性跟随。`content.read_private` 要求 `content.read_public` 作为前置，`content.write` / `content.publish` / `content.history` 要求 `content.read_private` 作为前置；缺前置的旧令牌不会自动补权。
+- 没有 `content.read_private` 时读不到自己刚建的草稿，`*.get` 返回 `NOT_FOUND`；回读可走 `revision.*`（需 `content.history` 且通过 `content.read_private` 前置）。
 - 改名走 `slugTo`；旧路径没有重定向。
 
 ## 冲突与幂等
@@ -45,7 +46,7 @@ description: Operate Ivan's Blog through its remote MCP endpoint at https://cons
 
 | 文件 | 用途 |
 | --- | --- |
-| `references/connect.md` | 传输、认证、会话与错误矩阵，十个 scope 的含义 |
+| `references/connect.md` | 传输、认证、会话与错误矩阵，十一个 scope 的含义 |
 | `references/self-check.md` | 客户端配置与 curl 三步自检 |
 | `references/content.md` | 可见性、slug、草稿回读 |
 | `references/search.md` | 模式选择与降级表述 |

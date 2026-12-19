@@ -22,7 +22,11 @@ const admin: ToolPrincipal = {
   email: "admin@example.com",
   scopes: [...ALL_TOOL_CAPABILITIES],
 };
-const readOnlyPat: ToolPrincipal = { kind: "pat", userId: "pat-1", scopes: ["content.read"] };
+const readOnlyPat: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-1",
+  scopes: ["content.read_public"],
+};
 
 function context(
   principal: ToolPrincipal,

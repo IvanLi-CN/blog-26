@@ -12,12 +12,13 @@ import {
 import { getTagSummaries } from "@/server/services/tag-service";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
+import { principalCanReadPrivate } from "../capabilities";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import type { AnyToolDescriptor } from "../types";
 
 const surfaces = ["mcp", "assistant", "command"] as const;
-const readCapabilities = ["content.read"] as const;
+const readCapabilities = ["content.read_public"] as const;
 const writeCapabilities = ["config.write"] as const;
 
 const setGroupInput = z
@@ -40,7 +41,7 @@ export const tagTools: AnyToolDescriptor[] = [
     name: "tag.list",
     title: "List tags",
     description:
-      "List tag identities with post, memo, and project counts using the public aggregation. Frontend administrators also receive the configured groups and tags used by drafts.",
+      "List tag identities with post, memo, and project counts using the public aggregation. Frontend administrators and tokens with content.read_private also receive the configured groups and tags used by drafts.",
     input: z.object({}).strict(),
     capabilities: [...readCapabilities],
     approval: "none",
@@ -48,7 +49,7 @@ export const tagTools: AnyToolDescriptor[] = [
     surfaces: [...surfaces],
     async execute(ctx) {
       try {
-        const allVisibility = ctx.principal.kind === "admin";
+        const allVisibility = principalCanReadPrivate(ctx.principal);
         const tags = await getTagSummaries({
           includeDrafts: allVisibility,
           includeUnpublished: allVisibility,

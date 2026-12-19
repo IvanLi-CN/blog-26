@@ -26,7 +26,7 @@ const admin: ToolExecutionContext = {
 };
 
 const reader: ToolExecutionContext = {
-  principal: { kind: "reader", userId: "reader-1", scopes: ["content.read"] },
+  principal: { kind: "reader", userId: "reader-1", scopes: ["content.read_public"] },
   surface: "command",
   requestId: "req-media-reader",
 };

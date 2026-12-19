@@ -191,4 +191,23 @@ describe("Web Demo business contracts without Chromium", () => {
     expect(reset.map((row) => row.token.id)).toEqual(["pat-1"]);
     expect(reset[0]?.token.revokedAt).toBeNull();
   });
+
+  test("PAT scope validation rejects malformed, unknown, and missing-prerequisite scopes", async () => {
+    const headers = { "content-type": "application/json" };
+    const create = (body: unknown) =>
+      api("pats", { method: "POST", headers, body: JSON.stringify(body) });
+
+    expect((await create({ label: "bad array", scopes: "content.write" })).status).toBe(400);
+    expect((await create({ label: "unknown", scopes: ["bogus.scope"] })).status).toBe(400);
+    expect(
+      (await create({ label: "missing", scopes: ["content.read_public", "content.write"] })).status
+    ).toBe(400);
+
+    const valid = await create({
+      label: "valid",
+      scopes: ["content.read_public", "content.read_private"],
+    });
+    expect(valid.status).toBe(200);
+    dispatchWebDemoAction("reset-state", "Reset test state");
+  });
 });

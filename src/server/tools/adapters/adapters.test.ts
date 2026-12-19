@@ -10,7 +10,7 @@ import { createPiTools } from "./pi";
 const readOnlyPat: ToolPrincipal = {
   kind: "pat",
   userId: "pat-1",
-  scopes: ["content.read"],
+  scopes: ["content.read_public"],
 };
 const emptyPat: ToolPrincipal = { kind: "pat", userId: "pat-2", scopes: [] };
 
@@ -101,7 +101,7 @@ describe("Pi adapter", () => {
     const tools = createPiTools({
       kind: "reader",
       userId: "reader-1",
-      scopes: ["content.read", "comment.create", "ai.invoke"],
+      scopes: ["content.read_public", "comment.create", "ai.invoke"],
     });
 
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -144,7 +144,7 @@ describe("Pi adapter", () => {
     const reader = createPiTools({
       kind: "reader",
       userId: "reader-1",
-      scopes: ["content.read", "comment.create", "ai.invoke"],
+      scopes: ["content.read_public", "comment.create", "ai.invoke"],
     }).map((tool) => tool.name);
     const administrator = createPiTools(admin).map((tool) => tool.name);
 

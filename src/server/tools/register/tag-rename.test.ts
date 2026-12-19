@@ -24,7 +24,11 @@ const admin: ToolPrincipal = {
   email: "admin@example.com",
   scopes: [...ALL_TOOL_CAPABILITIES],
 };
-const reader: ToolPrincipal = { kind: "reader", userId: "reader-1", scopes: ["content.read"] };
+const reader: ToolPrincipal = {
+  kind: "reader",
+  userId: "reader-1",
+  scopes: ["content.read_public"],
+};
 
 function context(principal: ToolPrincipal, surface: "mcp" | "command" = "command") {
   return {

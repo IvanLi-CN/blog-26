@@ -59,7 +59,7 @@ export const mediaTools: AnyToolDescriptor[] = [
     title: "List media",
     description: "List uploaded public media references with stable pagination. No delete.",
     input: listInput,
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
     approval: "none",
     readOnly: true,
     surfaces: ["mcp", "assistant", "command"],

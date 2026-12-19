@@ -8,6 +8,7 @@ import {
   toPlaybookActionError,
 } from "@/server/services/playbook-actions";
 import { getPlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
+import { principalCanReadPrivate } from "../capabilities";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import { contentRevisionToolCode, reasonField, revisionActor } from "../revision";
@@ -173,15 +174,16 @@ export function createPlaybookTools(
       name: "playbook.list",
       title: "List Playbook objects",
       description:
-        "List Playbook topics, projects, and policies with draft state. Non-administrators only see the published public catalog.",
+        "List Playbook topics, projects, and policies with draft state. Callers without content.read_private only see the published public catalog.",
       input: listInput,
-      capabilities: ["content.read"],
+      capabilities: ["content.read_public"],
       approval: "none",
       readOnly: true,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
-          if (ctx.principal.kind !== "admin") return ok({ objects: publicObjectList(input.kind) });
+          if (!principalCanReadPrivate(ctx.principal))
+            return ok({ objects: publicObjectList(input.kind) });
           return ok({ objects: await service.list(input.kind ? { kind: input.kind } : {}) });
         } catch (error) {
           return playbookFailure(error);
@@ -193,14 +195,14 @@ export function createPlaybookTools(
       name: "playbook.get",
       title: "Get Playbook object",
       description:
-        "Read one Playbook object, its source files, draft files, and resources. Non-administrators only receive the published public projection.",
+        "Read one Playbook object, its source files, draft files, and resources. Callers without content.read_private only receive the published public projection.",
       input: getInput,
-      capabilities: ["content.read"],
+      capabilities: ["content.read_public"],
       approval: "none",
       readOnly: true,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
-        if (ctx.principal.kind !== "admin") {
+        if (!principalCanReadPrivate(ctx.principal)) {
           const detail = publicObjectDetail(input.kind, input.slug);
           return detail ? ok(detail) : toolError("NOT_FOUND", "Playbook object not found");
         }

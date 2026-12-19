@@ -11,10 +11,11 @@ import {
   transitionContent,
   updateContent,
 } from "@/server/services/content-tool-service";
+import { principalCanReadPrivate } from "../capabilities";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import { contentRevisionToolCode, reasonField, revisionActor } from "../revision";
-import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../types";
+import type { AnyToolDescriptor, ToolResult } from "../types";
 
 function failure<T>(error: unknown): ToolResult<T> {
   if (error instanceof ContentToolError) return toolError(error.code, error.message, error.details);
@@ -24,22 +25,20 @@ function failure<T>(error: unknown): ToolResult<T> {
   return toolError("INTERNAL", "Content operation failed");
 }
 
-function principalKind(ctx: ToolExecutionContext): "admin" | "reader" | "pat" {
-  return ctx.principal.kind;
-}
-
 const listInputShape = {
   page: z.number().int().min(1).default(1),
   limit: z.number().int().min(1).max(50).default(10),
   search: z.string().min(1).max(500).optional(),
   category: z.string().min(1).max(100).optional(),
   tag: z.string().min(1).max(100).optional(),
-  // Honoured only for the frontend administrator; readers stay on the public set.
+  // Honoured only with content.read_private; other callers stay on the public set.
+  includeDrafts: z.boolean().default(false),
   includeArchived: z.boolean().default(false),
 };
 
 const getInputShape = {
   slug: z.string().min(1).max(200),
+  includeDrafts: z.boolean().default(false),
   includeArchived: z.boolean().default(false),
 };
 
@@ -112,15 +111,18 @@ function contentToolsFor(
     >({
       name: `${label}.list`,
       title: `List ${plural.toLowerCase()}`,
-      description: `List ${plural.toLowerCase()} with stable pagination. Readers only see the public set; archived content is hidden unless an administrator asks for it.`,
+      description: `List ${plural.toLowerCase()} with stable pagination. Callers without content.read_private only see the public set; includeDrafts and includeArchived default to false and are honoured only with content.read_private.`,
       input: listSchema,
-      capabilities: ["content.read"],
+      capabilities: ["content.read_public"],
       approval: "none",
       readOnly: true,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
-          const result = await listContent(principalKind(ctx), { kind, ...input });
+          const result = await listContent(
+            { canReadPrivate: principalCanReadPrivate(ctx.principal) },
+            { kind, ...input }
+          );
           return ok({
             items: result.items.map(({ body: _body, ...item }) => item),
             page: result.page,
@@ -136,15 +138,20 @@ function contentToolsFor(
     defineTool<z.infer<typeof getSchema>, ContentToolView>({
       name: `${label}.get`,
       title: `Get ${label}`,
-      description: `Read one ${label} by slug. Readers only see the public set; archived content requires an explicit administrator request.`,
+      description: `Read one ${label} by slug. Callers without content.read_private only see the public set; drafts and archived content require includeDrafts/includeArchived and content.read_private.`,
       input: getSchema,
-      capabilities: ["content.read"],
+      capabilities: ["content.read_public"],
       approval: "none",
       readOnly: true,
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
-          return ok(await getContent(principalKind(ctx), { kind, ...input }));
+          return ok(
+            await getContent(
+              { canReadPrivate: principalCanReadPrivate(ctx.principal) },
+              { kind, ...input }
+            )
+          );
         } catch (error) {
           return failure(error);
         }
