@@ -172,7 +172,7 @@ describe("playbook tools", () => {
     const tools = createPlaybookTools(harness.service);
     const readerCtx: ToolExecutionContext = {
       ...ctx,
-      principal: { kind: "reader", userId: "reader-1", scopes: ["content.read"] },
+      principal: { kind: "reader", userId: "reader-1", scopes: ["content.read_public"] },
     };
     const listed = await tool(tools, "playbook.list").execute(readerCtx, { kind: "policy" });
     expect(listed.status).toBe("ok");
@@ -182,5 +182,27 @@ describe("playbook tools", () => {
       slug: "safe-release",
     });
     expect(detail).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+  });
+
+  test("content.read_private receives Playbook policies and draft state", async () => {
+    const harness = createPlaybookActionsHarness();
+    const tools = createPlaybookTools(harness.service);
+    const privateCtx: ToolExecutionContext = {
+      ...ctx,
+      principal: {
+        kind: "pat",
+        userId: "pat-private",
+        scopes: ["content.read_public", "content.read_private"],
+      },
+    };
+    const listed = await tool(tools, "playbook.list").execute(privateCtx, { kind: "policy" });
+    expect(listed.status).toBe("ok");
+    expect(data<{ objects: unknown[] }>(listed).objects.length).toBeGreaterThan(0);
+
+    const detail = await tool(tools, "playbook.get").execute(privateCtx, {
+      kind: "policy",
+      slug: "safe-release",
+    });
+    expect(detail.status).toBe("ok");
   });
 });

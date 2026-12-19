@@ -19,8 +19,17 @@ const admin: ToolPrincipal = {
   userId: "admin-1",
   scopes: [...ALL_TOOL_CAPABILITIES],
 };
-const reader: ToolPrincipal = { kind: "reader", userId: "reader-1", scopes: ["content.read"] };
-const contentPat: ToolPrincipal = { kind: "pat", userId: "pat-1", scopes: ["content.read"] };
+const reader: ToolPrincipal = {
+  kind: "reader",
+  userId: "reader-1",
+  scopes: ["content.read_public"],
+};
+const contentPat: ToolPrincipal = { kind: "pat", userId: "pat-1", scopes: ["content.read_public"] };
+const privatePat: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-private",
+  scopes: ["content.read_public", "content.read_private"],
+};
 const emptyPat: ToolPrincipal = { kind: "pat", userId: "pat-2", scopes: [] };
 
 function context(
@@ -53,7 +62,7 @@ describe("search.query catalog entry", () => {
     expect(listTools(emptyPat, "command")).toEqual([]);
   });
 
-  test("denies execution without content.read", async () => {
+  test("denies execution without content.read_public", async () => {
     await expect(
       executeTool({
         name: "search.query",
@@ -101,6 +110,22 @@ describe("search.query visibility", () => {
       ctx: context(admin, "command"),
     });
     expect(result).toMatchObject({ status: "ok", data: { visibility: "all" } });
+  });
+
+  test("content.read_private allows visibility all only when explicitly requested", async () => {
+    const explicit = await executeTool({
+      name: "search.query",
+      input: { q: "", visibility: "all" },
+      ctx: context(privatePat),
+    });
+    expect(explicit).toMatchObject({ status: "ok", data: { visibility: "all" } });
+
+    const omitted = await executeTool({
+      name: "search.query",
+      input: { q: "" },
+      ctx: context(privatePat),
+    });
+    expect(omitted).toMatchObject({ status: "ok", data: { visibility: "public" } });
   });
 
   test("rejects inputs outside the catalog schema", async () => {

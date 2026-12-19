@@ -16,8 +16,17 @@ import { listMcpTools, registerMcpToolCatalog } from "./mcp";
 const environment = { ...process.env };
 let root: string;
 
-const readPat: ToolPrincipal = { kind: "pat", userId: "pat-read", scopes: ["content.read"] };
-const writePat: ToolPrincipal = { kind: "pat", userId: "pat-write", scopes: ["content.write"] };
+const readPat: ToolPrincipal = { kind: "pat", userId: "pat-read", scopes: ["content.read_public"] };
+const writePat: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-write",
+  scopes: ["content.read_public", "content.read_private", "content.write"],
+};
+const legacyWritePat: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-legacy-write",
+  scopes: ["content.read_public", "content.write"],
+};
 const emptyPat: ToolPrincipal = { kind: "pat", userId: "pat-empty", scopes: [] };
 
 const envelopeSchema = z.object({
@@ -100,7 +109,12 @@ describe("MCP catalog", () => {
 
     const writeNames = listMcpTools(writePat).map((tool) => tool.name);
     expect(writeNames).toContain("memo.update");
-    expect(writeNames).not.toContain("memo.list");
+    expect(writeNames).toContain("memo.list");
+    expect(writeNames).toContain("post.list");
+
+    const legacyNames = listMcpTools(legacyWritePat).map((tool) => tool.name);
+    expect(legacyNames).not.toContain("memo.update");
+    expect(legacyNames).toContain("memo.list");
   });
 
   test("denies tools outside the token scopes with the result envelope", async () => {

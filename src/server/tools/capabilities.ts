@@ -1,10 +1,12 @@
 import type { FrontendPrincipal } from "@/lib/assistant-contracts";
+import { missingPatScopePrerequisites, patScopePrerequisiteClosure } from "@/lib/pat-scope-rules";
 import type { Context } from "@/server/context";
 import type { McpAuthContext } from "@/server/mcp-auth-context";
 import type { ToolCapability, ToolPrincipal } from "./types";
 
 export const ALL_TOOL_CAPABILITIES = [
-  "content.read",
+  "content.read_public",
+  "content.read_private",
   "content.write",
   "content.publish",
   "content.history",
@@ -18,15 +20,32 @@ export const ALL_TOOL_CAPABILITIES = [
 
 /** Frontend readers may read public content, create their own comments, and use AI. */
 export const READER_TOOL_CAPABILITIES = [
-  "content.read",
+  "content.read_public",
   "comment.create",
   "ai.invoke",
 ] as const satisfies readonly ToolCapability[];
 
 /** Personal access tokens start read-only unless scopes were chosen explicitly. */
-export const PAT_DEFAULT_SCOPES = ["content.read"] as const satisfies readonly ToolCapability[];
+export const PAT_DEFAULT_SCOPES = [
+  "content.read_public",
+] as const satisfies readonly ToolCapability[];
 
 const CAPABILITY_SET: ReadonlySet<string> = new Set(ALL_TOOL_CAPABILITIES);
+
+/** Persisted capabilities renamed before the visibility split. */
+const LEGACY_PAT_SCOPES: Readonly<Record<string, ToolCapability>> = {
+  "content.read": "content.read_public",
+};
+
+export class PatScopeValidationError extends Error {
+  readonly missing: string[];
+
+  constructor(missing: string[]) {
+    super(`Personal access token scopes require prerequisites: ${missing.join(", ")}`);
+    this.name = "PatScopeValidationError";
+    this.missing = missing;
+  }
+}
 
 export function isToolCapability(value: unknown): value is ToolCapability {
   return typeof value === "string" && CAPABILITY_SET.has(value);
@@ -48,7 +67,10 @@ export function normalizeToolScopes(value: readonly unknown[]): ToolCapability[]
 export function parsePatScopes(input: unknown): ToolCapability[] {
   if (input === undefined || input === null) return [...PAT_DEFAULT_SCOPES];
   if (!Array.isArray(input)) throw new Error("Personal access token scopes must be an array");
-  return normalizeToolScopes(input);
+  const scopes = normalizeToolScopes(input);
+  const missing = missingPatScopePrerequisites(scopes);
+  if (missing.length > 0) throw new PatScopeValidationError(missing);
+  return scopes;
 }
 
 /**
@@ -64,7 +86,11 @@ export function parseStoredPatScopes(raw: string | null | undefined): ToolCapabi
     return [...PAT_DEFAULT_SCOPES];
   }
   if (!Array.isArray(parsed)) return [...PAT_DEFAULT_SCOPES];
-  return parsed.filter(isToolCapability);
+  return parsed
+    .map((item) =>
+      typeof item === "string" && item in LEGACY_PAT_SCOPES ? LEGACY_PAT_SCOPES[item] : item
+    )
+    .filter(isToolCapability);
 }
 
 /** Map a frontend identity to a tool principal. Without a frontend identity there is no principal. */
@@ -121,7 +147,18 @@ export function principalHasCapabilities(
 ): boolean {
   if (required.length === 0) return true;
   if (principal.kind === "admin") return true;
-  return required.every((capability) => principal.scopes.includes(capability));
+  const hasCapability = (capability: ToolCapability): boolean => {
+    if (!principal.scopes.includes(capability)) return false;
+    return patScopePrerequisiteClosure(capability)
+      .filter(isToolCapability)
+      .every((prerequisite) => hasCapability(prerequisite));
+  };
+  return required.every(hasCapability);
+}
+
+/** True when a principal may read draft, unpublished, and archived content. */
+export function principalCanReadPrivate(principal: ToolPrincipal): boolean {
+  return principalHasCapabilities(principal, ["content.read_private"]);
 }
 
 /** Stable identity used for approval binding and idempotency keys. */

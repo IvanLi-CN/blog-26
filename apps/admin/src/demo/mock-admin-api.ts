@@ -38,6 +38,7 @@ import type {
   AdminLlmSettingsUpdateInput,
   AdminSecretState,
 } from "@/lib/llm-settings";
+import { missingPatScopePrerequisites } from "@/lib/pat-scope-rules";
 import { rebasePersistedLocalLinks, rebasePersistedLocalReferences } from "@/lib/persisted-paths";
 import { getProjectStatusCatalogEntries } from "@/lib/project-catalog";
 import type { ProjectStatusResultDto } from "@/lib/project-status";
@@ -3299,7 +3300,11 @@ async function handleAdminRequest(
     const includeRevoked = url.searchParams.get("includeRevoked") === "true";
     return json(includeRevoked ? pats : pats.filter((row) => !row.token.revokedAt));
   }
-  if (path === "/api/admin/pats" && method === "POST") return json(createPatFromBody(body));
+  if (path === "/api/admin/pats" && method === "POST") {
+    const scopeError = patScopeValidationError(body);
+    if (scopeError) return scopeError;
+    return json(createPatFromBody(body));
+  }
   const revokePatMatch = path.match(/^\/api\/admin\/pats\/([^/]+)\/revoke$/);
   if (revokePatMatch && method === "POST") {
     const id = decodeURIComponent(revokePatMatch[1]);
@@ -3316,6 +3321,8 @@ async function handleAdminRequest(
     const id = decodeURIComponent(updatePatMatch[1]);
     const row = pats.find((entry) => entry.token.id === id);
     if (!row) return json({ message: "令牌不存在" }, 404);
+    const scopeError = patScopeValidationError(body);
+    if (scopeError) return scopeError;
     if (typeof body.label === "string") row.token.label = body.label.trim() || null;
     if (Array.isArray(body.scopes)) {
       row.token.scopes = body.scopes.filter(
@@ -4752,7 +4759,7 @@ function createPat(
       id,
       userId: "demo-user",
       label,
-      scopes: ["content.read"],
+      scopes: ["content.read_public"],
       createdAt,
       updatedAt: createdAt,
       revokedAt,
@@ -4782,6 +4789,13 @@ function createPatFromBody(body: Record<string, unknown>) {
   }
   pats = [row, ...pats];
   return { token: "blog_demo_pat_once_visible_token", record: row.token };
+}
+
+function patScopeValidationError(body: Record<string, unknown>) {
+  if (!Array.isArray(body.scopes)) return null;
+  const scopes = body.scopes.filter((scope): scope is string => typeof scope === "string");
+  if (missingPatScopePrerequisites(scopes).length === 0) return null;
+  return json({ error: { code: "BAD_REQUEST", message: "所选权限缺少前置权限" } }, 400);
 }
 
 function llmModels() {

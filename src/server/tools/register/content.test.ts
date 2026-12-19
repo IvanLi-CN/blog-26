@@ -26,7 +26,17 @@ const admin: ToolPrincipal = {
 const reader: ToolPrincipal = {
   kind: "reader",
   userId: "reader-1",
-  scopes: ["content.read"],
+  scopes: ["content.read_public"],
+};
+const privatePat: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-private",
+  scopes: ["content.read_public", "content.read_private"],
+};
+const legacyWriter: ToolPrincipal = {
+  kind: "pat",
+  userId: "pat-legacy-writer",
+  scopes: ["content.read_public", "content.write"],
 };
 
 function context(principal: ToolPrincipal, surface: "mcp" | "command" = "mcp") {
@@ -363,5 +373,110 @@ describe("public memo views", () => {
 
     const adminView = data<ContentView>(await run(admin, "memo.get", { slug: created.slug }));
     expect(adminView.author).toBe("Internal Author");
+  });
+});
+
+describe("non-public content visibility", () => {
+  test("includeDrafts and includeArchived independently gate drafts and archived content", async () => {
+    const draft = data<ContentView>(
+      await run(admin, "post.create", { title: "Draft post", body: "Draft body" })
+    );
+    const published = data<ContentView>(
+      await run(admin, "post.create", { title: "Public post", body: "Public body" })
+    );
+    await run(admin, "post.publish", { slug: published.slug });
+    const archived = data<ContentView>(
+      await run(admin, "post.create", { title: "Archived post", body: "Archived body" })
+    );
+    await run(admin, "post.publish", { slug: archived.slug });
+    await run(admin, "post.archive", { slug: archived.slug });
+
+    const adminDefault = data<{ items: ContentView[] }>(
+      await run(admin, "post.list", { page: 1, limit: 10 })
+    );
+    expect(adminDefault.items.map((item) => item.slug)).toEqual([published.slug]);
+
+    const adminDrafts = data<{ items: ContentView[] }>(
+      await run(admin, "post.list", { page: 1, limit: 10, includeDrafts: true })
+    );
+    expect(new Set(adminDrafts.items.map((item) => item.slug))).toEqual(
+      new Set([draft.slug, published.slug])
+    );
+
+    const adminArchived = data<{ items: ContentView[] }>(
+      await run(admin, "post.list", { page: 1, limit: 10, includeArchived: true })
+    );
+    expect(new Set(adminArchived.items.map((item) => item.slug))).toEqual(
+      new Set([published.slug, archived.slug])
+    );
+
+    const adminAll = data<{ items: ContentView[] }>(
+      await run(admin, "post.list", {
+        page: 1,
+        limit: 10,
+        includeDrafts: true,
+        includeArchived: true,
+      })
+    );
+    expect(new Set(adminAll.items.map((item) => item.slug))).toEqual(
+      new Set([draft.slug, published.slug, archived.slug])
+    );
+
+    for (const principal of [reader, legacyWriter]) {
+      const clamped = data<{ items: ContentView[] }>(
+        await run(principal, "post.list", {
+          page: 1,
+          limit: 10,
+          includeDrafts: true,
+          includeArchived: true,
+        })
+      );
+      expect(clamped.items.map((item) => item.slug)).toEqual([published.slug]);
+    }
+
+    await expect(
+      run(reader, "post.get", { slug: draft.slug, includeDrafts: true })
+    ).resolves.toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+
+    await expect(run(privatePat, "post.list", { page: 1, limit: 10 })).resolves.toMatchObject({
+      status: "ok",
+      data: { items: [{ slug: published.slug }] },
+    });
+    const privateDrafts = data<{ items: ContentView[] }>(
+      await run(privatePat, "post.list", { page: 1, limit: 10, includeDrafts: true })
+    );
+    expect(new Set(privateDrafts.items.map((item) => item.slug))).toEqual(
+      new Set([draft.slug, published.slug])
+    );
+    const privateAll = data<{ items: ContentView[] }>(
+      await run(privatePat, "post.list", {
+        page: 1,
+        limit: 10,
+        includeDrafts: true,
+        includeArchived: true,
+      })
+    );
+    expect(new Set(privateAll.items.map((item) => item.slug))).toEqual(
+      new Set([draft.slug, published.slug, archived.slug])
+    );
+
+    await expect(run(privatePat, "post.get", { slug: draft.slug })).resolves.toMatchObject({
+      status: "error",
+      error: { code: "NOT_FOUND" },
+    });
+    await expect(
+      run(privatePat, "post.get", { slug: draft.slug, includeDrafts: true })
+    ).resolves.toMatchObject({ status: "ok" });
+    await expect(run(privatePat, "post.get", { slug: archived.slug })).resolves.toMatchObject({
+      status: "error",
+      error: { code: "NOT_FOUND" },
+    });
+    await expect(
+      run(privatePat, "post.get", { slug: archived.slug, includeArchived: true })
+    ).resolves.toMatchObject({ status: "ok" });
+
+    await expect(
+      run(legacyWriter, "post.create", { title: "Blocked", body: "Blocked body" })
+    ).resolves.toMatchObject({ status: "error", error: { code: "FORBIDDEN" } });
   });
 });

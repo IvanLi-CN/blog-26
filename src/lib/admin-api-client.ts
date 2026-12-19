@@ -623,7 +623,8 @@ export interface AdminUsersResponse {
 }
 
 export type PersonalAccessTokenScope =
-  | "content.read"
+  | "content.read_public"
+  | "content.read_private"
   | "content.write"
   | "content.publish"
   | "content.history"

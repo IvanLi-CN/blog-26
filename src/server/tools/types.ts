@@ -6,7 +6,8 @@ export type ToolSurface = "mcp" | "assistant" | "command";
 
 /** Capability granted to a principal or required by a tool. */
 export type ToolCapability =
-  | "content.read"
+  | "content.read_public"
+  | "content.read_private"
   | "content.write"
   | "content.publish"
   | "content.history"
