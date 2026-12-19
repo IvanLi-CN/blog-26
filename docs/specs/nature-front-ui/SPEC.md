@@ -149,7 +149,7 @@ XP 使用博客 Console 的匿名中转接口 `GET /api/public/projects/xp/statu
 
 | 字段 | 展示与统计口径 |
 | --- | --- |
-| `nodes[].name`、`nodes[].uptime_24h` | 每个节点公开显示名与 24 个状态值（`up`、`degraded`、`down`、`unknown`）。每个小时桶聚合该小时窗口内两个 30 分钟运行态槽：两个槽均 `up` 才为 `up`，均 `down` 才为 `down`，无已知槽为 `unknown`，其余混合或缺失为 `degraded`；缺失不补 `up` 或 `down`。 |
+| `nodes[].name`、`nodes[].uptime_24h` | 每个节点公开显示名与 24 个状态值（`up`、`degraded`、`down`、`unknown`）。每个小时桶取与小时窗口重叠时长最大的两个相邻 30 分钟运行态槽（重叠相同时取较早的一对）：两个槽均 `up` 才为 `up`，均 `down` 才为 `down`，无已知槽为 `unknown`，其余混合或缺失为 `degraded`；缺失不补 `up` 或 `down`。 |
 | `nodes[].components_24h` | 与 `uptime_24h` 平行的 24 个小时组件数组；每小时按 `xp`、当前 ingress（`xray` / `xp_proxy`）、`cloudflared`、`ddns` 顺序列出启用的运行态组件 `{name, status}`，状态取值同上；禁用组件不列出。两个 30 分钟槽聚合，升级前无组件明细的旧槽为 `[]`，不反推。 |
 | `traffic_24h[].start_at`、`total_bytes`、`complete` | 每桶为全节点 12 个 5 分钟流量合计。`total_bytes` 为字节数或 `null`；`complete=false` 表示缺节点报告、缺 5 分钟点或某点为 lower bound。部分已知值仍标记 `complete=false`，不伪装完整；无已知值保持 `null`，不填零。 |
 
