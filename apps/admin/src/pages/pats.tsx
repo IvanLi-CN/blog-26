@@ -220,7 +220,7 @@ export function PatsPage() {
           if (!open) setEditingTokenId(null);
         }}
       >
-        <DialogContent className="flex max-h-[min(88vh,760px)] min-h-0 flex-col">
+        <DialogContent className="flex max-h-[min(88vh,760px)] min-h-0 flex-col md:w-[min(calc(100vw-3rem),48rem)] lg:w-[min(calc(100vw-4rem),52rem)]">
           <DialogHeader className="shrink-0">
             <DialogTitle className="pr-8 text-xl font-semibold">
               {editingTokenId ? "编辑访问令牌权限" : "创建新的访问令牌"}
@@ -252,7 +252,7 @@ export function PatsPage() {
                   。请补齐后再保存。
                 </Alert>
               ) : null}
-              <div className="space-y-2">
+              <div className="grid gap-2 md:grid-cols-2">
                 {SCOPE_OPTIONS.map((option) => {
                   const lockedByDependent =
                     scopes.includes(option.value) &&
