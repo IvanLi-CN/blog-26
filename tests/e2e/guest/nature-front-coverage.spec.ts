@@ -949,10 +949,9 @@ test.describe("Nature frontend public coverage", () => {
       process.env.PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL,
       process.env.PUBLIC_OCTO_RILL_METRICS_BASE_URL,
       process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL,
-      process.env.PUBLIC_XP_METRICS_BASE_URL,
     ].every(Boolean);
     if (!runtimeEnabled) {
-      await expect(page.locator(".project-runtime-panel")).toHaveCount(0);
+      await expect(page.locator(".project-runtime-panel")).toHaveCount(1);
       for (const slug of ["token-ne", "tavily-hikari", "octo-rill"]) {
         const card = page.locator(`.projects-poster-card:has(a[href="/projects/${slug}/"])`);
         await expect(card.locator(".project-poster")).toHaveCount(1);

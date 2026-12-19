@@ -221,9 +221,6 @@ export default defineConfig({
       "process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL": JSON.stringify(
         process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL ?? ""
       ),
-      "process.env.PUBLIC_XP_METRICS_BASE_URL": JSON.stringify(
-        process.env.PUBLIC_XP_METRICS_BASE_URL ?? ""
-      ),
     },
   },
 });

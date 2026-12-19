@@ -12,7 +12,6 @@ const envNames = [
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
   "PUBLIC_AGENT_VM_METRICS_BASE_URL",
-  "PUBLIC_XP_METRICS_BASE_URL",
 ] as const;
 
 const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
@@ -141,10 +140,12 @@ describe("project runtime sources", () => {
       delete process.env[name];
     });
 
-    for (const slug of ["agent-vm", "token-ne", "tavily-hikari", "octo-rill", "xp"]) {
+    for (const slug of ["agent-vm", "token-ne", "tavily-hikari", "octo-rill"]) {
       expect(getProjectRuntimeBaseUrl(slug)).toBe("");
       expect(getProjectRuntimeEndpoint(slug)).toBe("");
     }
+    expect(getProjectRuntimeBaseUrl("xp")).toBe("");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/projects/xp/status");
   });
 
   test("normalizes an enabled BaseURL and appends the shared endpoint path", () => {
@@ -166,13 +167,9 @@ describe("project runtime sources", () => {
     expect(getProjectRuntimeRefreshInterval("agent-vm")).toBe(30_000);
   });
 
-  test("normalizes the anonymous XP status endpoint independently", () => {
-    process.env.PUBLIC_XP_METRICS_BASE_URL = " https://xp.example.test/// ";
-
-    expect(getProjectRuntimeBaseUrl("xp")).toBe("https://xp.example.test");
-    expect(getProjectRuntimeEndpoint("xp")).toBe(
-      "https://xp.example.test/api/public/metrics/v1/xp"
-    );
+  test("serves XP status from the same-origin blog relay", () => {
+    expect(getProjectRuntimeBaseUrl("xp")).toBe("");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/projects/xp/status");
     expect(getProjectRuntimeRefreshInterval("xp")).toBe(60_000);
   });
 

@@ -86,6 +86,7 @@ import {
 } from "@/server/services/site-features";
 import { getPlaybookSnapshotStore } from "../services/playbook-snapshot-store";
 import { handlePlaybookRequest } from "./playbook";
+import { loadXpStatus } from "./xp-status";
 
 const PUBLIC_API_ALLOWED_METHODS = ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"] as const;
 const SEARCH_SUGGESTION_REASONS = new Set<SearchSuggestionReason>([
@@ -1440,6 +1441,28 @@ export async function handlePublicApiRequest(
       });
     }
 
+    if (pathname === "/projects/xp/status") {
+      if (request.method !== "GET") return methodNotAllowed(request, request.method);
+      try {
+        const payload = await loadXpStatus();
+        if (!payload) {
+          return json(
+            request,
+            { error: "XP status is unavailable", code: "SERVICE_UNAVAILABLE" },
+            { status: 503, headers: { "cache-control": "no-store" } }
+          );
+        }
+        return json(request, payload, { status: 200, headers: { "cache-control": "no-store" } });
+      } catch (error) {
+        console.error("[public-api] XP status relay failed", error);
+        return json(
+          request,
+          { error: "XP status is unavailable", code: "SERVICE_UNAVAILABLE" },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
+    }
+
     if (pathname === "/reader-auth/github/start") {
       if (request.method !== "GET") return methodNotAllowed(request, request.method);
       if (!hasTrustedPublicOrigin(request)) {
@@ -2029,12 +2052,7 @@ export async function handlePublicApiRequest(
           page: Number(url.searchParams.get("page") || 1),
           limit: Number(url.searchParams.get("limit") || 10),
         });
-        return json(
-          request,
-          result,
-          { status: 200, headers: { "cache-control": "no-store" } },
-          resHeaders
-        );
+        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
       }
       if (request.method === "POST") {
         if (!hasTrustedPublicOrigin(request)) {
@@ -2042,12 +2060,7 @@ export async function handlePublicApiRequest(
         }
         const body = (await parseBody(request)) || {};
         const result = await caller.comments.createComment(body as never);
-        return json(
-          request,
-          result,
-          { status: 200, headers: { "cache-control": "no-store" } },
-          resHeaders
-        );
+        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
       }
       return methodNotAllowed(request, request.method);
     }
@@ -2068,12 +2081,7 @@ export async function handlePublicApiRequest(
           content: body.content || "",
           expectedRevision: body.expectedRevision,
         });
-        return json(
-          request,
-          result,
-          { status: 200, headers: { "cache-control": "no-store" } },
-          resHeaders
-        );
+        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
       }
       if (request.method === "DELETE") {
         if (!hasTrustedPublicOrigin(request)) {
@@ -2084,12 +2092,7 @@ export async function handlePublicApiRequest(
           commentId,
           expectedRevision: body.expectedRevision,
         });
-        return json(
-          request,
-          result,
-          { status: 200, headers: { "cache-control": "no-store" } },
-          resHeaders
-        );
+        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
       }
       return methodNotAllowed(request, request.method);
     }

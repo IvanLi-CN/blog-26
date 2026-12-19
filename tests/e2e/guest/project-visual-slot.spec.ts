@@ -8,7 +8,6 @@ const sourceEnvNames = [
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
   "PUBLIC_AGENT_VM_METRICS_BASE_URL",
-  "PUBLIC_XP_METRICS_BASE_URL",
 ] as const;
 
 type Theme = "light" | "dark";
@@ -161,14 +160,14 @@ async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
       (options.installClock ? await page.evaluate(() => Date.now()) : Date.now());
     await route.fulfill({ json: agentVmPayload(mode, nowMs) });
   });
+  await page.route("**/api/projects/xp/status", async (route) => {
+    options.onRequest?.("xp");
+    const nowMs = options.installClock ? await page.evaluate(() => Date.now()) : Date.now();
+    await route.fulfill({ json: xpPayload(nowMs) });
+  });
   await page.route(`${sourceBaseUrl}/api/public/metrics/v1/*`, async (route) => {
     const slug = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
     options.onRequest?.(slug);
-    if (slug === "xp") {
-      const nowMs = options.installClock ? await page.evaluate(() => Date.now()) : Date.now();
-      await route.fulfill({ json: xpPayload(nowMs) });
-      return;
-    }
     if (slug === "tavily-hikari") {
       const mode = options.getHikariMode?.() ?? "error";
       if (mode === "error") {

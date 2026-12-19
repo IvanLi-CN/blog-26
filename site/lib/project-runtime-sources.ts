@@ -25,15 +25,14 @@ export const projectRuntimeEndpointPaths: Record<ProjectRuntimeSlug, string> = {
   "token-ne": "/api/public/metrics/v1/token-ne",
   "tavily-hikari": "/api/public/metrics/v1/tavily-hikari",
   "octo-rill": "/api/public/metrics/v1/octo-rill",
-  xp: "/api/public/metrics/v1/xp",
+  xp: "/api/projects/xp/status",
 };
 
-const projectRuntimeBaseUrlEnv: Record<ProjectRuntimeSlug, string> = {
+const projectRuntimeBaseUrlEnv: Partial<Record<ProjectRuntimeSlug, string>> = {
   "agent-vm": "PUBLIC_AGENT_VM_METRICS_BASE_URL",
   "token-ne": "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "tavily-hikari": "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "octo-rill": "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
-  xp: "PUBLIC_XP_METRICS_BASE_URL",
 };
 
 const projectRuntimeRefreshIntervals: Record<ProjectRuntimeSlug, number> = {
@@ -61,6 +60,7 @@ function readPublicEnv(name: string) {
 }
 
 export function getProjectRuntimeBaseUrl(slug: string): string {
+  if (slug === "xp") return "";
   if (!(slug in projectRuntimeBaseUrlEnv)) return "";
   const envName = projectRuntimeBaseUrlEnv[slug as ProjectRuntimeSlug];
   return readPublicEnv(envName).trim().replace(TRAILING_SLASHES, "");
@@ -69,6 +69,7 @@ export function getProjectRuntimeBaseUrl(slug: string): string {
 export function getProjectRuntimeEndpoint(slug: string): string {
   if (!(slug in projectRuntimeEndpointPaths)) return "";
   const projectSlug = slug as ProjectRuntimeSlug;
+  if (projectSlug === "xp") return projectRuntimeEndpointPaths.xp;
   const baseUrl = getProjectRuntimeBaseUrl(projectSlug);
   return baseUrl ? `${baseUrl}${projectRuntimeEndpointPaths[projectSlug]}` : "";
 }
