@@ -85,6 +85,7 @@ const publicEnvNames = [
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
   "PUBLIC_AGENT_VM_METRICS_BASE_URL",
+  "PUBLIC_XP_METRICS_BASE_URL",
 ] as const;
 const publicUrlEnvNames = [
   "PUBLIC_API_BASE_URL",
@@ -93,6 +94,7 @@ const publicUrlEnvNames = [
   "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
   "PUBLIC_AGENT_VM_METRICS_BASE_URL",
+  "PUBLIC_XP_METRICS_BASE_URL",
 ] as const;
 
 const snapshotRetryDelaysMs = [1_000, 3_000] as const;

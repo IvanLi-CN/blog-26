@@ -41,6 +41,7 @@ import {
 } from "./project-runtime-sources";
 import { formatRuntimeValue, getRuntimeValueCandidates } from "./runtime-format";
 import { calculateFreshnessLayout } from "./runtime-freshness-layout";
+import { applyXpMetrics } from "./xp-runtime-live";
 
 type MotionGroup = {
   motion: ReturnType<typeof createProjectRuntimeMotion>;
@@ -53,10 +54,12 @@ const isRuntimeSlug = (value: string): value is ProjectRuntimeSlug =>
   value === "agent-vm" ||
   value === "token-ne" ||
   value === "tavily-hikari" ||
-  value === "octo-rill";
+  value === "octo-rill" ||
+  value === "xp";
 
 function metricStats(metrics: ProjectRuntimeMetrics): Record<string, RuntimeStat> {
   if (metrics.kind === "agent-vm") return {};
+  if (metrics.kind === "xp") return {};
   if (metrics.kind === "token-ne")
     return {
       tokensPerMinute: metrics.tokensPerMinute,
@@ -215,6 +218,16 @@ async function refreshPanel(
       applyAgentVmMetrics(panel, metrics);
       return;
     }
+    if (metrics.kind === "xp") {
+      if (!applyXpMetrics(panel, metrics)) {
+        throw new Error("project runtime XP panel is incomplete");
+      }
+      delete panel.dataset.runtimeError;
+      panel.dataset.runtimeState = "ready";
+      publishProjectRuntimeMetrics(panel, metrics);
+      panelGroups.get(panel)?.motion.request(panel, "panel");
+      return;
+    }
     updateMetricElements(panel, metrics);
     delete panel.dataset.runtimeError;
     panel.dataset.runtimeState = "ready";
@@ -307,12 +320,19 @@ function bindPanel(panel: HTMLElement) {
     if (detail?.panel !== panel) return;
     if (detail.metrics && detail.source !== "adapter") {
       if (detail.metrics.kind === "agent-vm") applyAgentVmMetrics(panel, detail.metrics);
-      else {
+      else if (detail.metrics.kind === "xp") {
+        if (applyXpMetrics(panel, detail.metrics)) {
+          delete panel.dataset.runtimeError;
+          panel.dataset.runtimeState = "ready";
+          publishProjectRuntimeMetrics(panel, detail.metrics);
+          panelGroups.get(panel)?.motion.request(panel, "panel");
+        }
+      } else {
         updateMetricElements(panel, detail.metrics);
         delete panel.dataset.runtimeError;
         publishProjectRuntimeMetrics(panel, detail.metrics);
       }
-      panel.dataset.runtimeState = "ready";
+      if (detail.metrics.kind !== "xp") panel.dataset.runtimeState = "ready";
     }
     scheduleFitFreshness();
   };

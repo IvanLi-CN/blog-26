@@ -9,9 +9,14 @@ import type {
   RuntimeStat,
   RuntimeTrend,
   RuntimeTrendPoint,
+  XpComponentName,
+  XpComponentStatus,
+  XpNodeStatus,
+  XpRuntimeMetrics,
 } from "./project-runtime-metrics";
+import { XP_COMPONENT_NAMES } from "./project-runtime-metrics";
 
-export type ProjectRuntimeSlug = "agent-vm" | "token-ne" | "tavily-hikari" | "octo-rill";
+export type ProjectRuntimeSlug = "agent-vm" | "token-ne" | "tavily-hikari" | "octo-rill" | "xp";
 
 const TRAILING_SLASHES = /\/+$/;
 
@@ -20,6 +25,7 @@ export const projectRuntimeEndpointPaths: Record<ProjectRuntimeSlug, string> = {
   "token-ne": "/api/public/metrics/v1/token-ne",
   "tavily-hikari": "/api/public/metrics/v1/tavily-hikari",
   "octo-rill": "/api/public/metrics/v1/octo-rill",
+  xp: "/api/public/metrics/v1/xp",
 };
 
 const projectRuntimeBaseUrlEnv: Record<ProjectRuntimeSlug, string> = {
@@ -27,6 +33,7 @@ const projectRuntimeBaseUrlEnv: Record<ProjectRuntimeSlug, string> = {
   "token-ne": "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
   "tavily-hikari": "PUBLIC_TAVILY_HIKARI_METRICS_BASE_URL",
   "octo-rill": "PUBLIC_OCTO_RILL_METRICS_BASE_URL",
+  xp: "PUBLIC_XP_METRICS_BASE_URL",
 };
 
 const projectRuntimeRefreshIntervals: Record<ProjectRuntimeSlug, number> = {
@@ -34,6 +41,7 @@ const projectRuntimeRefreshIntervals: Record<ProjectRuntimeSlug, number> = {
   "token-ne": 30_000,
   "tavily-hikari": 30_000,
   "octo-rill": 300_000,
+  xp: 60_000,
 };
 
 function readPublicEnv(name: string) {
@@ -317,6 +325,120 @@ function parseOcto(payload: JsonRecord): ProjectRuntimeMetrics | null {
   };
 }
 
+const xpNodeStatuses = ["up", "degraded", "down", "unknown"] as const;
+const XP_HOUR_MS = 3_600_000;
+const XP_BUCKET_MS = 5 * 60_000;
+const XP_OBSERVATION_STALE_MS = 10 * 60_000;
+const XP_OBSERVATION_FUTURE_GRACE_MS = 5 * 60_000;
+
+function parseXp(payload: JsonRecord): XpRuntimeMetrics | null {
+  if (
+    !hasExactKeys(payload, ["kind", "observed_at", "nodes", "traffic_24h"]) ||
+    payload.kind !== "xp" ||
+    !isDateTime(payload.observed_at)
+  ) {
+    return null;
+  }
+  if (!Array.isArray(payload.nodes) || payload.nodes.length < 1 || payload.nodes.length > 64) {
+    return null;
+  }
+  const nodes: XpRuntimeMetrics["nodes"] = [];
+  for (const node of payload.nodes) {
+    if (!isRecord(node) || !hasExactKeys(node, ["name", "uptime_24h", "components_24h"]))
+      return null;
+    if (
+      typeof node.name !== "string" ||
+      node.name.trim().length === 0 ||
+      node.name.length > 64 ||
+      !Array.isArray(node.uptime_24h) ||
+      node.uptime_24h.length !== 24 ||
+      !node.uptime_24h.every((status) => xpNodeStatuses.includes(status as XpNodeStatus)) ||
+      !Array.isArray(node.components_24h) ||
+      node.components_24h.length !== 24
+    ) {
+      return null;
+    }
+    const components24h: XpComponentStatus[][] = [];
+    for (const hour of node.components_24h) {
+      if (!Array.isArray(hour) || hour.length > XP_COMPONENT_NAMES.length) return null;
+      const seen = new Set<string>();
+      const components: XpComponentStatus[] = [];
+      for (const component of hour) {
+        if (!isRecord(component) || !hasExactKeys(component, ["name", "status"])) return null;
+        if (
+          typeof component.name !== "string" ||
+          !XP_COMPONENT_NAMES.includes(component.name as XpComponentName) ||
+          seen.has(component.name) ||
+          typeof component.status !== "string" ||
+          !xpNodeStatuses.includes(component.status as XpNodeStatus)
+        ) {
+          return null;
+        }
+        seen.add(component.name);
+        components.push({
+          name: component.name as XpComponentName,
+          status: component.status as XpNodeStatus,
+        });
+      }
+      components24h.push(components);
+    }
+    nodes.push({
+      name: node.name,
+      uptime24h: node.uptime_24h as XpNodeStatus[],
+      components24h,
+    });
+  }
+
+  if (!Array.isArray(payload.traffic_24h) || payload.traffic_24h.length !== 24) return null;
+  const traffic24h: XpRuntimeMetrics["traffic24h"] = [];
+  for (const hour of payload.traffic_24h) {
+    if (
+      !isRecord(hour) ||
+      !hasExactKeys(hour, ["start_at", "total_bytes", "complete"]) ||
+      !isDateTime(hour.start_at) ||
+      typeof hour.complete !== "boolean"
+    ) {
+      return null;
+    }
+    const startMs = Date.parse(hour.start_at);
+    if (startMs % XP_BUCKET_MS !== 0) return null;
+    const previous = traffic24h.at(-1);
+    if (previous && startMs - Date.parse(previous.startAt) !== XP_HOUR_MS) return null;
+    const totalBytes = hour.total_bytes;
+    if (
+      totalBytes !== null &&
+      (typeof totalBytes !== "number" || !Number.isSafeInteger(totalBytes) || totalBytes < 0)
+    ) {
+      return null;
+    }
+    if (hour.complete && totalBytes === null) return null;
+    traffic24h.push({
+      startAt: hour.start_at,
+      totalBytes: totalBytes as number | null,
+      complete: hour.complete,
+    });
+  }
+
+  const observedAtMs = Date.parse(payload.observed_at);
+  const now = Date.now();
+  if (
+    observedAtMs > now + XP_OBSERVATION_FUTURE_GRACE_MS ||
+    now - observedAtMs > XP_OBSERVATION_STALE_MS
+  ) {
+    return null;
+  }
+  const latestSampleMs = Math.floor(observedAtMs / XP_BUCKET_MS) * XP_BUCKET_MS;
+  const lastStartMs = Date.parse(traffic24h[23].startAt);
+  if (lastStartMs !== latestSampleMs - XP_HOUR_MS) return null;
+
+  return {
+    kind: "xp",
+    observedAt: payload.observed_at,
+    nodes,
+    traffic24h,
+  };
+}
+
 export function parseProjectRuntimeMetrics(
   slug: ProjectRuntimeSlug,
   payload: unknown
@@ -325,6 +447,7 @@ export function parseProjectRuntimeMetrics(
   if (slug === "agent-vm") return parseAgentVmMetrics(payload);
   if (slug === "token-ne") return parseTokenNe(payload);
   if (slug === "tavily-hikari") return parseHikari(payload);
+  if (slug === "xp") return parseXp(payload);
   return parseOcto(payload);
 }
 

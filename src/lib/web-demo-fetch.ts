@@ -1291,6 +1291,32 @@ function demoRuntimeMetrics(slug: string, dataMode: WebDemoDataMode) {
       ),
     },
   });
+  if (metrics.kind === "xp") {
+    const now = Date.now();
+    const windowEnd = Math.floor(now / 300_000) * 300_000;
+    const empty = dataMode === "empty";
+    return {
+      kind: "xp",
+      observed_at: new Date(now).toISOString(),
+      nodes: metrics.nodes.map((node) => ({
+        name: node.name,
+        uptime_24h: empty ? node.uptime24h.map(() => "unknown") : node.uptime24h,
+        components_24h: empty
+          ? node.components24h.map(() => [])
+          : node.components24h.map((hour) =>
+              hour.map((component) => ({
+                name: component.name,
+                status: component.status,
+              }))
+            ),
+      })),
+      traffic_24h: metrics.traffic24h.map((hour, index) => ({
+        start_at: new Date(windowEnd - (24 - index) * 3_600_000).toISOString(),
+        total_bytes: empty ? null : hour.totalBytes,
+        complete: empty ? false : hour.complete,
+      })),
+    };
+  }
   if (metrics.kind === "token-ne") {
     const tokenActivity90d = metrics.tokenActivity90d.map((point, index) => ({
       ...point,
