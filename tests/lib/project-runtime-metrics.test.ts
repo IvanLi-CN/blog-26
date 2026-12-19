@@ -96,4 +96,36 @@ describe("project runtime metrics mock", () => {
     expect(Array.from(metrics.freshness).slice(-8)).toEqual([1, 0, 2, 1, 0, 0, 0, 0]);
     expect(new Set(metrics.freshness)).toEqual(new Set([0, 1, 2]));
   });
+
+  test("keeps XP nodes and 24 hourly traffic buckets aligned", () => {
+    const metrics = projectRuntimeMetricsBySlug.xp;
+
+    expect(Object.keys(metrics).sort()).toEqual(["kind", "nodes", "observedAt", "traffic24h"]);
+    expect(metrics.kind).toBe("xp");
+    expect(metrics.nodes.map((node) => node.name)).toEqual([
+      "101",
+      "hk2",
+      "us2",
+      "us4",
+      "us-shlii",
+    ]);
+    for (const node of metrics.nodes) {
+      expect(node.uptime24h).toHaveLength(24);
+      expect(node.components24h).toHaveLength(24);
+      expect(
+        node.uptime24h.every((status) => ["up", "degraded", "down", "unknown"].includes(status))
+      ).toBe(true);
+      expect(node.components24h.every((hour) => hour.length > 0)).toBe(true);
+    }
+    expect(metrics.nodes.find((node) => node.name === "us2")?.components24h[7]).toEqual([
+      { name: "xp", status: "up" },
+      { name: "xp_proxy", status: "degraded" },
+      { name: "cloudflared", status: "up" },
+    ]);
+    expect(metrics.nodes.find((node) => node.name === "us-shlii")?.uptime24h).toEqual(
+      Array.from({ length: 24 }, () => "unknown")
+    );
+    expect(metrics.traffic24h).toHaveLength(24);
+    expect(metrics.traffic24h.every((hour) => hour.complete)).toBe(true);
+  });
 });

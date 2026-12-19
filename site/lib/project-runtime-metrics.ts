@@ -85,11 +85,41 @@ export interface OctoRillRuntimeMetrics {
   freshness: Uint8Array;
 }
 
+export type XpNodeStatus = "up" | "degraded" | "down" | "unknown";
+
+export const XP_COMPONENT_NAMES = ["xp", "xray", "xp_proxy", "cloudflared", "ddns"] as const;
+export type XpComponentName = (typeof XP_COMPONENT_NAMES)[number];
+
+export interface XpComponentStatus {
+  name: XpComponentName;
+  status: XpNodeStatus;
+}
+
+export interface XpNodeUptime {
+  name: string;
+  uptime24h: XpNodeStatus[];
+  components24h: XpComponentStatus[][];
+}
+
+export interface XpTrafficHour {
+  startAt: string;
+  totalBytes: number | null;
+  complete: boolean;
+}
+
+export interface XpRuntimeMetrics {
+  kind: "xp";
+  observedAt: string;
+  nodes: XpNodeUptime[];
+  traffic24h: XpTrafficHour[];
+}
+
 export type ProjectRuntimeMetrics =
   | AgentVmRuntimeMetrics
   | TokenNeRuntimeMetrics
   | TavilyHikariRuntimeMetrics
-  | OctoRillRuntimeMetrics;
+  | OctoRillRuntimeMetrics
+  | XpRuntimeMetrics;
 
 const makeTrendTimestamp = (hour: number) => {
   const isNextDay = hour === 24;
@@ -443,7 +473,59 @@ const agentVmPressure24h = agentVmPressureLevels.map((level, index) => ({
   level,
 }));
 
+const xpTrafficGiB = [
+  13.8, 10.9, 8.45, 6.9, 6.45, 7.1, 9.9, 15.2, 21.55, 27.55, 32.9, 30.35, 27.9, 31.9, 37.2, 43.55,
+  44.8, 50, 46.45, 40.2, 35.35, 30.45, 24.65, 20.75,
+];
+const xpTraffic24h = xpTrafficGiB.map((gib, index) => ({
+  startAt: new Date(Date.UTC(2026, 11, 9, 11 + index)).toISOString(),
+  totalBytes: Math.round(gib * 1024 ** 3),
+  complete: true,
+}));
+const xpUptime24h = (
+  overrides: Record<number, XpNodeStatus> = {},
+  fallback: XpNodeStatus = "up"
+): XpNodeStatus[] => Array.from({ length: 24 }, (_, index) => overrides[index] ?? fallback);
+
+const xpNodeComponentNames: Record<string, XpComponentName[]> = {
+  "101": ["xp", "xray"],
+  hk2: ["xp", "xp_proxy", "cloudflared"],
+  us2: ["xp", "xp_proxy", "cloudflared"],
+  us4: ["xp", "xp_proxy", "cloudflared"],
+  "us-shlii": ["xp", "xp_proxy", "cloudflared"],
+};
+
+const xpNode = (
+  name: string,
+  overrides: Record<number, XpNodeStatus> = {},
+  fallback: XpNodeStatus = "up"
+): XpNodeUptime => {
+  const uptime24h = xpUptime24h(overrides, fallback);
+  return {
+    name,
+    uptime24h,
+    components24h: uptime24h.map((status) =>
+      (xpNodeComponentNames[name] ?? ["xp"]).map((component) => ({
+        name: component,
+        status: status === "degraded" ? (component === "xp_proxy" ? "degraded" : "up") : status,
+      }))
+    ),
+  };
+};
+
 export const projectRuntimeMetricsBySlug = {
+  xp: {
+    kind: "xp",
+    observedAt: "2026-12-10T11:00:00Z",
+    nodes: [
+      xpNode("101"),
+      xpNode("hk2"),
+      xpNode("us2", { 7: "degraded", 8: "degraded" }),
+      xpNode("us4"),
+      xpNode("us-shlii", {}, "unknown"),
+    ],
+    traffic24h: xpTraffic24h,
+  },
   "agent-vm": {
     kind: "agent-vm",
     primary: { level: "degraded", reason: "memory_pressure" },

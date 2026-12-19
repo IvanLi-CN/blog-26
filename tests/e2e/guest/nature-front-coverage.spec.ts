@@ -951,7 +951,7 @@ test.describe("Nature frontend public coverage", () => {
       process.env.PUBLIC_AGENT_VM_METRICS_BASE_URL,
     ].every(Boolean);
     if (!runtimeEnabled) {
-      await expect(page.locator(".project-runtime-panel")).toHaveCount(0);
+      await expect(page.locator(".project-runtime-panel")).toHaveCount(1);
       for (const slug of ["token-ne", "tavily-hikari", "octo-rill"]) {
         const card = page.locator(`.projects-poster-card:has(a[href="/projects/${slug}/"])`);
         await expect(card.locator(".project-poster")).toHaveCount(1);
@@ -986,7 +986,13 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["232, 242, 250", "230, 240, 249", "229, 242, 235", "231, 243, 235"]);
+      .toEqual([
+        "232, 242, 250",
+        "230, 240, 249",
+        "229, 242, 235",
+        "224, 239, 231",
+        "231, 243, 235",
+      ]);
 
     for (const card of Object.values(cards)) {
       await expect(card.locator(".project-runtime-panel")).toHaveCount(1);
@@ -1270,7 +1276,7 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["16, 35, 52", "18, 38, 58", "18, 43, 43", "20, 44, 40"]);
+      .toEqual(["16, 35, 52", "18, 38, 58", "18, 43, 43", "13, 32, 29", "20, 44, 40"]);
     const narrowTokenNeValue = cards.tokenNe.locator("[data-runtime-value]").first();
     await expect(narrowTokenNeValue).toHaveText("793.76K");
     await expect(narrowTokenNeValue).toHaveAttribute("data-runtime-value-truncated", "true");
@@ -1290,7 +1296,7 @@ test.describe("Nature frontend public coverage", () => {
         )
       )
       .toBe(true);
-    await expect(page.locator(".project-runtime-panel")).toHaveCount(4);
+    await expect(page.locator(".project-runtime-panel")).toHaveCount(5);
     await expect(page.locator(".project-runtime-panel").first()).toHaveCSS("border-radius", "14px");
   });
 

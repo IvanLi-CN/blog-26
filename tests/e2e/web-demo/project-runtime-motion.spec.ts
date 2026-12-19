@@ -110,7 +110,7 @@ test("the official project route staggers both directions and keeps its geometry
     page.locator(
       '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="panel"]'
     )
-  ).toHaveCount(1);
+  ).toHaveCount(2);
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
   const before = await page.locator(developerSlots).evaluateAll((elements) =>
     elements.map((element) => {
@@ -162,7 +162,7 @@ test("the official project route staggers both directions and keeps its geometry
     page.locator(
       '#operations-tools [data-runtime-motion="true"][data-runtime-visual-state="poster"]'
     )
-  ).toHaveCount(1);
+  ).toHaveCount(2);
   await expect(page.locator(`${developerPanels}[aria-hidden="true"]`)).toHaveCount(3);
   const reverseAllRecords = await page.evaluate(
     () =>
@@ -440,7 +440,7 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
     3
   );
   await page.getByRole("button", { name: "打开 Web Demo 调试控制面板", exact: true }).click();
-  await expect(page.getByRole("grid")).toHaveCount(0);
+  await expect(page.locator(developerTools).getByRole("grid")).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as { metricsResponseState: { mode: string } }).metricsResponseState.mode =
       "valid";
@@ -448,7 +448,7 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
   await waitForRender(page);
   await expect(page.locator(`${developerSlots}[data-runtime-visual-state="panel"]`)).toHaveCount(3);
-  await page.getByRole("gridcell").first().getByRole("link").focus();
+  await page.locator(developerTools).getByRole("gridcell").first().getByRole("link").focus();
   await expect(page.getByRole("tooltip")).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { metricsResponseState: { mode: string } }).metricsResponseState.mode =
