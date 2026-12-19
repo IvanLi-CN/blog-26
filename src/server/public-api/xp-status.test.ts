@@ -37,25 +37,35 @@ function componentSeries(
   );
 }
 
-function fakeFetch(series: Record<string, FakeSeries[]>, calls: string[] = []) {
+function fakeFetch(
+  series: Record<string, FakeSeries[]>,
+  calls: string[] = [],
+  extraUp: FakeSeries[] = []
+) {
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = String(init?.body ?? "");
     const query = decodeURIComponent(new URLSearchParams(body).get("query") ?? "");
     calls.push(query);
-    const result = query.includes("xp_public_node_order")
+    const result = query.startsWith("up{")
       ? [
-          sample({ __name__: "xp_public_node_order", node_name: "101" }, "1"),
-          sample({ __name__: "xp_public_node_order", node_name: "us2" }, "3"),
+          sample({ __name__: "up", node_name: "101" }, "1"),
+          sample({ __name__: "up", node_name: "us2" }, "1"),
+          ...extraUp,
         ]
-      : query.includes("xp_public_window_end_seconds")
-        ? [sample({ __name__: "xp_public_window_end_seconds" }, String(WINDOW_END / 1000))]
-        : query.includes("xp_public_node_uptime_hour")
-          ? series.uptime
-          : query.includes("xp_public_node_component_hour")
-            ? series.components
-            : query.includes("xp_public_traffic_hour_bytes")
-              ? series.trafficBytes
-              : series.trafficComplete;
+      : query.includes("xp_public_node_order")
+        ? [
+            sample({ __name__: "xp_public_node_order", node_name: "101" }, "1"),
+            sample({ __name__: "xp_public_node_order", node_name: "us2" }, "3"),
+          ]
+        : query.includes("xp_public_window_end_seconds")
+          ? [sample({ __name__: "xp_public_window_end_seconds" }, String(WINDOW_END / 1000))]
+          : query.includes("xp_public_node_uptime_hour")
+            ? series.uptime
+            : query.includes("xp_public_node_component_hour")
+              ? series.components
+              : query.includes("xp_public_traffic_hour_bytes")
+                ? series.trafficBytes
+                : series.trafficComplete;
     return new Response(
       JSON.stringify({
         status: "success",
@@ -139,7 +149,7 @@ describe("XP status relay", () => {
     expect(payload.traffic_24h[8]?.total_bytes).toBe(150);
     expect(payload.traffic_24h[8]?.complete).toBe(false);
     expect(payload.traffic_24h[23]?.start_at).toBe(new Date(WINDOW_END - 3_600_000).toISOString());
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(7);
   });
 
   test("treats a stale exporter window as unavailable", async () => {
@@ -169,6 +179,17 @@ describe("XP status relay", () => {
       total_bytes: null,
       complete: false,
     });
+  });
+
+  test("keeps a down target in the node roster with unknown hours", async () => {
+    const payload = await loadXpStatus({
+      fetchImpl: fakeFetch(fullSeries(), [], [sample({ __name__: "up", node_name: "us4" }, "0")]),
+      now: NOW,
+      prometheusUrl: "http://prometheus.test",
+    });
+    expect(payload?.nodes.map((node) => node.name)).toEqual(["101", "us2", "us4"]);
+    expect(payload?.nodes[2]?.uptime_24h.every((status) => status === "unknown")).toBe(true);
+    expect(payload?.traffic_24h[7]?.complete).toBe(false);
   });
 
   test("returns null without a configured Prometheus source", async () => {

@@ -18,6 +18,7 @@ const TRAFFIC_BYTES_QUERY = "last_over_time(xp_public_traffic_hour_bytes[2m])";
 const TRAFFIC_COMPLETE_QUERY = "last_over_time(xp_public_traffic_hour_complete[2m])";
 const WINDOW_QUERY = "max(last_over_time(xp_public_window_end_seconds[2m]))";
 const NODE_ORDER_QUERY = "last_over_time(xp_public_node_order[2m])";
+const UP_QUERY = 'up{node_name!=""}';
 
 const STATUS_BY_CODE: Record<string, XpNodeStatus> = {
   "0": "unknown",
@@ -137,14 +138,16 @@ export async function loadXpStatus(
   const fetchImpl = options.fetchImpl ?? fetch;
   const token = (options.token ?? process.env.XP_STATUS_PROMETHEUS_TOKEN ?? "").trim();
 
-  const [uptime, components, trafficBytes, trafficComplete, window, nodeOrder] = await Promise.all([
-    queryPrometheus(fetchImpl, prometheusUrl, token, UPTIME_QUERY),
-    queryPrometheus(fetchImpl, prometheusUrl, token, COMPONENT_QUERY),
-    queryPrometheus(fetchImpl, prometheusUrl, token, TRAFFIC_BYTES_QUERY),
-    queryPrometheus(fetchImpl, prometheusUrl, token, TRAFFIC_COMPLETE_QUERY),
-    queryPrometheus(fetchImpl, prometheusUrl, token, WINDOW_QUERY),
-    queryPrometheus(fetchImpl, prometheusUrl, token, NODE_ORDER_QUERY),
-  ]);
+  const [up, uptime, components, trafficBytes, trafficComplete, window, nodeOrder] =
+    await Promise.all([
+      queryPrometheus(fetchImpl, prometheusUrl, token, UP_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, UPTIME_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, COMPONENT_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, TRAFFIC_BYTES_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, TRAFFIC_COMPLETE_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, WINDOW_QUERY),
+      queryPrometheus(fetchImpl, prometheusUrl, token, NODE_ORDER_QUERY),
+    ]);
 
   const windowEnd = window
     .map((sample) => Number(readSampleValue(sample)))
@@ -155,24 +158,38 @@ export async function loadXpStatus(
   const age = now.getTime() - windowEndMs;
   if (age > STALE_AFTER_MS || age < -FUTURE_GRACE_MS) return null;
 
-  const nodes = new Map<string, { uptime: XpNodeStatus[]; components: XpComponentStatus[][] }>();
+  const nodes = new Map<
+    string,
+    { name: string; uptime: XpNodeStatus[]; components: XpComponentStatus[][] }
+  >();
   const nodeRanks = new Map<string, number>();
   const trafficByNode = new Map<string, Array<number | null>>();
   const completeByNode = new Map<string, boolean[]>();
-  const ensureNode = (name: string) => {
-    let node = nodes.get(name);
+  const readNodeKey = (sample: PrometheusSample, name: string) =>
+    sample.metric.node?.trim() || name;
+  const ensureNode = (key: string, name: string) => {
+    let node = nodes.get(key);
     if (!node) {
-      node = { uptime: emptyStates(), components: emptyComponents() };
-      nodes.set(name, node);
+      node = { name, uptime: emptyStates(), components: emptyComponents() };
+      nodes.set(key, node);
     }
     return node;
   };
+
+  for (const sample of up) {
+    const name = readNodeName(sample);
+    if (!name) continue;
+    const key = readNodeKey(sample, name);
+    ensureNode(key, name);
+  }
 
   for (const sample of nodeOrder) {
     const name = readNodeName(sample);
     const value = Number(readSampleValue(sample));
     if (!name || !Number.isSafeInteger(value) || value < 1) continue;
-    nodeRanks.set(name, value);
+    const key = readNodeKey(sample, name);
+    ensureNode(key, name);
+    nodeRanks.set(key, value);
   }
 
   for (const sample of uptime) {
@@ -181,7 +198,7 @@ export async function loadXpStatus(
     const value = readSampleValue(sample);
     const state = value === null ? null : readState(value);
     if (!name || offset === null || !state) continue;
-    ensureNode(name).uptime[offset] = state;
+    ensureNode(readNodeKey(sample, name), name).uptime[offset] = state;
   }
 
   for (const sample of components) {
@@ -193,7 +210,8 @@ export async function loadXpStatus(
     if (!name || offset === null || !component || !COMPONENT_ORDER.includes(component) || !state) {
       continue;
     }
-    const hour = ensureNode(name).components[offset];
+    const key = readNodeKey(sample, name);
+    const hour = ensureNode(key, name).components[offset];
     if (!hour.some((entry) => entry.name === component)) {
       hour.push({ name: component, status: state });
     }
@@ -206,10 +224,11 @@ export async function loadXpStatus(
     if (!name || offset === null || value === null) continue;
     const total = Number(value);
     if (!Number.isSafeInteger(total) || total < 0) continue;
-    ensureNode(name);
-    const hours = trafficByNode.get(name) ?? Array.from({ length: HOURS }, () => null);
+    const key = readNodeKey(sample, name);
+    ensureNode(key, name);
+    const hours = trafficByNode.get(key) ?? Array.from({ length: HOURS }, () => null);
     hours[offset] = total;
-    trafficByNode.set(name, hours);
+    trafficByNode.set(key, hours);
   }
 
   for (const sample of trafficComplete) {
@@ -217,19 +236,21 @@ export async function loadXpStatus(
     const offset = readHourOffset(sample.metric.hour_offset);
     const value = readSampleValue(sample);
     if (!name || offset === null || (value !== "0" && value !== "1")) continue;
-    ensureNode(name);
-    const hours = completeByNode.get(name) ?? Array.from({ length: HOURS }, () => false);
+    const key = readNodeKey(sample, name);
+    ensureNode(key, name);
+    const hours = completeByNode.get(key) ?? Array.from({ length: HOURS }, () => false);
     hours[offset] = value === "1";
-    completeByNode.set(name, hours);
+    completeByNode.set(key, hours);
   }
 
-  const nodeNames = [...nodes.keys()].sort((left, right) => {
+  const nodeKeys = [...nodes.keys()].sort((left, right) => {
     const rank =
       (nodeRanks.get(left) ?? Number.MAX_SAFE_INTEGER) -
       (nodeRanks.get(right) ?? Number.MAX_SAFE_INTEGER);
-    return rank || left.localeCompare(right);
+    if (rank) return rank;
+    return (nodes.get(left)?.name ?? left).localeCompare(nodes.get(right)?.name ?? right);
   });
-  if (nodeNames.length === 0 || nodeNames.length > 64) return null;
+  if (nodeKeys.length === 0 || nodeKeys.length > 64) return null;
 
   const hourStarts = Array.from(
     { length: HOURS },
@@ -239,15 +260,15 @@ export async function loadXpStatus(
     let total = 0;
     let known = false;
     let complete = true;
-    for (const name of nodeNames) {
-      const value = trafficByNode.get(name)?.[offset] ?? null;
+    for (const key of nodeKeys) {
+      const value = trafficByNode.get(key)?.[offset] ?? null;
       if (value === null) {
         complete = false;
       } else {
         known = true;
         total += value;
       }
-      if (completeByNode.get(name)?.[offset] !== true) complete = false;
+      if (completeByNode.get(key)?.[offset] !== true) complete = false;
     }
     return {
       start_at: new Date(startAt).toISOString(),
@@ -259,10 +280,10 @@ export async function loadXpStatus(
   return {
     kind: "xp",
     observed_at: new Date(windowEndMs).toISOString(),
-    nodes: nodeNames.map((name) => {
-      const node = nodes.get(name);
+    nodes: nodeKeys.map((key) => {
+      const node = nodes.get(key);
       return {
-        name,
+        name: node?.name ?? key,
         uptime_24h: node?.uptime ?? emptyStates(),
         components_24h: (node?.components ?? emptyComponents()).map((hour) =>
           COMPONENT_ORDER.flatMap((component) => hour.filter((entry) => entry.name === component))
