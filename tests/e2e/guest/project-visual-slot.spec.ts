@@ -287,7 +287,7 @@ test("@targeted project visual slot keeps the poster height after runtime data l
         }
         const adjacentWidths = await page
           .locator(
-            '.projects-poster-card:has(a[href="/projects/tavily-hikari/"]), .projects-poster-card:has(a[href="/projects/octo-rill/"])'
+            '.projects-poster-card:has(a[href="/projects/token-ne/"]), .projects-poster-card:has(a[href="/projects/tavily-hikari/"])'
           )
           .evaluateAll((cards) =>
             cards.map((card) => {

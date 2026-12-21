@@ -7,6 +7,7 @@ import {
   kaisoumailContent,
   pastePresetContent,
   spotiBindContent,
+  televyBackupContent,
 } from "./content-web";
 import type { HandwrittenProjectContent } from "./types";
 
@@ -17,6 +18,7 @@ export const handwrittenProjectContent: Record<string, HandwrittenProjectContent
   "blog-26": blog26Content,
   "paste-preset": pastePresetContent,
   "spoti-bind": spotiBindContent,
+  "televy-backup": televyBackupContent,
   loadlynx: loadlynxContent,
   "mains-aegis": mainsAegisContent,
   "isolappurr-usb-hub": isolappurrContent,

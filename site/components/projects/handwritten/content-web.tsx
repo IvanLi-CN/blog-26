@@ -606,3 +606,243 @@ export const spotiBindContent: HandwrittenProjectContent = {
     },
   ],
 };
+
+export const televyBackupContent: HandwrittenProjectContent = {
+  title: "TelevyBackup",
+  subtitle: "加密去重、Telegram MTProto，以及“密钥只留在守护进程”",
+  sections: [
+    {
+      id: "加密去重备份到-telegram",
+      title: "加密去重，备份到 Telegram",
+      paragraphs: [
+        <>
+          TelevyBackup 是面向 macOS 的加密去重备份工具：把 Time Machine 备份盘或其他目录按 FastCDC
+          分块，加密去重后上传到 Telegram。桌面状态栏应用、CLI 与守护进程共享配置、索引和 secrets
+          边界，支持多个备份 target 与多个 Telegram endpoint。
+        </>,
+        <>
+          它不是 Time Machine 的替代品，也不依赖专有云存储。备份块使用 XChaCha20-Poly1305
+          加密后写入运营者控制的 Telegram 对话，SQLite
+          记录快照、文件与块映射，支持恢复、校验和跨设备增量备份。
+        </>,
+      ],
+      facts: [
+        "运行方式 · macOS 应用 + Rust 守护进程",
+        "主要对象 · 本地目录与 Telegram 存储",
+        "关注重点 · 加密、去重与可恢复",
+      ],
+    },
+    {
+      id: "按块去重与端到端加密",
+      title: "按块去重与端到端加密",
+      accents: [
+        {
+          kind: "commitLine",
+          position: "after",
+          items: ["FastCDC 分块", "BLAKE3 哈希", "XChaCha20-Poly1305", "MTProto 上传"],
+        },
+      ],
+      sticky: {
+        title: "先按内容去重，再逐块加密",
+        body: "去重使用块内容哈希；每个块加密时生成唯一随机 nonce，因此相同块只上传一次，同时保持密文彼此不同。",
+      },
+      paragraphs: [
+        <>
+          扫描阶段使用 FastCDC 把文件拆成内容定义分块，默认参数为{" "}
+          <span className="hand-mono">min=1MiB</span>、 <span className="hand-mono">avg=4MiB</span>
+          、 <span className="hand-mono">max=10MiB</span>
+          ，都可以按需要调整。块哈希基于内容计算，因此相同块只上传一次；去重发生在加密之前，避免随机
+          nonce 破坏去重。
+        </>,
+        <>
+          每个块使用 XChaCha20-Poly1305 认证加密，上传格式为 version、24 字节 nonce 与
+          ciphertext_and_tag，固定开销 41 bytes。SQLite
+          索引记录快照、文件元数据、文件块序列、块哈希、对象 ID
+          与加密元数据；索引文件本身也会加密分片上传。
+        </>,
+        <>
+          当待上传对象数超过 10 个或总字节数超过 32 MiB 时，小对象会聚合为{" "}
+          <span className="hand-mono">tgpack</span>，目标 32 MiB、hard max 49 MiB，以减少 Telegram
+          对象数量和元数据开销。
+        </>,
+      ],
+      principles: [
+        "FastCDC 内容定义分块，默认 1 / 4 / 10 MiB",
+        "块哈希用于去重，nonce 用于加密，两者分开",
+        "每块唯一随机 nonce，XChaCha20-Poly1305 认证加密",
+        "默认按 10 个对象或 32 MiB 聚合 pack",
+        "SQLite 保存快照、文件、块序列与对象映射",
+        "索引文件同样加密分片上传",
+      ],
+    },
+    {
+      id: "一次备份怎么走",
+      title: "一次备份怎么走",
+      flow: [
+        "扫描目标目录",
+        "prepare / 远端索引",
+        "FastCDC 分块",
+        "加密与去重",
+        "上传缺失块 / pack",
+        "写入并上传索引",
+      ],
+      paragraphs: [
+        <>
+          每次 <span className="hand-mono">backup run</span> 先并行执行{" "}
+          <span className="hand-mono">prepare</span>
+          ：如果本地缺少当前 endpoint 的索引，就从 Telegram
+          拉取远端最新索引并原子写入本地；同时做一次只读的{" "}
+          <span className="hand-mono">local_quick_stats</span>
+          ，估算源文件数与字节数供进度条使用。{" "}
+          <span className="hand-mono">--no-remote-index-sync</span> 可强制只用本地索引。
+        </>,
+        <>
+          扫描阶段生成临时快照
+          filemap，按块写入加密对象；已存在的块按哈希跳过，只上传缺失块。上传阶段由{" "}
+          <span className="hand-mono">max_concurrent_uploads</span> 限制并发，MTProto
+          会话负责大对象的分片下载与断点续传。
+        </>,
+        <>
+          备份完成后，索引文件也会分片加密上传。每次 backup、restore 或 verify 都会生成独立的 NDJSON
+          日志文件，stdout 保持机器可解析的事件流；UI 进度使用单调递增的
+          Scanned、BackedUp、UploadingCurrent 与 NeedUploadConfirmed 层。
+        </>,
+      ],
+      sequence: [
+        "prepare：index_sync + local_quick_stats",
+        "scan：FastCDC 分块与去重",
+        "upload：只传缺失块或 pack",
+        "index：上传加密索引",
+        "finish：保留策略与日志落盘",
+      ],
+      failures: [
+        {
+          label: "本地 quick stats 失败",
+          body: "prepare 继续执行，进度回退为不确定状态；index_sync 的硬错误仍然阻塞。",
+        },
+        {
+          label: "远端索引解密失败",
+          body: "保留 bootstrap.decrypt_failed 错误并停止，不把错误当成空索引。",
+        },
+        {
+          label: "网络中断或进程退出",
+          body: "MTProto 下载缓存保存已完成分片，重试时不重复下载；上传失败按重试策略处理。",
+        },
+        {
+          label: "索引缺失或损坏",
+          body: "从 Telegram 的 pinned bootstrap catalog 与远端索引恢复，不依赖旧机器上的 SQLite。",
+        },
+      ],
+      redNote: "远端索引同步失败不是空索引 —— 硬错误必须阻塞，不能悄悄重新开始。",
+    },
+    {
+      id: "守护进程与-ipc-边界",
+      title: "守护进程与 IPC 边界",
+      paragraphs: [
+        <>
+          <span className="hand-mono">televybackupd</span>
+          负责按小时或按天的定时任务、保留策略、状态快照和密钥边界。它由用户级 LaunchAgent
+          管理，应用退出后仍可继续运行；GUI 在打开 popover 时可以 best-effort kickstart 守护进程。
+        </>,
+        <>
+          桌面端与 CLI 不直接读取 Keychain、 <span className="hand-mono">vault.key</span> 或{" "}
+          <span className="hand-mono">secrets.enc</span>；它们通过{" "}
+          <span className="hand-mono">ipc/control.sock</span> 与{" "}
+          <span className="hand-mono">vault.sock</span> 调用守护进程。状态面板通过{" "}
+          <span className="hand-mono">status.sock</span> 接收 NDJSON{" "}
+          <span className="hand-mono">StatusSnapshot</span>，超过 2 秒显示 stale，超过 10 秒显示
+          disconnected。
+        </>,
+        <>
+          生产默认只在 Keychain 保存一条 vault key（{" "}
+          <span className="hand-mono">televybackup.vault_key</span>
+          ），用于解密本地 secrets.enc；Telegram bot token、master key、MTProto API hash 与 session
+          都放在加密 secrets store 中。开发模式可以禁用 Keychain 改用{" "}
+          <span className="hand-mono">vault.key</span> 文件，但这是明确的安全性降级。
+        </>,
+      ],
+      principles: [
+        "守护进程是唯一访问 Keychain 与 secrets.enc 的组件",
+        "GUI / CLI 只通过本地 IPC 读写控制与 vault",
+        "状态快照经 status.sock 以 NDJSON 推送",
+        "2 秒 stale，10 秒 disconnected",
+        "定时备份由用户级 LaunchAgent 托管",
+        "开发模式 vault.key 文件是安全性降级",
+      ],
+    },
+    {
+      id: "跨设备恢复与校验",
+      title: "跨设备恢复与校验",
+      paragraphs: [
+        <>
+          每次成功备份后，TelevyBackup 会更新并 pin 一份按 endpoint 加密的 bootstrap
+          catalog；新设备不需要旧机器的 SQLite，就能用{" "}
+          <span className="hand-mono">
+            televybackup restore latest --target-id &lt;id&gt; --target &lt;path&gt;
+          </span>{" "}
+          恢复。pinned bootstrap 需要 Telegram 消息置顶能力，因此目标对话应是群组、频道或公开{" "}
+          <span className="hand-mono">@username</span>，而不是 1:1 私聊。
+        </>,
+        <>
+          跨设备增量备份依赖 pinned bootstrap 与正确导入的 master key（{" "}
+          <span className="hand-mono">TBK1</span>
+          ）；backup run 的 prepare
+          会先同步远端最新索引，再扫描本地目录。恢复与校验流程从远端索引与块重组文件，并校验哈希与大小。
+        </>,
+        <>
+          配置迁移使用 <span className="hand-mono">TBC2</span> 加密配置包：导出包含 Settings v2
+          与所需 secrets，导入时用用户口令解密；MTProto session
+          不导出，由新设备按需重新生成。导入前会做 dry-run
+          与本地目录内容比对，再决定使用远端、保留本地或合并。
+        </>,
+      ],
+      principles: [
+        "bootstrap catalog 按 endpoint 加密并 pin 在 Telegram 对话",
+        "新设备只需 master key 与 bootstrap，不依赖旧 SQLite",
+        "恢复和校验走远端索引与块下载",
+        "TBC2 配置包用用户口令加密，包含 TBK1",
+        "MTProto session 不跨设备导出",
+        "导入支持 dry-run 与目录重绑",
+      ],
+    },
+    {
+      id: "不把密钥交给桌面端",
+      title: "不把密钥交给桌面端",
+      paragraphs: [
+        <>
+          TelevyBackup 不替代 Time Machine
+          的官方目标盘功能，不做块内字节级增量，也不提供多用户共享或远程 GC；v1
+          的快照保留策略只裁剪本地索引，不删除远端数据。
+        </>,
+        <>
+          严格 APFS 快照模式只覆盖需要一致时间点的卷：普通 live 模式不需要 FDA 或 root；启用 strict
+          模式时，内嵌 Snapshot Access 应用与受限 root mount helper
+          分别承担文件读取与挂载边界，任一组件不可用时备份 fail closed，而不是退回 live 目录。
+        </>,
+      ],
+      boundary: {
+        no: [
+          "不替代 Time Machine 官方目标盘功能",
+          "不做块内字节级增量，只做块级去重",
+          "不提供多用户共享或远程 GC",
+          "不让 GUI / CLI 直接访问 Keychain 或 secrets.enc",
+          "严格 APFS 快照不可用时不用 live 目录兜底",
+        ],
+        cost: (
+          <>
+            <strong>代价</strong>
+            ：跨设备恢复依赖 Telegram 消息置顶与正确的 master key；MTProto-only 意味着历史 Bot API
+            备份需要重新备份；严格 APFS 模式需要一次性安装与 FDA 授权。
+          </>
+        ),
+        security: (
+          <>
+            <strong>安全边界</strong>
+            ：Keychain 只保存 vault key；bot token、master key 与 MTProto session 保存在 secrets.enc
+            中，由守护进程独占访问；备份块使用 XChaCha20-Poly1305 认证加密。
+          </>
+        ),
+      },
+    },
+  ],
+};

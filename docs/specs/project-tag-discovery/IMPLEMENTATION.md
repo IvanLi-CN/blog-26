@@ -7,7 +7,7 @@
 
 ## Implementation Coverage
 
-- REQ-TAGS-001: `src/lib/project-catalog.ts` 保存获批的 17 项项目分类及首页 featuredTags；`site/lib/projects.ts` 保留路由、领域与相关内容入口。
+- REQ-TAGS-001: `src/lib/project-catalog.ts` 保存获批的 18 项项目分类及首页 featuredTags；`site/lib/projects.ts` 保留路由、领域与相关内容入口。
 - REQ-TAGS-002: `src/lib/tag-directory.ts` 聚合实体身份、祖先与分类型计数；`src/server/services/tag-content.ts` 复用内容权限及现有素材有效性读取。公共索引按 `isIndexedTag` 只列内容标签，`site/lib/public-site.ts`（分组）与 `site/lib/route-data-utils.ts`（`/tags` 引导数据）共享该判据；项目分类仍保留摘要、详情路由与项目分区。
 - REQ-TAGS-003: `src/lib/snapshot-tags.ts` 读取时重新组合当前目录、旧快照记录及可用公共元数据；保留原生成时间。`/tags` 分组以标签行的 `category_key`/`category_title` 为准（`getGroupedTags` 读快照 `tags.groups`，来源是 `readTagGroupsFromDB`），未配置的层级标签按第一段自动成组（`Develop/Rust/Cargo` 与裸 `Develop` 同组），第一段与某个配置分组标题相同时并入该配置分组，其余进 Other；配置过的标签永远留在配置分组里。生产快照推演：206 个索引标签从「38 归组 / 168 Other」变为「189 归组（9 配置 + 34 自动）/ 17 Other」。
 - REQ-TAGS-004: tag-service、tags router 与既有管理/MCP 消费者共享目录；`tag-group-identity.ts` 保留 AI 标签规范身份。

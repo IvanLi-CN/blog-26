@@ -8,6 +8,8 @@ import octoLight from "../../assets/projects/logos/octo-rill-wordmark-light.svg"
 import spotibindMark from "../../assets/projects/logos/spotibind-logo-monochrome.svg";
 import tavilyDark from "../../assets/projects/logos/tavily-hikari-lockup-dark.svg";
 import tavilyLight from "../../assets/projects/logos/tavily-hikari-lockup-light.svg";
+import televyBackupLight from "../../assets/projects/logos/televy-backup-logo.svg";
+import televyBackupDark from "../../assets/projects/logos/televy-backup-logo-dark.svg";
 import tokenNeMark from "../../assets/projects/logos/token-ne-product-mark.svg";
 import tokenNeMarkDark from "../../assets/projects/logos/token-ne-product-mark-dark.svg";
 import tuckmarkDark from "../../assets/projects/logos/tuckmark-mark-square-dark.svg";
@@ -35,6 +37,11 @@ export default function ProjectTagLogo(props: Props) {
     "tavily-hikari": { src: tavilyLight.src, darkSrc: tavilyDark.src, kind: "asset" },
     kaisoumail: { src: kaisouLight.src, darkSrc: kaisouDark.src, kind: "asset" },
     "octo-rill": { src: octoLight.src, darkSrc: octoDark.src, kind: "asset" },
+    "televy-backup": {
+      src: televyBackupLight.src,
+      darkSrc: televyBackupDark.src,
+      kind: "asset",
+    },
     "spoti-bind": {
       src: spotibindMark.src,
       kind: "mask",
