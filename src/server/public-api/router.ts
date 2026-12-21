@@ -2052,7 +2052,12 @@ export async function handlePublicApiRequest(
           page: Number(url.searchParams.get("page") || 1),
           limit: Number(url.searchParams.get("limit") || 10),
         });
-        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
+        return json(
+          request,
+          result,
+          { status: 200, headers: { "cache-control": "no-store" } },
+          resHeaders
+        );
       }
       if (request.method === "POST") {
         if (!hasTrustedPublicOrigin(request)) {
@@ -2060,7 +2065,12 @@ export async function handlePublicApiRequest(
         }
         const body = (await parseBody(request)) || {};
         const result = await caller.comments.createComment(body as never);
-        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
+        return json(
+          request,
+          result,
+          { status: 200, headers: { "cache-control": "no-store" } },
+          resHeaders
+        );
       }
       return methodNotAllowed(request, request.method);
     }
@@ -2081,7 +2091,12 @@ export async function handlePublicApiRequest(
           content: body.content || "",
           expectedRevision: body.expectedRevision,
         });
-        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
+        return json(
+          request,
+          result,
+          { status: 200, headers: { "cache-control": "no-store" } },
+          resHeaders
+        );
       }
       if (request.method === "DELETE") {
         if (!hasTrustedPublicOrigin(request)) {
@@ -2092,7 +2107,12 @@ export async function handlePublicApiRequest(
           commentId,
           expectedRevision: body.expectedRevision,
         });
-        return json(request, result, { status: 200, headers: { "cache-control": "no-store" } });
+        return json(
+          request,
+          result,
+          { status: 200, headers: { "cache-control": "no-store" } },
+          resHeaders
+        );
       }
       return methodNotAllowed(request, request.method);
     }

@@ -160,7 +160,7 @@ async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
       (options.installClock ? await page.evaluate(() => Date.now()) : Date.now());
     await route.fulfill({ json: agentVmPayload(mode, nowMs) });
   });
-  await page.route("**/api/projects/xp/status", async (route) => {
+  await page.route("**/api/public/projects/xp/status", async (route) => {
     options.onRequest?.("xp");
     const nowMs = options.installClock ? await page.evaluate(() => Date.now()) : Date.now();
     await route.fulfill({ json: xpPayload(nowMs) });

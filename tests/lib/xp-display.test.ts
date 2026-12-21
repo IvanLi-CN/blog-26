@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   formatXpHourWindow,
   parseXpCellComponents,
+  XP_SSR_TIME_OPTIONS,
+  xpPeakIndex,
+  xpTrafficSummary,
   xpUptimeCellLabel,
 } from "../../site/lib/xp-display";
 
@@ -87,5 +90,25 @@ describe("XP uptime cell labels", () => {
     ]);
     expect(parseXpCellComponents("not json")).toEqual([]);
     expect(parseXpCellComponents(undefined)).toEqual([]);
+  });
+
+  test("renders UTC-only SSR labels and treats all-zero traffic as a peak", () => {
+    const ssr = formatXpHourWindow("2026-12-18T07:00:00Z", XP_SSR_TIME_OPTIONS);
+    expect(ssr.localZone).toBe("UTC");
+    const ssrLabel = xpUptimeCellLabel(
+      "101",
+      "2026-12-18T07:00:00Z",
+      "up",
+      [{ name: "xp", status: "up" }],
+      XP_SSR_TIME_OPTIONS
+    );
+    expect(ssrLabel.split("UTC")).toHaveLength(2);
+    const zeroTraffic = Array.from({ length: 24 }, (_, index) => ({
+      startAt: new Date(Date.UTC(2026, 11, 18, index)).toISOString(),
+      totalBytes: 0,
+      complete: true,
+    }));
+    expect(xpPeakIndex(zeroTraffic)).toBe(0);
+    expect(xpTrafficSummary(zeroTraffic, SHANGHAI)).toContain("峰值 0 GiB");
   });
 });

@@ -2546,7 +2546,7 @@ async function getDemoPublicResponse(
     return jsonResponse(demoAgentVmMetrics(dataMode));
   }
 
-  if (url.pathname === "/api/projects/xp/status" && method === "GET") {
+  if (url.pathname === "/api/public/projects/xp/status" && method === "GET") {
     const payload = demoRuntimeMetrics("xp", dataMode);
     return payload ? jsonResponse(payload) : jsonResponse({ error: "指标不存在" }, 404);
   }

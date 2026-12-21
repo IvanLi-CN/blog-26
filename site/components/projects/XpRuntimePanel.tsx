@@ -1,6 +1,9 @@
+import * as React from "react";
 import type { XpRuntimeMetrics } from "../../lib/project-runtime-metrics";
 import { cssStyle } from "../../lib/react-template";
 import {
+  XP_SSR_TIME_OPTIONS,
+  type XpHourTimeFormatOptions,
   xpHourAriaLabel,
   xpNodeCurrentStatus,
   xpNodeSummary,
@@ -47,6 +50,11 @@ function XpMarkSvg({ className }: { className: string }) {
 }
 
 export default function XpRuntimePanel({ metrics, detailUrl = "" }: Props) {
+  const [timeOptions, setTimeOptions] =
+    React.useState<XpHourTimeFormatOptions>(XP_SSR_TIME_OPTIONS);
+  React.useEffect(() => {
+    setTimeOptions({});
+  }, []);
   const scale = xpTrafficScale(metrics.traffic24h);
   const peakIndex = xpPeakIndex(metrics.traffic24h);
   const peakLeft = xpPeakCenterPercent(peakIndex);
@@ -117,7 +125,7 @@ export default function XpRuntimePanel({ metrics, detailUrl = "" }: Props) {
         className="xp-chart-grid"
         data-xp-traffic-group=""
         role="img"
-        aria-label={xpTrafficSummary(metrics.traffic24h)}
+        aria-label={xpTrafficSummary(metrics.traffic24h, timeOptions)}
       >
         <div className="xp-y-axis" aria-hidden="true">
           <span data-xp-axis-top="">{scale.topLabel}</span>
@@ -153,7 +161,7 @@ export default function XpRuntimePanel({ metrics, detailUrl = "" }: Props) {
                 data-empty={String(hour.totalBytes === null)}
                 data-complete={String(hour.complete)}
                 style={cssStyle(`height:${scale.heights[index]}%`)}
-                title={xpHourAriaLabel(hour)}
+                title={xpHourAriaLabel(hour, timeOptions)}
                 aria-hidden="true"
               />
             );
@@ -204,7 +212,13 @@ export default function XpRuntimePanel({ metrics, detailUrl = "" }: Props) {
               {node.uptime24h.map((status, index) => {
                 const startAt = metrics.traffic24h[index]?.startAt ?? "";
                 const components = node.components24h[index] ?? [];
-                const label = xpUptimeCellLabel(node.name, startAt, status, components);
+                const label = xpUptimeCellLabel(
+                  node.name,
+                  startAt,
+                  status,
+                  components,
+                  timeOptions
+                );
                 return (
                   // biome-ignore lint/a11y/useSemanticElements: The XP uptime heatmap uses gridcells inside a CSS grid without table semantics.
                   // biome-ignore lint/a11y/useFocusableInteractive: The inner cell link owns roving keyboard focus.

@@ -936,7 +936,9 @@ test.describe("Nature frontend public coverage", () => {
     await expect(themedPoster.locator(".project-poster-scrim")).toHaveCount(0);
   });
 
-  test("empty runtime BaseURLs keep the three selected project posters", async ({ page }) => {
+  test("empty optional runtime BaseURLs keep posters and render the XP relay panel", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1780, height: 1071 });
     const runtimeRequests: string[] = [];
     page.on("request", (request) => {
@@ -952,6 +954,13 @@ test.describe("Nature frontend public coverage", () => {
     ].every(Boolean);
     if (!runtimeEnabled) {
       await expect(page.locator(".project-runtime-panel")).toHaveCount(1);
+      const xpPanel = page.locator(
+        '.projects-poster-card:has(a[href="/projects/xp/"]) .project-runtime-panel--xp'
+      );
+      await expect(xpPanel).toHaveAttribute(
+        "data-runtime-source-url",
+        /\/api\/public\/projects\/xp\/status$/
+      );
       for (const slug of ["token-ne", "tavily-hikari", "octo-rill"]) {
         const card = page.locator(`.projects-poster-card:has(a[href="/projects/${slug}/"])`);
         await expect(card.locator(".project-poster")).toHaveCount(1);

@@ -125,7 +125,7 @@ We need a frontend-owned design system that keeps routes and content behavior st
 
 ##### REQ-NATURE-PROJECT-STATUS — 展示与失败回退
 
-Agent VM 和 Token ne 只替换 `/projects` 的 4:5 项目视觉槽位；项目分组、标题、简介、详情导航和外部入口不变。详情页仍展示原海报，Tavily Hikari、OctoRill 与 XP 行为不变。五个来源各自独立配置，任一项为空只关闭其自身面板。浏览器只从指定来源发无凭据的跨域 `GET`，页面隐藏时暂停刷新，恢复可见时重新读取。未配置时不发请求；首次加载、HTTP 失败、跨域失败或响应不符合契约时沿用海报，后续有效响应可恢复面板。生产页面不以演示值填补失败或空缺。
+Agent VM 和 Token ne 只替换 `/projects` 的 4:5 项目视觉槽位；项目分组、标题、简介、详情导航和外部入口不变。详情页仍展示原海报，Tavily Hikari、OctoRill 与 XP 行为不变。Agent VM、Token ne、Tavily Hikari、OctoRill 四个来源各自独立配置，任一项为空只关闭其自身面板；XP 固定请求同源 Console 中转接口，Console 未配置上游查询来源时返回 503 并回退海报。浏览器只从指定来源发无凭据的 `GET`，页面隐藏时暂停刷新，恢复可见时重新读取。首次加载、HTTP 失败、跨域失败或响应不符合契约时沿用海报，后续有效响应可恢复面板。生产页面不以演示值填补失败或空缺。
 
 ##### REQ-NATURE-AGENT-VM-STATUS — Agent VM 公开资源与压力
 
@@ -282,7 +282,7 @@ Ordinary clicks and mobile taps on all five runtime panels, including cells, gri
 
 #### Project status verification
 
-自验范围以文末 `## Verification` 为唯一注册表。项目状态方面:在 `/projects` 验证加载、失败、成功和恢复，失败不显示演示数据。五个来源的 BaseURL 全部配置后运行该套件；「BaseURL 为空则不渲染面板」由 `getProjectRuntimeBaseUrl`/`getProjectRuntimeEndpoint` 返回空串的单元检查覆盖，浏览器套件不使用未配置的构建。桌面与窄屏、减少动态效果下保持 4:5 槽位和既有导航。浅色主题下的 Agent VM 状态组合、Agent VM 的导航矩阵条目与项目墙隐藏页请求计数仍是待办，不在此声明为已验证。
+自验范围以文末 `## Verification` 为唯一注册表。项目状态方面:在 `/projects` 验证加载、失败、成功和恢复，失败不显示演示数据。四个可选来源的 BaseURL 全部配置后运行该套件；「BaseURL 为空则不渲染面板」由 `getProjectRuntimeBaseUrl`/`getProjectRuntimeEndpoint` 返回空串的单元检查覆盖，浏览器套件不使用未配置的构建。XP 始终请求同源 Console 中转路径，其回退由 Console 503 与解析器覆盖。桌面与窄屏、减少动态效果下保持 4:5 槽位和既有导航。浅色主题下的 Agent VM 状态组合、Agent VM 的导航矩阵条目与项目墙隐藏页请求计数仍是待办，不在此声明为已验证。
 
 ## 6. Validation
 
@@ -580,7 +580,7 @@ This topic owns the public Nature frontend shell and its visitor-facing page sur
 
 ## Requirements
 
-- `REQ-NATURE-PROJECT-STATUS`: Agent VM and Token ne MUST replace only their `/projects` 4:5 visual slot, keep group, title, summary and navigation unchanged, read each source through its own independently configured public BaseURL over CORS `GET`, pause while hidden, keep the poster on missing configuration or invalid responses, and never render demo values as live data. XP follows the same fallback contract through the blog console relay `/api/public/projects/xp/status`. See [Project status data contract](#project-status-data-contract).
+- `REQ-NATURE-PROJECT-STATUS`: Agent VM and Token ne MUST replace only their `/projects` 4:5 visual slot, keep group, title, summary and navigation unchanged, read each optional source through its own independently configured public BaseURL over CORS `GET`, pause while hidden, keep the poster on missing configuration or invalid responses, and never render demo values as live data. XP always requests the same-origin blog console relay `/api/public/projects/xp/status` and falls back to the poster when the relay is unavailable. See [Project status data contract](#project-status-data-contract).
 - `REQ-NATURE-PROJECT-RUNTIME-MOTION`: The five configured project-wall runtime cards MUST follow the layered durations, readiness, 140ms launch spacing, latest-target retargeting, accessibility, lifecycle, and reduced-motion contracts in §4.7. Runtime values MUST use the shared compact precision and 500ms per-character wheel contract described there. Refreshing an already visible panel MUST update its content without replaying its entrance.
 
 - `REQ-NATURE-AGENT-VM-STATUS`: Agent VM MUST render one priority-selected primary status, virtual and physical CPU/memory, swap, disk, 24 ascending hourly pressure buckets ending at the current hour, active sessions and observation time from the anonymous `GET /api/v1/public/metrics`; expired, future or untrusted observations MUST downgrade to unknown and null the resources and session count. See [Project status data contract](#project-status-data-contract).

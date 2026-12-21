@@ -12,13 +12,14 @@ const STALE_AFTER_MS = 10 * 60_000;
 const FUTURE_GRACE_MS = 5 * 60_000;
 const QUERY_TIMEOUT_MS = 8_000;
 
-const UPTIME_QUERY = "last_over_time(xp_public_node_uptime_hour[2m])";
-const COMPONENT_QUERY = "last_over_time(xp_public_node_component_hour[2m])";
-const TRAFFIC_BYTES_QUERY = "last_over_time(xp_public_traffic_hour_bytes[2m])";
-const TRAFFIC_COMPLETE_QUERY = "last_over_time(xp_public_traffic_hour_complete[2m])";
-const WINDOW_QUERY = "max(last_over_time(xp_public_window_end_seconds[2m]))";
-const NODE_ORDER_QUERY = "last_over_time(xp_public_node_order[2m])";
-const UP_QUERY = 'up{node_name!=""}';
+const XP_JOB_SELECTOR = 'job="xp"';
+const UPTIME_QUERY = `last_over_time(xp_public_node_uptime_hour{${XP_JOB_SELECTOR}}[2m])`;
+const COMPONENT_QUERY = `last_over_time(xp_public_node_component_hour{${XP_JOB_SELECTOR}}[2m])`;
+const TRAFFIC_BYTES_QUERY = `last_over_time(xp_public_traffic_hour_bytes{${XP_JOB_SELECTOR}}[2m])`;
+const TRAFFIC_COMPLETE_QUERY = `last_over_time(xp_public_traffic_hour_complete{${XP_JOB_SELECTOR}}[2m])`;
+const WINDOW_QUERY = `max(last_over_time(xp_public_window_end_seconds{${XP_JOB_SELECTOR}}[2m]))`;
+const NODE_ORDER_QUERY = `last_over_time(xp_public_node_order{${XP_JOB_SELECTOR}}[2m])`;
+const UP_QUERY = `up{${XP_JOB_SELECTOR},node_name!=""}`;
 
 const STATUS_BY_CODE: Record<string, XpNodeStatus> = {
   "0": "unknown",

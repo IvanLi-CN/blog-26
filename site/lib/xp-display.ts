@@ -24,16 +24,25 @@ export const XP_COMPONENT_STATUS_LABELS: Record<XpNodeStatus, string> = {
 const GIB = 1024 ** 3;
 const AXIS_STEPS = [1, 2, 2.5, 5, 10] as const;
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const SHORT_DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "short",
-  timeStyle: "short",
-});
-const UTC_SHORT_DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "short",
-  timeStyle: "short",
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export const XP_SSR_TIME_OPTIONS: XpHourTimeFormatOptions = {
+  locale: "en-US",
   timeZone: "UTC",
-});
-const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
+};
+
+function getDateTimeFormatter(locale: string | undefined, timeZone?: string) {
+  const key = `${locale ?? ""}\u0000${timeZone ?? ""}`;
+  const cached = dateTimeFormatters.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat(locale, {
+    dateStyle: "short",
+    timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
+  });
+  dateTimeFormatters.set(key, formatter);
+  return formatter;
+}
 
 export interface XpHourTimeRange {
   local: string;
@@ -86,7 +95,7 @@ export function xpTrafficScale(traffic: readonly XpTrafficHour[]) {
 
 export function xpPeakIndex(traffic: readonly XpTrafficHour[]): number {
   let peakIndex = -1;
-  let peakValue = 0;
+  let peakValue = -1;
   traffic.forEach((hour, index) => {
     if (hour.totalBytes !== null && hour.totalBytes > peakValue) {
       peakValue = hour.totalBytes;
@@ -105,27 +114,18 @@ export function formatXpHourWindow(
   options?: XpHourTimeFormatOptions
 ): XpHourTimeRange {
   const parsed = Date.parse(startAt);
-  const localZone = options?.timeZone ?? LOCAL_TIME_ZONE;
+  const resolvedOptions =
+    options ?? (typeof window === "undefined" ? XP_SSR_TIME_OPTIONS : undefined);
+  const localZone =
+    resolvedOptions?.timeZone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "local");
   if (!Number.isFinite(parsed)) {
     const fallback = startAt || "时间未知";
     return { local: fallback, utc: fallback, localZone };
   }
   const start = new Date(parsed);
   const end = new Date(parsed + 3_600_000);
-  const localFormat = options
-    ? new Intl.DateTimeFormat(options.locale, {
-        dateStyle: "short",
-        timeStyle: "short",
-        ...(options.timeZone ? { timeZone: options.timeZone } : {}),
-      })
-    : SHORT_DATE_TIME_FORMAT;
-  const utcFormat = options
-    ? new Intl.DateTimeFormat(options.locale, {
-        dateStyle: "short",
-        timeStyle: "short",
-        timeZone: "UTC",
-      })
-    : UTC_SHORT_DATE_TIME_FORMAT;
+  const localFormat = getDateTimeFormatter(resolvedOptions?.locale, resolvedOptions?.timeZone);
+  const utcFormat = getDateTimeFormatter(resolvedOptions?.locale, "UTC");
   return {
     local: localFormat.formatRange(start, end),
     utc: utcFormat.formatRange(start, end),
@@ -133,9 +133,14 @@ export function formatXpHourWindow(
   };
 }
 
-export function formatXpHour(startAt: string): string {
-  const range = formatXpHourWindow(startAt);
-  return `${range.local} ${range.localZone} / ${range.utc} UTC`;
+function formatXpHourRangeText(range: XpHourTimeRange): string {
+  return range.localZone === "UTC"
+    ? `${range.utc} UTC`
+    : `${range.local} ${range.localZone} / ${range.utc} UTC`;
+}
+
+export function formatXpHour(startAt: string, options?: XpHourTimeFormatOptions): string {
+  return formatXpHourRangeText(formatXpHourWindow(startAt, options));
 }
 
 export function xpUptimeCellLabel(
@@ -152,7 +157,7 @@ export function xpUptimeCellLabel(
           .map((component) => `${component.name} ${XP_COMPONENT_STATUS_LABELS[component.status]}`)
           .join("，")
       : `节点状态 ${XP_STATUS_LABELS[status]}`;
-  return `${nodeName} · ${range.local} ${range.localZone} / ${range.utc} UTC · ${detail}`;
+  return `${nodeName} · ${formatXpHourRangeText(range)} · ${detail}`;
 }
 
 export function parseXpCellComponents(raw: string | undefined): XpComponentStatus[] {
@@ -184,20 +189,23 @@ export function parseXpCellComponents(raw: string | undefined): XpComponentStatu
   return components;
 }
 
-export function xpHourAriaLabel(hour: XpTrafficHour): string {
-  const time = formatXpHour(hour.startAt);
+export function xpHourAriaLabel(hour: XpTrafficHour, options?: XpHourTimeFormatOptions): string {
+  const time = formatXpHour(hour.startAt, options);
   if (hour.totalBytes === null) return `${time} · 无数据`;
   return `${time} · ${formatXpGiB(hour.totalBytes)}${hour.complete ? "" : "（不完整）"}`;
 }
 
-export function xpTrafficSummary(traffic: readonly XpTrafficHour[]): string {
+export function xpTrafficSummary(
+  traffic: readonly XpTrafficHour[],
+  options?: XpHourTimeFormatOptions
+): string {
   let peak: XpTrafficHour | null = null;
   for (const hour of traffic) {
     if (hour.totalBytes === null) continue;
     if (!peak || (peak.totalBytes !== null && hour.totalBytes > peak.totalBytes)) peak = hour;
   }
   if (!peak || peak.totalBytes === null) return "最近 24 小时全节点每小时流量：暂无数据";
-  return `最近 24 小时全节点每小时流量：峰值 ${formatXpGiB(peak.totalBytes)}，出现在 ${formatXpHour(peak.startAt)}`;
+  return `最近 24 小时全节点每小时流量：峰值 ${formatXpGiB(peak.totalBytes)}，出现在 ${formatXpHour(peak.startAt, options)}`;
 }
 
 export function xpNodeSummary(nodes: readonly XpNodeUptime[]): string {

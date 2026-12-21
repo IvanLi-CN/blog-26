@@ -25,7 +25,7 @@ export const projectRuntimeEndpointPaths: Record<ProjectRuntimeSlug, string> = {
   "token-ne": "/api/public/metrics/v1/token-ne",
   "tavily-hikari": "/api/public/metrics/v1/tavily-hikari",
   "octo-rill": "/api/public/metrics/v1/octo-rill",
-  xp: "/api/projects/xp/status",
+  xp: "/api/public/projects/xp/status",
 };
 
 const projectRuntimeBaseUrlEnv: Partial<Record<ProjectRuntimeSlug, string>> = {

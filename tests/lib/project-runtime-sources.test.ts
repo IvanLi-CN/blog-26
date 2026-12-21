@@ -6,6 +6,7 @@ import {
   getProjectRuntimeRefreshInterval,
   parseProjectRuntimeMetrics,
 } from "../../site/lib/project-runtime-sources";
+import { toPublicApiUrl } from "../../site/lib/runtime-urls";
 
 const envNames = [
   "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
@@ -145,7 +146,7 @@ describe("project runtime sources", () => {
       expect(getProjectRuntimeEndpoint(slug)).toBe("");
     }
     expect(getProjectRuntimeBaseUrl("xp")).toBe("");
-    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/projects/xp/status");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/public/projects/xp/status");
   });
 
   test("normalizes an enabled BaseURL and appends the shared endpoint path", () => {
@@ -169,8 +170,20 @@ describe("project runtime sources", () => {
 
   test("serves XP status from the same-origin blog relay", () => {
     expect(getProjectRuntimeBaseUrl("xp")).toBe("");
-    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/projects/xp/status");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/public/projects/xp/status");
     expect(getProjectRuntimeRefreshInterval("xp")).toBe(60_000);
+  });
+
+  test("builds the XP relay URL through the public API base", () => {
+    const previous = process.env.PUBLIC_API_BASE_URL;
+    delete process.env.PUBLIC_API_BASE_URL;
+    try {
+      const endpoint = getProjectRuntimeEndpoint("xp");
+      expect(toPublicApiUrl(endpoint)).toBe("/api/public/projects/xp/status");
+    } finally {
+      if (previous === undefined) delete process.env.PUBLIC_API_BASE_URL;
+      else process.env.PUBLIC_API_BASE_URL = previous;
+    }
   });
 
   test("adapts the XP public status and traffic contract", () => {

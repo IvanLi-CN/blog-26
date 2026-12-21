@@ -150,6 +150,7 @@ describe("XP status relay", () => {
     expect(payload.traffic_24h[8]?.complete).toBe(false);
     expect(payload.traffic_24h[23]?.start_at).toBe(new Date(WINDOW_END - 3_600_000).toISOString());
     expect(calls).toHaveLength(7);
+    expect(calls.every((query) => query.includes('job="xp"'))).toBe(true);
   });
 
   test("treats a stale exporter window as unavailable", async () => {
