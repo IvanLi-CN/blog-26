@@ -54,6 +54,28 @@ function responsePayload(slug: string, repositoryCount = 501) {
   return octoPayload(repositoryCount);
 }
 
+function xpPayload(nowMs: number) {
+  const metrics = projectRuntimeMetricsBySlug.xp;
+  const windowEnd = Math.floor(nowMs / 300_000) * 300_000;
+  const firstStart = windowEnd - 24 * 3_600_000;
+  return {
+    kind: "xp",
+    observed_at: new Date(nowMs).toISOString(),
+    nodes: metrics.nodes.map((node) => ({
+      name: node.name,
+      uptime_24h: node.uptime24h,
+      components_24h: node.components24h.map((hour) =>
+        hour.map((component) => ({ name: component.name, status: component.status }))
+      ),
+    })),
+    traffic_24h: metrics.traffic24h.map((hour, index) => ({
+      start_at: new Date(firstStart + index * 3_600_000).toISOString(),
+      total_bytes: hour.totalBytes,
+      complete: hour.complete,
+    })),
+  };
+}
+
 function agentVmPayload(mode: AgentVmMode, nowMs: number) {
   const gib = 1024 ** 3;
   const currentHour = Math.floor(nowMs / 3_600_000) * 3_600_000;
@@ -137,6 +159,11 @@ async function routeRuntimeResponses(page: Page, options: RouteOptions = {}) {
       options.getAgentVmNowMs?.() ??
       (options.installClock ? await page.evaluate(() => Date.now()) : Date.now());
     await route.fulfill({ json: agentVmPayload(mode, nowMs) });
+  });
+  await page.route("**/api/public/projects/xp/status", async (route) => {
+    options.onRequest?.("xp");
+    const nowMs = options.installClock ? await page.evaluate(() => Date.now()) : Date.now();
+    await route.fulfill({ json: xpPayload(nowMs) });
   });
   await page.route(`${sourceBaseUrl}/api/public/metrics/v1/*`, async (route) => {
     const slug = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
@@ -233,7 +260,14 @@ test("@targeted project visual slot keeps the poster height after runtime data l
     try {
       for (const width of [1780, 1048, 820, 772, 393, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 1071 });
-        for (const slug of ["token-ne", "tavily-hikari", "octo-rill", "agent-vm", "loadlynx"]) {
+        for (const slug of [
+          "token-ne",
+          "tavily-hikari",
+          "octo-rill",
+          "agent-vm",
+          "xp",
+          "loadlynx",
+        ]) {
           const card = projectCard(page, slug);
           if (slug !== "loadlynx" && slug !== "tavily-hikari") {
             await expect(
@@ -277,6 +311,164 @@ test("@targeted project visual slot keeps the poster height after runtime data l
     } finally {
       await page.close();
     }
+  }
+});
+
+test("@targeted XP panel shows node uptime strips and hourly cluster traffic", async ({
+  context,
+}) => {
+  const page = await openProjectPage(context, "dark", {
+    getHikariMode: () => "valid",
+    getOctoMode: () => "valid",
+  });
+  try {
+    const card = projectCard(page, "xp");
+    const panel = card.locator('[data-project-runtime-panel][data-runtime-state="ready"]');
+    await expect(panel).toBeVisible();
+    await expect(card.locator("[data-runtime-fallback-poster]")).toBeHidden();
+    await expect(card.locator(".xp-poster-headline")).toHaveText("多节点 Xray，一个控制面");
+    await expect(card.locator(".xp-poster-sub")).toHaveText("统一管理集群，掌握运行状态");
+    await expect(card.locator(".xp-node-row")).toHaveCount(5);
+    for (const row of await card.locator(".xp-node-row").all()) {
+      await expect(row.locator(".xp-u-cell")).toHaveCount(24);
+    }
+    await expect(card.locator("[data-xp-traffic-bar]")).toHaveCount(24);
+    await expect(card.locator(".xp-orbit-node")).toHaveCount(5);
+    await expect(card.locator(".xp-node-row").last().locator(".xp-status-dot")).toHaveAttribute(
+      "data-status",
+      "unknown"
+    );
+    await expect(
+      card.locator('.xp-node-row:nth-child(3) .xp-u-cell[data-status="degraded"]')
+    ).toHaveCount(2);
+    await expect(card.locator(".xp-y-axis span")).toHaveText(["50", "25", "0"]);
+    await expect(card.locator("[data-xp-traffic-group]")).toHaveAttribute(
+      "aria-label",
+      /峰值 50 GiB/
+    );
+    await expect(card.locator("[data-xp-node-rows]")).toHaveAttribute(
+      "aria-label",
+      /4 个正常，1 个无数据/
+    );
+
+    const geometry = await card.locator(".xp-panel").evaluate((root) => {
+      const panel = root.closest<HTMLElement>(".project-runtime-panel");
+      const plot = root.querySelector<HTMLElement>(".xp-plot");
+      const footer = root.querySelector<HTMLElement>(".xp-poster-foot");
+      if (!panel || !plot || !footer) throw new Error("XP panel structure is incomplete");
+      const panelRect = panel.getBoundingClientRect();
+      const rows = Array.from(root.querySelectorAll<HTMLElement>(".xp-node-row"));
+      const labelsFit = rows.every((row) => {
+        const label = row.querySelector<HTMLElement>(".xp-node-label")?.getBoundingClientRect();
+        const cells = row.querySelector<HTMLElement>(".xp-node-bars")?.getBoundingClientRect();
+        return Boolean(label && cells && label.right <= cells.left + 0.5);
+      });
+      return {
+        plotHeight: plot.getBoundingClientRect().height,
+        barHeights: Array.from(root.querySelectorAll<HTMLElement>("[data-xp-traffic-bar]")).map(
+          (bar) => bar.getBoundingClientRect().height
+        ),
+        labelsFit,
+        footerBottom: footer.getBoundingClientRect().bottom,
+        panelBottom: panelRect.bottom,
+      };
+    });
+    expect(geometry.plotHeight).toBeGreaterThan(100);
+    expect(geometry.barHeights.every((height) => height > 0)).toBe(true);
+    expect(geometry.labelsFit).toBe(true);
+    expect(geometry.footerBottom).toBeLessThanOrEqual(geometry.panelBottom);
+
+    await expect(card.locator("[data-xp-node-rows]")).toHaveAttribute("role", "grid");
+    await expect(card.locator("[data-xp-node-rows]")).toHaveAttribute("aria-colcount", "24");
+    await expect(card.locator("[data-xp-uptime-link]")).toHaveCount(120);
+    const firstLink = card.locator("[data-xp-uptime-link]").first();
+    await expect(firstLink).toHaveAttribute("href", "/projects/xp/");
+    await expect(firstLink).toHaveAttribute("tabindex", "0");
+    await expect(card.locator("[data-xp-uptime-link]").nth(1)).toHaveAttribute("tabindex", "-1");
+
+    const degradedCell = card.locator(
+      '[data-xp-uptime-cell][data-xp-node-index="2"][data-xp-hour-index="7"]'
+    );
+    const degradedLabel = await degradedCell.getAttribute("data-xp-label");
+    expect(degradedLabel).toMatch(/^us2 · .+ UTC · xp 正常，xp_proxy 降级，cloudflared 正常$/);
+    await expect(degradedCell.locator("a")).toHaveAttribute("aria-label", degradedLabel ?? "");
+    await degradedCell.scrollIntoViewIfNeeded();
+    const cellBounds = await degradedCell.boundingBox();
+    if (!cellBounds) throw new Error("XP uptime cell has no hitbox");
+    await page.mouse.move(
+      cellBounds.x + cellBounds.width / 2,
+      cellBounds.y + cellBounds.height / 2
+    );
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.locator(".xp-uptime-tooltip-node")).toHaveText("us2");
+    const timeRows = tooltip.locator(".xp-uptime-tooltip-time-row");
+    await expect(timeRows).toHaveCount(2);
+    await expect(timeRows.nth(1)).toContainText("UTC");
+    const componentRows = tooltip.locator(".xp-uptime-tooltip-components li");
+    await expect(componentRows).toHaveCount(3);
+    await expect(componentRows.nth(0)).toContainText("xp");
+    await expect(componentRows.nth(0)).toContainText("正常");
+    await expect(componentRows.nth(1)).toContainText("xp_proxy");
+    await expect(componentRows.nth(1)).toContainText("降级");
+    await expect(componentRows.nth(2)).toContainText("cloudflared");
+    await expect(componentRows.nth(2)).toContainText("正常");
+    await expect(degradedCell).toHaveAttribute("data-runtime-active", "true");
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await expect(card.locator('[data-runtime-active="true"]')).toHaveCount(0);
+
+    await firstLink.focus();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.locator(".xp-uptime-tooltip-node")).toHaveText("101");
+    await expect(tooltip.locator(".xp-uptime-tooltip-components")).toContainText("xray");
+    await page.keyboard.press("ArrowRight");
+    await expect(card.locator("[data-xp-uptime-link]").nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(card.locator("[data-xp-uptime-link]").nth(25)).toBeFocused();
+    await expect(tooltip.locator(".xp-uptime-tooltip-node")).toHaveText("hk2");
+    await page.keyboard.press("End");
+    await expect(card.locator("[data-xp-uptime-link]").nth(47)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await expect(card.locator('[data-runtime-active="true"]')).toHaveCount(0);
+
+    await degradedCell.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const touch = {
+        identifier: 1,
+        clientX: bounds.left + bounds.width / 2,
+        clientY: bounds.top + bounds.height / 2,
+        radiusX: 4,
+        radiusY: 4,
+        target: element,
+      };
+      const event = new Event("touchstart", { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        touches: { value: [touch] },
+        targetTouches: { value: [touch] },
+        changedTouches: { value: [touch] },
+      });
+      element.dispatchEvent(event);
+    });
+    await page.waitForTimeout(550);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.locator(".xp-uptime-tooltip-node")).toHaveText("us2");
+    await expect(tooltip.locator(".xp-uptime-tooltip-components")).toContainText("xp_proxy");
+    await expect(tooltip.locator(".xp-uptime-tooltip-components")).toContainText("降级");
+    await degradedCell.evaluate((element) => {
+      const event = new Event("touchend", { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        touches: { value: [] },
+        targetTouches: { value: [] },
+        changedTouches: { value: [] },
+      });
+      element.dispatchEvent(event);
+    });
+    await expect(tooltip).toBeHidden();
+    await expect(card.locator('[data-runtime-active="true"]')).toHaveCount(0);
+  } finally {
+    await page.close();
   }
 });
 

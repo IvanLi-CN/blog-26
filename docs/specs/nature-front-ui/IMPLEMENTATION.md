@@ -2,6 +2,12 @@
 
 ### 项目状态数据接入
 
+XP uptime 格子由 `XpUptimeInspector` 附加共享 Tooltip 交互：`xpUptimeCellLabel` 生成节点、本地时区与 UTC 双时间范围及启用组件状态的可访问文本；SSR 首帧使用固定的 UTC 标签，客户端 hydration 后再切换为浏览器 locale 与当前时区，实时刷新同样输出带内部详情链接及组件明细数据的 ARIA grid 格子。`formatXpHourWindow` 使用浏览器的 `dateStyle: "short"` / `timeStyle: "short"` `formatRange`，输出浏览器当前时区（附 IANA 名称）与 UTC 的两行一小时范围；`XP_SSR_TIME_OPTIONS` 固定服务端首帧为 UTC，不缓存服务器时区或 locale。Tooltip 以节点、双时间和逐组件状态行展示 `xp`、当前 ingress（`xray` / `xp_proxy`）、`cloudflared`、`ddns`；旧槽组件为空时只显示节点状态行。悬停、单一 Tab 入口的方向键检查、Escape、触屏长按及其后续点击消费均复用现有 runtime cell 手势控制器；刷新或回退会清理过期 Tooltip 状态。
+
+XP 项目状态卡片的数据链路由 XP 指标上报、Prometheus 抓取、博客 Console 中转三段组成。XP 在每个节点的 `/api/metrics` 追加 `xp_public_*` 指标：本节点 24 个小时的 uptime / 组件状态数值（0 unknown、1 up、2 degraded、3 down）、节点顺序、本节点每小时流量字节与 complete 标记，以及共享的 5 分钟对齐 `window_end`。Prometheus 的 `xp` job 抓取这些指标；博客 Console 的匿名 API `GET /api/public/projects/xp/status` 通过 `XP_STATUS_PROMETHEUS_URL`（可指向 Grafana 的 `cvm-prometheus` 数据源代理或 Prometheus）与可选 `XP_STATUS_PROMETHEUS_TOKEN` 查询固定 PromQL，所有 PromQL 均显式限定 `job="xp"`，并由 `src/server/public-api/xp-status.ts` 组装现有 `kind: "xp"` 响应。浏览器只请求博客公开中转接口，不持有 Grafana/Prometheus 凭据；未配置来源、查询失败、过期或数据不完整时返回空/不可用并由前端回退海报。
+
+`site/components/projects/XpRuntimePanel.tsx` 与 `xp-runtime-panel.css` 负责 XP 的 4:5 面板：保留 `多节点 Xray，一个控制面` 等海报文案、轨道线/水印与数据回显的轨道徽记，展示柱状图与节点 uptime 行。`site/lib/xp-display.ts` 统一计算 Y 轴刻度、峰值柱、GiB 文案、节点摘要与徽记节点位置；`site/lib/xp-runtime-live.ts` 处理 60 秒刷新后的图表和节点行更新；解析器 `parseXp` 校验精确字段集、24 个小时桶、尾桶对齐与 10 分钟观测新鲜度，失败时回退海报。Web Demo 用动态时间生成同契约的 XP fixture，单元测试覆盖端点配置、契约/越界 payload 与 fixture，E2E 覆盖深色/浅色及窄宽度几何。
+
 Token ne 已有运行数据面板和响应解析器。本 PR 同时修正其公开来源并由 `PUBLIC_TOKEN_NE_METRICS_BASE_URL` 指向 `GET /api/public/metrics/v1/token-ne`，解析器按服务端现行契约接受 `range` 别名 `60m`/`local-business-day` 与可为 `null` 的趋势点；每个 Stat 的 `value` 等于其最后一个非空趋势点。
 
 Agent VM 使用新增的匿名聚合接口 `GET /api/v1/public/metrics`，来源由 `PUBLIC_AGENT_VM_METRICS_BASE_URL` 配置；现有 `/api/v1/public/status` 保持原契约，不复用管理员 `overview`。浏览器解析器只接受 `primary`、`resources`、`pressure_24h`、`active_sessions`、`observed_at`、`observation_state`、`stale_after_seconds` 七个字段：`primary` 是服务端按优先级选出的单一主状态；CPU 与内存各有 `virtual_*` 和 `physical_*` 总量/占用，其中 `virtual_*` 是控制面 CT 的实际用量与限制，`physical_*` 是宿主机容量与占用，`swap` 与 `disk` 使用 `total_bytes`/`used_bytes`；`pressure_24h` 必须是 24 个按升序逐小时相连、最后一桶落在当前小时内的桶，乱序或空档使整个响应失效。过期、未来或不可信的观测把主状态降为「状态未知」，把资源与活跃会话都置为 `null` 并渲染为 `No data`，缺失值不补零；未来的观测时间不显示为「刚刚」。

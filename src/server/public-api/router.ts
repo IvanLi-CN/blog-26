@@ -86,6 +86,7 @@ import {
 } from "@/server/services/site-features";
 import { getPlaybookSnapshotStore } from "../services/playbook-snapshot-store";
 import { handlePlaybookRequest } from "./playbook";
+import { loadXpStatus } from "./xp-status";
 
 const PUBLIC_API_ALLOWED_METHODS = ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"] as const;
 const SEARCH_SUGGESTION_REASONS = new Set<SearchSuggestionReason>([
@@ -1438,6 +1439,28 @@ export async function handlePublicApiRequest(
         status: 200,
         headers,
       });
+    }
+
+    if (pathname === "/projects/xp/status") {
+      if (request.method !== "GET") return methodNotAllowed(request, request.method);
+      try {
+        const payload = await loadXpStatus();
+        if (!payload) {
+          return json(
+            request,
+            { error: "XP status is unavailable", code: "SERVICE_UNAVAILABLE" },
+            { status: 503, headers: { "cache-control": "no-store" } }
+          );
+        }
+        return json(request, payload, { status: 200, headers: { "cache-control": "no-store" } });
+      } catch (error) {
+        console.error("[public-api] XP status relay failed", error);
+        return json(
+          request,
+          { error: "XP status is unavailable", code: "SERVICE_UNAVAILABLE" },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
     }
 
     if (pathname === "/reader-auth/github/start") {

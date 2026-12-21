@@ -15,6 +15,7 @@ import RuntimeMetricValue from "./RuntimeMetricValue";
 import RuntimePanelAtmosphere from "./RuntimePanelAtmosphere";
 import RuntimeProjectLogo from "./RuntimeProjectLogo";
 import RuntimeSparkline from "./RuntimeSparkline";
+import XpRuntimePanel from "./XpRuntimePanel";
 
 interface Props {
   metrics: ProjectRuntimeMetrics;
@@ -45,10 +46,16 @@ export default function ProjectRuntimeDataPanel(props: Props) {
         </a>
       )}
       <div className="runtime-panel-body">
-        <div className="runtime-panel-art-stage">
-          <RuntimePanelAtmosphere kind={metrics.kind} />
-        </div>
-        <RuntimeProjectLogo kind={metrics.kind} />
+        {metrics.kind !== "xp" && (
+          <>
+            <div className="runtime-panel-art-stage">
+              <RuntimePanelAtmosphere kind={metrics.kind} />
+            </div>
+            <RuntimeProjectLogo kind={metrics.kind} />
+          </>
+        )}
+
+        {metrics.kind === "xp" && <XpRuntimePanel metrics={metrics} detailUrl={detailUrl} />}
 
         {metrics.kind === "agent-vm" && (
           <>
