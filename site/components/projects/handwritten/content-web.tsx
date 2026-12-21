@@ -661,9 +661,9 @@ export const televyBackupContent: HandwrittenProjectContent = {
           与加密元数据；索引文件本身也会加密分片上传。
         </>,
         <>
-          当待上传对象数超过 10 个或总字节数超过 32 MiB 时，小对象会聚合为{" "}
-          <span className="hand-mono">tgpack</span>，目标 32 MiB、hard max 49 MiB，以减少 Telegram
-          对象数量和元数据开销。
+          当待上传对象数超过 10 个或总字节数超过 64 MiB 时，小对象会聚合为{" "}
+          <span className="hand-mono">tgpack</span>，目标 64 MiB ± 8 MiB、hard max 128 MiB，以减少
+          Telegram 对象数量和元数据开销。
         </>,
       ],
       principles: [
@@ -689,8 +689,10 @@ export const televyBackupContent: HandwrittenProjectContent = {
         <>
           每次 <span className="hand-mono">backup run</span> 先并行执行{" "}
           <span className="hand-mono">prepare</span>
-          ：如果本地缺少当前 endpoint 的索引，就从 Telegram
-          拉取远端最新索引并原子写入本地；同时做一次只读的{" "}
+          ：默认只要 pinned bootstrap catalog 可用，prepare 会以远端 latest
+          索引为准；本地索引缺失或落后于远端最新 manifest 时，下载并原子替换本地索引；首次备份或缺少
+          pinned bootstrap 时跳过同步。 <span className="hand-mono">--no-remote-index-sync</span>{" "}
+          可关闭远端同步、改用本地索引；同时做一次只读的{" "}
           <span className="hand-mono">local_quick_stats</span>
           ，估算源文件数与字节数供进度条使用。
         </>,
