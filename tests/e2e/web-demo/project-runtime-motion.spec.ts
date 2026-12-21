@@ -5,7 +5,6 @@ const slots = '[data-runtime-motion="true"]';
 const panels = `${slots} > [data-project-runtime-panel]`;
 const gatewayGroup = "#gateways";
 const controlPlaneGroup = "#control-planes";
-const webProductGroup = "#web-products";
 const runtimeKinds: Record<string, true> = {
   "token-ne": true,
   "tavily-hikari": true,
@@ -459,7 +458,7 @@ test("HTTP failures and invalid models keep posters and immediately close inspec
   await page.getByRole("button", { name: "刷新数据", exact: true }).click();
   await waitForRender(page);
   await expect(page.locator(`${slots}[data-runtime-visual-state="panel"]`)).toHaveCount(5);
-  await page.locator(webProductGroup).getByRole("gridcell").first().getByRole("link").focus();
+  await page.locator(gatewayGroup).getByRole("gridcell").first().getByRole("link").focus();
   await expect(page.getByRole("tooltip")).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { metricsResponseState: { mode: string } }).metricsResponseState.mode =
