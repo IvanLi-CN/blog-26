@@ -4,7 +4,7 @@
 
 ## 可见性
 
-非管理员只拿到已发布的公开投影，其中只有 `topic` 与 `project`；`policy` 不在公开投影里，所以对非管理员取 policy 就是 `NOT_FOUND`。要读草稿或 policy，走 `revision.*`（需 `content.history`），或用前台管理员身份。
+没有 `content.read_private` 的调用者只拿到已发布的公开投影，其中只有 `topic` 与 `project`；`policy` 不在公开投影里，所以对他们取 policy 就是 `NOT_FOUND`。带 `content.read_private` 的 PAT 与前台管理员可读完整列表、草稿文件与 policy；也可走 `revision.*`（需 `content.history` 且具备 `content.read_private`）。
 
 ## 基线断言
 

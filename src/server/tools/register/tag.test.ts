@@ -22,9 +22,19 @@ const admin: ToolExecutionContext = {
 };
 
 const reader: ToolExecutionContext = {
-  principal: { kind: "reader", userId: "reader-1", scopes: ["content.read"] },
+  principal: { kind: "reader", userId: "reader-1", scopes: ["content.read_public"] },
   surface: "command",
   requestId: "req-tag-reader",
+};
+
+const privatePat: ToolExecutionContext = {
+  principal: {
+    kind: "pat",
+    userId: "pat-private",
+    scopes: ["content.read_public", "content.read_private"],
+  },
+  surface: "mcp",
+  requestId: "req-tag-private",
 };
 
 function content(input: { id: string; type: "post" | "memo"; tags: string[]; archived?: boolean }) {
@@ -36,8 +46,8 @@ function content(input: { id: string; type: "post" | "memo"; tags: string[]; arc
     body: `body ${input.id}`,
     excerpt: "",
     publishDate: Date.now(),
-    draft: false,
-    public: true,
+    draft: input.id === "draft-post",
+    public: input.id !== "draft-post",
     archivedAt: input.archived ? Date.now() : null,
     tags: JSON.stringify(input.tags),
     contentHash: `hash-${input.id}`,
@@ -65,6 +75,7 @@ beforeAll(async () => {
       content({ id: "arch-post", type: "post", tags: ["Arch", "Linux"] }),
       content({ id: "memo-tag", type: "memo", tags: ["MemoTag"] }),
       content({ id: "archived-memo", type: "memo", tags: ["ArchivedOnly"], archived: true }),
+      content({ id: "draft-post", type: "post", tags: ["DraftOnly"] }),
     ]);
 });
 
@@ -84,7 +95,16 @@ describe("tag tools", () => {
     expect(names).toContain("Linux");
     expect(names).toContain("MemoTag");
     expect(names).not.toContain("ArchivedOnly");
+    expect(names).not.toContain("DraftOnly");
     expect(result.groups).toBeUndefined();
+  });
+
+  test("content.read_private receives draft tags and configured groups", async () => {
+    const result = data<{ tags: Array<{ name: string }>; groups?: unknown }>(
+      await executeTool({ name: "tag.list", input: {}, ctx: privatePat })
+    );
+    expect(result.tags.map((tag) => tag.name)).toContain("DraftOnly");
+    expect(result.groups).toBeDefined();
   });
 
   test("requires approval before moving a tag and then updates group membership", async () => {

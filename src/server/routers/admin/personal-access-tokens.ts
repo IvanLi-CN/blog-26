@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import type { PersonalAccessToken } from "@/lib/schema";
 import {
   createPersonalAccessToken,
   listPersonalAccessTokens,
@@ -7,7 +8,11 @@ import {
   revokePersonalAccessTokenById,
   updatePersonalAccessToken,
 } from "@/server/services/personal-access-tokens";
-import { ALL_TOOL_CAPABILITIES, parseStoredPatScopes } from "@/server/tools/capabilities";
+import {
+  ALL_TOOL_CAPABILITIES,
+  PatScopeValidationError,
+  parseStoredPatScopes,
+} from "@/server/tools/capabilities";
 import { adminProcedure, createTRPCRouter } from "../../trpc";
 
 const listTokensInput = z
@@ -68,6 +73,12 @@ export const adminPersonalAccessTokensRouter = createTRPCRouter({
         record: { ...safeRecord, scopes: parseStoredPatScopes(scopes) },
       };
     } catch (error) {
+      if (error instanceof PatScopeValidationError) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "所选权限缺少前置权限，请先勾选读取公开内容与读取非公开内容。",
+        });
+      }
       if (error instanceof Error && error.message.includes("Target user")) {
         throw new TRPCError({ code: "NOT_FOUND", message: "管理员账号不存在" });
       }
@@ -93,11 +104,22 @@ export const adminPersonalAccessTokensRouter = createTRPCRouter({
   }),
 
   update: adminProcedure.input(updateTokenInput).mutation(async ({ input }) => {
-    const record = await updatePersonalAccessToken({
-      tokenId: input.tokenId,
-      ...(input.label !== undefined ? { label: input.label } : {}),
-      scopes: input.scopes,
-    });
+    let record: PersonalAccessToken | null;
+    try {
+      record = await updatePersonalAccessToken({
+        tokenId: input.tokenId,
+        ...(input.label !== undefined ? { label: input.label } : {}),
+        scopes: input.scopes,
+      });
+    } catch (error) {
+      if (error instanceof PatScopeValidationError) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "所选权限缺少前置权限，请先勾选读取公开内容与读取非公开内容。",
+        });
+      }
+      throw error;
+    }
 
     if (!record) {
       throw new TRPCError({

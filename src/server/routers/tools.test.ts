@@ -140,7 +140,7 @@ describe("tools router", () => {
       title: "Get post",
       approval: "none",
       readOnly: true,
-      capabilities: ["content.read"],
+      capabilities: ["content.read_public"],
     });
     expect(postGet?.inputJsonSchema).toMatchObject({ type: "object" });
   });
@@ -171,9 +171,15 @@ describe("tools router", () => {
     });
     expect(readerMiss).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
 
-    const adminResult = await caller(frontend(true)).tools.execute({
+    const adminDefault = await caller(frontend(true)).tools.execute({
       name: "post.get",
       input: { slug: "draft-post" },
+    });
+    expect(adminDefault).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+
+    const adminResult = await caller(frontend(true)).tools.execute({
+      name: "post.get",
+      input: { slug: "draft-post", includeDrafts: true },
     });
     expect(adminResult.status).toBe("ok");
     if (adminResult.status !== "ok") throw new Error("expected ok");
@@ -202,7 +208,7 @@ describe("tools router", () => {
     expect(detail).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
   });
 
-  test("admins hide archived content by default and expose its status when included", async () => {
+  test("admins hide drafts and archived content by default and expose them when included", async () => {
     const admin = caller(frontend(true));
 
     const defaultList = await admin.tools.execute({
@@ -213,7 +219,20 @@ describe("tools router", () => {
     if (defaultList.status !== "ok") throw new Error("expected ok");
     const defaultSlugs = listDataSchema.parse(defaultList.data).items.map((item) => item.slug);
     expect(defaultSlugs).not.toContain("archived-post");
-    expect(defaultSlugs.sort()).toEqual(["draft-post", "private-post", "public-post"]);
+    expect(defaultSlugs.sort()).toEqual(["public-post"]);
+
+    const draftList = await admin.tools.execute({
+      name: "post.list",
+      input: { page: 1, limit: 10, includeDrafts: true },
+    });
+    expect(draftList.status).toBe("ok");
+    if (draftList.status !== "ok") throw new Error("expected ok");
+    expect(
+      listDataSchema
+        .parse(draftList.data)
+        .items.map((item) => item.slug)
+        .sort()
+    ).toEqual(["draft-post", "private-post", "public-post"]);
 
     const includedList = await admin.tools.execute({
       name: "post.list",
@@ -225,13 +244,7 @@ describe("tools router", () => {
       .parse(includedList.data)
       .items.map((item) => item.slug)
       .sort();
-    expect(includedSlugs).toEqual([
-      "archived-post",
-      "archived-public-post",
-      "draft-post",
-      "private-post",
-      "public-post",
-    ]);
+    expect(includedSlugs).toEqual(["archived-post", "archived-public-post", "public-post"]);
 
     const detail = await admin.tools.execute({
       name: "post.get",

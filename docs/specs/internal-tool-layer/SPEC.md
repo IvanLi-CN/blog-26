@@ -23,10 +23,11 @@
 
 | 能力 | 含义 |
 | --- | --- |
-| `content.read` | 读取调用者获准访问的内容、标签、媒体与 Playbook |
-| `content.write` | 创建或修改草稿内容 |
-| `content.publish` | 发布、取消发布、归档、恢复与 Playbook 批次发布/撤回 |
-| `content.history` | 读取内容修订历史，包含草稿与已归档内容的正文 |
+| `content.read_public` | 读取公开内容、公开标签与媒体、Playbook 公开投影与公开评论 |
+| `content.read_private` | 读取草稿、未发布与已归档内容（含 Playbook 非公开投影、标签与评论目标）；要求 `content.read_public` 为前置 |
+| `content.write` | 创建或修改草稿内容；要求 `content.read_private` 为前置 |
+| `content.publish` | 发布、取消发布、归档、恢复与 Playbook 批次发布/撤回；要求 `content.read_private` 为前置 |
+| `content.history` | 读取内容修订历史，包含草稿与已归档内容的正文；要求 `content.read_private` 为前置 |
 | `comment.create` | 创建自己的评论 |
 | `comment.moderate` | 编辑、审核、归档任意评论 |
 | `config.read` | 读取管理员配置（密钥始终脱敏） |
@@ -39,43 +40,47 @@
 | Principal | 能力 |
 | --- | --- |
 | `visitor` | 无；公开搜索与阅读走既有公开 API |
-| `reader` | `content.read`（仅公开内容）、`comment.create`（仅本人）、`ai.invoke`（受配额） |
+| `reader` | `content.read_public`、`comment.create`（仅本人）、`ai.invoke`（受配额） |
 | `admin` | 全部能力 |
-| `pat` | 创建时显式选择的 scope，默认仅 `content.read`；写、AI 与 `content.history` scope 必须逐项勾选 |
+| `pat` | 创建时显式选择的 scope，默认仅 `content.read_public`；写、AI 与 `content.history` scope 必须逐项勾选，且必须满足前置关系 |
 
 `admin` 不是可授予的能力；管理员由后台认证确定。任何工具都不能创建 PAT、授予管理员或扩大调用者能力。
+
+能力前置关系：`content.read_private` 依赖 `content.read_public`，`content.write`、`content.publish` 与 `content.history` 依赖 `content.read_private`（并传递依赖 `content.read_public`）。PAT 创建与更新 API MUST 拒绝缺少前置的组合；PAT 管理界面 MUST 自动补齐前置并阻止单独取消被依赖的前置；工具运行时 MUST 按同一依赖链校验，缺失前置时 fail closed。旧 PAT 的 `content.read` 迁移为 `content.read_public`，不自动补发其他能力。
 
 ### Tool Catalog
 
 | 资源 | 工具 | 所需能力 | 审批 |
 | --- | --- | --- | --- |
-| 文章 | `post.list` `post.get` | `content.read` | 无 |
+| 文章 | `post.list` `post.get` | `content.read_public` | 无 |
 | 文章 | `post.create` | `content.write` | 无（创建草稿） |
 | 文章 | `post.update` | `content.write` | 必需 |
 | 文章 | `post.publish` `post.unpublish` `post.archive` `post.restore` | `content.publish` | 必需 |
 | 项目 | `project.*` 与文章同构 | 同文章 | 同文章 |
-| Memo | `memo.list` `memo.get` | `content.read` | 无 |
+| Memo | `memo.list` `memo.get` | `content.read_public` | 无 |
 | Memo | `memo.create` | `content.write` | 无（创建草稿） |
 | Memo | `memo.update` | `content.write` | 必需 |
 | Memo | `memo.publish` `memo.unpublish` `memo.archive` `memo.restore` | `content.publish` | 必需 |
-| Playbook | `playbook.list` `playbook.get` | `content.read` | 无 |
+| Playbook | `playbook.list` `playbook.get` | `content.read_public` | 无 |
 | Playbook | `playbook.create_draft` | `content.write` | 无 |
 | Playbook | `playbook.update_draft` | `content.write` | 必需 |
 | Playbook | `playbook.publish_batch` `playbook.withdraw` | `content.publish` | 必需 |
 | 内容历史 | `revision.list` `revision.get` | `content.history` | 无 |
-| 评论 | `comment.list` | `content.read` | 无 |
+| 评论 | `comment.list` | `content.read_public` | 无 |
 | 评论 | `comment.create` | `comment.create` | 无 |
 | 评论 | `comment.update` `comment.moderate` `comment.archive` | `comment.moderate` | 必需 |
-| 标签 | `tag.list` | `content.read` | 无 |
+| 标签 | `tag.list` | `content.read_public` | 无 |
 | 标签 | `tag.rename` `tag.set_group` | `config.write` | 必需 |
-| 媒体 | `media.list` | `content.read` | 无 |
+| 媒体 | `media.list` | `content.read_public` | 无 |
 | 媒体 | `media.upload` | `media.upload` | 无（仅新建） |
-| 搜索 | `search.query` | `content.read` | 无 |
+| 搜索 | `search.query` | `content.read_public` | 无 |
 | 配置 | `config.site_features.get` `config.search.get` `config.assistant_quota.get` `config.llm.get` `config.tag_groups.get` | `config.read` | 无 |
 | 配置 | `config.site_features.update` `config.search.update` `config.assistant_quota.update` `config.llm.update` `config.tag_groups.update` | `config.write` | 必需 |
 | AI | `ai.ask` `ai.summarize` `ai.translate` `ai.rewrite` `ai.tag_suggest` | `ai.invoke` | 无 |
 
 审批列适用于 `assistant` 与 `command`；`mcp` 调用由 PAT scope 预授权，不返回 `approval_required`，但仍记录审计。
+
+所有要求 `content.write`、`content.publish` 或 `content.history` 的工具调用 MUST 同时校验其前置链，不因目标当前是否公开而分支。内容 `list` / `get` 新增 `includeDrafts` 与 `includeArchived`（默认均为 `false`）；仅具备 `content.read_private` 时生效，未获授权时静默收窄，直接读取隐藏目标仍返回 `NOT_FOUND`。`search.query` 仅具备 `content.read_private` 时允许显式 `visibility: "all"`，默认仍为公开投影；`tag.list`、`playbook.list` / `playbook.get` 与评论目标可见性在具备 `content.read_private` 时返回完整非公开视图；`revision.list` / `revision.get` 要求 `content.history` 且通过运行时前置链要求 `content.read_private`。
 
 MCP 发起的内容变更工具 MUST 提供非空 `reason`；其他 surface MAY 省略，字段格式与校验以 [内容修订历史](../content-revision-history/SPEC.md) 的 `REQ-CRH-006` 为准。修订记录、保留与读取面见该主题。
 
@@ -109,8 +114,9 @@ MCP 发起的内容变更工具 MUST 提供非空 `reason`；其他 surface MAY 
 ### REQ-ITL-003 — Principal 与能力校验
 
 - 每次调用 MUST 同时校验 principal、工具所需能力、资源所有权与内容可见性。任一不满足 MUST 返回权限错误，且不得泄露目标是否存在。
-- `reader` MUST 只能读取公开内容、创建自己的评论并使用受配额限制的 AI 能力；不能发布、修改、归档内容或读取管理员配置。
-- `pat` MUST 只获得创建时选择的 scope；默认只读；写、发布、配置、AI 与 `content.history` scope MUST 显式选择。MCP 写调用以 scope 作为人工预授权，不要求交互式审批，但 MUST 记录审计。
+- `reader` MUST 只能读取公开内容（`content.read_public`）、创建自己的评论并使用受配额限制的 AI 能力；不能读取 `content.read_private`、发布、修改、归档内容或读取管理员配置。
+- `pat` MUST 只获得创建时选择的 scope；默认仅 `content.read_public`；`content.read_private`、写、发布、配置、AI 与 `content.history` scope MUST 显式选择，且 MUST 满足能力前置关系。PAT 创建与更新 API MUST 拒绝缺前置组合；运行时 MUST 独立校验前置链并 fail closed；旧 PAT 不自动扩权。MCP 写调用以 scope 作为人工预授权，不要求交互式审批，但 MUST 记录审计。
+- 非公开内容读取 MUST 以 `content.read_private` 为统一门槛；`content.write`、`content.publish` 与 `content.history` MUST 以 `content.read_private` 为前置，`content.read_private` MUST 以 `content.read_public` 为前置。
 - 任何工具 MUST NOT 创建 PAT、授予管理员、修改审批策略或扩大调用者能力。
 - 检索、读取与列表 MUST 沿用现有内容授权与可见性规则，不能依赖前端隐藏入口。
 
@@ -121,6 +127,7 @@ MCP 发起的内容变更工具 MUST 提供非空 `reason`；其他 surface MAY 
 - `archive` MUST 写入 `archivedAt`、退出默认列表、公开阅读与检索，并保留正文、身份与 slug；`restore` MUST 清除归档状态，但 MUST NOT 自动重新公开。
 - 归档 MUST 与草稿、取消发布和硬删除可区分；硬删除 MUST NOT 由工具层提供。
 - 列表、详情、搜索、RAG 语料与公开路由 MUST 一致地排除已归档内容；管理员显式请求归档内容时 MAY 返回。
+- 内容 `list` / `get` MUST 以 `includeDrafts` 与 `includeArchived` 分别控制草稿/未发布与已归档内容的默认排除；二者默认 `false`，仅在具备 `content.read_private` 且显式开启时生效。`search.query` 的 `visibility: "all"`、标签聚合、Playbook 非公开投影与评论目标可见性 MUST 跟随 `content.read_private`，且搜索仅在显式请求 `all` 时放开。
 
 ### REQ-ITL-005 — Playbook
 

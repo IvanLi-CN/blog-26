@@ -871,7 +871,7 @@ export const personalAccessTokens = sqliteTable(
     label: text("label"),
     tokenHash: text("token_hash").notNull(),
     // JSON array of ToolCapability values chosen at creation time (ADR 0049).
-    scopes: text("scopes").notNull().default('["content.read"]'),
+    scopes: text("scopes").notNull().default('["content.read_public"]'),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revokedAt: integer("revoked_at"),

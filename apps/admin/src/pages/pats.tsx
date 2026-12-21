@@ -3,6 +3,11 @@ import { useState } from "react";
 import type { PersonalAccessTokenListRow, PersonalAccessTokenScope } from "@/lib/admin-api-client";
 import { adminApi } from "@/lib/admin-api-client";
 import {
+  isPatScopeRequiredBy,
+  missingPatScopePrerequisites,
+  patScopePrerequisiteClosure,
+} from "@/lib/pat-scope-rules";
+import {
   Alert,
   Badge,
   Button,
@@ -34,17 +39,30 @@ const SCOPE_OPTIONS: Array<{
   label: string;
   description: string;
 }> = [
-  { value: "content.read", label: "读取内容", description: "公开内容、标签、媒体与 Playbook" },
+  {
+    value: "content.read_public",
+    label: "读取公开内容",
+    description: "公开内容、标签、媒体与 Playbook 公开投影",
+  },
+  {
+    value: "content.read_private",
+    label: "读取非公开内容",
+    description: "草稿、未发布与已归档内容，含 Playbook 非公开投影；需要读取公开内容作为前置",
+  },
   {
     value: "content.write",
     label: "创建与修改草稿",
-    description: "文章、项目、Memo 与 Playbook 草稿",
+    description: "文章、项目、Memo 与 Playbook 草稿；需要读取非公开内容作为前置",
   },
-  { value: "content.publish", label: "发布与归档", description: "发布、取消发布、归档与恢复内容" },
+  {
+    value: "content.publish",
+    label: "发布与归档",
+    description: "发布、取消发布、归档与恢复内容；需要读取非公开内容作为前置",
+  },
   {
     value: "content.history",
     label: "读取修订历史",
-    description: "读取修订历史正文，含草稿、已归档内容与 Playbook 对象",
+    description: "读取修订历史正文，含草稿、已归档内容与 Playbook 对象；需要读取非公开内容作为前置",
   },
   { value: "comment.create", label: "创建评论", description: "创建调用者本人的评论" },
   { value: "comment.moderate", label: "审核评论", description: "编辑、审核与归档评论" },
@@ -62,7 +80,11 @@ const SCOPE_OPTIONS: Array<{
   { value: "ai.invoke", label: "调用 AI", description: "问答、摘要、翻译、改写与标签建议" },
 ];
 
-const DEFAULT_SCOPES: PersonalAccessTokenScope[] = ["content.read"];
+const DEFAULT_SCOPES: PersonalAccessTokenScope[] = ["content.read_public"];
+
+function scopeLabel(scope: string): string {
+  return SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope;
+}
 
 export function PatsPage() {
   const queryClient = useQueryClient();
@@ -74,6 +96,7 @@ export function PatsPage() {
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
+  const missingScopes = missingPatScopePrerequisites(scopes);
 
   const patsQuery = useQuery({
     queryKey: ["admin-pats", includeRevoked],
@@ -197,7 +220,7 @@ export function PatsPage() {
           if (!open) setEditingTokenId(null);
         }}
       >
-        <DialogContent className="flex max-h-[min(88vh,760px)] min-h-0 flex-col">
+        <DialogContent className="flex max-h-[min(88vh,760px)] min-h-0 flex-col md:w-[min(calc(100vw-3rem),48rem)] lg:w-[min(calc(100vw-4rem),52rem)]">
           <DialogHeader className="shrink-0">
             <DialogTitle className="pr-8 text-xl font-semibold">
               {editingTokenId ? "编辑访问令牌权限" : "创建新的访问令牌"}
@@ -220,35 +243,64 @@ export function PatsPage() {
             <div className="space-y-2">
               <FieldLabel>权限范围</FieldLabel>
               <p className="text-xs text-muted-foreground">
-                默认只读；写、发布、配置与 AI 能力需要逐项勾选。MCP 工具列表会按这些范围过滤。
+                默认只读；写、发布、配置与 AI 能力需要逐项勾选，编辑类能力会自动补齐前置权限。MCP
+                工具列表会按这些范围过滤。
               </p>
-              <div className="space-y-2">
-                {SCOPE_OPTIONS.map((option) => (
-                  <div
-                    key={option.value}
-                    className="flex items-start gap-3 rounded-md border border-border/64 px-3 py-2"
-                  >
-                    <div className="flex h-[38px] shrink-0 items-center">
-                      <Checkbox
-                        checked={scopes.includes(option.value)}
-                        onCheckedChange={(checked) =>
-                          setScopes((current) =>
-                            checked
-                              ? [...new Set([...current, option.value])]
-                              : current.filter((scope) => scope !== option.value)
-                          )
-                        }
-                        aria-label={option.label}
-                      />
-                    </div>
-                    <span className="min-w-0 flex-1 space-y-0.5 text-sm">
-                      <span className="block truncate font-medium">{option.label}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {option.description}
+              {missingScopes.length > 0 ? (
+                <Alert tone="warning">
+                  当前令牌缺少前置权限：{missingScopes.map(scopeLabel).join("、")}
+                  。请补齐后再保存。
+                </Alert>
+              ) : null}
+              <div className="grid gap-2 md:grid-cols-2">
+                {SCOPE_OPTIONS.map((option) => {
+                  const lockedByDependent =
+                    scopes.includes(option.value) &&
+                    scopes.some(
+                      (selected) =>
+                        selected !== option.value && isPatScopeRequiredBy(option.value, selected)
+                    );
+                  return (
+                    <div
+                      key={option.value}
+                      className="flex items-start gap-3 rounded-md border border-border/64 px-3 py-2"
+                    >
+                      <div className="flex h-[38px] shrink-0 items-center">
+                        <Checkbox
+                          checked={scopes.includes(option.value)}
+                          disabled={lockedByDependent}
+                          onCheckedChange={(checked) =>
+                            setScopes((current) => {
+                              if (checked) {
+                                const selected = new Set<string>([
+                                  ...current,
+                                  option.value,
+                                  ...patScopePrerequisiteClosure(option.value),
+                                ]);
+                                return SCOPE_OPTIONS.map((entry) => entry.value).filter((value) =>
+                                  selected.has(value)
+                                );
+                              }
+                              const remaining = new Set<string>(current);
+                              remaining.delete(option.value);
+                              return SCOPE_OPTIONS.map((entry) => entry.value).filter((value) =>
+                                remaining.has(value)
+                              );
+                            })
+                          }
+                          aria-label={option.label}
+                        />
+                      </div>
+                      <span className="min-w-0 flex-1 space-y-0.5 text-sm">
+                        <span className="block truncate font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {option.description}
+                          {lockedByDependent ? "（被其他已选权限依赖）" : ""}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </CardContent>
@@ -258,7 +310,9 @@ export function PatsPage() {
             </Button>
             <Button
               onClick={handleSave}
-              disabled={createMutation.isPending || updateMutation.isPending}
+              disabled={
+                createMutation.isPending || updateMutation.isPending || missingScopes.length > 0
+              }
             >
               {editingTokenId ? "保存权限" : "生成访问令牌"}
             </Button>
@@ -285,118 +339,138 @@ export function PatsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(patsQuery.data ?? []).map((row) => (
-                  <TableRow key={row.token.id}>
-                    <TableCell>{row.token.label || "（未命名）"}</TableCell>
-                    <TableCell>
-                      <div className="font-medium">{row.user.name || row.user.email}</div>
-                      <div className="text-xs text-muted-foreground">{row.user.email}</div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {row.token.scopes.length ? (
-                          row.token.scopes.map((scope) => (
-                            <Badge key={scope} tone="muted">
-                              {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ??
-                                scope}
-                            </Badge>
-                          ))
-                        ) : (
-                          <span className="text-xs text-muted-foreground">无</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {formatDateTime(row.token.createdAt)}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {formatDateTime(row.token.lastUsedAt)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-2">
-                        {row.token.revokedAt ? (
-                          <span className="text-xs text-muted-foreground">已撤销</span>
-                        ) : (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openEditDialog(row.token)}
-                            >
-                              编辑权限
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => openRevokeDialog(row.token.id)}
-                            >
-                              撤销
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {(patsQuery.data ?? []).map((row) => {
+                  const missing = missingPatScopePrerequisites(row.token.scopes);
+                  return (
+                    <TableRow key={row.token.id}>
+                      <TableCell>{row.token.label || "（未命名）"}</TableCell>
+                      <TableCell>
+                        <div className="font-medium">{row.user.name || row.user.email}</div>
+                        <div className="text-xs text-muted-foreground">{row.user.email}</div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {row.token.scopes.length ? (
+                            row.token.scopes.map((scope) => (
+                              <Badge key={scope} tone="muted">
+                                {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ??
+                                  scope}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">无</span>
+                          )}
+                        </div>
+                        {missing.length > 0 ? (
+                          <div className="mt-1 text-xs text-warning">
+                            缺少前置：{missing.map(scopeLabel).join("、")}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {formatDateTime(row.token.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {formatDateTime(row.token.lastUsedAt)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-2">
+                          {row.token.revokedAt ? (
+                            <span className="text-xs text-muted-foreground">已撤销</span>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditDialog(row.token)}
+                              >
+                                编辑权限
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => openRevokeDialog(row.token.id)}
+                              >
+                                撤销
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
           <div className="space-y-3 p-4 md:hidden">
-            {(patsQuery.data ?? []).map((row) => (
-              <div
-                key={row.token.id}
-                className="rounded-2xl border border-border/58 bg-card/72 p-4"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">
-                    {row.token.label || "（未命名）"}
+            {(patsQuery.data ?? []).map((row) => {
+              const missing = missingPatScopePrerequisites(row.token.scopes);
+              return (
+                <div
+                  key={row.token.id}
+                  className="rounded-2xl border border-border/58 bg-card/72 p-4"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {row.token.label || "（未命名）"}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {row.user.name || row.user.email}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground">{row.user.email}</div>
                   </div>
-                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {row.user.name || row.user.email}
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    {row.token.scopes.length ? (
+                      row.token.scopes.map((scope) => (
+                        <Badge key={scope} tone="muted">
+                          {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-xs text-muted-foreground">无</span>
+                    )}
                   </div>
-                  <div className="truncate text-xs text-muted-foreground">{row.user.email}</div>
+                  {missing.length > 0 ? (
+                    <div className="mt-1 text-xs text-warning">
+                      缺少前置：{missing.map(scopeLabel).join("、")}
+                    </div>
+                  ) : null}
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground">创建时间</dt>
+                      <dd className="mt-0.5">{formatDateTime(row.token.createdAt)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">最近使用</dt>
+                      <dd className="mt-0.5">{formatDateTime(row.token.lastUsedAt)}</dd>
+                    </div>
+                  </dl>
+                  <div className="mt-4 flex justify-end gap-2">
+                    {row.token.revokedAt ? (
+                      <span className="text-xs text-muted-foreground">已撤销</span>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditDialog(row.token)}
+                        >
+                          编辑权限
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => openRevokeDialog(row.token.id)}
+                        >
+                          撤销
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {row.token.scopes.length ? (
-                    row.token.scopes.map((scope) => (
-                      <Badge key={scope} tone="muted">
-                        {SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope}
-                      </Badge>
-                    ))
-                  ) : (
-                    <span className="text-xs text-muted-foreground">无</span>
-                  )}
-                </div>
-                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                  <div>
-                    <dt className="text-muted-foreground">创建时间</dt>
-                    <dd className="mt-0.5">{formatDateTime(row.token.createdAt)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">最近使用</dt>
-                    <dd className="mt-0.5">{formatDateTime(row.token.lastUsedAt)}</dd>
-                  </div>
-                </dl>
-                <div className="mt-4 flex justify-end gap-2">
-                  {row.token.revokedAt ? (
-                    <span className="text-xs text-muted-foreground">已撤销</span>
-                  ) : (
-                    <>
-                      <Button size="sm" variant="outline" onClick={() => openEditDialog(row.token)}>
-                        编辑权限
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => openRevokeDialog(row.token.id)}
-                      >
-                        撤销
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </CardContent>
       </Card>

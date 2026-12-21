@@ -30,13 +30,21 @@ const admin: ToolExecutionContext = {
 };
 
 const readerOne: ToolExecutionContext = {
-  principal: { kind: "reader", userId: "reader-1", scopes: ["content.read", "comment.create"] },
+  principal: {
+    kind: "reader",
+    userId: "reader-1",
+    scopes: ["content.read_public", "comment.create"],
+  },
   surface: "command",
   requestId: "req-comment-reader-1",
 };
 
 const readerTwo: ToolExecutionContext = {
-  principal: { kind: "reader", userId: "reader-2", scopes: ["content.read", "comment.create"] },
+  principal: {
+    kind: "reader",
+    userId: "reader-2",
+    scopes: ["content.read_public", "comment.create"],
+  },
   surface: "command",
   requestId: "req-comment-reader-2",
 };
@@ -46,10 +54,20 @@ const frontendReader: ToolExecutionContext = {
     kind: "reader",
     userId: "reader-2",
     frontendUserId: "frontend-reader-2",
-    scopes: ["content.read", "comment.create"],
+    scopes: ["content.read_public", "comment.create"],
   },
   surface: "command",
   requestId: "req-comment-frontend-reader",
+};
+
+const privatePat: ToolExecutionContext = {
+  principal: {
+    kind: "pat",
+    userId: "reader-1",
+    scopes: ["content.read_public", "content.read_private", "comment.create"],
+  },
+  surface: "mcp",
+  requestId: "req-comment-private-pat",
 };
 
 function tool(name: string): AnyToolDescriptor {
@@ -276,5 +294,38 @@ describe("comment tools", () => {
       content: "Too late",
     });
     expect(rejected).toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+  });
+
+  test("draft targets follow content.read_private visibility", async () => {
+    const now = Date.now();
+    await db.insert(posts).values({
+      id: "draft-post",
+      slug: "draft-comment-target",
+      type: "post",
+      title: "Draft",
+      body: "Draft body",
+      publishDate: now,
+      draft: true,
+      public: false,
+      contentHash: "hash-draft-post",
+    });
+    await expect(
+      tool("comment.list").execute(readerOne, {
+        slug: "draft-comment-target",
+        targetType: "article",
+      })
+    ).resolves.toMatchObject({ status: "error", error: { code: "NOT_FOUND" } });
+
+    const visible = await tool("comment.list").execute(privatePat, {
+      slug: "draft-comment-target",
+      targetType: "article",
+    });
+    expect(visible.status).toBe("ok");
+    const created = await tool("comment.create").execute(privatePat, {
+      slug: "draft-comment-target",
+      targetType: "article",
+      content: "Private target comment",
+    });
+    expect(created.status).toBe("ok");
   });
 });

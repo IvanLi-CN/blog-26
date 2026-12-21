@@ -13,7 +13,13 @@ import "@/server/tools/register";
 const pat: ToolPrincipal = {
   kind: "pat",
   userId: "pat-1",
-  scopes: ["content.write", "content.publish", "content.history"],
+  scopes: [
+    "content.read_public",
+    "content.read_private",
+    "content.write",
+    "content.publish",
+    "content.history",
+  ],
 };
 
 function context(surface: ToolExecutionContext["surface"]): ToolExecutionContext {
@@ -100,7 +106,7 @@ describe("content revision attribution", () => {
     const withoutHistory: ToolPrincipal = {
       kind: "pat",
       userId: "pat-2",
-      scopes: ["content.read"],
+      scopes: ["content.read_public"],
     };
     const denied = await executeTool({
       name: "revision.list",
@@ -110,5 +116,20 @@ describe("content revision attribution", () => {
     });
     expect(denied.status).toBe("error");
     if (denied.status === "error") expect(denied.error.code).toBe("FORBIDDEN");
+
+    const legacyHistory: ToolPrincipal = {
+      kind: "pat",
+      userId: "pat-legacy-history",
+      scopes: ["content.read_public", "content.history"],
+    };
+    const prerequisiteDenied = await executeTool({
+      name: "revision.list",
+      input: { limit: 1 },
+      ctx: { principal: legacyHistory, surface: "mcp", requestId: "req-legacy" },
+      clientRequestId: undefined,
+    });
+    expect(prerequisiteDenied.status).toBe("error");
+    if (prerequisiteDenied.status === "error")
+      expect(prerequisiteDenied.error.code).toBe("FORBIDDEN");
   });
 });

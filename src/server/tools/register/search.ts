@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ContentSearchError } from "@/lib/search/native-query";
 import { searchModeSchema } from "@/lib/search/settings";
 import { executeSearchQuery, searchQueryMetering } from "@/server/services/search-query";
+import { principalCanReadPrivate } from "../capabilities";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import type { AnyToolDescriptor, ToolResult } from "../types";
@@ -39,18 +40,20 @@ export const searchTools: AnyToolDescriptor[] = [
     name: "search.query",
     title: "Search content",
     description:
-      "Search authorized posts, memos, and Playbook content in keyword or rag mode. Reuses the public search pipeline and reports degradation honestly. Readers and tokens without administrator scope only see public content.",
+      'Search authorized posts, memos, and Playbook content in keyword or rag mode. Reuses the public search pipeline and reports degradation honestly. Callers without content.read_private only see public content; content.read_private allows requesting visibility "all".',
     input: queryInput,
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
     approval: "none",
     readOnly: true,
     surfaces: ["mcp", "assistant", "command"],
     async execute(ctx, input) {
       const isAdmin = ctx.principal.kind === "admin";
+      const canReadPrivate = principalCanReadPrivate(ctx.principal);
       try {
         return ok(
           await executeSearchQuery(input, {
             isAdmin,
+            canReadPrivate,
             signal: ctx.signal,
             metering: ctx.metering ?? searchQueryMetering(isAdmin),
           })

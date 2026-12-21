@@ -80,11 +80,12 @@
 
 ### REQ-RMCP-008 — Scope 与工具授权
 
-- `tools/list` MUST 只返回当前 PAT scope 覆盖的工具。
+- `tools/list` MUST 只返回当前 PAT scope 覆盖且满足能力前置关系的工具。
 - 未覆盖的工具 MUST NOT 被注册或可调用。
 - 调用未注册或未授权工具 MUST 返回 HTTP 200 的 JSON-RPC 错误（SDK `-32602`），且 MUST NOT 泄露工具细节；本期不返回 FORBIDDEN 包络。
 - 本期 MUST NOT 使用 HTTP 403 `insufficient_scope` 挑战；该语义保留给未来的 OAuth step-up。
 - 写工具 MUST 继续以 scope 预授权并记录审计；审计 MUST NOT 包含正文、令牌或会话 ID。
+- PAT 的 `content.read_private`、`content.write`、`content.publish` 与 `content.history` 在会话与请求认证中 MUST 按能力前置关系生效；缺少前置的旧令牌 MUST fail closed，且不因迁移自动获得前置权限。
 
 ### REQ-RMCP-009 — 协议版本与内容协商
 
@@ -154,9 +155,9 @@
 
 ### VER-RMCP-007 — Scope
 
-- Method: 用只读、写、发布、配置、AI 与空 scope 的 PAT 列出并调用工具；调用未授权工具。
+- Method: 用只读、非公开只读、写、发布、配置、AI、空 scope 以及缺少前置的旧 PAT 列出并调用工具；调用未授权工具。
 - covers: `REQ-RMCP-008`
-- Pass condition: 列表严格过滤；未授权调用返回 HTTP 200 JSON-RPC 错误（SDK `-32602`）且不泄露工具细节；写调用有审计且无秘密。
+- Pass condition: 列表严格过滤并拒绝缺前置的写/发布/历史工具；未授权调用返回 HTTP 200 JSON-RPC 错误（SDK `-32602`）且不泄露工具细节；写调用有审计且无秘密。
 
 ### VER-RMCP-008 — 协议版本
 

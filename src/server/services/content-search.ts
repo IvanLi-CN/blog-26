@@ -93,6 +93,8 @@ export type SearchProgressPhase =
 export type ContentSearchExecutionContext = {
   publishedOnly?: boolean;
   isAdmin?: boolean;
+  /** Non-admin callers with content.read_private may explicitly request visibility "all". */
+  canReadPrivate?: boolean;
   embeddingModel?: string;
   candidateLimit?: number;
   signal?: AbortSignal;
@@ -109,12 +111,13 @@ export const SSE_SEARCH_MODEL_TIMEOUT_MS = 60_000;
  */
 export function resolveSearchVisibility(
   input: Pick<ContentSearchInput, "visibility">,
-  context: Pick<ContentSearchExecutionContext, "isAdmin" | "publishedOnly"> = {}
+  context: Pick<ContentSearchExecutionContext, "isAdmin" | "publishedOnly" | "canReadPrivate"> = {}
 ): SearchVisibility {
   const isAdmin = context.isAdmin ?? context.publishedOnly === false;
-  if (!isAdmin) return "public";
-  if (input.visibility === "public" || context.publishedOnly === true) return "public";
-  return "all";
+  if (context.publishedOnly === true || input.visibility === "public") return "public";
+  if (isAdmin) return "all";
+  if (context.canReadPrivate === true && input.visibility === "all") return "all";
+  return "public";
 }
 type CacheEntry<T> = { value: T; until: number };
 const judgementCache = new Map<string, CacheEntry<SearchJudgement>>();

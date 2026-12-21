@@ -36,16 +36,17 @@
 
 会话是单实例内存状态：绝对寿命 24 小时、空闲 30 分钟、全局上限 1000（`MCP_SESSION_MAX_AGE_MS`、`MCP_SESSION_IDLE_TTL_MS`、`MCP_SESSION_MAX_COUNT`），不跨实例共享，SSE 断线不重放。
 
-## 十个 scope
+## 十一个 scope
 
-scope 决定 `tools/list` 返回什么，也是签发令牌时唯一要人工判断的部分。默认只有 `content.read`。
+scope 决定 `tools/list` 返回什么，也是签发令牌时唯一要人工判断的部分。默认只有 `content.read_public`。能力前置关系：`content.read_private` 需要 `content.read_public`；`content.write`、`content.publish`、`content.history` 需要 `content.read_private`。缺前置的旧令牌不会自动补权。
 
 | scope | 覆盖的操作 |
 | --- | --- |
-| `content.read` | 读公开内容、标签、媒体、Playbook 公开投影；检索；列评论 |
-| `content.write` | 建草稿、改内容与 Playbook 草稿 |
-| `content.publish` | 发布、取消发布、归档、恢复，以及 Playbook 批次发布、合并、撤回、回滚 |
-| `content.history` | 读修订历史，含草稿、已归档内容与 Playbook 对象的正文 |
+| `content.read_public` | 读公开内容、标签、媒体、Playbook 公开投影；检索；列评论 |
+| `content.read_private` | 读草稿、未发布与已归档内容（含 Playbook 非公开投影、标签与评论目标）；草稿/归档需显式查询参数 |
+| `content.write` | 建草稿、改内容与 Playbook 草稿；需要 `content.read_private` |
+| `content.publish` | 发布、取消发布、归档、恢复，以及 Playbook 批次发布、合并、撤回、回滚；需要 `content.read_private` |
+| `content.history` | 读修订历史，含草稿、已归档内容与 Playbook 对象的正文；需要 `content.read_private` |
 | `comment.create` | 以自己身份创建评论 |
 | `comment.moderate` | 编辑、审核、归档任意评论 |
 | `config.read` | 读站点功能、检索策略、助手配额、LLM 分层、标签分组（密钥始终脱敏） |

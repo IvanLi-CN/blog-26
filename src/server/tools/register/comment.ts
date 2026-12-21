@@ -6,6 +6,7 @@ import { projectCatalog } from "@/lib/project-catalog";
 import { comments, posts, readers } from "@/lib/schema";
 import { isClippingRowPublic } from "@/server/clipping/projection";
 import { consumeCommentRateLimit } from "@/server/routers/comments";
+import { principalCanReadPrivate } from "../capabilities";
 import { defineTool } from "../registry";
 import { ok, toolError } from "../result";
 import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../types";
@@ -13,7 +14,6 @@ import type { AnyToolDescriptor, ToolExecutionContext, ToolResult } from "../typ
 type CommentRow = typeof comments.$inferSelect;
 type CommentTargetType = "article" | "memo" | "project";
 type Target = { type: CommentTargetType; key: string };
-type PrincipalKind = "admin" | "reader" | "pat";
 
 class CommentToolError extends Error {
   constructor(
@@ -101,11 +101,7 @@ async function ensureDatabase(): Promise<void> {
   if (!db) await initializeDB();
 }
 
-async function resolveTarget(
-  target: Target,
-  principalKind: PrincipalKind,
-  allowUnpublished = principalKind === "admin"
-): Promise<void> {
+async function resolveTarget(target: Target, allowUnpublished: boolean): Promise<void> {
   if (target.type === "project") {
     if (!projectCatalog.some((project) => project.slug === target.key))
       throw new CommentToolError("NOT_FOUND", "Comment target not found");
@@ -211,8 +207,7 @@ async function authorIdentity(ctx: ToolExecutionContext): Promise<{
 async function createCommentTool(ctx: ToolExecutionContext, input: z.infer<typeof createInput>) {
   await ensureDatabase();
   const target: Target = { type: input.targetType ?? "article", key: input.slug };
-  // Creating a comment keeps the existing rule: the target must be publicly readable.
-  await resolveTarget(target, ctx.principal.kind, false);
+  await resolveTarget(target, principalCanReadPrivate(ctx.principal));
   const submissionKey = input.submissionKey ?? randomUUID();
   const frontendUserId = ctx.principal.frontendUserId ?? null;
   const owner = ctx.principal.userId
@@ -298,7 +293,7 @@ export const commentTools: AnyToolDescriptor[] = [
     description:
       "List comments for a content target. Readers see approved comments and their own pending comments; administrators may include pending or deleted comments.",
     input: listInput,
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
     approval: "none",
     readOnly: true,
     surfaces: ["mcp", "assistant", "command"],
@@ -306,7 +301,7 @@ export const commentTools: AnyToolDescriptor[] = [
       try {
         await ensureDatabase();
         const target: Target = { type: input.targetType ?? "article", key: input.slug };
-        await resolveTarget(target, ctx.principal.kind);
+        await resolveTarget(target, principalCanReadPrivate(ctx.principal));
         const conditions = [targetCondition(target)];
         if (ctx.principal.kind !== "admin" || !input.includeDeleted)
           conditions.push(isNull(comments.deletedAt));

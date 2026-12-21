@@ -252,7 +252,7 @@ function demoFrontendAuth(environment: WebDemoEnvironment): FrontendAuthState {
 }
 
 const READER_COMMAND_CAPABILITIES: Record<string, true> = {
-  "content.read": true,
+  "content.read_public": true,
   "comment.create": true,
   "ai.invoke": true,
 };
