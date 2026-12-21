@@ -373,16 +373,16 @@ test.describe("Nature frontend public coverage", () => {
   test("project catalog keeps each domain within the card-density contract", async ({ page }) => {
     await gotoWithTheme(page, "/projects", "light");
 
-    await expect(page.getByText("17 个公开项目", { exact: true })).toBeVisible();
+    await expect(page.getByText("18 个公开项目", { exact: true })).toBeVisible();
     await expect(page.getByText("6 个产品领域", { exact: true })).toBeVisible();
 
     const expectedGroups = [
-      { title: "开发工具", count: 3 },
-      { title: "效率工具", count: 2 },
-      { title: "Web 产品", count: 2 },
+      { title: "网关", count: 3 },
+      { title: "控制面", count: 3 },
+      { title: "Web 产品", count: 3 },
+      { title: "效率工具", count: 3 },
       { title: "硬件产品", count: 3 },
       { title: "设备控制", count: 3 },
-      { title: "运维工具", count: 4 },
     ] as const;
     const panel = page.locator(".projects-domain-stack.nature-surface");
     await expect(panel).toHaveCount(1);
@@ -402,7 +402,7 @@ test.describe("Nature frontend public coverage", () => {
     await expect(page.getByRole("heading", { name: "Oidrune", exact: true })).toBeVisible();
 
     const projectImages = page.locator(".projects-poster-card img");
-    await expect(projectImages).toHaveCount(17);
+    await expect(projectImages).toHaveCount(18);
     await expect(projectImages.first()).toHaveAttribute("loading", "eager");
     await expect(projectImages.first()).toHaveAttribute("fetchpriority", "high");
     await expect(projectImages.nth(1)).toHaveAttribute("loading", "lazy");
@@ -910,8 +910,8 @@ test.describe("Nature frontend public coverage", () => {
       .first();
     const kaisouImage = kaisouPoster.locator("img[data-project-poster-image]");
 
-    await expect(posterImages).toHaveCount(17);
-    await expect(lazyPosters).toHaveCount(16);
+    await expect(posterImages).toHaveCount(18);
+    await expect(lazyPosters).toHaveCount(17);
     await expect(kaisouPoster.locator(".project-poster-preview")).toBeVisible();
     await expect(kaisouPoster.locator(".project-poster-copy")).toHaveCount(0);
     await expect(kaisouPoster.locator(".project-poster-scrim")).toHaveCount(0);
@@ -998,9 +998,9 @@ test.describe("Nature frontend public coverage", () => {
       .toEqual([
         "232, 242, 250",
         "230, 240, 249",
-        "229, 242, 235",
         "224, 239, 231",
         "231, 243, 235",
+        "229, 242, 235",
       ]);
 
     for (const card of Object.values(cards)) {
@@ -1285,7 +1285,7 @@ test.describe("Nature frontend public coverage", () => {
             )
           )
       )
-      .toEqual(["16, 35, 52", "18, 38, 58", "18, 43, 43", "13, 32, 29", "20, 44, 40"]);
+      .toEqual(["16, 35, 52", "18, 38, 58", "13, 32, 29", "20, 44, 40", "18, 43, 43"]);
     const narrowTokenNeValue = cards.tokenNe.locator("[data-runtime-value]").first();
     await expect(narrowTokenNeValue).toHaveText("793.76K");
     await expect(narrowTokenNeValue).toHaveAttribute("data-runtime-value-truncated", "true");

@@ -4,9 +4,7 @@ const xpCard = '.projects-poster-card:has(a[href="/projects/xp/"])';
 
 test.describe("XP uptime cell inspection", () => {
   test("shows node hour status on hover and keyboard inspection", async ({ page }) => {
-    await page.goto(
-      "/projects/?d_delay=normal&d_connection=online&d_motion=system#operations-tools"
-    );
+    await page.goto("/projects/?d_delay=normal&d_connection=online&d_motion=system#control-planes");
     const card = page.locator(xpCard);
     const panel = card.locator(".project-runtime-panel--xp");
     await expect(panel).toHaveAttribute("data-runtime-state", "ready");
@@ -132,7 +130,7 @@ test.describe("XP uptime cell inspection", () => {
     const page = await context.newPage();
     try {
       await page.goto(
-        "/projects/?d_delay=normal&d_connection=online&d_motion=system#operations-tools"
+        "/projects/?d_delay=normal&d_connection=online&d_motion=system#control-planes"
       );
       const panel = page.locator(xpCard).locator(".project-runtime-panel--xp");
       await expect(panel).toHaveAttribute("data-runtime-state", "ready");

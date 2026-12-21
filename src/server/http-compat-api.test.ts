@@ -278,7 +278,7 @@ describe("HTTP compatibility APIs", () => {
     expect(await routeResponse.json()).toMatchObject({ code: "NOT_FOUND" });
   });
 
-  it("protects project status overview and exposes the shared 41-entry catalog", async () => {
+  it("protects project status overview and exposes the shared 42-entry catalog", async () => {
     const anonymous = await handleAdminApiRequest(
       buildRequest("/api/admin/project-status/overview"),
       "/project-status/overview"
@@ -299,7 +299,7 @@ describe("HTTP compatibility APIs", () => {
     expect(await overview.json()).toMatchObject({
       catalog: expect.arrayContaining([expect.objectContaining({ entryKind: "repository" })]),
       latestRun: null,
-      summary: { total: 41, available: 0, unavailable: 0, unknown: 41 },
+      summary: { total: 42, available: 0, unavailable: 0, unknown: 42 },
     });
 
     const history = await handleAdminApiRequest(
