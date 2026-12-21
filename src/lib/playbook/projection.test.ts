@@ -193,7 +193,7 @@ function alphaProject(record: Record<string, unknown> = {}) {
   return sourceProject({
     slug: "alpha",
     frontmatter: { project: "Alpha", catalog_visibility: "public" },
-    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tags: Topic One, Hidden Topic\n\n## Architecture\n\nAlpha architecture.\n",
+    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tag rationale: chosen for the delivery topic.\n\n## Architecture\n\nAlpha architecture.\n",
     record: {
       slug: "alpha",
       project: "Alpha",
@@ -202,7 +202,7 @@ function alphaProject(record: Record<string, unknown> = {}) {
       source_visibility: "public",
       description: "Alpha record description",
       stack: { framework: "Astro" },
-      insights: { tags: ["stale-tag"] },
+      insights: { tags: ["Topic One"] },
       ...record,
     },
   });
@@ -212,7 +212,7 @@ function privateProject(sourceVisibility: "public" | "private" = "private") {
   return sourceProject({
     slug: "beta-private",
     frontmatter: { project: "Beta Private", catalog_visibility: "private" },
-    body: "# Beta Private\n\n## Purpose\n\nBeta purpose.\n\n## Taxonomy\n\n- Tags: Hidden Topic\n",
+    body: "# Beta Private\n\n## Purpose\n\nBeta purpose.\n\n## Taxonomy\n\n- Tag rationale: private project.\n",
     record: {
       slug: "beta-private",
       project: "Beta Private",
@@ -221,6 +221,7 @@ function privateProject(sourceVisibility: "public" | "private" = "private") {
       source_visibility: sourceVisibility,
       description: "Beta description",
       stack: { runtime: "Bun" },
+      insights: { tags: ["Hidden Topic"] },
     },
   });
 }

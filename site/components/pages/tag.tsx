@@ -1,3 +1,4 @@
+import { MarkdownRenderer } from "@/components/common/MarkdownRenderer";
 import Icon from "@/components/ui/Icon";
 import { toMemoTitleText } from "@/lib/markdown-utils";
 import { formatAbsoluteDate } from "../../lib/format";
@@ -6,7 +7,17 @@ import { getProjectDetailPath, getProjectDomainDefinition } from "../../lib/proj
 import { toPublicSitePath } from "../../lib/runtime-urls";
 import ProjectTagLogo from "../projects/ProjectTagLogo";
 export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
-  const { summary, items, projects, breadcrumbs, iconId, iconSvg } = data;
+  const {
+    summary,
+    description,
+    items,
+    projects,
+    playbookTopics,
+    playbookProjects,
+    breadcrumbs,
+    iconId,
+    iconSvg,
+  } = data;
 
   return (
     <section className="nature-container tag-detail-layout px-2 py-8 sm:px-6 lg:py-12">
@@ -53,6 +64,11 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
           <p className="mt-2 truncate text-sm text-[color:var(--nature-text-soft)]">
             #{summary.name}
           </p>
+          {description ? (
+            <div className="mt-3 text-sm leading-7 text-[color:var(--nature-text-soft)]">
+              <MarkdownRenderer content={description} variant="preview" />
+            </div>
+          ) : null}
         </div>
 
         <a
@@ -95,6 +111,60 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
               </article>
             ))}
           </div>
+        </section>
+      )}
+      {playbookTopics.length > 0 && (
+        <section
+          className="mb-8"
+          aria-labelledby="tag-playbook-topics-title"
+          data-tag-playbook-topics=""
+        >
+          <h2
+            id="tag-playbook-topics-title"
+            className="tag-section-heading nature-title mb-3 text-xl"
+          >
+            Style Playbook 主题{" "}
+            <span className="nature-muted text-sm">{playbookTopics.length}</span>
+          </h2>
+          <ul className="space-y-2">
+            {playbookTopics.map((topic) => (
+              <li key={topic.slug} className="nature-panel nature-panel-soft px-4 py-3">
+                <a
+                  className="nature-link-inline inline-flex min-h-11 items-center"
+                  href={toPublicSitePath(`/playbook/topics/${encodeURIComponent(topic.slug)}`)}
+                >
+                  {topic.token}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {playbookProjects.length > 0 && (
+        <section
+          className="mb-8"
+          aria-labelledby="tag-playbook-projects-title"
+          data-tag-playbook-projects=""
+        >
+          <h2
+            id="tag-playbook-projects-title"
+            className="tag-section-heading nature-title mb-3 text-xl"
+          >
+            Style Playbook 项目实践{" "}
+            <span className="nature-muted text-sm">{playbookProjects.length}</span>
+          </h2>
+          <ul className="space-y-2">
+            {playbookProjects.map((project) => (
+              <li key={project.slug} className="nature-panel nature-panel-soft px-4 py-3">
+                <a
+                  className="nature-link-inline inline-flex min-h-11 items-center"
+                  href={toPublicSitePath(`/playbook/projects/${encodeURIComponent(project.slug)}`)}
+                >
+                  {project.name}
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section aria-labelledby="tag-dated-title" data-tag-dated="">

@@ -26,6 +26,21 @@ export function TagsPage() {
     queryKey: ["admin-tags-overview"],
     queryFn: adminApi.getTagsOverview,
   });
+  const descriptionsQuery = useQuery({
+    queryKey: ["admin-tag-descriptions"],
+    queryFn: adminApi.getTagDescriptions,
+  });
+  const [descriptionDraft, setDescriptionDraft] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setDescriptionDraft(descriptionsQuery.data?.descriptions ?? {});
+  }, [descriptionsQuery.data]);
+  const descriptionMutation = useMutation({
+    mutationFn: adminApi.saveTagDescription,
+    onSuccess: () => {
+      setNotice("标签描述已保存。\n公开标签详情会展示该描述。");
+      queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+    },
+  });
   const [targetGroups, setTargetGroups] = useState("8");
   const [model, setModel] = useState("");
   const [modelSource, setModelSource] = useState<LlmModelSource>("upstream");
@@ -74,6 +89,17 @@ export function TagsPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-tags-overview"] });
     },
   });
+
+  const descriptionTags = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...(overviewQuery.data?.tagSummaries ?? []).map((tag) => tag.name),
+          ...Object.keys(descriptionsQuery.data?.descriptions ?? {}),
+        ])
+      ).sort((a, b) => a.localeCompare(b)),
+    [overviewQuery.data?.tagSummaries, descriptionsQuery.data?.descriptions]
+  );
 
   const ungroupedTags = useMemo(() => {
     const grouped = new Set((overviewQuery.data?.groups ?? []).flatMap((group) => group.tags));
@@ -162,6 +188,66 @@ export function TagsPage() {
               {overviewQuery.data?.groups.length ?? 0}
             </span>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>标签描述</CardTitle>
+          <CardDescription>
+            描述属于标签增强信息，只影响公开展示，不改变标签身份、成员或计数。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="max-h-[320px] space-y-2 overflow-auto pr-1">
+            {descriptionTags.map((tag) => (
+              <div key={tag} className="flex flex-wrap items-center gap-2">
+                <code className="min-w-[160px] text-xs text-muted-foreground">{tag}</code>
+                <Input
+                  className="min-w-[240px] flex-1"
+                  value={descriptionDraft[tag] ?? ""}
+                  onChange={(event) =>
+                    setDescriptionDraft((current) => ({ ...current, [tag]: event.target.value }))
+                  }
+                  placeholder="Markdown 描述（可留空）"
+                />
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    descriptionMutation.mutate({
+                      tag,
+                      description: descriptionDraft[tag] ?? "",
+                    })
+                  }
+                >
+                  保存
+                </Button>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>未关联标签的增强信息</CardTitle>
+          <CardDescription>
+            当前没有任何内容引用、但仍保留图标/分组/描述的标签。它们不会出现在公开页或推荐中；如需清理请手动处理内容或增强信息。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(descriptionsQuery.data?.dormant ?? []).length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {(descriptionsQuery.data?.dormant ?? []).map((row) => (
+                <Badge key={row.id} tone="muted">
+                  {row.id}
+                  {row.categoryTitle ? ` · ${row.categoryTitle}` : ""}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">没有休眠的增强信息。</p>
+          )}
         </CardContent>
       </Card>
 

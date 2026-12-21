@@ -25,9 +25,23 @@ const getInput = z.object(objectShape);
 const createInput = z.object({
   ...objectShape,
   reason: reasonField,
-  frontmatter: z.record(z.string(), z.unknown()).optional(),
-  body: z.string().max(1_000_000).default(""),
-  record: z.record(z.string(), z.unknown()).optional(),
+  frontmatter: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      "Topic frontmatter. Topic tags belong in catalog_categories; project bodies never declare tags here."
+    ),
+  body: z
+    .string()
+    .max(1_000_000)
+    .default("")
+    .describe(
+      "Markdown body. Use `## Taxonomy` only for tag rationale; never write a `- Tags:` line."
+    ),
+  record: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Project record metadata. Project tags belong in insights.tags as a string array."),
   resources: z
     .array(
       z.object({
@@ -43,9 +57,19 @@ const updateInput = z.object({
   ...objectShape,
   ...baseRefShape,
   reason: reasonField,
-  frontmatter: z.record(z.string(), z.unknown()).optional(),
-  body: z.string().max(1_000_000).optional(),
-  record: z.record(z.string(), z.unknown()).optional(),
+  frontmatter: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Topic frontmatter. Topic tags belong in catalog_categories."),
+  body: z
+    .string()
+    .max(1_000_000)
+    .optional()
+    .describe("Markdown body. Never declare a `- Tags:` line under `## Taxonomy`."),
+  record: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Project record metadata. Project tags belong in insights.tags as a string array."),
 });
 const publishInput = z.object({
   reason: reasonField,

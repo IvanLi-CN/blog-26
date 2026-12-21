@@ -58,6 +58,11 @@ import {
 } from "@/server/services/site-features";
 import { organizeTagsWithAI } from "@/server/services/tag-ai";
 import {
+  assignTagDescription,
+  getAllTagDescriptions,
+  listDormantTagEnhancements,
+} from "@/server/services/tag-descriptions";
+import {
   readTagGroupsFromDB,
   validateTagGroupsConfig,
   writeTagGroupsToDB,
@@ -1649,6 +1654,33 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         return json({ success: true }, { status: 200 }, resHeaders);
       }
 
+      return methodNotAllowed(request.method, resHeaders);
+    }
+
+    if (pathname === "/tags/descriptions") {
+      if (request.method === "GET") {
+        const [summaries, descriptions] = await Promise.all([
+          getTagSummaries({ includeDrafts: false, includeUnpublished: false }),
+          getAllTagDescriptions(),
+        ]);
+        const knownTags = summaries.map((tag) => tag.name);
+        return json(
+          {
+            descriptions,
+            dormant: await listDormantTagEnhancements(knownTags),
+          },
+          { status: 200 },
+          resHeaders
+        );
+      }
+      if (request.method === "POST") {
+        const body = (await parseJsonBody(request)) as { tag?: string; description?: string };
+        const tag = String(body.tag || "").trim();
+        if (!tag) return json({ error: "tag required" }, { status: 400 }, resHeaders);
+        const description = typeof body.description === "string" ? body.description : "";
+        await assignTagDescription(tag, description);
+        return json({ ok: true }, { status: 200 }, resHeaders);
+      }
       return methodNotAllowed(request.method, resHeaders);
     }
 

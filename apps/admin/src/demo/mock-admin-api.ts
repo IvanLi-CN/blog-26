@@ -692,6 +692,8 @@ const tagSummaries: TagSummary[] = ["React", "Redis", "GraphQL", "Kubernetes"].m
   postCount: 1,
   memoCount: 0,
   projectCount: 0,
+  topicCount: 0,
+  playbookProjectCount: 0,
 }));
 
 let pats: PersonalAccessTokenListRow[] = [

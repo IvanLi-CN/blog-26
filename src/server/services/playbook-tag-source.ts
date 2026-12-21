@@ -1,0 +1,146 @@
+import { parsePlaybookDocumentText } from "@/lib/playbook/authoring";
+import type { PlaybookSourceObject } from "@/lib/playbook/source-snapshot";
+import {
+  PlaybookActionStore,
+  type PlaybookDraftRecord,
+} from "@/server/services/playbook-action-store";
+import {
+  listPlaybookContentObjects,
+  type PlaybookContentObjectRecord,
+} from "@/server/services/playbook-content-store";
+
+/** The tag declarations a Playbook object contributes to the shared tag set. */
+export interface PlaybookTagDeclarations {
+  /** Topic catalog categories, one entry per public or private topic. */
+  topics: Array<{ slug: string; categories: string[] }>;
+  /** Project record `insights.tags`, one entry per project. */
+  projects: Array<{ slug: string; tags: string[] }>;
+}
+
+export interface PlaybookTagSourceOptions {
+  /**
+   * Include private objects. Public projections pass `false`; administrator
+   * recommendations pass `true` so unpublished work is also offered.
+   */
+  includePrivate: boolean;
+  /** Include unsaved drafts when the caller can read them (administrator). */
+  includeDrafts?: boolean;
+}
+
+function readTopicCategories(frontmatter: Record<string, unknown>): string[] {
+  const value = frontmatter.catalog_categories;
+  const raw = Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
+  const seen = new Set<string>();
+  const categories: string[] = [];
+  for (const entry of raw) {
+    const category = entry.trim();
+    if (category && !seen.has(category)) {
+      seen.add(category);
+      categories.push(category);
+    }
+  }
+  return categories;
+}
+
+function readProjectTags(record: Record<string, unknown>): string[] {
+  const insights = record.insights;
+  if (!insights || typeof insights !== "object" || Array.isArray(insights)) return [];
+  const tags = (insights as Record<string, unknown>).tags;
+  if (!Array.isArray(tags)) return [];
+  return tags.filter((tag): tag is string => typeof tag === "string" && tag.trim() !== "");
+}
+
+function readVisibility(frontmatter: Record<string, unknown>): "public" | "private" | null {
+  const value = frontmatter.catalog_visibility;
+  return value === "public" || value === "private" ? value : null;
+}
+
+function pushObject(declarations: PlaybookTagDeclarations, object: PlaybookSourceObject) {
+  if (object.kind === "topic") {
+    const categories = readTopicCategories(object.frontmatter);
+    if (categories.length > 0) declarations.topics.push({ slug: object.slug, categories });
+  } else if (object.kind === "project") {
+    const tags = readProjectTags(object.recordMetadata);
+    if (tags.length > 0) declarations.projects.push({ slug: object.slug, tags });
+  }
+}
+
+type DraftTagDeclarations =
+  | { kind: "topic"; visibility: "public" | "private" | null; categories: string[] }
+  | { kind: "project"; visibility: "public" | "private" | null; tags: string[] };
+
+function readDraftDeclarations(draft: PlaybookDraftRecord): DraftTagDeclarations | null {
+  const decode = (data: string) =>
+    new TextDecoder().decode(Uint8Array.from(Buffer.from(data, "base64")));
+  try {
+    if (draft.kind === "topic") {
+      const document = draft.files.find((file) => /\/TOPIC\.md$/u.test(file.path));
+      if (!document) return null;
+      const { frontmatter } = parsePlaybookDocumentText(decode(document.data));
+      return {
+        kind: "topic",
+        visibility: readVisibility(frontmatter),
+        categories: readTopicCategories(frontmatter),
+      };
+    }
+    if (draft.kind === "project") {
+      const record = draft.files.find((file) => /\/data\/projects\/[^/]+\.json$/u.test(file.path));
+      if (!record) return null;
+      const parsed = JSON.parse(decode(record.data)) as Record<string, unknown>;
+      return {
+        kind: "project",
+        visibility: readVisibility(parsed),
+        tags: readProjectTags(parsed),
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Derive the Playbook side of the shared tag collection from the content
+ * library. Tags are metadata-only: topic `catalog_categories` and project
+ * record `insights.tags`. The project body's Taxonomy section is never parsed.
+ */
+export function readPlaybookTagDeclarations(
+  options: PlaybookTagSourceOptions
+): PlaybookTagDeclarations {
+  const declarations: PlaybookTagDeclarations = { topics: [], projects: [] };
+  let objects: PlaybookContentObjectRecord[];
+  try {
+    objects = listPlaybookContentObjects();
+  } catch {
+    return declarations;
+  }
+  for (const record of objects) {
+    if (!options.includePrivate && record.object.visibility !== "public") continue;
+    pushObject(declarations, record.object);
+  }
+
+  if (!options.includeDrafts) return declarations;
+  let drafts: PlaybookDraftRecord[];
+  try {
+    drafts = new PlaybookActionStore().listDrafts();
+  } catch {
+    return declarations;
+  }
+  for (const draft of drafts) {
+    if (draft.operation === "delete") continue;
+    const parsed = readDraftDeclarations(draft);
+    if (!parsed) continue;
+    if (parsed.kind === "topic") {
+      if (parsed.categories.length === 0) continue;
+      declarations.topics.push({ slug: draft.slug, categories: parsed.categories });
+    } else {
+      if (parsed.tags.length === 0) continue;
+      declarations.projects.push({ slug: draft.slug, tags: parsed.tags });
+    }
+  }
+  return declarations;
+}

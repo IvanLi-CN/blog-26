@@ -672,6 +672,19 @@ export interface TagIconOverviewGroup {
   tags: Array<{ name: string; lastSegment: string; count: number }>;
 }
 
+export interface DormantTagEnhancement {
+  id: string;
+  icon: string | null;
+  description: string;
+  categoryKey: string | null;
+  categoryTitle: string | null;
+}
+
+export interface TagDescriptionsResponse {
+  descriptions: Record<string, string>;
+  dormant: DormantTagEnhancement[];
+}
+
 export interface TagIconsOverviewResponse {
   groups: TagIconOverviewGroup[];
   iconsMap: Record<string, string | null>;
@@ -1565,6 +1578,12 @@ export const adminApi = {
     }),
   getTagIconsOverview: () =>
     adminRequest<TagIconsOverviewResponse>("/api/admin/tag-icons/overview"),
+  getTagDescriptions: () => adminRequest<TagDescriptionsResponse>("/api/admin/tags/descriptions"),
+  saveTagDescription: (input: { tag: string; description: string }) =>
+    adminRequest<{ ok: boolean }>("/api/admin/tags/descriptions", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   getSearchSettings: () => adminRequest<AdminSearchSettings>("/api/admin/search-settings"),
   updateSearchSettings: (policy: SearchPolicy) =>
     adminRequest<AdminSearchSettings>("/api/admin/search-settings", {

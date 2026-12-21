@@ -183,6 +183,7 @@ describe("tag.rename", () => {
         { key: "dev", title: "Dev" },
       ],
       skippedCodeDefined: [],
+      playbook: { topics: [], projects: [], draftsCreated: [], draftConflicts: [] },
     });
 
     expect(await storedTags("posts/a.md")).toEqual(["Beta", "Beta/CLI", "Other"]);

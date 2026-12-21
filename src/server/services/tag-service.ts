@@ -1,9 +1,39 @@
 import { projectCatalog } from "@/lib/project-catalog";
-import { buildTagDirectory, matchesTag, normalizeTagPath } from "@/lib/tag-directory";
+import {
+  buildTagDirectory,
+  matchesTag,
+  normalizeTagPath,
+  type TagEntity,
+} from "@/lib/tag-directory";
+import { readPlaybookTagDeclarations } from "@/server/services/playbook-tag-source";
 import { type ContentReadOptions, readEligibleContent } from "@/server/services/tag-content";
 import type { TaggedPost, TagSummary } from "@/types/tags";
 
 export type TagServiceOptions = ContentReadOptions;
+
+/**
+ * Playbook content joins the same read-only tag identity set as blog content.
+ * Public reads see public objects; administrator reads also see private
+ * objects and drafts. Bodies never contribute tags.
+ */
+function playbookTagEntities(options: TagServiceOptions): TagEntity[] {
+  const declarations = readPlaybookTagDeclarations({
+    includePrivate: Boolean(options.includeDrafts || options.includeUnpublished),
+    includeDrafts: Boolean(options.includeDrafts),
+  });
+  return [
+    ...declarations.topics.map((topic) => ({
+      type: "topic" as const,
+      id: `topic:${topic.slug}`,
+      tags: topic.categories,
+    })),
+    ...declarations.projects.map((project) => ({
+      type: "playbookProject" as const,
+      id: `playbook-project:${project.slug}`,
+      tags: project.tags,
+    })),
+  ];
+}
 
 export async function getTagSummaries(options: TagServiceOptions = {}): Promise<TagSummary[]> {
   const content = await readEligibleContent(options);
@@ -15,6 +45,7 @@ export async function getTagSummaries(options: TagServiceOptions = {}): Promise<
       id: project.slug,
       tags: project.techTags,
     })),
+    ...playbookTagEntities(options),
   ]);
 }
 

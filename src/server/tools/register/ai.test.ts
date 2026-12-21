@@ -365,4 +365,17 @@ describe("tag suggestion scope", () => {
       ]);
     }
   });
+
+  test("ai.tag_suggest drops tags outside the shared set", async () => {
+    stubCompletion('{"tags":["tag-a","invented-tag"]}');
+    const knownTags = (async () => [{ name: "tag-a" }]) as unknown as NonNullable<
+      AiToolDependencies["knownTags"]
+    >;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-filter"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual(["tag-a"]);
+  });
 });

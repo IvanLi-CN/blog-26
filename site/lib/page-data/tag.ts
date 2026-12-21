@@ -1,4 +1,6 @@
+import { matchesTag } from "@/lib/tag-directory";
 import { buildTagHref, readTagRoutePath } from "@/lib/tag-href";
+import { getPlaybookEdition } from "../playbook";
 import { getProjectBySlug } from "../projects";
 import { getSnapshot, pickTagIconSvg } from "../public-site";
 import type { PageContext } from "../route-data-utils";
@@ -29,5 +31,25 @@ export async function loadtag(Astro: PageContext) {
     snapshot.tags.tagIconMap,
     snapshot.tags.tagIconSvgMap
   );
-  return { summaryFromProps, tagPath, summary, items, projects, breadcrumbs, iconId, iconSvg };
+  const description = snapshot.tags.tagDescriptionMap?.[summary.name] ?? null;
+  const edition = await getPlaybookEdition();
+  const playbookTopics = (edition?.catalog.snapshot.topics ?? []).filter((topic) =>
+    matchesTag(summary.name, topic.categories)
+  );
+  const playbookProjects = (edition?.catalog.snapshot.projects ?? []).filter((project) =>
+    matchesTag(summary.name, project.tags)
+  );
+  return {
+    summaryFromProps,
+    tagPath,
+    summary,
+    description,
+    items,
+    projects,
+    playbookTopics,
+    playbookProjects,
+    breadcrumbs,
+    iconId,
+    iconSvg,
+  };
 }

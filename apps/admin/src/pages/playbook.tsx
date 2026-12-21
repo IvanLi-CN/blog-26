@@ -781,6 +781,12 @@ export function PlaybookCreateDialog({
   onOpenChange: (open: boolean) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
 }) {
+  const categoriesQuery = useQuery({
+    queryKey: ["admin-tags-overview"],
+    queryFn: adminApi.getTagsOverview,
+    staleTime: 60_000,
+  });
+  const categorySuggestions = (categoriesQuery.data?.tagSummaries ?? []).map((tag) => tag.name);
   const [kind, setKind] = useState<PlaybookObjectKind>(initialKind);
   useEffect(() => {
     if (open) setKind(initialKind);
@@ -879,8 +885,17 @@ export function PlaybookCreateDialog({
           {kind === "topic" ? (
             <>
               <div>
-                <FieldLabel>分类（逗号分隔）</FieldLabel>
-                <Input value={categories} onChange={(event) => setCategories(event.target.value)} />
+                <FieldLabel>分类（逗号分隔，来自共享标签集合）</FieldLabel>
+                <Input
+                  value={categories}
+                  list="playbook-topic-category-options"
+                  onChange={(event) => setCategories(event.target.value)}
+                />
+                <datalist id="playbook-topic-category-options">
+                  {categorySuggestions.map((tag) => (
+                    <option key={tag} value={tag} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <FieldLabel>关联项目（逗号分隔）</FieldLabel>

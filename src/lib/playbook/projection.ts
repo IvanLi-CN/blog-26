@@ -435,23 +435,6 @@ function sectionMarkdown(document: ParsedDocument, title: string) {
   return document.sections.find((section) => section.title === title)?.normalized ?? "";
 }
 
-function parseTaxonomyTags(document: ParsedDocument) {
-  const forLine = (line: string) => {
-    const trimmed = line.trim();
-    const match = /^- Tags:\s*(.+)$/u.exec(trimmed);
-    if (!match) return null;
-    return (match[1] ?? "")
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean);
-  };
-  for (const line of sectionMarkdown(document, "Taxonomy").split("\n")) {
-    const tags = forLine(line);
-    if (tags) return tags;
-  }
-  return [];
-}
-
 function readStringArray(value: unknown, label: string) {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
     invalid(`${label} must be a list of strings`);
@@ -647,8 +630,10 @@ function resolveProject(project: PlaybookSourceProject): ResolvedProject {
   );
   const source = readRecordString(record, "source");
   if (!source) invalid(`Project ${project.slug} has no source`);
-  const documentTags = parseTaxonomyTags(document);
-  const tags = documentTags.length > 0 ? documentTags : readProjectRecordTags(record);
+  // Project tags are metadata-only: the record's `insights.tags` is the single
+  // source. The body's `## Taxonomy` section explains the rationale but never
+  // declares tags, so it is not parsed here.
+  const tags = readProjectRecordTags(record);
   const description =
     firstParagraph(sectionMarkdown(document, "Purpose")) ??
     firstParagraph(sectionMarkdown(document, "Basics")) ??

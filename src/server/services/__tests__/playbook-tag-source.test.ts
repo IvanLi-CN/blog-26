@@ -1,0 +1,163 @@
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { db, initializeDB } from "@/lib/db";
+import {
+  computePlaybookSourceContentHash,
+  PLAYBOOK_SOURCE_PREFIXES,
+  type PlaybookSourceFile,
+  type PlaybookSourceProject,
+  type PlaybookSourceSnapshot,
+  type PlaybookSourceTopic,
+} from "@/lib/playbook/source-snapshot";
+import {
+  contentFileRefs,
+  contentFiles,
+  playbookContentObjects,
+  playbookContentRevisions,
+} from "@/lib/schema";
+import { importPlaybookSourceSnapshot } from "../playbook-content-store";
+import { readPlaybookTagDeclarations } from "../playbook-tag-source";
+
+const repository = "IvanLi-CN/style-playbook-skills";
+const ref = "main";
+const commit = "b".repeat(40);
+const tree = "2".repeat(40);
+
+let root: string;
+const environment = { ...process.env };
+
+function file(path: string, text: string): PlaybookSourceFile {
+  const bytes = new TextEncoder().encode(text);
+  return {
+    path,
+    blobSha: createHash("sha1")
+      .update(`blob ${bytes.byteLength}\u0000`)
+      .update(bytes)
+      .digest("hex"),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes,
+    text,
+  };
+}
+
+function topic(slug: string, categories: string[], visibility: "public" | "private") {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}${slug}/TOPIC.md`;
+  const document = file(path, `# Topic: ${slug}\n`);
+  return {
+    kind: "topic" as const,
+    slug,
+    path,
+    frontmatter: { slug, catalog_visibility: visibility, catalog_categories: categories },
+    body: `\n# Topic: ${slug}\n`,
+    sourceHash: computePlaybookSourceContentHash([document]),
+    files: [document],
+    resources: [],
+    generatedArtifacts: [],
+    visibility,
+  } satisfies PlaybookSourceTopic;
+}
+
+function project(
+  slug: string,
+  tags: string[],
+  visibility: "public" | "private",
+  body = "# Project\n"
+) {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.projects}${slug}.md`;
+  const recordPath = `${PLAYBOOK_SOURCE_PREFIXES.projectRecords}${slug}.json`;
+  const document = file(path, body);
+  const record = file(recordPath, JSON.stringify({ slug, insights: { tags } }));
+  const files = [document, record];
+  return {
+    kind: "project" as const,
+    slug,
+    path,
+    frontmatter: { slug, catalog_visibility: visibility },
+    body: `\n${body}\n`,
+    sourceHash: computePlaybookSourceContentHash(files),
+    files,
+    resources: [],
+    generatedArtifacts: [],
+    visibility,
+    record,
+    recordMetadata: { slug, insights: { tags } },
+    sourceVisibility: "public" as const,
+  } satisfies PlaybookSourceProject;
+}
+
+function snapshot(topics: PlaybookSourceTopic[], projects: PlaybookSourceProject[]) {
+  const files = [...topics, ...projects].flatMap((object) => object.files);
+  return {
+    sourceRevision: { provider: "github" as const, repository, ref, commit },
+    tree,
+    contentHash: computePlaybookSourceContentHash(files),
+    files,
+    artifacts: [],
+    topics,
+    projects,
+    policies: [],
+  } satisfies PlaybookSourceSnapshot;
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), "playbook-tag-source-"));
+  process.env.DB_PATH = join(root, "db.sqlite");
+  const sqlite = new Database(process.env.DB_PATH);
+  migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
+  sqlite.close();
+  await initializeDB(true);
+});
+
+beforeEach(async () => {
+  await db.delete(contentFileRefs);
+  await db.delete(contentFiles);
+  await db.delete(playbookContentObjects);
+  await db.delete(playbookContentRevisions);
+});
+
+afterAll(() => {
+  for (const key of Object.keys(process.env)) if (!(key in environment)) delete process.env[key];
+  Object.assign(process.env, environment);
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("readPlaybookTagDeclarations", () => {
+  test("reads topic categories and project record tags, ignoring body tag lines", () => {
+    importPlaybookSourceSnapshot(
+      snapshot(
+        [topic("alpha", ["Develop/Rust", "工具"], "public")],
+        // Body still contains a legacy `- Tags:` line; it must not be parsed.
+        [project("beta", ["Develop/React"], "public", "## Taxonomy\n\n- Tags: Legacy Tag\n")]
+      ),
+      { actor: "tester", source: "test" }
+    );
+
+    const declarations = readPlaybookTagDeclarations({ includePrivate: false });
+    expect(declarations.topics).toEqual([{ slug: "alpha", categories: ["Develop/Rust", "工具"] }]);
+    expect(declarations.projects).toEqual([{ slug: "beta", tags: ["Develop/React"] }]);
+  });
+
+  test("excludes private objects unless the caller can read them", () => {
+    importPlaybookSourceSnapshot(
+      snapshot(
+        [topic("public-topic", ["Frontend"], "public"), topic("secret", ["Internal"], "private")],
+        [project("visible", ["Svelte"], "public"), project("hidden", ["Svelte"], "private")]
+      ),
+      { actor: "tester", source: "test" }
+    );
+
+    const publicView = readPlaybookTagDeclarations({ includePrivate: false });
+    expect(publicView.topics.map((topic) => topic.slug)).toEqual(["public-topic"]);
+    expect(publicView.projects.map((project) => project.slug)).toEqual(["visible"]);
+
+    const adminView = readPlaybookTagDeclarations({ includePrivate: true });
+    expect(adminView.topics.map((topic) => topic.slug).sort()).toEqual(["public-topic", "secret"]);
+    expect(adminView.projects.map((project) => project.slug).sort()).toEqual(["hidden", "visible"]);
+  });
+});
