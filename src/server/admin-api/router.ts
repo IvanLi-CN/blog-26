@@ -1660,7 +1660,7 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     if (pathname === "/tags/descriptions") {
       if (request.method === "GET") {
         const [summaries, descriptions] = await Promise.all([
-          getTagSummaries({ includeDrafts: false, includeUnpublished: false }),
+          getTagSummaries({ includeDrafts: true, includeUnpublished: true }),
           getAllTagDescriptions(),
         ]);
         const knownTags = summaries.map((tag) => tag.name);
