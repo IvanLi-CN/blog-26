@@ -670,7 +670,7 @@ export const televyBackupContent: HandwrittenProjectContent = {
         "FastCDC 内容定义分块，默认 1 / 4 / 10 MiB",
         "块哈希用于去重，nonce 用于加密，两者分开",
         "每块唯一随机 nonce，XChaCha20-Poly1305 认证加密",
-        "默认按 10 个对象或 32 MiB 聚合 pack",
+        "超过 10 个对象或 64 MiB 时触发 pack，目标 64 MiB ± 8 MiB，hard max 128 MiB",
         "SQLite 保存快照、文件、块序列与对象映射",
         "索引文件同样加密分片上传",
       ],
@@ -679,9 +679,8 @@ export const televyBackupContent: HandwrittenProjectContent = {
       id: "一次备份怎么走",
       title: "一次备份怎么走",
       flow: [
-        "扫描目标目录",
         "prepare / 远端索引",
-        "FastCDC 分块",
+        "扫描目标目录 / FastCDC 分块",
         "加密与去重",
         "上传缺失块 / pack",
         "写入并上传索引",
@@ -693,8 +692,7 @@ export const televyBackupContent: HandwrittenProjectContent = {
           ：如果本地缺少当前 endpoint 的索引，就从 Telegram
           拉取远端最新索引并原子写入本地；同时做一次只读的{" "}
           <span className="hand-mono">local_quick_stats</span>
-          ，估算源文件数与字节数供进度条使用。{" "}
-          <span className="hand-mono">--no-remote-index-sync</span> 可强制只用本地索引。
+          ，估算源文件数与字节数供进度条使用。
         </>,
         <>
           扫描阶段生成临时快照
