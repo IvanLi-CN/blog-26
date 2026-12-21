@@ -1584,6 +1584,11 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  removeDormantTagEnhancement: (tag: string) =>
+    adminRequest<{ ok: boolean; removed: boolean }>("/api/admin/tags/descriptions", {
+      method: "DELETE",
+      body: JSON.stringify({ tag }),
+    }),
   getSearchSettings: () => adminRequest<AdminSearchSettings>("/api/admin/search-settings"),
   updateSearchSettings: (policy: SearchPolicy) =>
     adminRequest<AdminSearchSettings>("/api/admin/search-settings", {

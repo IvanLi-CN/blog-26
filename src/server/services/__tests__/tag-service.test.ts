@@ -10,6 +10,12 @@ import { projectCatalog } from "@/lib/project-catalog";
 import { posts, tags } from "@/lib/schema";
 import { readEligibleContent } from "@/server/services/tag-content";
 import {
+  assignTagDescription,
+  listDormantTagEnhancements,
+  removeDormantTagEnhancement,
+  TagEnhancementConflictError,
+} from "@/server/services/tag-descriptions";
+import {
   readTagGroupsFromDB,
   validateTagGroupsConfig,
   writeTagGroupsToDB,
@@ -278,6 +284,20 @@ describe("tag-service", () => {
       if (originalRoot === undefined) delete process.env.LOCAL_CONTENT_BASE_PATH;
       else process.env.LOCAL_CONTENT_BASE_PATH = originalRoot;
     }
+  });
+
+  it("lists and manually removes dormant tag enhancements while protecting active tags", async () => {
+    await db.delete(tags);
+    await assignTagDescription("Dormant", "old description");
+    await assignTagDescription("Active", "keep description");
+
+    const known = ["Active"];
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual(["Dormant"]);
+    await expect(removeDormantTagEnhancement("Active", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    expect(await removeDormantTagEnhancement("Dormant", known)).toBe(true);
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
   });
 
   it("derives database memo excerpts from the body and preserves local stored code", async () => {

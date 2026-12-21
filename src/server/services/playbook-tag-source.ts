@@ -8,6 +8,7 @@ import {
   listPlaybookContentObjects,
   type PlaybookContentObjectRecord,
 } from "@/server/services/playbook-content-store";
+import { getPlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
 
 /** The tag declarations a Playbook object contributes to the shared tag set. */
 export interface PlaybookTagDeclarations {
@@ -25,6 +26,8 @@ export interface PlaybookTagSourceOptions {
   includePrivate: boolean;
   /** Include unsaved drafts when the caller can read them (administrator). */
   includeDrafts?: boolean;
+  /** Throw on read/parse failures instead of returning an empty declaration set. */
+  strict?: boolean;
 }
 
 function readTopicCategories(frontmatter: Record<string, unknown>): string[] {
@@ -73,7 +76,10 @@ type DraftTagDeclarations =
   | { kind: "topic"; visibility: "public" | "private" | null; categories: string[] }
   | { kind: "project"; visibility: "public" | "private" | null; tags: string[] };
 
-function readDraftDeclarations(draft: PlaybookDraftRecord): DraftTagDeclarations | null {
+function readDraftDeclarations(
+  draft: PlaybookDraftRecord,
+  strict = false
+): DraftTagDeclarations | null {
   const decode = (data: string) =>
     new TextDecoder().decode(Uint8Array.from(Buffer.from(data, "base64")));
   try {
@@ -97,7 +103,8 @@ function readDraftDeclarations(draft: PlaybookDraftRecord): DraftTagDeclarations
         tags: readProjectTags(parsed),
       };
     }
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return null;
   }
   return null;
@@ -115,7 +122,8 @@ export function readPlaybookTagDeclarations(
   let objects: PlaybookContentObjectRecord[];
   try {
     objects = listPlaybookContentObjects();
-  } catch {
+  } catch (error) {
+    if (options.strict) throw error;
     return declarations;
   }
   for (const record of objects) {
@@ -127,13 +135,15 @@ export function readPlaybookTagDeclarations(
   let drafts: PlaybookDraftRecord[];
   try {
     drafts = new PlaybookActionStore().listDrafts();
-  } catch {
+  } catch (error) {
+    if (options.strict) throw error;
     return declarations;
   }
   for (const draft of drafts) {
     if (draft.operation === "delete") continue;
-    const parsed = readDraftDeclarations(draft);
+    const parsed = readDraftDeclarations(draft, options.strict);
     if (!parsed) continue;
+    if (!options.includePrivate && parsed.visibility !== "public") continue;
     if (parsed.kind === "topic") {
       if (parsed.categories.length === 0) continue;
       declarations.topics.push({ slug: draft.slug, categories: parsed.categories });
@@ -143,4 +153,21 @@ export function readPlaybookTagDeclarations(
     }
   }
   return declarations;
+}
+
+/**
+ * Public tag declarations come from the adopted public projection, so tag
+ * summaries, timeline, and Playbook pages always describe the same edition.
+ */
+export function readPublicPlaybookTagDeclarations(): PlaybookTagDeclarations {
+  const catalog = getPlaybookSnapshotStore().getCurrent()?.catalog.snapshot;
+  if (!catalog) return { topics: [], projects: [] };
+  return {
+    topics: catalog.topics
+      .filter((topic) => topic.categories.length > 0)
+      .map((topic) => ({ slug: topic.slug, categories: topic.categories })),
+    projects: catalog.projects
+      .filter((project) => project.tags.length > 0)
+      .map((project) => ({ slug: project.slug, tags: project.tags })),
+  };
 }

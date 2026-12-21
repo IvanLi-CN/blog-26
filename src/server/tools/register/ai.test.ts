@@ -378,4 +378,18 @@ describe("tag suggestion scope", () => {
     );
     expect(result.tags).toEqual(["tag-a"]);
   });
+
+  test("ai.tag_suggest only accepts tags included in the prompt window", async () => {
+    stubCompletion('{"tags":["tag-399","tag-400"]}');
+    const knownTags = (async () =>
+      Array.from({ length: 401 }, (_, index) => ({
+        name: `tag-${index}`,
+      }))) as unknown as NonNullable<AiToolDependencies["knownTags"]>;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-window"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual(["tag-399"]);
+  });
 });

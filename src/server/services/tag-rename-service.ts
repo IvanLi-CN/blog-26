@@ -20,7 +20,7 @@ import { storedAuthoredBody } from "@/server/clipping/store";
 import { toContentRecord } from "./content-authority-writer";
 import { PlaybookActionStore } from "./playbook-action-store";
 import { listPlaybookContentObjects } from "./playbook-content-store";
-import { readPlaybookTagDeclarations } from "./playbook-tag-source";
+import { type PlaybookTagDeclarations, readPlaybookTagDeclarations } from "./playbook-tag-source";
 
 export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT";
 
@@ -173,14 +173,24 @@ function hasAuthoredContent(metadata: string | null): boolean {
   }
 }
 
-function playbookReferences(from: string): { topics: string[]; projects: string[] } {
-  const declarations = readPlaybookTagDeclarations({ includePrivate: true });
-  const topics = declarations.topics
-    .filter((topic) => topic.categories.some((category) => inSubtree(category, from)))
-    .map((topic) => topic.slug);
-  const projects = declarations.projects
-    .filter((project) => project.tags.some((tag) => inSubtree(tag, from)))
-    .map((project) => project.slug);
+function playbookReferences(
+  from: string,
+  declarations: PlaybookTagDeclarations
+): { topics: string[]; projects: string[] } {
+  const topics = Array.from(
+    new Set(
+      declarations.topics
+        .filter((topic) => topic.categories.some((category) => inSubtree(category, from)))
+        .map((topic) => topic.slug)
+    )
+  );
+  const projects = Array.from(
+    new Set(
+      declarations.projects
+        .filter((project) => project.tags.some((tag) => inSubtree(tag, from)))
+        .map((project) => project.slug)
+    )
+  );
   return { topics, projects };
 }
 
@@ -190,7 +200,11 @@ function inSubtree(tag: string, from: string): boolean {
 }
 
 /** Every identity owned by stored assignments, metadata rows, the project catalog, or Playbook content. */
-function collectKnownIdentities(contentRows: Post[], tagIds: string[]): Set<string> {
+function collectKnownIdentities(
+  contentRows: Post[],
+  tagIds: string[],
+  playbook: PlaybookTagDeclarations
+): Set<string> {
   const identities = new Set<string>();
   const add = (value: string) => {
     const path = normalizeTagPath(value);
@@ -206,7 +220,6 @@ function collectKnownIdentities(contentRows: Post[], tagIds: string[]): Set<stri
     for (const tag of project.techTags) add(tag);
     for (const tag of project.featuredTags ?? []) add(tag);
   }
-  const playbook = readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: true });
   for (const topic of playbook.topics) for (const category of topic.categories) add(category);
   for (const project of playbook.projects) for (const tag of project.tags) add(tag);
   return identities;
@@ -265,9 +278,15 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
       .map((row) => [row.memoId, row.targetUrl as string])
   );
 
+  const playbookDeclarations = readPlaybookTagDeclarations({
+    includePrivate: true,
+    includeDrafts: true,
+    strict: true,
+  });
   const knownIdentities = collectKnownIdentities(
     contentRows,
-    metadataRows.map((row) => row.id)
+    metadataRows.map((row) => row.id),
+    playbookDeclarations
   );
   if (!knownIdentities.has(from)) {
     throw new TagRenameError("NOT_FOUND", `Unknown tag: ${from}`);
@@ -275,7 +294,7 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
   if (knownIdentities.has(to)) {
     throw new TagRenameError("CONFLICT", `Target tag already exists: ${to}`, { tag: to });
   }
-  const playbook = playbookReferences(from);
+  const playbook = playbookReferences(from, playbookDeclarations);
   const draftStore = new PlaybookActionStore();
   const playbookDraftConflicts: TagRenamePlaybookDraft[] = [];
   for (const slug of playbook.topics) {
@@ -386,44 +405,51 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
     groups.set(key, { key, title: move.row.categoryTitle ?? key });
   }
 
+  // Playbook drafts are prepared before the blog transaction so a failed
+  // Playbook update aborts before any blog row changes.
+  const playbookDrafts = await createPlaybookRenameDrafts(playbook, rename, playbookDeclarations);
+
   // Content assignments first, then the metadata identity. Any failure rolls
   // back both, so readers never observe a half-renamed tag.
-  db.transaction((tx) => {
-    for (const update of contentUpdates) {
-      tx.update(posts)
-        .set({
-          ...(update.tags !== undefined ? { tags: update.tags } : {}),
-          ...(update.metadata !== undefined ? { metadata: update.metadata } : {}),
-          ...(update.body !== undefined ? { body: update.body } : {}),
-          ...(update.contentHash !== undefined ? { contentHash: update.contentHash } : {}),
-          lastModified: update.lastModified,
-        })
-        .where(eq(posts.id, update.id))
-        .run();
-    }
-    for (const move of tagMoves) {
-      tx.insert(tagsTable)
-        .values({
-          id: move.nextId,
-          categoryKey: move.row.categoryKey,
-          categoryTitle: move.row.categoryTitle,
-          icon: move.row.icon,
-          description: move.row.description,
-          postCount: move.row.postCount,
-          memoCount: move.row.memoCount,
-          createdAt: move.row.createdAt,
-          updatedAt: Math.floor(now / 1000),
-        })
-        .run();
-      tx.delete(tagsTable).where(eq(tagsTable.id, move.oldId)).run();
-    }
-  });
+  try {
+    db.transaction((tx) => {
+      for (const update of contentUpdates) {
+        tx.update(posts)
+          .set({
+            ...(update.tags !== undefined ? { tags: update.tags } : {}),
+            ...(update.metadata !== undefined ? { metadata: update.metadata } : {}),
+            ...(update.body !== undefined ? { body: update.body } : {}),
+            ...(update.contentHash !== undefined ? { contentHash: update.contentHash } : {}),
+            lastModified: update.lastModified,
+          })
+          .where(eq(posts.id, update.id))
+          .run();
+      }
+      for (const move of tagMoves) {
+        tx.insert(tagsTable)
+          .values({
+            id: move.nextId,
+            categoryKey: move.row.categoryKey,
+            categoryTitle: move.row.categoryTitle,
+            icon: move.row.icon,
+            description: move.row.description,
+            postCount: move.row.postCount,
+            memoCount: move.row.memoCount,
+            createdAt: move.row.createdAt,
+            updatedAt: Math.floor(now / 1000),
+          })
+          .run();
+        tx.delete(tagsTable).where(eq(tagsTable.id, move.oldId)).run();
+      }
+    });
+  } catch (error) {
+    deletePlaybookDrafts(playbookDrafts.keys);
+    throw error;
+  }
 
   // Same projection refresh as every content write: the SQLite triggers queue
   // the search index, and the AI/query cache must not serve stale identities.
   clearSearchCache();
-
-  const draftsCreated = await createPlaybookRenameDrafts(playbook, rename);
 
   return {
     from,
@@ -435,20 +461,33 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
     playbook: {
       topics: playbook.topics,
       projects: playbook.projects,
-      draftsCreated,
+      draftsCreated: playbookDrafts.created,
       draftConflicts: [],
     },
   };
 }
 
+function deletePlaybookDrafts(keys: string[]) {
+  if (keys.length === 0) return;
+  const store = new PlaybookActionStore();
+  for (const key of keys) {
+    try {
+      store.deleteDraft(key);
+    } catch {
+      /* Best effort cleanup; the rename has already failed. */
+    }
+  }
+}
+
 /** Generate Playbook drafts for the affected objects; never publish them. */
 async function createPlaybookRenameDrafts(
   playbook: { topics: string[]; projects: string[] },
-  rename: RenameFn
-): Promise<TagRenamePlaybookDraft[]> {
+  rename: RenameFn,
+  declarations: PlaybookTagDeclarations
+): Promise<{ created: TagRenamePlaybookDraft[]; keys: string[] }> {
   const created: TagRenamePlaybookDraft[] = [];
-  if (playbook.topics.length === 0 && playbook.projects.length === 0) return created;
-  const declarations = readPlaybookTagDeclarations({ includePrivate: true });
+  const keys: string[] = [];
+  if (playbook.topics.length === 0 && playbook.projects.length === 0) return { created, keys };
   const { getPlaybookActionService } = await import("./playbook-actions");
   const service = getPlaybookActionService();
   const actor = { id: "tag-rename", source: "admin" as const };
@@ -458,38 +497,95 @@ async function createPlaybookRenameDrafts(
       return mapped ?? tag;
     });
   const topicBySlug = new Map(declarations.topics.map((topic) => [topic.slug, topic.categories]));
-  for (const slug of playbook.topics) {
-    const categories = remap(topicBySlug.get(slug) ?? []);
-    const result = await service.update({
-      actor,
-      kind: "topic",
-      slug,
-      frontmatter: { catalog_categories: categories },
-    });
-    if (result.ok) created.push({ kind: "topic", slug });
-  }
   const projectBySlug = new Map(
     declarations.projects.map((project) => [project.slug, project.tags])
   );
   const recordBySlug = new Map(
-    listPlaybookContentObjects()
-      .filter((record) => record.object.kind === "project")
-      .map((record) => [record.object.slug, record.object.recordMetadata])
+    listPlaybookContentObjects().flatMap((record) =>
+      record.object.kind === "project"
+        ? [[record.object.slug, record.object.recordMetadata] as const]
+        : []
+    )
   );
+  type DraftPlan =
+    | { kind: "topic"; slug: string; categories: string[] }
+    | { kind: "project"; slug: string; insights: Record<string, unknown> };
+  const plans: DraftPlan[] = [];
+  for (const slug of playbook.topics) {
+    const categories = topicBySlug.get(slug);
+    if (!categories)
+      throw new TagRenameError("CONFLICT", `Playbook topic metadata is unavailable: ${slug}`);
+    plans.push({ kind: "topic", slug, categories: remap(categories) });
+  }
   for (const slug of playbook.projects) {
-    const tags = remap(projectBySlug.get(slug) ?? []);
-    const existingInsights = recordBySlug.get(slug)?.insights;
-    const insights =
-      existingInsights && typeof existingInsights === "object" && !Array.isArray(existingInsights)
-        ? { ...(existingInsights as Record<string, unknown>), tags }
-        : { tags };
-    const result = await service.update({
-      actor,
+    const tags = projectBySlug.get(slug);
+    if (!tags)
+      throw new TagRenameError("CONFLICT", `Playbook project metadata is unavailable: ${slug}`);
+    const record = recordBySlug.get(slug);
+    if (!record)
+      throw new TagRenameError("CONFLICT", `Playbook project record is unavailable: ${slug}`);
+    const existingInsights = record.insights;
+    if (
+      existingInsights !== undefined &&
+      (typeof existingInsights !== "object" ||
+        existingInsights === null ||
+        Array.isArray(existingInsights))
+    )
+      throw new TagRenameError("CONFLICT", `Playbook project insights are malformed: ${slug}`);
+    plans.push({
       kind: "project",
       slug,
-      record: { insights },
+      insights: {
+        ...((existingInsights as Record<string, unknown> | undefined) ?? {}),
+        tags: remap(tags),
+      },
     });
-    if (result.ok) created.push({ kind: "project", slug });
   }
-  return created;
+  try {
+    for (const plan of plans) {
+      const result =
+        plan.kind === "topic"
+          ? await service.update({
+              actor,
+              kind: "topic",
+              slug: plan.slug,
+              frontmatter: { catalog_categories: plan.categories },
+            })
+          : await service.update({
+              actor,
+              kind: "project",
+              slug: plan.slug,
+              record: { insights: plan.insights },
+            });
+      if (!result.ok) {
+        throw new TagRenameError(
+          result.error.code === "base-conflict" ? "CONFLICT" : "VALIDATION",
+          result.error.message,
+          {
+            playbook: {
+              topics: playbook.topics,
+              projects: playbook.projects,
+              failed: { kind: plan.kind, slug: plan.slug },
+              error: result.error,
+            },
+          }
+        );
+      }
+      keys.push(result.value.key);
+      created.push({ kind: plan.kind, slug: plan.slug });
+    }
+  } catch (error) {
+    deletePlaybookDrafts(keys);
+    const store = new PlaybookActionStore();
+    for (const plan of plans) {
+      try {
+        const draft = store.findDraft(plan.kind, plan.slug);
+        if (draft) store.deleteDraft(draft.key);
+      } catch {
+        /* Best effort cleanup for a partially created draft. */
+      }
+    }
+    throw error;
+  }
+  return { created, keys };
 }

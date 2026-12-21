@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WandSparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { adminApi } from "@/lib/admin-api-client";
 import { type LlmModelSource, toBuiltinLlmModelOptions } from "@/lib/llm-models";
 import type { TagGroup } from "@/types/tag-groups";
@@ -31,14 +31,34 @@ export function TagsPage() {
     queryFn: adminApi.getTagDescriptions,
   });
   const [descriptionDraft, setDescriptionDraft] = useState<Record<string, string>>({});
+  const dirtyDescriptionsRef = useRef(new Set<string>());
   useEffect(() => {
-    setDescriptionDraft(descriptionsQuery.data?.descriptions ?? {});
+    const server = descriptionsQuery.data?.descriptions ?? {};
+    setDescriptionDraft((current) => {
+      const next: Record<string, string> = {};
+      for (const [tag, value] of Object.entries(server)) {
+        next[tag] = dirtyDescriptionsRef.current.has(tag) ? (current[tag] ?? value) : value;
+      }
+      for (const [tag, value] of Object.entries(current)) {
+        if (dirtyDescriptionsRef.current.has(tag) && !(tag in next)) next[tag] = value;
+      }
+      return next;
+    });
   }, [descriptionsQuery.data]);
   const descriptionMutation = useMutation({
     mutationFn: adminApi.saveTagDescription,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      dirtyDescriptionsRef.current.delete(variables.tag);
       setNotice("标签描述已保存。\n公开标签详情会展示该描述。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+    },
+  });
+  const removeDormantMutation = useMutation({
+    mutationFn: adminApi.removeDormantTagEnhancement,
+    onSuccess: () => {
+      setNotice("已清理休眠的标签增强信息。");
+      queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-tags-overview"] });
     },
   });
   const [targetGroups, setTargetGroups] = useState("8");
@@ -147,6 +167,12 @@ export function TagsPage() {
       {saveMutation.error ? (
         <Alert tone="danger">{getErrorMessage(saveMutation.error)}</Alert>
       ) : null}
+      {descriptionMutation.error ? (
+        <Alert tone="danger">{getErrorMessage(descriptionMutation.error)}</Alert>
+      ) : null}
+      {removeDormantMutation.error ? (
+        <Alert tone="danger">{getErrorMessage(removeDormantMutation.error)}</Alert>
+      ) : null}
 
       <Card>
         <CardContent className="grid gap-4 p-5 lg:grid-cols-[180px_360px_minmax(0,1fr)]">
@@ -206,13 +232,17 @@ export function TagsPage() {
                 <Input
                   className="min-w-[240px] flex-1"
                   value={descriptionDraft[tag] ?? ""}
-                  onChange={(event) =>
-                    setDescriptionDraft((current) => ({ ...current, [tag]: event.target.value }))
-                  }
+                  onChange={(event) => {
+                    dirtyDescriptionsRef.current.add(tag);
+                    setDescriptionDraft((current) => ({ ...current, [tag]: event.target.value }));
+                  }}
                   placeholder="Markdown 描述（可留空）"
                 />
                 <Button
                   size="sm"
+                  disabled={
+                    descriptionMutation.isPending && descriptionMutation.variables?.tag === tag
+                  }
                   onClick={() =>
                     descriptionMutation.mutate({
                       tag,
@@ -239,10 +269,22 @@ export function TagsPage() {
           {(descriptionsQuery.data?.dormant ?? []).length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {(descriptionsQuery.data?.dormant ?? []).map((row) => (
-                <Badge key={row.id} tone="muted">
-                  {row.id}
-                  {row.categoryTitle ? ` · ${row.categoryTitle}` : ""}
-                </Badge>
+                <div key={row.id} className="flex items-center gap-1.5">
+                  <Badge tone="muted">
+                    {row.id}
+                    {row.categoryTitle ? ` · ${row.categoryTitle}` : ""}
+                  </Badge>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={
+                      removeDormantMutation.isPending && removeDormantMutation.variables === row.id
+                    }
+                    onClick={() => removeDormantMutation.mutate(row.id)}
+                  >
+                    清理
+                  </Button>
+                </div>
               ))}
             </div>
           ) : (

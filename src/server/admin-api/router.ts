@@ -61,6 +61,8 @@ import {
   assignTagDescription,
   getAllTagDescriptions,
   listDormantTagEnhancements,
+  removeDormantTagEnhancement,
+  TagEnhancementConflictError,
 } from "@/server/services/tag-descriptions";
 import {
   readTagGroupsFromDB,
@@ -1680,6 +1682,24 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         const description = typeof body.description === "string" ? body.description : "";
         await assignTagDescription(tag, description);
         return json({ ok: true }, { status: 200 }, resHeaders);
+      }
+      if (request.method === "DELETE") {
+        const body = (await parseJsonBody(request)) as { tag?: string };
+        const tag = String(body.tag || "").trim();
+        if (!tag) return json({ error: "tag required" }, { status: 400 }, resHeaders);
+        const summaries = await getTagSummaries({ includeDrafts: true, includeUnpublished: true });
+        try {
+          const removed = await removeDormantTagEnhancement(
+            tag,
+            summaries.map((item) => item.name)
+          );
+          return json({ ok: true, removed }, { status: 200 }, resHeaders);
+        } catch (error) {
+          if (error instanceof TagEnhancementConflictError) {
+            return json({ error: error.message }, { status: 409 }, resHeaders);
+          }
+          throw error;
+        }
       }
       return methodNotAllowed(request.method, resHeaders);
     }

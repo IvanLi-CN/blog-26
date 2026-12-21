@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,21 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
-import { posts, searchOutbox, tags as tagsTable } from "@/lib/schema";
+import {
+  computePlaybookSourceContentHash,
+  PLAYBOOK_SOURCE_PREFIXES,
+  type PlaybookSourceSnapshot,
+  type PlaybookSourceTopic,
+} from "@/lib/playbook/source-snapshot";
+import {
+  playbookContentObjects,
+  playbookDrafts,
+  posts,
+  searchOutbox,
+  tags as tagsTable,
+} from "@/lib/schema";
+import { PlaybookActionStore } from "@/server/services/playbook-action-store";
+import { importPlaybookSourceSnapshot } from "@/server/services/playbook-content-store";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
 import { getTagSummaries } from "@/server/services/tag-service";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
@@ -87,6 +102,49 @@ function baseContent() {
     content({ id: "posts/d.md", type: "post", tags: ["Tools/CI"], archived: true }),
     content({ id: "posts/untouched.md", type: "post", tags: ["Other"] }),
   ];
+}
+
+function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSourceSnapshot {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}${slug}/TOPIC.md`;
+  const text = `---\nschema_version: 3\nkind: topic\nslug: ${slug}\ncatalog_visibility: public\ncatalog_categories:\n${categories.map((category) => `- ${category}`).join("\n")}\n---\n# Topic: ${slug}\n`;
+  const bytes = new TextEncoder().encode(text);
+  const file = {
+    path,
+    blobSha: createHash("sha1")
+      .update(`blob ${bytes.byteLength}\u0000`)
+      .update(bytes)
+      .digest("hex"),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes,
+    text,
+  };
+  const topic = {
+    kind: "topic" as const,
+    slug,
+    path,
+    frontmatter: { slug, catalog_visibility: "public", catalog_categories: categories },
+    body: `\n# Topic: ${slug}\n`,
+    sourceHash: computePlaybookSourceContentHash([file]),
+    files: [file],
+    resources: [],
+    generatedArtifacts: [],
+    visibility: "public" as const,
+  } satisfies PlaybookSourceTopic;
+  return {
+    sourceRevision: {
+      provider: "github" as const,
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "b".repeat(40),
+    },
+    tree: "2".repeat(40),
+    contentHash: computePlaybookSourceContentHash([file]),
+    files: [file],
+    artifacts: [],
+    topics: [topic],
+    projects: [],
+    policies: [],
+  } satisfies PlaybookSourceSnapshot;
 }
 
 function tagRow(input: {
@@ -406,6 +464,40 @@ describe("tag.rename", () => {
     const row = await db.select().from(posts).where(eq(posts.id, "Memos/inline.md")).get();
     expect(JSON.parse(row?.tags ?? "[]")).toEqual(["Tools"]);
     expect(row?.body).toBe("想法 #Tools");
+  });
+
+  test("aborts before blog writes when an affected Playbook object has a draft", async () => {
+    await db.insert(posts).values(baseContent());
+    importPlaybookSourceSnapshot(playbookTopicSnapshot("alpha", ["Tools"]), {
+      actor: "tester",
+      source: "test",
+    });
+    new PlaybookActionStore().saveDraft({
+      key: "topic:alpha",
+      kind: "topic",
+      slug: "alpha",
+      operation: "update",
+      targetSlug: null,
+      baseHash: null,
+      baseCommit: null,
+      status: "draft",
+      files: [],
+      baseFiles: [],
+      pushedHash: null,
+      actor: "tester",
+      source: "test",
+      commit: null,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const result = await execute(admin, { from: "Tools", to: "Beta" });
+    expect(result).toMatchObject({ status: "error", error: { code: "CONFLICT" } });
+    expect(await storedTags("posts/a.md")).toEqual(["Tools", "Tools/CLI", "Other"]);
+    expect(await db.select().from(playbookDrafts)).toHaveLength(1);
+    await db.delete(playbookDrafts);
+    await db.delete(playbookContentObjects);
   });
 
   test("rolls back content and metadata when the transaction fails", async () => {

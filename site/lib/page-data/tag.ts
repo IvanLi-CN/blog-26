@@ -32,13 +32,22 @@ export async function loadtag(Astro: PageContext) {
     snapshot.tags.tagIconSvgMap
   );
   const description = snapshot.tags.tagDescriptionMap?.[summary.name] ?? null;
-  const edition = await getPlaybookEdition();
-  const playbookTopics = (edition?.catalog.snapshot.topics ?? []).filter((topic) =>
-    matchesTag(summary.name, topic.categories)
-  );
-  const playbookProjects = (edition?.catalog.snapshot.projects ?? []).filter((project) =>
-    matchesTag(summary.name, project.tags)
-  );
+  let playbookTopics: Array<{ slug: string; token: string }> = [];
+  let playbookProjects: Array<{ slug: string; name: string }> = [];
+  try {
+    const edition = await getPlaybookEdition();
+    playbookTopics = (edition?.catalog.snapshot.topics ?? []).filter((topic) =>
+      matchesTag(summary.name, topic.categories)
+    );
+    playbookProjects = (edition?.catalog.snapshot.projects ?? []).filter((project) =>
+      matchesTag(summary.name, project.tags)
+    );
+  } catch (error) {
+    console.warn("[tags] Playbook sections unavailable", {
+      tag: summary.name,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   return {
     summaryFromProps,
     tagPath,

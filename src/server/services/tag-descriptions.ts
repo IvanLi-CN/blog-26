@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { tags as tagsTable } from "@/lib/schema";
 import { normalizeTagPath } from "@/lib/tag-directory";
@@ -50,6 +50,13 @@ export interface DormantTagEnhancement {
   categoryTitle: string | null;
 }
 
+export class TagEnhancementConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TagEnhancementConflictError";
+  }
+}
+
 /**
  * Enhancement rows whose tag identity no content references: kept so a
  * temporary content removal does not lose configured icons, groups or text.
@@ -71,4 +78,28 @@ export async function listDormantTagEnhancements(
       categoryKey: row.categoryKey,
       categoryTitle: row.categoryTitle,
     }));
+}
+
+/** Remove one dormant enhancement row; active tag identities are rejected. */
+export async function removeDormantTagEnhancement(
+  tagId: string,
+  knownTags: Iterable<string>
+): Promise<boolean> {
+  if (!db) await initializeDB();
+  if (!db) throw new Error("DB not initialized");
+  const id = normalizeTagPath(tagId);
+  if (!id) throw new Error("Tag id must not be empty");
+  if (new Set(knownTags).has(id)) {
+    throw new TagEnhancementConflictError(
+      `Tag ${id} is still referenced by content; remove the content reference first.`
+    );
+  }
+  const existing = db
+    .select({ id: tagsTable.id })
+    .from(tagsTable)
+    .where(eq(tagsTable.id, id))
+    .get();
+  if (!existing) return false;
+  await db.delete(tagsTable).where(eq(tagsTable.id, id));
+  return true;
 }

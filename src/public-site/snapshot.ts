@@ -6,7 +6,7 @@ import { projectCatalog } from "@/lib/project-catalog";
 import type { PublicMediaCollection } from "@/lib/public-media";
 import { rebuildSnapshotTags } from "@/lib/snapshot-tags";
 import { buildTagDirectory } from "@/lib/tag-directory";
-import { readPlaybookTagDeclarations } from "@/server/services/playbook-tag-source";
+import { readPublicPlaybookTagDeclarations } from "@/server/services/playbook-tag-source";
 import { readEligibleContent } from "@/server/services/tag-content";
 import { getAllTagDescriptions } from "@/server/services/tag-descriptions";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
@@ -133,7 +133,7 @@ export async function buildPublicSnapshot(): Promise<PublicSnapshot> {
   } = await readEligibleContent({ includeClippingArticles: true });
   let playbook: PublicPlaybookTagSource = { topics: [], projects: [] };
   try {
-    playbook = readPlaybookTagDeclarations({ includePrivate: false });
+    playbook = readPublicPlaybookTagDeclarations();
   } catch (error) {
     console.warn("[public-snapshot] Playbook tags unavailable", {
       error: error instanceof Error ? error.message : String(error),

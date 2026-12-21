@@ -31,7 +31,7 @@
 - 标签身份 MUST 只由内容声明派生；系统 MUST NOT 维护可写的标签身份表、标签注册表或独立新建入口。
 - 标签路径 MUST 使用既有规范化：NFC、去首尾空白、去掉开头的 `#`、保留大小写与 `/` 层级；空路径 MUST 被拒绝。
 - 规范化字符串完全相同的声明 MUST 属于同一标签；系统 MUST NOT 做别名、同义、大小写折叠或显示名映射。
-- `/` MUST 只被解释为层级分隔符。名称自带 `/` 的标签 MUST 使用无斜杠的规范标识，MUST NOT 依赖转义或别名；存量 `shadcn/ui` MUST 迁移为 `shadcn-ui`，`Develop/Node` 与 `Develop/Rust/Cargo` MUST 保持层级。
+- `/` MUST 只被解释为层级分隔符。名称自带 `/` 的标签 MUST 使用无斜杠的规范标识，MUST NOT 依赖转义或别名；存量 `shadcn/ui` MUST 迁移为 `Develop/React/shadcn-ui`（叶子使用规范标识 `shadcn-ui`），`Develop/Node` 与 `Develop/Rust/Cargo` MUST 保持层级。
 - 标签摘要 MUST 保留既有祖先聚合与实体去重规则；同一内容实体对同一标签及其祖先最多计数一次。
 - 新标签 MUST 只通过内容保存或发布进入集合；没有内容引用的标签 MUST NOT 因增强信息或管理端新建而出现。
 
@@ -114,7 +114,7 @@
 
 - Method: 用 NFC、前后空白、开头 `#`、大小写、层级路径与名称自带斜杠的样例检查规范化、身份合并、祖先聚合与实体去重；检查 `shadcn/ui` 迁移后的身份；用没有内容引用的增强信息检查成员资格。
 - covers: `REQ-STC-001`
-- Pass condition: 身份只由规范化字符串决定；`shadcn-ui` 是单段标签，`Develop/Node` 是两级标签；大小写与近似值不自动合并；增强信息不改变成员或计数；新标签只来自内容。
+- Pass condition: 身份只由规范化字符串决定；`Develop/React/shadcn-ui` 是三级标签且叶子 `shadcn-ui` 不含斜杠，`Develop/Node` 是两级标签；大小写与近似值不自动合并；增强信息不改变成员或计数；新标签只来自内容。
 
 ### VER-STC-002
 

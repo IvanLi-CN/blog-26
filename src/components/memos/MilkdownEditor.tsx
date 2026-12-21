@@ -127,7 +127,10 @@ interface MilkdownEditorProps {
   tagSuggestions?: string[];
 }
 
-const TAG_QUERY_BEFORE_CARET = /(?:^|[^A-Za-z0-9_\-./+&%#])#([\w\u4e00-\u9fff/-]*)$/u;
+// Mirrors the inline tag grammar in tag-parser.ts so the popup only offers
+// tags that can survive a later save as `#tag`.
+const TAG_QUERY_BEFORE_CARET =
+  /(?:^|[^A-Za-z0-9_\-./+&%#])#((?:[\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]*)*)?)$/u;
 
 /**
  * Inline `#tag` completion for memo bodies. The popup lives on `document.body`
@@ -137,17 +140,21 @@ const TAG_QUERY_BEFORE_CARET = /(?:^|[^A-Za-z0-9_\-./+&%#])#([\w\u4e00-\u9fff/-]
 function attachTagSuggestionPopup(
   root: HTMLElement,
   getView: () => EditorView | null,
-  getSuggestions: () => string[]
+  getSuggestions: () => string[],
+  getEnabled: () => boolean
 ) {
   const popup = document.createElement("div");
   popup.className = "milkdown-tag-suggestions";
   popup.setAttribute("role", "listbox");
+  popup.setAttribute("aria-label", "标签建议");
   popup.hidden = true;
   document.body.appendChild(popup);
 
   let items: string[] = [];
   let activeIndex = 0;
   let replaceRange: { from: number; to: number } | null = null;
+  let lastQuery = "";
+  let suppressUntil = 0;
 
   const hide = () => {
     popup.hidden = true;
@@ -155,6 +162,7 @@ function attachTagSuggestionPopup(
     items = [];
     activeIndex = 0;
     replaceRange = null;
+    lastQuery = "";
   };
 
   const insert = (tag: string) => {
@@ -164,6 +172,7 @@ function attachTagSuggestionPopup(
     const tr = view.state.tr.insertText(text, replaceRange.from, replaceRange.to);
     tr.setSelection(TextSelection.create(tr.doc, replaceRange.from + text.length));
     view.dispatch(tr.scrollIntoView());
+    suppressUntil = Date.now() + 200;
     hide();
     root.querySelector<HTMLElement>(".ProseMirror")?.focus();
   };
@@ -177,7 +186,7 @@ function attachTagSuggestionPopup(
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", index === activeIndex ? "true" : "false");
       option.textContent = tag;
-      option.addEventListener("mousedown", (event) => {
+      option.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         insert(tag);
       });
@@ -186,6 +195,10 @@ function attachTagSuggestionPopup(
   };
 
   const update = () => {
+    if (!getEnabled() || Date.now() < suppressUntil) {
+      hide();
+      return;
+    }
     const view = getView();
     const selection = window.getSelection();
     if (
@@ -211,6 +224,10 @@ function attachTagSuggestionPopup(
       return;
     }
     const query = (match[1] ?? "").toLowerCase();
+    if (query !== lastQuery) {
+      lastQuery = query;
+      activeIndex = 0;
+    }
     const filtered = getSuggestions()
       .filter((tag) => tag.toLowerCase().includes(query))
       .sort((left, right) => {
@@ -240,7 +257,7 @@ function attachTagSuggestionPopup(
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (popup.hidden) return;
+    if (popup.hidden || event.isComposing || event.keyCode === 229) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       event.stopPropagation();
@@ -271,6 +288,8 @@ function attachTagSuggestionPopup(
   root.addEventListener("keyup", scheduleUpdate, true);
   root.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("selectionchange", onSelectionChange);
+  window.addEventListener("resize", scheduleUpdate);
+  window.addEventListener("scroll", scheduleUpdate, true);
 
   return () => {
     if (updateTimer) clearTimeout(updateTimer);
@@ -278,6 +297,8 @@ function attachTagSuggestionPopup(
     root.removeEventListener("keyup", scheduleUpdate, true);
     root.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("selectionchange", onSelectionChange);
+    window.removeEventListener("resize", scheduleUpdate);
+    window.removeEventListener("scroll", scheduleUpdate, true);
     popup.remove();
   };
 }
@@ -682,11 +703,12 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
           lastContentRef.current = initialContentRef.current;
           isEditorReadyRef.current = true;
           labelCrepeInternalFields(editorRef.current, editorId, ariaLabel);
-          if (editorRef.current && !readOnlyRef.current) {
+          if (editorRef.current) {
             detachTagSuggestions = attachTagSuggestionPopup(
               editorRef.current,
               () => crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)) ?? null,
-              () => tagSuggestionsRef.current
+              () => tagSuggestionsRef.current,
+              () => !readOnlyRef.current
             );
           }
           accessibilityObserverRef.current?.disconnect();

@@ -1,6 +1,6 @@
-# Style Playbook 旧标签迁移映射（草案）
+# Style Playbook 旧标签迁移映射
 
-> 状态：待主人确认后用于源库内容迁移。目标是把旧 Playbook 的扁平项目标签转成博客多级标签，使祖先路径能合并；`/` 只表示层级，项目实践标签只进标签详情，不单独进入公开索引。
+> 状态：已用于源库内容迁移。目标是把旧 Playbook 的扁平项目标签转成博客多级标签，使祖先路径能合并；`/` 只表示层级，项目实践标签只进标签详情，不单独进入公开索引。
 > 规则：优先复用现有博客路径；没有现成叶子时在已有父级下新增叶子；不引入别名、大小写折叠或显示名。`shadcn/ui` 因名称自带斜杠，改为官方 GitHub 组织名 `shadcn-ui`。
 
 ## 项目实践标签
@@ -34,7 +34,7 @@
 | Display driver | 5 | `Develop/Embedded/Display` | 显示驱动 |
 | Embedded admin UI | 5 | `Develop/Embedded/AdminUI` | 嵌入式管理界面 |
 | USB PD | 5 | `Hardware/USB/USBPD` | USB 供电协议 |
-| shadcn/ui | 5 | `Develop/React/shadcn-ui` | 官方名为 `shadcn/ui`，标签改为 `shadcn-ui` |
+| shadcn/ui | 5 | `Develop/React/shadcn-ui` | 官方名为 `shadcn/ui`，叶子改为无斜杠规范标识 `shadcn-ui` |
 | Project docs site | 4 | `Develop/Docs/Site` | 项目文档站 |
 | Storybook accessibility | 4 | `Develop/Test/StorybookAccessibility` | Storybook 可访问性 |
 | UI version display | 4 | `Develop/FE/UIVersion` | UI 版本展示 |
@@ -99,10 +99,10 @@
 | 治理 | 1 | `Ops/Governance` | 治理 |
 | 设计 | 1 | `Design` | 设计父级 |
 
-## 待确认项
+## 边界说明
 
-- `Hardware` 与 `Develop/Embedded` 的边界：固件、Battery management、Display driver、DC fan speed control、USB PD、Power management IC、touch controller、PCB assets 目前按“软件模式进 Develop，物理/芯片进 Hardware”拆分。
-- `Ops/Tool` 与 `Develop/Tools`：运维工具归 Ops，开发工具归 Develop。
-- `Develop/FE`、`前端/React`、`Develop/React` 仍有历史重叠；本映射先使用 `Develop/React` 与 `Develop/FE`，不在此次迁移博客旧标签。
-- `SQLite`、`Astro`、`MCP` 使用新叶子，是否要归到其他父级需要确认。
-- `System design docs`、`README content contract`、`Markdown style` 统一归入 `Develop/Docs`，是否保留更细的叶子由内容侧决定。
+- `Hardware` 与 `Develop/Embedded`：固件与嵌入式软件模式进 `Develop/Embedded`，物理/芯片进 `Hardware`。
+- `Ops/Tool` 与 `Develop/Tools`：运维工具归 `Ops`，开发工具归 `Develop`。
+- `Develop/FE`、`前端/React`、`Develop/React` 的历史重叠保留现状；本映射使用 `Develop/React` 与 `Develop/FE`，不在此次迁移博客旧标签。
+- `SQLite`、`Astro`、`MCP` 使用 `Develop` 下的新叶子。
+- `System design docs`、`README content contract`、`Markdown style` 统一归入 `Develop/Docs`。

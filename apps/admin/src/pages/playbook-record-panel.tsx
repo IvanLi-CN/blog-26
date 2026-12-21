@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { adminApi, type PlaybookObjectDetail } from "@/lib/admin-api-client";
+import { TagListInput } from "~/components/tag-list-input";
 import { Alert, Button, FieldLabel, Input, Select, Textarea } from "~/components/ui";
 
 type RecordValue = Record<string, unknown>;
@@ -186,17 +187,13 @@ export function PlaybookProjectRecordPanel({
       </div>
       <div>
         <FieldLabel>标签（逗号分隔，来自共享标签集合）</FieldLabel>
-        <Input
+        <TagListInput
           value={tags}
-          aria-label="项目记录标签"
-          list="playbook-project-tag-options"
-          onChange={(event) => setTags(event.target.value)}
+          onChange={setTags}
+          suggestions={tagSuggestions}
+          ariaLabel="项目记录标签"
+          placeholder="Develop/Rust, Develop/React"
         />
-        <datalist id="playbook-project-tag-options">
-          {tagSuggestions.map((tag) => (
-            <option key={tag} value={tag} />
-          ))}
-        </datalist>
         <p className="mt-1 text-xs text-muted-foreground">
           项目标签只写入记录 insights.tags；正文 Taxonomy 不再声明标签。
         </p>

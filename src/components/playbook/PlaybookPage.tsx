@@ -295,10 +295,15 @@ function ContentEntry({
           </p>
         )}
         {labels.length > 0 && (
-          <div className="relative z-10 mt-4 flex flex-wrap gap-2">
+          <div className="pointer-events-none relative z-10 mt-4 flex flex-wrap gap-2">
             {labels.map((label) =>
               labelsAreTags ? (
-                <NativeTagLink key={label} href={href(buildTagHref(label))} label={label} />
+                <NativeTagLink
+                  key={label}
+                  href={href(buildTagHref(label))}
+                  label={label}
+                  className="pointer-events-auto"
+                />
               ) : (
                 <span
                   key={label}
@@ -323,6 +328,7 @@ function PlaybookDetail({
   topic,
   project,
   policy,
+  labelsAreTags = true,
   versioned,
 }: {
   edition: PlaybookEdition;
@@ -332,6 +338,7 @@ function PlaybookDetail({
   topic?: PlaybookPublicTopicDetail;
   project?: PlaybookPublicProjectDetail;
   policy?: PlaybookPolicySkillDetail;
+  labelsAreTags?: boolean;
   versioned: boolean;
 }) {
   const sections = topic?.sections ?? project?.sections ?? [];
@@ -423,7 +430,7 @@ function PlaybookDetail({
           {description && (
             <p className="nature-muted mt-5 w-full text-base leading-8 sm:text-lg">{description}</p>
           )}
-          {labels.length > 0 && (
+          {labels.length > 0 && labelsAreTags && (
             <ul className="mt-5 flex list-none flex-wrap gap-2 p-0" aria-label="内容标签">
               {labels.map((label) => (
                 <li key={label}>
@@ -591,6 +598,7 @@ export default function PlaybookPage({
               topic={topic}
               project={project}
               policy={policy || undefined}
+              labelsAreTags={groupMeta.key !== "policies"}
               versioned={versioned}
             />
           ) : null

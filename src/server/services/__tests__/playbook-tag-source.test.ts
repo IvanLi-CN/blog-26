@@ -20,7 +20,9 @@ import {
   contentFiles,
   playbookContentObjects,
   playbookContentRevisions,
+  playbookDrafts,
 } from "@/lib/schema";
+import { PlaybookActionStore } from "../playbook-action-store";
 import { importPlaybookSourceSnapshot } from "../playbook-content-store";
 import { readPlaybookTagDeclarations } from "../playbook-tag-source";
 
@@ -117,6 +119,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.delete(contentFileRefs);
   await db.delete(contentFiles);
+  await db.delete(playbookDrafts);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
 });
@@ -159,5 +162,79 @@ describe("readPlaybookTagDeclarations", () => {
     const adminView = readPlaybookTagDeclarations({ includePrivate: true });
     expect(adminView.topics.map((topic) => topic.slug).sort()).toEqual(["public-topic", "secret"]);
     expect(adminView.projects.map((project) => project.slug).sort()).toEqual(["hidden", "visible"]);
+  });
+
+  test("reads drafts, filters private drafts from public views, and throws in strict mode", () => {
+    const store = new PlaybookActionStore();
+    const encode = (text: string) => Buffer.from(text, "utf8").toString("base64");
+    store.saveDraft({
+      key: "topic:draft-topic",
+      kind: "topic",
+      slug: "draft-topic",
+      operation: "update",
+      targetSlug: null,
+      baseHash: null,
+      baseCommit: null,
+      status: "draft",
+      files: [
+        {
+          path: "skills/style-playbook/references/topics/draft-topic/TOPIC.md",
+          data: encode(
+            "---\nschema_version: 3\nkind: topic\nslug: draft-topic\ncatalog_visibility: private\ncatalog_categories:\n- DraftTag\n---\n# Topic: Draft\n"
+          ),
+        },
+      ],
+      baseFiles: [],
+      pushedHash: null,
+      actor: "tester",
+      source: "test",
+      commit: null,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: true }).topics
+    ).toContainEqual({ slug: "draft-topic", categories: ["DraftTag"] });
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: false, includeDrafts: true }).topics
+    ).toEqual([]);
+
+    store.saveDraft({
+      key: "project:broken-record",
+      kind: "project",
+      slug: "broken-record",
+      operation: "update",
+      targetSlug: null,
+      baseHash: null,
+      baseCommit: null,
+      status: "draft",
+      files: [
+        {
+          path: "skills/style-playbook/references/data/projects/broken-record.json",
+          data: encode("{not-json"),
+        },
+      ],
+      baseFiles: [],
+      pushedHash: null,
+      actor: "tester",
+      source: "test",
+      commit: null,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: true }).projects
+    ).toEqual([]);
+    expect(() =>
+      readPlaybookTagDeclarations({
+        includePrivate: true,
+        includeDrafts: true,
+        strict: true,
+      })
+    ).toThrow();
   });
 });

@@ -5,7 +5,10 @@ import {
   normalizeTagPath,
   type TagEntity,
 } from "@/lib/tag-directory";
-import { readPlaybookTagDeclarations } from "@/server/services/playbook-tag-source";
+import {
+  readPlaybookTagDeclarations,
+  readPublicPlaybookTagDeclarations,
+} from "@/server/services/playbook-tag-source";
 import { type ContentReadOptions, readEligibleContent } from "@/server/services/tag-content";
 import type { TaggedPost, TagSummary } from "@/types/tags";
 
@@ -17,10 +20,13 @@ export type TagServiceOptions = ContentReadOptions;
  * objects and drafts. Bodies never contribute tags.
  */
 function playbookTagEntities(options: TagServiceOptions): TagEntity[] {
-  const declarations = readPlaybookTagDeclarations({
-    includePrivate: Boolean(options.includeDrafts || options.includeUnpublished),
-    includeDrafts: Boolean(options.includeDrafts),
-  });
+  const adminScope = Boolean(options.includeDrafts || options.includeUnpublished);
+  const declarations = adminScope
+    ? readPlaybookTagDeclarations({
+        includePrivate: true,
+        includeDrafts: Boolean(options.includeDrafts),
+      })
+    : readPublicPlaybookTagDeclarations();
   return [
     ...declarations.topics.map((topic) => ({
       type: "topic" as const,

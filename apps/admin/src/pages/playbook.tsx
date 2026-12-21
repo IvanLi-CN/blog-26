@@ -46,6 +46,7 @@ import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
 import { EditorFileBrowser, type TreeSelection } from "~/components/editor-file-browser";
+import { TagListInput } from "~/components/tag-list-input";
 import {
   Alert,
   Badge,
@@ -785,6 +786,7 @@ export function PlaybookCreateDialog({
     queryKey: ["admin-tags-overview"],
     queryFn: adminApi.getTagsOverview,
     staleTime: 60_000,
+    enabled: open,
   });
   const categorySuggestions = (categoriesQuery.data?.tagSummaries ?? []).map((tag) => tag.name);
   const [kind, setKind] = useState<PlaybookObjectKind>(initialKind);
@@ -886,16 +888,13 @@ export function PlaybookCreateDialog({
             <>
               <div>
                 <FieldLabel>分类（逗号分隔，来自共享标签集合）</FieldLabel>
-                <Input
+                <TagListInput
                   value={categories}
-                  list="playbook-topic-category-options"
-                  onChange={(event) => setCategories(event.target.value)}
+                  onChange={setCategories}
+                  suggestions={categorySuggestions}
+                  ariaLabel="Topic 分类"
+                  placeholder="Develop/FE, Develop/Tools"
                 />
-                <datalist id="playbook-topic-category-options">
-                  {categorySuggestions.map((tag) => (
-                    <option key={tag} value={tag} />
-                  ))}
-                </datalist>
               </div>
               <div>
                 <FieldLabel>关联项目（逗号分隔）</FieldLabel>
@@ -1620,7 +1619,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [attachmentPending, setAttachmentPending] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const tagsOverviewQuery = useQuery({
-    queryKey: ["admin-tags-overview", "playbook-frontmatter"],
+    queryKey: ["admin-tags-overview"],
     queryFn: adminApi.getTagsOverview,
     staleTime: 60_000,
   });

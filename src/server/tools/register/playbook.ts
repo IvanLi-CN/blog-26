@@ -29,7 +29,7 @@ const createInput = z.object({
     .record(z.string(), z.unknown())
     .optional()
     .describe(
-      "Topic frontmatter. Topic tags belong in catalog_categories; project bodies never declare tags here."
+      "Topic frontmatter. Topic tags belong in catalog_categories; project tags belong in record.insights.tags, not frontmatter or body."
     ),
   body: z
     .string()
@@ -60,7 +60,9 @@ const updateInput = z.object({
   frontmatter: z
     .record(z.string(), z.unknown())
     .optional()
-    .describe("Topic frontmatter. Topic tags belong in catalog_categories."),
+    .describe(
+      "Topic frontmatter. Topic tags belong in catalog_categories; project tags belong in record.insights.tags, not frontmatter or body."
+    ),
   body: z
     .string()
     .max(1_000_000)

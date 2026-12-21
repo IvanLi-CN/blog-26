@@ -131,7 +131,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
               <li key={topic.slug} className="nature-panel nature-panel-soft px-4 py-3">
                 <a
                   className="nature-link-inline inline-flex min-h-11 items-center"
-                  href={toPublicSitePath(`/playbook/topics/${encodeURIComponent(topic.slug)}`)}
+                  href={toPublicSitePath(`/playbook/topics/${encodeURIComponent(topic.slug)}/`)}
                 >
                   {topic.token}
                 </a>
@@ -158,7 +158,7 @@ export default function tagPage(data: Awaited<ReturnType<typeof loadtag>>) {
               <li key={project.slug} className="nature-panel nature-panel-soft px-4 py-3">
                 <a
                   className="nature-link-inline inline-flex min-h-11 items-center"
-                  href={toPublicSitePath(`/playbook/projects/${encodeURIComponent(project.slug)}`)}
+                  href={toPublicSitePath(`/playbook/projects/${encodeURIComponent(project.slug)}/`)}
                 >
                   {project.name}
                 </a>
