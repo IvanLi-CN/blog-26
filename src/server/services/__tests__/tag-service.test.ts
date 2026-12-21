@@ -11,6 +11,7 @@ import { posts, tags } from "@/lib/schema";
 import { readEligibleContent } from "@/server/services/tag-content";
 import {
   assignTagDescription,
+  getAllTagDescriptions,
   listDormantTagEnhancements,
   removeDormantTagEnhancement,
   TagEnhancementConflictError,
@@ -333,6 +334,52 @@ describe("tag-service", () => {
       (await listDormantTagEnhancements(["Legacy", "ArchivedTag"])).map((row) => row.id)
     ).toEqual([]);
     expect(await removeDormantTagEnhancement("Legacy", ["ArchivedTag"])).toBe(true);
+    expect((await listDormantTagEnhancements(["ArchivedTag"])).map((row) => row.id)).toEqual([]);
+    const descriptions = await getAllTagDescriptions();
+    expect(descriptions.ArchivedTag).toBe("keep archived description");
+    expect(descriptions.Legacy).toBeUndefined();
+  });
+
+  it("normalizes description keys and migrates legacy rows when assigning", async () => {
+    await db.insert(tags).values({
+      id: "#Legacy",
+      icon: "lucide:wrench",
+      categoryKey: "dev",
+      categoryTitle: "Dev",
+      description: "legacy description",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(await getAllTagDescriptions()).toEqual({ Legacy: "legacy description" });
+
+    await assignTagDescription("Legacy", "updated description");
+    const rows = await db.select().from(tags).orderBy(tags.id);
+    expect(rows.map((row) => row.id)).toEqual(["Legacy"]);
+    expect(rows[0]).toMatchObject({
+      description: "updated description",
+      icon: "lucide:wrench",
+      categoryKey: "dev",
+      categoryTitle: "Dev",
+    });
+  });
+
+  it("lists and removes empty-normalized legacy enhancement rows by exact id", async () => {
+    await expect(assignTagIcon("#", "lucide:wrench")).rejects.toThrow("Tag id must not be empty");
+    await db.insert(tags).values({
+      id: "###",
+      description: "legacy empty id",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect((await listDormantTagEnhancements([])).map((row) => row.id)).toEqual(["###"]);
+    expect(await removeDormantTagEnhancement("###", [])).toBe(true);
+    expect((await listDormantTagEnhancements([])).map((row) => row.id)).toEqual([]);
   });
 
   it("derives database memo excerpts from the body and preserves local stored code", async () => {

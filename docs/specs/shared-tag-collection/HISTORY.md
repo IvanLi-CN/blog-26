@@ -16,7 +16,7 @@
 - 源库 `style-playbook-write` 与 `catalog.py` 的旧契约把正文 Tags 当作语义标签来源，并由 `sync-insights` 写入记录；本主题把权威反转到记录元数据，要求源库命令、audit 与 50 个项目快照一起迁移。
 - 线上迁移前的 50 个项目快照正文 Tags 与 `insights.tags` 完全一致；项目 metadata 标签去重 65 个，Topic 分类去重 21 个。
 - 旧项目 metadata 标签大多为扁平语义短语；本次按 [迁移映射](./TAG-MIGRATION.md) 转为博客多级路径，名称自带斜杠的 `shadcn/ui`（5 个项目）迁移为 `Develop/React/shadcn-ui`，叶子使用无斜杠规范标识 `shadcn-ui`；`Develop/Node` 与 `Develop/Rust/Cargo` 保持真实层级。
-- 公开索引按 ADR 0061 收紧：只有文章、Memo 与 Topic 分类单独触发索引；项目实践标签与项目展墙一样只进详情。
+- 公开索引按 ADR 0061 调整：只有文章、Memo 与 Topic 分类单独触发索引；项目实践标签与项目展墙一样只进详情。
 - 独立部署的 `style-playbook.ivanli.cc` 服务不在本主题范围；博客 MCP 的 authoring 提示只约束连接博客 MCP 的客户端。
 
 ## Related Changes

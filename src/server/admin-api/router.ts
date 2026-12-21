@@ -15,6 +15,7 @@ import { type LlmTier, llmTierSchema } from "@/lib/llm-settings";
 import { hasTrustedSameOriginNavigation } from "@/lib/public-cors";
 import { frontendUsers } from "@/lib/schema";
 import { aiSearchModeSchema } from "@/lib/search/settings";
+import { normalizeTagPath } from "@/lib/tag-directory";
 import { createContext } from "@/server/context";
 import { handleAdminPreviewAssetRequest } from "@/server/public-media";
 import { appRouter } from "@/server/router";
@@ -1681,8 +1682,13 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       }
       if (request.method === "POST") {
         const body = (await parseJsonBody(request)) as { tag?: string; description?: string };
-        const tag = String(body.tag || "").trim();
-        if (!tag) return json({ error: "tag required" }, { status: 400 }, resHeaders);
+        const tag = normalizeTagPath(String(body.tag || ""));
+        if (!tag)
+          return json(
+            { error: { code: "BAD_REQUEST", message: "tag required" } },
+            { status: 400 },
+            resHeaders
+          );
         const description = typeof body.description === "string" ? body.description : "";
         await assignTagDescription(tag, description);
         return json({ ok: true }, { status: 200 }, resHeaders);
@@ -1690,7 +1696,12 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       if (request.method === "DELETE") {
         const body = (await parseJsonBody(request)) as { tag?: string };
         const tag = String(body.tag || "").trim();
-        if (!tag) return json({ error: "tag required" }, { status: 400 }, resHeaders);
+        if (!tag)
+          return json(
+            { error: { code: "BAD_REQUEST", message: "tag required" } },
+            { status: 400 },
+            resHeaders
+          );
         const summaries = await getTagSummaries({
           includeDrafts: true,
           includeUnpublished: true,
@@ -1704,7 +1715,11 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
           return json({ ok: true, removed }, { status: 200 }, resHeaders);
         } catch (error) {
           if (error instanceof TagEnhancementConflictError) {
-            return json({ error: error.message }, { status: 409 }, resHeaders);
+            return json(
+              { error: { code: "CONFLICT", message: error.message } },
+              { status: 409 },
+              resHeaders
+            );
           }
           throw error;
         }
@@ -1777,7 +1792,12 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       }
       if (body.type === "tag") {
         const name = String(body.name || "").trim();
-        if (!name) return json({ error: "name required" }, { status: 400 }, resHeaders);
+        if (!name || !normalizeTagPath(name))
+          return json(
+            { error: { code: "BAD_REQUEST", message: "name required" } },
+            { status: 400 },
+            resHeaders
+          );
         await assignTagIcon(name, clearing ? null : icon);
         return json({ ok: true }, { status: 200 }, resHeaders);
       }

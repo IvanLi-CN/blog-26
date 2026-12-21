@@ -1,5 +1,10 @@
 import { type ProjectCatalog, projectCatalog } from "@/lib/project-catalog";
-import { buildTagDirectory, matchesTag, normalizeTags } from "@/lib/tag-directory";
+import {
+  buildTagDirectory,
+  matchesTag,
+  normalizeTagPath,
+  normalizeTags,
+} from "@/lib/tag-directory";
 import type { PublicSnapshot, PublicTagTimelineItem } from "@/public-site/snapshot";
 
 /** Recompose legacy and current bundles against this build's catalog, without runtime I/O. */
@@ -114,7 +119,11 @@ export function rebuildSnapshotTags(
         Object.entries(snapshot.tags.tagIconSvgMap).filter(([id]) => iconIds.has(id))
       ),
       tagDescriptionMap: Object.fromEntries(
-        Object.entries(snapshot.tags.tagDescriptionMap ?? {}).filter(([name]) => names.has(name))
+        Object.entries(snapshot.tags.tagDescriptionMap ?? {})
+          .map(([name, description]) => [normalizeTagPath(name), description] as const)
+          .filter(
+            ([name, description]) => Boolean(name) && Boolean(description.trim()) && names.has(name)
+          )
       ),
     },
   };

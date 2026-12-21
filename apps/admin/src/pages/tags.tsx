@@ -87,7 +87,6 @@ export function TagsPage() {
       });
       setNotice("已清理休眠的标签增强信息。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-tags-overview"] });
     },
   });
   const [targetGroups, setTargetGroups] = useState("8");

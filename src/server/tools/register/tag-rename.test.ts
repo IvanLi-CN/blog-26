@@ -13,6 +13,7 @@ import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import {
   computePlaybookSourceContentHash,
   PLAYBOOK_SOURCE_PREFIXES,
+  type PlaybookSourceProject,
   type PlaybookSourceSnapshot,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
@@ -111,11 +112,9 @@ function baseContent() {
   ];
 }
 
-function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSourceSnapshot {
-  const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}${slug}/TOPIC.md`;
-  const text = `---\nschema_version: 3\nkind: topic\nslug: ${slug}\ncatalog_visibility: public\nrelated_projects: []\ncatalog_categories:\n${categories.map((category) => `- ${category}`).join("\n")}\n---\n# Topic: ${slug}\n`;
+function sourceFile(path: string, text: string) {
   const bytes = new TextEncoder().encode(text);
-  const file = {
+  return {
     path,
     blobSha: createHash("sha1")
       .update(`blob ${bytes.byteLength}\u0000`)
@@ -125,6 +124,12 @@ function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSour
     bytes,
     text,
   };
+}
+
+function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSourceSnapshot {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}${slug}/TOPIC.md`;
+  const text = `---\nschema_version: 3\nkind: topic\nslug: ${slug}\ncatalog_visibility: public\nrelated_projects: []\ncatalog_categories:\n${categories.map((category) => `- ${category}`).join("\n")}\n---\n# Topic: ${slug}\n`;
+  const file = sourceFile(path, text);
   const topic = {
     kind: "topic" as const,
     slug,
@@ -155,6 +160,59 @@ function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSour
     artifacts: [],
     topics: [topic],
     projects: [],
+    policies: [],
+  } satisfies PlaybookSourceSnapshot;
+}
+
+function playbookProjectSnapshot(slug: string, tags: string[]): PlaybookSourceSnapshot {
+  const path = `${PLAYBOOK_SOURCE_PREFIXES.projects}${slug}.md`;
+  const recordPath = `${PLAYBOOK_SOURCE_PREFIXES.projectRecords}${slug}.json`;
+  const text = `---\nschema_version: 2\nkind: project\nslug: ${slug}\nproject: ${slug}\ncatalog_visibility: public\nsource_visibility: public\n---\n# ${slug}\n`;
+  const recordText = JSON.stringify({
+    slug,
+    project: slug,
+    source: `https://github.com/IvanLi-CN/${slug}`,
+    stack: {},
+    insights: { tags },
+  });
+  const document = sourceFile(path, text);
+  const record = sourceFile(recordPath, recordText);
+  const files = [document, record].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0
+  );
+  const project = {
+    kind: "project" as const,
+    slug,
+    path,
+    frontmatter: {
+      slug,
+      project: slug,
+      catalog_visibility: "public",
+      source_visibility: "public",
+    },
+    body: `\n# ${slug}\n`,
+    sourceHash: computePlaybookSourceContentHash(files),
+    files,
+    resources: [],
+    generatedArtifacts: [],
+    visibility: "public" as const,
+    record,
+    recordMetadata: JSON.parse(recordText) as Record<string, unknown>,
+    sourceVisibility: "public" as const,
+  } satisfies PlaybookSourceProject;
+  return {
+    sourceRevision: {
+      provider: "github" as const,
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "b".repeat(40),
+    },
+    tree: "2".repeat(40),
+    contentHash: computePlaybookSourceContentHash(files),
+    files,
+    artifacts: [],
+    topics: [],
+    projects: [project],
     policies: [],
   } satisfies PlaybookSourceSnapshot;
 }
@@ -556,8 +614,64 @@ describe("tag.rename", () => {
     expect(text).not.toContain("- Tools");
   });
 
+  test("creates a Playbook project draft without publishing when a project tag is renamed", async () => {
+    await db.insert(posts).values(baseContent());
+    const source = playbookProjectSnapshot("alpha-project", ["Tools", "Other"]);
+    importPlaybookSourceSnapshot(source, { actor: "tester", source: "test" });
+    const projection = projectPlaybookSourceSnapshot(source);
+    new PlaybookSnapshotStore().adopt(
+      {
+        ...projection.public,
+        sourceRevision: source.sourceRevision,
+        contentHash: computePlaybookContentHash(projection.public),
+        sourceSnapshot: source,
+        admin: projection.admin,
+      },
+      { expectedCurrent: null }
+    );
+
+    const summary = data<{
+      playbook: {
+        topics: string[];
+        projects: string[];
+        draftsCreated: Array<{ kind: string; slug: string }>;
+        draftConflicts: unknown[];
+      };
+    }>(await execute(admin, { from: "Tools", to: "Beta" }));
+
+    expect(summary.playbook).toEqual({
+      topics: [],
+      projects: ["alpha-project"],
+      draftsCreated: [{ kind: "project", slug: "alpha-project" }],
+      draftConflicts: [],
+    });
+    const draft = new PlaybookActionStore().getDraft("project:alpha-project");
+    expect(draft?.operation).toBe("update");
+    const recordFile = draft?.files.find((file) =>
+      /\/data\/projects\/alpha-project\.json$/u.test(file.path)
+    );
+    expect(recordFile).toBeDefined();
+    const record = JSON.parse(Buffer.from(recordFile?.data ?? "", "base64").toString("utf8")) as {
+      insights?: { tags?: string[] };
+    };
+    expect(record.insights?.tags).toEqual(["Beta", "Other"]);
+  });
+
   test("rolls back content and metadata when the transaction fails", async () => {
     await db.insert(posts).values(baseContent());
+    const source = playbookTopicSnapshot("alpha", ["Tools"]);
+    importPlaybookSourceSnapshot(source, { actor: "tester", source: "test" });
+    const projection = projectPlaybookSourceSnapshot(source);
+    new PlaybookSnapshotStore().adopt(
+      {
+        ...projection.public,
+        sourceRevision: source.sourceRevision,
+        contentHash: computePlaybookContentHash(projection.public),
+        sourceSnapshot: source,
+        admin: projection.admin,
+      },
+      { expectedCurrent: null }
+    );
     await db
       .insert(tagsTable)
       .values([
@@ -589,5 +703,6 @@ describe("tag.rename", () => {
       .where(eq(posts.id, "posts/a.md"))
       .get();
     expect(hashed).toEqual({ contentHash: "hash-posts/a.md", lastModified: 1000 });
+    expect(await db.select().from(playbookDrafts)).toHaveLength(0);
   });
 });

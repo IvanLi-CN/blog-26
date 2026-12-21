@@ -27,7 +27,10 @@ import { makePublicBundle } from "../../../../tests/lib/playbook-fixture";
 import { PlaybookActionStore } from "../playbook-action-store";
 import { importPlaybookSourceSnapshot } from "../playbook-content-store";
 import { getPlaybookSnapshotStore } from "../playbook-snapshot-store";
-import { readPlaybookTagDeclarations } from "../playbook-tag-source";
+import {
+  readPlaybookTagDeclarations,
+  readPublicPlaybookTagDeclarations,
+} from "../playbook-tag-source";
 
 const repository = "IvanLi-CN/style-playbook-skills";
 const ref = "main";
@@ -293,6 +296,24 @@ describe("readPlaybookTagDeclarations", () => {
     await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
 
     expect(readPlaybookTagDeclarations({ includePrivate: false })).toEqual({
+      topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
+      projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+    });
+  });
+
+  test("public reader returns only the adopted public catalog declarations", async () => {
+    importPlaybookSourceSnapshot(
+      snapshot(
+        [topic("private-topic", ["Hidden"], "private")],
+        [project("private-project", ["HiddenProject"], "private")]
+      ),
+      { actor: "tester", source: "test" }
+    );
+    const seedPath = join(root, "seed-public-edition.json");
+    writeFileSync(seedPath, JSON.stringify(makePublicBundle().edition));
+    await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
+
+    expect(readPublicPlaybookTagDeclarations()).toEqual({
       topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
       projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
     });

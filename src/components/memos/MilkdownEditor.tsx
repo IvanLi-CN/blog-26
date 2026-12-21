@@ -17,6 +17,7 @@ import { PROGRAMMATIC_EDITOR_CHANGE, USER_EDITOR_CHANGE } from "@/editor/editor-
 import { processInlineImagesCompat } from "@/lib/image-processing";
 import { rewriteApiFilesUrlsToRelative } from "@/lib/persisted-paths";
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
+import { isInlineTagName } from "@/lib/tag-parser";
 import { isExternalUrl, resolveRelativePath } from "../../utils/path-resolver";
 
 import "@milkdown/crepe/theme/common/style.css";
@@ -154,6 +155,8 @@ function attachTagSuggestionPopup(
   let activeIndex = 0;
   let replaceRange: { from: number; to: number } | null = null;
   let lastQuery = "";
+  let currentQuery = "";
+  let dismissedQuery: string | null = null;
   let suppressUntil = 0;
 
   const hide = () => {
@@ -163,6 +166,7 @@ function attachTagSuggestionPopup(
     activeIndex = 0;
     replaceRange = null;
     lastQuery = "";
+    currentQuery = "";
   };
 
   const insert = (tag: string) => {
@@ -227,16 +231,23 @@ function attachTagSuggestionPopup(
     const textBefore = view.state.doc.textBetween($from.start(), from, "\n", "\uFFFC");
     const match = TAG_QUERY_BEFORE_CARET.exec(textBefore);
     if (!match) {
+      dismissedQuery = null;
       hide();
       return;
     }
     const query = (match[1] ?? "").toLowerCase();
+    if (dismissedQuery !== null && dismissedQuery !== query) dismissedQuery = null;
+    if (dismissedQuery === query) {
+      hide();
+      return;
+    }
+    currentQuery = query;
     if (query !== lastQuery) {
       lastQuery = query;
       activeIndex = 0;
     }
     const filtered = getSuggestions()
-      .filter((tag) => tag.toLowerCase().includes(query))
+      .filter((tag) => isInlineTagName(tag) && tag.toLowerCase().includes(query))
       .sort((left, right) => {
         const leftStarts = left.toLowerCase().startsWith(query) ? 0 : 1;
         const rightStarts = right.toLowerCase().startsWith(query) ? 0 : 1;
@@ -283,6 +294,7 @@ function attachTagSuggestionPopup(
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      dismissedQuery = currentQuery;
       hide();
     }
   };

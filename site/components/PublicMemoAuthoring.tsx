@@ -929,6 +929,7 @@ export function PublicMemoComposerIsland({
         initialContent={editingMemo?.authoredContent ?? editingMemo?.content ?? ""}
         initialIsPublic={editingMemo?.isPublic ?? true}
         articlePath={editingMemo?.filePath ?? (editingSlug ? `${editingSlug}.md` : "")}
+        tagSuggestions={tagSuggestions}
         isLoading={isEditLoading}
         isSaving={isEditSaving}
         errorMessage={editError ?? undefined}

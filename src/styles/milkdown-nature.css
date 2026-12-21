@@ -807,7 +807,7 @@ body:has(.quick-memo-edit-modal) .nature-site-header {
 /* Inline #tag completion popup (memo authoring) */
 .milkdown-tag-suggestions {
   position: fixed;
-  z-index: 80;
+  z-index: 170;
   display: flex;
   flex-direction: column;
   min-width: 180px;

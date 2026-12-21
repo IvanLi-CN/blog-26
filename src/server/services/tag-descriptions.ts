@@ -12,9 +12,21 @@ export async function getAllTagDescriptions(): Promise<Record<string, string>> {
   if (!db) throw new Error("DB not initialized");
   const rows = await db
     .select({ id: tagsTable.id, description: tagsTable.description })
-    .from(tagsTable);
+    .from(tagsTable)
+    .orderBy(asc(tagsTable.id));
   const out: Record<string, string> = {};
-  for (const row of rows) if (row.description.trim()) out[row.id] = row.description;
+  const canonical = new Set<string>();
+  for (const row of rows) {
+    if (!row.description.trim()) continue;
+    const normalized = normalizeTagPath(row.id);
+    if (!normalized) continue;
+    if (row.id === normalized) {
+      out[normalized] = row.description;
+      canonical.add(normalized);
+    } else if (!canonical.has(normalized)) {
+      out[normalized] = row.description;
+    }
+  }
   return out;
 }
 
@@ -28,17 +40,45 @@ export async function assignTagDescription(
   if (!id) throw new Error("Tag id must not be empty");
   const value = (description ?? "").trim();
   const now = Math.floor(Date.now() / 1000);
-  await db
-    .insert(tagsTable)
-    .values({
-      id,
-      description: value,
-      postCount: 0,
-      memoCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({ target: tagsTable.id, set: { description: value, updatedAt: now } });
+  const rows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
+  const matching = rows.filter((row) => normalizeTagPath(row.id) === id);
+  const existing = matching.find((row) => row.id === id);
+  const aliases = matching.filter((row) => row.id !== id);
+  const pick = <K extends "icon" | "categoryKey" | "categoryTitle">(key: K) =>
+    existing?.[key] ?? aliases.find((row) => row[key] != null)?.[key] ?? null;
+  const icon = pick("icon");
+  const categoryKey = pick("categoryKey");
+  const categoryTitle = pick("categoryTitle");
+  const createdAt = existing?.createdAt ?? aliases[0]?.createdAt ?? now;
+  const postCount = existing?.postCount ?? aliases[0]?.postCount ?? 0;
+  const memoCount = existing?.memoCount ?? aliases[0]?.memoCount ?? 0;
+  await db.transaction(async (tx) => {
+    if (aliases.length > 0) {
+      await tx.delete(tagsTable).where(
+        inArray(
+          tagsTable.id,
+          aliases.map((row) => row.id)
+        )
+      );
+    }
+    await tx
+      .insert(tagsTable)
+      .values({
+        id,
+        categoryKey,
+        categoryTitle,
+        icon,
+        description: value,
+        postCount,
+        memoCount,
+        createdAt,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: tagsTable.id,
+        set: { categoryKey, categoryTitle, icon, description: value, updatedAt: now },
+      });
+  });
   return value;
 }
 
@@ -94,20 +134,25 @@ export async function removeDormantTagEnhancement(
 ): Promise<boolean> {
   if (!db) await initializeDB();
   if (!db) throw new Error("DB not initialized");
-  const id = normalizeTagPath(tagId);
-  if (!id) throw new Error("Tag id must not be empty");
+  const rawId = tagId.trim();
+  if (!rawId) throw new Error("Tag id must not be empty");
+  const id = normalizeTagPath(rawId);
   const known = new Set<string>();
   for (const tag of knownTags) {
     const normalized = normalizeTagPath(tag);
     if (normalized) known.add(normalized);
   }
-  if (known.has(id)) {
+  if (id && known.has(id)) {
     throw new TagEnhancementConflictError(
       `Tag ${id} is still referenced by content; remove the content reference first.`
     );
   }
   const rows = db.select({ id: tagsTable.id }).from(tagsTable).all();
-  const matches = rows.filter((row) => normalizeTagPath(row.id) === id).map((row) => row.id);
+  const matches = rows
+    .filter((row) =>
+      id ? normalizeTagPath(row.id) === id : normalizeTagPath(row.id) === "" && row.id === rawId
+    )
+    .map((row) => row.id);
   if (matches.length === 0) return false;
   await db.delete(tagsTable).where(inArray(tagsTable.id, matches));
   return true;

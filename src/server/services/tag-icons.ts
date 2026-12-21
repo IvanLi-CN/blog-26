@@ -3,6 +3,7 @@ import type { AiUsageContext } from "@/lib/ai-usage";
 import { db, initializeDB } from "@/lib/db";
 import { isValidIconId } from "@/lib/icons/aliases";
 import { tagCategories, tags as tagsTable } from "@/lib/schema";
+import { normalizeTagPath } from "@/lib/tag-directory";
 import { pickBestIcon } from "@/server/ai/icon-reranker";
 import { getPostsByTag } from "@/server/services/tag-service";
 
@@ -25,6 +26,7 @@ export async function suggestTagIcon(tagId: string, options: { metering?: AiUsag
 }
 
 export async function assignTagIcon(tagId: string, icon: string | null | undefined) {
+  if (!normalizeTagPath(tagId)) throw new Error("Tag id must not be empty");
   const normalized = icon?.trim() ? icon : null;
   const validIcon = normalized && isValidIconId(normalized) ? normalized : null;
   await ensureDB();
