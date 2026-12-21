@@ -32,6 +32,17 @@ export function TagsPage() {
   });
   const [descriptionDraft, setDescriptionDraft] = useState<Record<string, string>>({});
   const dirtyDescriptionsRef = useRef(new Set<string>());
+  const [pendingDescriptionTags, setPendingDescriptionTags] = useState<Set<string>>(
+    () => new Set()
+  );
+  const setDescriptionPending = (tag: string, pending: boolean) => {
+    setPendingDescriptionTags((current) => {
+      const next = new Set(current);
+      if (pending) next.add(tag);
+      else next.delete(tag);
+      return next;
+    });
+  };
   useEffect(() => {
     const server = descriptionsQuery.data?.descriptions ?? {};
     setDescriptionDraft((current) => {
@@ -47,15 +58,33 @@ export function TagsPage() {
   }, [descriptionsQuery.data]);
   const descriptionMutation = useMutation({
     mutationFn: adminApi.saveTagDescription,
+    onMutate: (variables) => {
+      setDescriptionPending(variables.tag, true);
+    },
     onSuccess: (_data, variables) => {
-      dirtyDescriptionsRef.current.delete(variables.tag);
+      setDescriptionDraft((current) => {
+        if ((current[variables.tag] ?? "") === variables.description) {
+          dirtyDescriptionsRef.current.delete(variables.tag);
+        }
+        return current;
+      });
       setNotice("标签描述已保存。\n公开标签详情会展示该描述。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+    },
+    onSettled: (_data, _error, variables) => {
+      if (variables) setDescriptionPending(variables.tag, false);
     },
   });
   const removeDormantMutation = useMutation({
     mutationFn: adminApi.removeDormantTagEnhancement,
-    onSuccess: () => {
+    onSuccess: (_data, tag) => {
+      dirtyDescriptionsRef.current.delete(tag);
+      setDescriptionDraft((current) => {
+        if (!(tag in current)) return current;
+        const next = { ...current };
+        delete next[tag];
+        return next;
+      });
       setNotice("已清理休眠的标签增强信息。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
       queryClient.invalidateQueries({ queryKey: ["admin-tags-overview"] });
@@ -170,6 +199,9 @@ export function TagsPage() {
       {descriptionMutation.error ? (
         <Alert tone="danger">{getErrorMessage(descriptionMutation.error)}</Alert>
       ) : null}
+      {descriptionsQuery.error ? (
+        <Alert tone="danger">{getErrorMessage(descriptionsQuery.error)}</Alert>
+      ) : null}
       {removeDormantMutation.error ? (
         <Alert tone="danger">{getErrorMessage(removeDormantMutation.error)}</Alert>
       ) : null}
@@ -225,36 +257,47 @@ export function TagsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="max-h-[320px] space-y-2 overflow-auto pr-1">
-            {descriptionTags.map((tag) => (
-              <div key={tag} className="flex flex-wrap items-center gap-2">
-                <code className="min-w-[160px] text-xs text-muted-foreground">{tag}</code>
-                <Input
-                  className="min-w-[240px] flex-1"
-                  value={descriptionDraft[tag] ?? ""}
-                  onChange={(event) => {
-                    dirtyDescriptionsRef.current.add(tag);
-                    setDescriptionDraft((current) => ({ ...current, [tag]: event.target.value }));
-                  }}
-                  placeholder="Markdown 描述（可留空）"
-                />
-                <Button
-                  size="sm"
-                  disabled={
-                    descriptionMutation.isPending && descriptionMutation.variables?.tag === tag
-                  }
-                  onClick={() =>
-                    descriptionMutation.mutate({
-                      tag,
-                      description: descriptionDraft[tag] ?? "",
-                    })
-                  }
-                >
-                  保存
-                </Button>
-              </div>
-            ))}
-          </div>
+          {descriptionsQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">正在加载标签描述…</p>
+          ) : descriptionsQuery.error ? (
+            <p className="text-sm text-muted-foreground">无法读取标签描述。</p>
+          ) : (
+            <div className="max-h-[320px] space-y-2 overflow-auto pr-1">
+              {descriptionTags.map((tag) => {
+                const pending = pendingDescriptionTags.has(tag);
+                return (
+                  <div key={tag} className="flex flex-wrap items-center gap-2">
+                    <code className="min-w-[160px] text-xs text-muted-foreground">{tag}</code>
+                    <Input
+                      className="min-w-[240px] flex-1"
+                      value={descriptionDraft[tag] ?? ""}
+                      disabled={!descriptionsQuery.data || pending}
+                      onChange={(event) => {
+                        dirtyDescriptionsRef.current.add(tag);
+                        setDescriptionDraft((current) => ({
+                          ...current,
+                          [tag]: event.target.value,
+                        }));
+                      }}
+                      placeholder="Markdown 描述（可留空）"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={!descriptionsQuery.data || pending}
+                      onClick={() =>
+                        descriptionMutation.mutate({
+                          tag,
+                          description: descriptionDraft[tag] ?? "",
+                        })
+                      }
+                    >
+                      {pending ? "保存中" : "保存"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -266,7 +309,11 @@ export function TagsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {(descriptionsQuery.data?.dormant ?? []).length > 0 ? (
+          {descriptionsQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">正在加载休眠增强信息…</p>
+          ) : descriptionsQuery.error ? (
+            <p className="text-sm text-muted-foreground">无法读取休眠增强信息。</p>
+          ) : (descriptionsQuery.data?.dormant ?? []).length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {(descriptionsQuery.data?.dormant ?? []).map((row) => (
                 <div key={row.id} className="flex items-center gap-1.5">
@@ -274,13 +321,34 @@ export function TagsPage() {
                     {row.id}
                     {row.categoryTitle ? ` · ${row.categoryTitle}` : ""}
                   </Badge>
+                  {row.icon ? (
+                    <span className="text-xs text-muted-foreground">{row.icon}</span>
+                  ) : null}
+                  {row.description ? (
+                    <span
+                      className="max-w-[220px] truncate text-xs text-muted-foreground"
+                      title={row.description}
+                    >
+                      {row.description}
+                    </span>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={
-                      removeDormantMutation.isPending && removeDormantMutation.variables === row.id
-                    }
-                    onClick={() => removeDormantMutation.mutate(row.id)}
+                    disabled={removeDormantMutation.isPending}
+                    onClick={() => {
+                      const details = [row.categoryTitle, row.icon, row.description]
+                        .filter(Boolean)
+                        .join(" · ");
+                      const message = `清理休眠增强信息“${row.id}”${details ? `（${details}）` : ""}？`;
+                      if (
+                        typeof window === "undefined" ||
+                        typeof window.confirm !== "function" ||
+                        window.confirm(message)
+                      ) {
+                        removeDormantMutation.mutate(row.id);
+                      }
+                    }}
                   >
                     清理
                   </Button>

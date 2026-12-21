@@ -480,7 +480,6 @@ function parseTagList(raw: string): string[] {
     const tag = value.trim();
     if (tag && !tags.includes(tag)) tags.push(tag);
   }
-  if (tags.length === 0) throw new AiToolError("INVALID_OUTPUT", "AI provider returned no tags");
   return tags;
 }
 

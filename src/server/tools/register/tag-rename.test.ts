@@ -8,6 +8,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
+import { computePlaybookContentHash } from "@/lib/playbook/manifest";
+import { projectPlaybookSourceSnapshot } from "@/lib/playbook/projection";
 import {
   computePlaybookSourceContentHash,
   PLAYBOOK_SOURCE_PREFIXES,
@@ -15,14 +17,19 @@ import {
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
 import {
+  contentFileRefs,
+  contentFiles,
   playbookContentObjects,
+  playbookContentRevisions,
   playbookDrafts,
+  playbookSnapshots,
   posts,
   searchOutbox,
   tags as tagsTable,
 } from "@/lib/schema";
 import { PlaybookActionStore } from "@/server/services/playbook-action-store";
 import { importPlaybookSourceSnapshot } from "@/server/services/playbook-content-store";
+import { PlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
 import { getTagSummaries } from "@/server/services/tag-service";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
@@ -106,7 +113,7 @@ function baseContent() {
 
 function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSourceSnapshot {
   const path = `${PLAYBOOK_SOURCE_PREFIXES.topics}${slug}/TOPIC.md`;
-  const text = `---\nschema_version: 3\nkind: topic\nslug: ${slug}\ncatalog_visibility: public\ncatalog_categories:\n${categories.map((category) => `- ${category}`).join("\n")}\n---\n# Topic: ${slug}\n`;
+  const text = `---\nschema_version: 3\nkind: topic\nslug: ${slug}\ncatalog_visibility: public\nrelated_projects: []\ncatalog_categories:\n${categories.map((category) => `- ${category}`).join("\n")}\n---\n# Topic: ${slug}\n`;
   const bytes = new TextEncoder().encode(text);
   const file = {
     path,
@@ -122,7 +129,12 @@ function playbookTopicSnapshot(slug: string, categories: string[]): PlaybookSour
     kind: "topic" as const,
     slug,
     path,
-    frontmatter: { slug, catalog_visibility: "public", catalog_categories: categories },
+    frontmatter: {
+      slug,
+      catalog_visibility: "public",
+      related_projects: [],
+      catalog_categories: categories,
+    },
     body: `\n# Topic: ${slug}\n`,
     sourceHash: computePlaybookSourceContentHash([file]),
     files: [file],
@@ -194,6 +206,12 @@ beforeEach(async () => {
   db.run(sql.raw("DROP TRIGGER IF EXISTS tag_rename_failure"));
   await db.delete(posts);
   await db.delete(tagsTable);
+  await db.delete(playbookDrafts);
+  await db.delete(playbookContentObjects);
+  await db.delete(playbookContentRevisions);
+  await db.delete(playbookSnapshots);
+  await db.delete(contentFileRefs);
+  await db.delete(contentFiles);
 });
 
 afterAll(() => {
@@ -496,8 +514,46 @@ describe("tag.rename", () => {
     expect(result).toMatchObject({ status: "error", error: { code: "CONFLICT" } });
     expect(await storedTags("posts/a.md")).toEqual(["Tools", "Tools/CLI", "Other"]);
     expect(await db.select().from(playbookDrafts)).toHaveLength(1);
-    await db.delete(playbookDrafts);
-    await db.delete(playbookContentObjects);
+  });
+
+  test("creates a Playbook topic draft without publishing when a topic category is renamed", async () => {
+    await db.insert(posts).values(baseContent());
+    const source = playbookTopicSnapshot("alpha", ["Tools"]);
+    importPlaybookSourceSnapshot(source, { actor: "tester", source: "test" });
+    const projection = projectPlaybookSourceSnapshot(source);
+    new PlaybookSnapshotStore().adopt(
+      {
+        ...projection.public,
+        sourceRevision: source.sourceRevision,
+        contentHash: computePlaybookContentHash(projection.public),
+        sourceSnapshot: source,
+        admin: projection.admin,
+      },
+      { expectedCurrent: null }
+    );
+
+    const summary = data<{
+      playbook: {
+        topics: string[];
+        projects: string[];
+        draftsCreated: Array<{ kind: string; slug: string }>;
+        draftConflicts: unknown[];
+      };
+    }>(await execute(admin, { from: "Tools", to: "Beta" }));
+
+    expect(summary.playbook).toEqual({
+      topics: ["alpha"],
+      projects: [],
+      draftsCreated: [{ kind: "topic", slug: "alpha" }],
+      draftConflicts: [],
+    });
+    const draft = new PlaybookActionStore().getDraft("topic:alpha");
+    expect(draft?.operation).toBe("update");
+    const topicFile = draft?.files.find((file) => file.path.endsWith("/TOPIC.md"));
+    expect(topicFile).toBeDefined();
+    const text = Buffer.from(topicFile?.data ?? "", "base64").toString("utf8");
+    expect(text).toContain("- Beta");
+    expect(text).not.toContain("- Tools");
   });
 
   test("rolls back content and metadata when the transaction fails", async () => {

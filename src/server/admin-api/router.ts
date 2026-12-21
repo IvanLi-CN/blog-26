@@ -1662,7 +1662,11 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
     if (pathname === "/tags/descriptions") {
       if (request.method === "GET") {
         const [summaries, descriptions] = await Promise.all([
-          getTagSummaries({ includeDrafts: true, includeUnpublished: true }),
+          getTagSummaries({
+            includeDrafts: true,
+            includeUnpublished: true,
+            includeArchived: true,
+          }),
           getAllTagDescriptions(),
         ]);
         const knownTags = summaries.map((tag) => tag.name);
@@ -1687,7 +1691,11 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
         const body = (await parseJsonBody(request)) as { tag?: string };
         const tag = String(body.tag || "").trim();
         if (!tag) return json({ error: "tag required" }, { status: 400 }, resHeaders);
-        const summaries = await getTagSummaries({ includeDrafts: true, includeUnpublished: true });
+        const summaries = await getTagSummaries({
+          includeDrafts: true,
+          includeUnpublished: true,
+          includeArchived: true,
+        });
         try {
           const removed = await removeDormantTagEnhancement(
             tag,

@@ -37,6 +37,7 @@ async function seedPost(
     publishDate: number;
     draft: boolean;
     public: boolean;
+    archivedAt: number | null;
     tags: string | null;
     contentHash: string;
     source: string;
@@ -58,6 +59,7 @@ async function seedPost(
     publishDate: overrides.publishDate ?? now,
     draft: overrides.draft ?? false,
     public: overrides.public ?? true,
+    archivedAt: overrides.archivedAt ?? null,
     tags: overrides.tags ?? null,
     author: "tester",
     image: null,
@@ -148,6 +150,7 @@ describe("tag-service", () => {
       throw new Error("Database has not been initialised");
     }
     await db.delete(posts);
+    await db.delete(tags);
   });
 
   it("aggregates tags with hierarchy and filters drafts/unpublished by default", async () => {
@@ -287,7 +290,6 @@ describe("tag-service", () => {
   });
 
   it("lists and manually removes dormant tag enhancements while protecting active tags", async () => {
-    await db.delete(tags);
     await assignTagDescription("Dormant", "old description");
     await assignTagDescription("Active", "keep description");
 
@@ -298,6 +300,39 @@ describe("tag-service", () => {
     );
     expect(await removeDormantTagEnhancement("Dormant", known)).toBe(true);
     expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
+  });
+
+  it("keeps enhancements referenced only by archived content and normalizes dormant ids", async () => {
+    await seedPost({
+      slug: "archived-only",
+      tags: JSON.stringify(["ArchivedTag"]),
+      archivedAt: Date.now(),
+    });
+    await assignTagDescription("ArchivedTag", "keep archived description");
+    await db.insert(tags).values({
+      id: "#Legacy",
+      description: "legacy description",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const publicSummaries = await getTagSummaries();
+    expect(publicSummaries.map((tag) => tag.name)).not.toContain("ArchivedTag");
+    const adminSummaries = await getTagSummaries({
+      includeDrafts: true,
+      includeUnpublished: true,
+      includeArchived: true,
+    });
+    expect(adminSummaries.map((tag) => tag.name)).toContain("ArchivedTag");
+
+    const known = adminSummaries.map((tag) => tag.name);
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual(["#Legacy"]);
+    expect(
+      (await listDormantTagEnhancements(["Legacy", "ArchivedTag"])).map((row) => row.id)
+    ).toEqual([]);
+    expect(await removeDormantTagEnhancement("Legacy", ["ArchivedTag"])).toBe(true);
   });
 
   it("derives database memo excerpts from the body and preserves local stored code", async () => {

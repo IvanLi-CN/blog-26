@@ -392,4 +392,17 @@ describe("tag suggestion scope", () => {
     );
     expect(result.tags).toEqual(["tag-399"]);
   });
+
+  test("ai.tag_suggest accepts an empty tag list", async () => {
+    stubCompletion('{"tags":[]}');
+    const knownTags = (async () => [{ name: "tag-a" }]) as unknown as NonNullable<
+      AiToolDependencies["knownTags"]
+    >;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-empty"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual([]);
+  });
 });

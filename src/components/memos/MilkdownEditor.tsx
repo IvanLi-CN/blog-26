@@ -167,7 +167,7 @@ function attachTagSuggestionPopup(
 
   const insert = (tag: string) => {
     const view = getView();
-    if (!view || !replaceRange) return;
+    if (!view || view.composing || !getEnabled() || !replaceRange) return;
     const text = `#${tag}`;
     const tr = view.state.tr.insertText(text, replaceRange.from, replaceRange.to);
     tr.setSelection(TextSelection.create(tr.doc, replaceRange.from + text.length));
@@ -192,6 +192,9 @@ function attachTagSuggestionPopup(
       });
       popup.appendChild(option);
     }
+    popup
+      .querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView?.({ block: "nearest" });
   };
 
   const update = () => {
@@ -200,6 +203,10 @@ function attachTagSuggestionPopup(
       return;
     }
     const view = getView();
+    if (view?.composing) {
+      hide();
+      return;
+    }
     const selection = window.getSelection();
     if (
       !view ||
@@ -217,7 +224,7 @@ function attachTagSuggestionPopup(
       hide();
       return;
     }
-    const textBefore = view.state.doc.textBetween($from.start(), from, "\n");
+    const textBefore = view.state.doc.textBetween($from.start(), from, "\n", "\uFFFC");
     const match = TAG_QUERY_BEFORE_CARET.exec(textBefore);
     if (!match) {
       hide();
@@ -250,14 +257,15 @@ function attachTagSuggestionPopup(
     popup.style.top = `${Math.min(coords.bottom + 4, window.innerHeight - 260)}px`;
   };
 
-  let updateTimer: ReturnType<typeof setTimeout> | null = null;
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleUpdate = () => {
-    if (updateTimer) clearTimeout(updateTimer);
+    clearTimeout(updateTimer);
     updateTimer = setTimeout(update, 0);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (popup.hidden || event.isComposing || event.keyCode === 229) return;
+    if (popup.hidden || event.isComposing || event.keyCode === 229 || !getEnabled()) return;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       event.stopPropagation();
@@ -284,22 +292,38 @@ function attachTagSuggestionPopup(
     else hide();
   };
 
+  const onScroll = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && popup.contains(target)) return;
+    scheduleUpdate();
+  };
+
+  const onCompositionStart = () => hide();
+  const onCompositionEnd = () => scheduleUpdate();
+
   root.addEventListener("input", scheduleUpdate, true);
   root.addEventListener("keyup", scheduleUpdate, true);
   root.addEventListener("keydown", onKeyDown, true);
+  root.addEventListener("compositionstart", onCompositionStart, true);
+  root.addEventListener("compositionend", onCompositionEnd, true);
   document.addEventListener("selectionchange", onSelectionChange);
   window.addEventListener("resize", scheduleUpdate);
-  window.addEventListener("scroll", scheduleUpdate, true);
+  window.addEventListener("scroll", onScroll, true);
 
-  return () => {
-    if (updateTimer) clearTimeout(updateTimer);
-    root.removeEventListener("input", scheduleUpdate, true);
-    root.removeEventListener("keyup", scheduleUpdate, true);
-    root.removeEventListener("keydown", onKeyDown, true);
-    document.removeEventListener("selectionchange", onSelectionChange);
-    window.removeEventListener("resize", scheduleUpdate);
-    window.removeEventListener("scroll", scheduleUpdate, true);
-    popup.remove();
+  return {
+    hide,
+    detach: () => {
+      clearTimeout(updateTimer);
+      root.removeEventListener("input", scheduleUpdate, true);
+      root.removeEventListener("keyup", scheduleUpdate, true);
+      root.removeEventListener("keydown", onKeyDown, true);
+      root.removeEventListener("compositionstart", onCompositionStart, true);
+      root.removeEventListener("compositionend", onCompositionEnd, true);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("scroll", onScroll, true);
+      popup.remove();
+    },
   };
 }
 
@@ -381,6 +405,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
     const onChangeRef = useRef(onChange);
     const readOnlyRef = useRef(readOnly);
     const tagSuggestionsRef = useRef(tagSuggestions ?? []);
+    const tagSuggestionHideRef = useRef<(() => void) | null>(null);
     const accessibilityObserverRef = useRef<MutationObserver | null>(null);
     const isUpdatingRef = useRef<boolean>(false); // 防止循环更新的标志
     const markdownUpdateVersionRef = useRef(0);
@@ -501,7 +526,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
       let cancelled = false;
       let slashMenuPortal: HTMLDivElement | null = null;
-      let detachTagSuggestions: (() => void) | null = null;
+      let tagSuggestionHandle: ReturnType<typeof attachTagSuggestionPopup> | null = null;
 
       // 检查是否已经有这个 editorId 的实例
       if (editorInstances.has(editorId)) {
@@ -704,12 +729,13 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
           isEditorReadyRef.current = true;
           labelCrepeInternalFields(editorRef.current, editorId, ariaLabel);
           if (editorRef.current) {
-            detachTagSuggestions = attachTagSuggestionPopup(
+            tagSuggestionHandle = attachTagSuggestionPopup(
               editorRef.current,
               () => crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)) ?? null,
               () => tagSuggestionsRef.current,
               () => !readOnlyRef.current
             );
+            tagSuggestionHideRef.current = tagSuggestionHandle.hide;
           }
           accessibilityObserverRef.current?.disconnect();
           accessibilityObserverRef.current = new MutationObserver(() => {
@@ -755,7 +781,8 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
         crepeRef.current = null;
         isEditorReadyRef.current = false;
-        detachTagSuggestions?.();
+        tagSuggestionHandle?.detach();
+        tagSuggestionHideRef.current = null;
         slashMenuPortal?.remove();
         // 从实例管理器中移除
         editorInstances.delete(editorId);
@@ -776,6 +803,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
     useEffect(() => {
       crepeRef.current?.setReadonly(readOnly);
+      if (readOnly) tagSuggestionHideRef.current?.();
     }, [readOnly]);
 
     // 处理外部内容变化 - 修复无限循环

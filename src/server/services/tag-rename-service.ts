@@ -12,6 +12,7 @@ import { asc, eq } from "drizzle-orm";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { buildCanonicalDocument } from "@/lib/content-repo/canonical";
 import { db, initializeDB } from "@/lib/db";
+import { playbookObjectKey } from "@/lib/playbook/authoring";
 import { projectCatalog } from "@/lib/project-catalog";
 import { memoClippings, type Post, posts, tags as tagsTable } from "@/lib/schema";
 import { normalizeTagPath, normalizeTags } from "@/lib/tag-directory";
@@ -543,48 +544,52 @@ async function createPlaybookRenameDrafts(
   }
   try {
     for (const plan of plans) {
-      const result =
-        plan.kind === "topic"
-          ? await service.update({
-              actor,
-              kind: "topic",
-              slug: plan.slug,
-              frontmatter: { catalog_categories: plan.categories },
-            })
-          : await service.update({
-              actor,
-              kind: "project",
-              slug: plan.slug,
-              record: { insights: plan.insights },
-            });
-      if (!result.ok) {
-        throw new TagRenameError(
-          result.error.code === "base-conflict" ? "CONFLICT" : "VALIDATION",
-          result.error.message,
-          {
-            playbook: {
-              topics: playbook.topics,
-              projects: playbook.projects,
-              failed: { kind: plan.kind, slug: plan.slug },
-              error: result.error,
-            },
+      const expectedKey = playbookObjectKey(plan.kind, plan.slug);
+      const store = new PlaybookActionStore();
+      const existedBefore = store.getDraft(expectedKey) !== null;
+      try {
+        const result =
+          plan.kind === "topic"
+            ? await service.update({
+                actor,
+                kind: "topic",
+                slug: plan.slug,
+                frontmatter: { catalog_categories: plan.categories },
+              })
+            : await service.update({
+                actor,
+                kind: "project",
+                slug: plan.slug,
+                record: { insights: plan.insights },
+              });
+        if (!result.ok) {
+          throw new TagRenameError(
+            result.error.code === "base-conflict" ? "CONFLICT" : "VALIDATION",
+            result.error.message,
+            {
+              playbook: {
+                topics: playbook.topics,
+                projects: playbook.projects,
+                failed: { kind: plan.kind, slug: plan.slug },
+                error: result.error,
+              },
+            }
+          );
+        }
+        keys.push(result.value.key);
+        created.push({ kind: plan.kind, slug: plan.slug });
+      } catch (error) {
+        if (!existedBefore) {
+          const draft = store.getDraft(expectedKey);
+          if (draft && draft.actor === actor.id && draft.source === actor.source) {
+            keys.push(expectedKey);
           }
-        );
+        }
+        throw error;
       }
-      keys.push(result.value.key);
-      created.push({ kind: plan.kind, slug: plan.slug });
     }
   } catch (error) {
     deletePlaybookDrafts(keys);
-    const store = new PlaybookActionStore();
-    for (const plan of plans) {
-      try {
-        const draft = store.findDraft(plan.kind, plan.slug);
-        if (draft) store.deleteDraft(draft.key);
-      } catch {
-        /* Best effort cleanup for a partially created draft. */
-      }
-    }
     throw error;
   }
   return { created, keys };

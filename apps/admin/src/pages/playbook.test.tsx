@@ -30,7 +30,16 @@ afterEach(() => {
 });
 
 function renderWithQuery(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+  });
+  client.setQueryData(["admin-tags-overview"], {
+    groups: [],
+    tagSummaries: [],
+    tagIcons: {},
+    categoryIcons: {},
+    initialModel: null,
+  });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 

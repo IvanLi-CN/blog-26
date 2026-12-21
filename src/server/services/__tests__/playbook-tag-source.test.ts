@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -21,9 +21,12 @@ import {
   playbookContentObjects,
   playbookContentRevisions,
   playbookDrafts,
+  playbookSnapshots,
 } from "@/lib/schema";
+import { makePublicBundle } from "../../../../tests/lib/playbook-fixture";
 import { PlaybookActionStore } from "../playbook-action-store";
 import { importPlaybookSourceSnapshot } from "../playbook-content-store";
+import { getPlaybookSnapshotStore } from "../playbook-snapshot-store";
 import { readPlaybookTagDeclarations } from "../playbook-tag-source";
 
 const repository = "IvanLi-CN/style-playbook-skills";
@@ -122,6 +125,7 @@ beforeEach(async () => {
   await db.delete(playbookDrafts);
   await db.delete(playbookContentObjects);
   await db.delete(playbookContentRevisions);
+  await db.delete(playbookSnapshots);
 });
 
 afterAll(() => {
@@ -200,6 +204,51 @@ describe("readPlaybookTagDeclarations", () => {
     expect(
       readPlaybookTagDeclarations({ includePrivate: false, includeDrafts: true }).topics
     ).toEqual([]);
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: false }).topics
+    ).toEqual([]);
+
+    store.saveDraft({
+      key: "project:draft-project",
+      kind: "project",
+      slug: "draft-project",
+      operation: "update",
+      targetSlug: null,
+      baseHash: null,
+      baseCommit: null,
+      status: "draft",
+      files: [
+        {
+          path: "skills/style-playbook/references/data/projects/draft-project.json",
+          data: encode(
+            JSON.stringify({
+              slug: "draft-project",
+              insights: { tags: ["ProjectDraftTag"] },
+            })
+          ),
+        },
+        {
+          path: "skills/style-playbook/references/projects/draft-project.md",
+          data: encode(
+            "---\nschema_version: 2\nkind: project\nslug: draft-project\ncatalog_visibility: public\n---\n# Draft Project\n"
+          ),
+        },
+      ],
+      baseFiles: [],
+      pushedHash: null,
+      actor: "tester",
+      source: "test",
+      commit: null,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: false, includeDrafts: true }).projects
+    ).toContainEqual({ slug: "draft-project", tags: ["ProjectDraftTag"] });
+    expect(
+      readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: false }).projects
+    ).toEqual([]);
 
     store.saveDraft({
       key: "project:broken-record",
@@ -228,7 +277,7 @@ describe("readPlaybookTagDeclarations", () => {
 
     expect(
       readPlaybookTagDeclarations({ includePrivate: true, includeDrafts: true }).projects
-    ).toEqual([]);
+    ).toEqual([{ slug: "draft-project", tags: ["ProjectDraftTag"] }]);
     expect(() =>
       readPlaybookTagDeclarations({
         includePrivate: true,
@@ -236,5 +285,16 @@ describe("readPlaybookTagDeclarations", () => {
         strict: true,
       })
     ).toThrow();
+  });
+
+  test("falls back to the adopted snapshot catalog when the content library is empty", async () => {
+    const seedPath = join(root, "seed-edition.json");
+    writeFileSync(seedPath, JSON.stringify(makePublicBundle().edition));
+    await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
+
+    expect(readPlaybookTagDeclarations({ includePrivate: false })).toEqual({
+      topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
+      projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+    });
   });
 });

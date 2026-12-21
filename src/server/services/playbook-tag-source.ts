@@ -72,6 +72,23 @@ function pushObject(declarations: PlaybookTagDeclarations, object: PlaybookSourc
   }
 }
 
+function pushCatalogDeclarations(
+  declarations: PlaybookTagDeclarations,
+  catalog: {
+    topics: Array<{ slug: string; categories: string[] }>;
+    projects: Array<{ slug: string; tags: string[] }>;
+  }
+) {
+  for (const topic of catalog.topics) {
+    if (topic.categories.length > 0)
+      declarations.topics.push({ slug: topic.slug, categories: topic.categories });
+  }
+  for (const project of catalog.projects) {
+    if (project.tags.length > 0)
+      declarations.projects.push({ slug: project.slug, tags: project.tags });
+  }
+}
+
 type DraftTagDeclarations =
   | { kind: "topic"; visibility: "public" | "private" | null; categories: string[] }
   | { kind: "project"; visibility: "public" | "private" | null; tags: string[] };
@@ -97,9 +114,13 @@ function readDraftDeclarations(
       const record = draft.files.find((file) => /\/data\/projects\/[^/]+\.json$/u.test(file.path));
       if (!record) return null;
       const parsed = JSON.parse(decode(record.data)) as Record<string, unknown>;
+      const document = draft.files.find((file) => /\/projects\/[^/]+\.md$/u.test(file.path));
+      const frontmatter = document
+        ? parsePlaybookDocumentText(decode(document.data)).frontmatter
+        : {};
       return {
         kind: "project",
-        visibility: readVisibility(parsed),
+        visibility: readVisibility(parsed) ?? readVisibility(frontmatter),
         tags: readProjectTags(parsed),
       };
     }
@@ -120,11 +141,24 @@ export function readPlaybookTagDeclarations(
 ): PlaybookTagDeclarations {
   const declarations: PlaybookTagDeclarations = { topics: [], projects: [] };
   let objects: PlaybookContentObjectRecord[];
+  let store: ReturnType<typeof getPlaybookSnapshotStore>;
   try {
+    store = getPlaybookSnapshotStore();
     objects = listPlaybookContentObjects();
   } catch (error) {
     if (options.strict) throw error;
     return declarations;
+  }
+  // Seed/new databases may only have the shipped public edition and no source
+  // content library yet. Fall back to that catalog so administrator reads and
+  // rename previews still see the same Playbook tag identities.
+  if (objects.length === 0) {
+    try {
+      const catalog = store.getCurrent()?.catalog.snapshot;
+      if (catalog) pushCatalogDeclarations(declarations, catalog);
+    } catch (error) {
+      if (options.strict) throw error;
+    }
   }
   for (const record of objects) {
     if (!options.includePrivate && record.object.visibility !== "public") continue;
@@ -162,12 +196,7 @@ export function readPlaybookTagDeclarations(
 export function readPublicPlaybookTagDeclarations(): PlaybookTagDeclarations {
   const catalog = getPlaybookSnapshotStore().getCurrent()?.catalog.snapshot;
   if (!catalog) return { topics: [], projects: [] };
-  return {
-    topics: catalog.topics
-      .filter((topic) => topic.categories.length > 0)
-      .map((topic) => ({ slug: topic.slug, categories: topic.categories })),
-    projects: catalog.projects
-      .filter((project) => project.tags.length > 0)
-      .map((project) => ({ slug: project.slug, tags: project.tags })),
-  };
+  const declarations: PlaybookTagDeclarations = { topics: [], projects: [] };
+  pushCatalogDeclarations(declarations, catalog);
+  return declarations;
 }

@@ -193,7 +193,7 @@ function alphaProject(record: Record<string, unknown> = {}) {
   return sourceProject({
     slug: "alpha",
     frontmatter: { project: "Alpha", catalog_visibility: "public" },
-    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tag rationale: chosen for the delivery topic.\n\n## Architecture\n\nAlpha architecture.\n",
+    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tags: Hidden Topic\n- Tag rationale: chosen for the delivery topic.\n\n## Architecture\n\nAlpha architecture.\n",
     record: {
       slug: "alpha",
       project: "Alpha",
@@ -296,6 +296,9 @@ describe("playbook projection", () => {
       tags: ["Topic One"],
       catalog_visibility: "public",
     });
+    expect(
+      projected.search.documents.find((document) => document.id === "project:alpha")?.keywords
+    ).not.toContain("Hidden Topic");
     expect(catalogSchema.safeParse(projected.catalog).success).toBe(true);
     expect(searchSchema.safeParse(projected.search).success).toBe(true);
 

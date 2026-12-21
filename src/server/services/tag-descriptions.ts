@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, inArray } from "drizzle-orm";
 import { db, initializeDB } from "@/lib/db";
 import { tags as tagsTable } from "@/lib/schema";
 import { normalizeTagPath } from "@/lib/tag-directory";
@@ -67,10 +67,17 @@ export async function listDormantTagEnhancements(
 ): Promise<DormantTagEnhancement[]> {
   if (!db) await initializeDB();
   if (!db) throw new Error("DB not initialized");
-  const known = new Set(knownTags);
+  const known = new Set<string>();
+  for (const tag of knownTags) {
+    const normalized = normalizeTagPath(tag);
+    if (normalized) known.add(normalized);
+  }
   const rows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
   return rows
-    .filter((row) => !known.has(row.id))
+    .filter((row) => {
+      const normalized = normalizeTagPath(row.id);
+      return !normalized || !known.has(normalized);
+    })
     .map((row) => ({
       id: row.id,
       icon: row.icon,
@@ -89,17 +96,19 @@ export async function removeDormantTagEnhancement(
   if (!db) throw new Error("DB not initialized");
   const id = normalizeTagPath(tagId);
   if (!id) throw new Error("Tag id must not be empty");
-  if (new Set(knownTags).has(id)) {
+  const known = new Set<string>();
+  for (const tag of knownTags) {
+    const normalized = normalizeTagPath(tag);
+    if (normalized) known.add(normalized);
+  }
+  if (known.has(id)) {
     throw new TagEnhancementConflictError(
       `Tag ${id} is still referenced by content; remove the content reference first.`
     );
   }
-  const existing = db
-    .select({ id: tagsTable.id })
-    .from(tagsTable)
-    .where(eq(tagsTable.id, id))
-    .get();
-  if (!existing) return false;
-  await db.delete(tagsTable).where(eq(tagsTable.id, id));
+  const rows = db.select({ id: tagsTable.id }).from(tagsTable).all();
+  const matches = rows.filter((row) => normalizeTagPath(row.id) === id).map((row) => row.id);
+  if (matches.length === 0) return false;
+  await db.delete(tagsTable).where(inArray(tagsTable.id, matches));
   return true;
 }
