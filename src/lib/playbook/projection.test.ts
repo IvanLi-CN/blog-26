@@ -386,6 +386,24 @@ describe("playbook projection", () => {
     expect(detail?.stack).toEqual({ framework: "Bun", nested: { runtime: "bun" } });
   });
 
+  test("keeps hierarchical project tags on public project records", () => {
+    const record = alphaProject({
+      insights: { tags: ["Develop/Rust/Embedded", "Topic One"] },
+    });
+    const projected = projectPlaybookPublicSnapshot(
+      snapshot({ topics: [publicTopic({ related_projects: ["alpha"] })], projects: [record] }),
+      { generatedAt: "2026-11-29T00:00:00.000Z" }
+    );
+    expect(projected.catalog.snapshot.projects[0]?.tags).toEqual([
+      "Develop/Rust/Embedded",
+      "Topic One",
+    ]);
+    expect(projected.catalog.project_details[0]?.item.tags).toEqual([
+      "Develop/Rust/Embedded",
+      "Topic One",
+    ]);
+  });
+
   test("keeps headings inside fenced code blocks out of sections", () => {
     const topic = sourceTopic({
       slug: "fenced",

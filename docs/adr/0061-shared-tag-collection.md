@@ -11,7 +11,7 @@ status: accepted
 - 共享标签集合是只读的派生读模型，没有可写的标签目录。标签身份由规范化字符串唯一决定：NFC、去首尾空白、去掉开头的 `#`，保留大小写与 `/` 层级；字符串相同即同一标签。不引入别名、同义合并、大小写折叠或独立新建入口。
 - `/` 只表示层级分隔符；名称自带 `/` 的标签必须使用无斜杠的规范标识，不依赖转义或别名。存量 `shadcn/ui` 迁移为 `shadcn-ui`（官方 GitHub 组织名，避免与 `shadcn` 品牌名混淆）；`Develop/Node` 与 `Develop/Rust/Cargo` 是真实层级，保持原样。
 - 集合来源固定为文章与 Memo 的存储标签、项目展墙的 `techTags`、Topic 的 `frontmatter.catalog_categories`、项目实践的记录 `insights.tags`。Policy 不直接持有标签；Playbook 项目正文 `## Taxonomy` 的 `- Tags:` 不再是标签来源，存量行由迁移删除。
-- 管理端推荐从操作者可读的全部内容派生，包含草稿、未发布与私有对象；公开面只投影公开内容。公开标签索引的纳入条件为 `postCount + memoCount + topicCount > 0`；Playbook 项目标签与项目展墙的 `projectCount` 一样只进入标签详情，不单独触发索引。Playbook 项目卡片继续只展示匹配公开 Topic 的标签；即使标签不在索引，项目页仍可进入其详情页。
+- 管理端推荐从操作者可读的全部内容派生，包含草稿、未发布与私有对象；公开面只投影公开内容。公开标签索引的纳入条件为 `postCount + memoCount + topicCount > 0`；Playbook 项目标签与项目展墙的 `projectCount` 一样只进入标签详情，不单独触发索引。Playbook 项目卡片与项目页展示公开项目记录声明的标签；即使标签不在索引，项目页仍可进入其详情页。
 - 公开 `/tags/<path>` 增加 Style Playbook 主题与项目实践分区，两者不混入按日期排序的主时间线；公开快照与 `/api/public/tags/timeline` 提供独立字段；Playbook 页面标签链接到对应标签详情。标签 RSS 仍只包含文章与 Memo。
 - 所有结构化标签输入都从共享集合获得推荐，包括文章与 Memo 的前置字段、Memo 正文内联 `#tag`、Playbook Topic 分类、Playbook 项目记录标签与 Playbook frontmatter。推荐不强制；作者仍可手工输入新标签，新标签在内容保存或发布后自然进入集合。`ai.tag_suggest` 只能返回集合内、操作者可读的标签，不得创造新标签。
 - `tags` 与 `tag_categories` 只保存标签增强信息：图标、描述与浏览分组；它们不创建身份、成员关系或计数。没有内容支撑的增强信息保留为休眠行，不自动删除；计数全部由派生集合计算。分组沿用“显式配置优先、层级标签按第一段自动分组、其余归 Other”的既有规则，不为单段 Playbook 分类新增自动分组。本期补齐单个标签描述的编辑与公开展示，不新增搜索标签筛选。

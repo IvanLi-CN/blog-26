@@ -1619,6 +1619,15 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [createKind, setCreateKind] = useState<PlaybookObjectKind>("topic");
   const [attachmentPending, setAttachmentPending] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const tagsOverviewQuery = useQuery({
+    queryKey: ["admin-tags-overview", "playbook-frontmatter"],
+    queryFn: adminApi.getTagsOverview,
+    staleTime: 60_000,
+  });
+  const playbookFrontmatterSuggestions = useMemo(
+    () => ({ tags: (tagsOverviewQuery.data?.tagSummaries ?? []).map((tag) => tag.name) }),
+    [tagsOverviewQuery.data?.tagSummaries]
+  );
 
   const openCreate = useCallback((kind: PlaybookObjectKind) => {
     setCreateKind(kind);
@@ -1866,6 +1875,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
             articlePath={`/${tab.slug}.md`}
             contentKind="markdown"
             mode={tab.mode}
+            frontmatterSuggestions={playbookFrontmatterSuggestions}
             className="min-h-0 flex-1"
             uploadAsset={(path, body, contentType) =>
               props.onUploadAsset(tab, path, body, contentType)
@@ -2156,7 +2166,6 @@ export function PlaybookPage() {
     queryKey: ["playbook-authoring", "status"],
     queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }, trackProgress("status")),
   });
-
   const detailQuery = useQuery({
     queryKey: ["playbook-authoring", "object", activeTab?.kind, activeTab?.slug],
     queryFn: () =>

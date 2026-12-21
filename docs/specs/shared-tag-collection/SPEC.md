@@ -52,7 +52,7 @@
 - 公开标签摘要 MUST 分别提供文章、Memo、项目展墙、Topic 与 Playbook 项目实践的计数；计数 MUST 来自派生集合，MUST NOT 读取 `tags` 表的冗余计数字段作为真相。
 - 公开标签索引的纳入条件 MUST 为文章、Memo 与 Topic 的公开引用总数大于零；Playbook 项目实践与项目展墙的计数 MUST NOT 单独触发索引。
 - Playbook 项目实践标签 MUST 仍可在公开项目页展示并从项目页进入标签详情；未进入索引不阻止详情路由存在。
-- Playbook 项目卡片 MUST 继续只展示匹配公开 Topic 的项目标签；被过滤掉的 metadata 标签 MUST NOT 形成公开标签引用。
+- Playbook 项目卡片与项目页 MUST 展示公开项目记录 `insights.tags` 声明的标签；私有项目、未发布草稿与被忽略的正文标签 MUST NOT 形成公开标签引用。
 - 标签详情中的条目归属 MUST 与公开投影一致；同一实体 MUST NOT 因祖先匹配重复出现。
 
 ### REQ-STC-004 — 公开标签面

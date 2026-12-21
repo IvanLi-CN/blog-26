@@ -28,6 +28,33 @@ describe("public tag index scope", () => {
     expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Harness"]);
   });
 
+  it("indexes public topic categories and keeps playbook project tags detail-only", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      tags: {
+        ...base.tags,
+        playbook: {
+          topics: [{ slug: "topic-one", categories: ["Develop/Rust"] }],
+          projects: [{ slug: "alpha", tags: ["Develop/Rust/Embedded"] }],
+        },
+      },
+    });
+
+    const index = trimRouteSnapshot(snapshot, "tags", "/tags/");
+    const indexedNames = index?.tags.summaries.map((tag) => tag.name) ?? [];
+    expect(indexedNames).toContain("Develop");
+    expect(indexedNames).toContain("Develop/Rust");
+
+    const embedded = snapshot.tags.summaries.find((tag) => tag.name === "Develop/Rust/Embedded");
+    expect(embedded?.topicCount).toBe(0);
+    expect(embedded?.playbookProjectCount).toBe(1);
+    expect(indexedNames).not.toContain("Develop/Rust/Embedded");
+
+    const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Develop/Rust/Embedded");
+    expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Develop/Rust/Embedded"]);
+  });
+
   it("groups unconfigured hierarchical tags by their first segment", () => {
     const base = projectTagsFixture();
     const snapshot = rebuildSnapshotTags({

@@ -19,6 +19,7 @@ import { extractInlineTagDetails, rewriteInlineTags } from "@/lib/tag-parser";
 import { storedAuthoredBody } from "@/server/clipping/store";
 import { toContentRecord } from "./content-authority-writer";
 import { PlaybookActionStore } from "./playbook-action-store";
+import { listPlaybookContentObjects } from "./playbook-content-store";
 import { readPlaybookTagDeclarations } from "./playbook-tag-source";
 
 export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT";
@@ -470,13 +471,23 @@ async function createPlaybookRenameDrafts(
   const projectBySlug = new Map(
     declarations.projects.map((project) => [project.slug, project.tags])
   );
+  const recordBySlug = new Map(
+    listPlaybookContentObjects()
+      .filter((record) => record.object.kind === "project")
+      .map((record) => [record.object.slug, record.object.recordMetadata])
+  );
   for (const slug of playbook.projects) {
     const tags = remap(projectBySlug.get(slug) ?? []);
+    const existingInsights = recordBySlug.get(slug)?.insights;
+    const insights =
+      existingInsights && typeof existingInsights === "object" && !Array.isArray(existingInsights)
+        ? { ...(existingInsights as Record<string, unknown>), tags }
+        : { tags };
     const result = await service.update({
       actor,
       kind: "project",
       slug,
-      record: { insights: { tags } },
+      record: { insights },
     });
     if (result.ok) created.push({ kind: "project", slug });
   }

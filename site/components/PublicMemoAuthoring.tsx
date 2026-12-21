@@ -150,6 +150,36 @@ function useMemoRequest() {
   );
 }
 
+function useAdminTagSuggestions(enabled: boolean) {
+  const readJson = useMemoRequest();
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  useEffect(() => {
+    if (!enabled) {
+      setSuggestions([]);
+      return;
+    }
+    let active = true;
+    void readJson<{ tagSummaries?: Array<{ name?: string }> }>(
+      toPublicApiUrl("/api/admin/tags/overview")
+    )
+      .then((data) => {
+        if (!active) return;
+        setSuggestions(
+          (data.tagSummaries ?? [])
+            .map((item) => item.name)
+            .filter((name): name is string => typeof name === "string" && name.length > 0)
+        );
+      })
+      .catch(() => {
+        if (active) setSuggestions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [enabled, readJson]);
+  return suggestions;
+}
+
 export function usePublicMemoAuth(initialIsAdmin = false) {
   const readJson = useMemoRequest();
   const requestGeneration = useRef(0);
@@ -376,6 +406,7 @@ export function PublicMemoComposerIsland({
 }) {
   const readJson = useMemoRequest();
   const { isAdmin, isLoading } = usePublicMemoAuth(initialIsAdmin);
+  const tagSuggestions = useAdminTagSuggestions(isAdmin);
   const [memos, setMemos] = useState<PublicMemoRecord[]>(initialMemos);
   const [isListLoading, setIsListLoading] = useState(initialIsAdmin && initialMemos.length === 0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -812,6 +843,7 @@ export function PublicMemoComposerIsland({
         onSave={handleSave}
         localSourceEnabled={localSourceEnabled}
         localMemoRootPath={localMemoRootPath}
+        tagSuggestions={tagSuggestions}
         className="mb-0 sm:mb-0"
       />
 
@@ -934,6 +966,7 @@ export function PublicMemoDetailControlsIsland({
   // still in flight. Once it resolves, a logout or session downgrade must
   // remove the live private view instead of leaving the SSR snapshot visible.
   const effectiveIsAdmin = isAdmin || (initialIsAdmin && isInitialAuthPending);
+  const tagSuggestions = useAdminTagSuggestions(effectiveIsAdmin);
   useHideStaticSnapshot(
     "[data-public-memo-static-shell]",
     initialIsAdmin || effectiveIsAdmin || Boolean(memo?.canDiscuss)
@@ -1223,6 +1256,7 @@ export function PublicMemoDetailControlsIsland({
           memoTitle={memo?.title ?? undefined}
           initialContent={memo?.authoredContent ?? memo?.content}
           initialIsPublic={memo?.isPublic}
+          tagSuggestions={tagSuggestions}
           articlePath={memo?.filePath ?? ""}
           contentSource="local"
           isLoading={isFetching}

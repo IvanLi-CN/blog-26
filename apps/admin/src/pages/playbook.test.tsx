@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import type React from "react";
 import type {
   PlaybookObjectDetail,
   PlaybookObjectSummary,
@@ -27,6 +28,11 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 afterEach(() => {
   cleanup();
 });
+
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 const now = Date.now();
 
@@ -339,7 +345,7 @@ describe("PlaybookWorkspace", () => {
     const consoleError = console.error;
     console.error = () => undefined;
     try {
-      const { getAllByText, getByRole } = render(
+      const { getAllByText, getByRole } = renderWithQuery(
         <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
       expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
@@ -366,14 +372,14 @@ describe("PlaybookWorkspace", () => {
   });
 
   test("renders an error banner", () => {
-    const { getByText } = render(
+    const { getByText } = renderWithQuery(
       <PlaybookWorkspace {...workspaceProps({ objects: [], error: "上游读取失败" })} />
     );
     expect(getByText("上游读取失败")).toBeTruthy();
   });
 
   test("renders the editor surface", () => {
-    const { getAllByText, getByLabelText, getByTestId } = render(
+    const { getAllByText, getByLabelText, getByTestId } = renderWithQuery(
       <PlaybookWorkspace {...workspaceProps({ publishResult: publishResult() })} />
     );
     expect(getByTestId("workspace-surface")).toBeTruthy();
@@ -391,14 +397,14 @@ describe("PlaybookWorkspace", () => {
       { progress: { phase: "parse", done: 3, total: 5 }, label: "正在解析对象 3/5…" },
     ];
     for (const entry of cases) {
-      const { getByText, unmount } = render(
+      const { getByText, unmount } = renderWithQuery(
         <PlaybookWorkspace {...workspaceProps({ sourceProgress: entry.progress })} />
       );
       expect(getByText(entry.label)).toBeTruthy();
       unmount();
     }
 
-    const { container, unmount } = render(<PlaybookWorkspace {...workspaceProps()} />);
+    const { container, unmount } = renderWithQuery(<PlaybookWorkspace {...workspaceProps()} />);
     expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("");
     unmount();
   });
@@ -406,7 +412,7 @@ describe("PlaybookWorkspace", () => {
 
 describe("PlaybookObjectMetaPanel", () => {
   test("shows object identity, base identity, metadata, and resources", () => {
-    const { getByText } = render(
+    const { getByText } = renderWithQuery(
       <PlaybookObjectMetaPanel
         detail={detail()}
         pending={false}
@@ -463,7 +469,7 @@ describe("PlaybookProjectRecordPanel", () => {
         },
       ],
     });
-    const { getByLabelText, getByText } = render(
+    const { getByLabelText, getByText } = renderWithQuery(
       <PlaybookProjectRecordPanel detail={project} pending={false} onSave={() => undefined} />
     );
     expect((getByLabelText("项目记录简介") as HTMLInputElement).value).toBe("draft");
@@ -486,7 +492,7 @@ describe("PlaybookProjectRecordPanel", () => {
       },
     });
     const saved: Array<Record<string, unknown>> = [];
-    const { getByText, getByLabelText } = render(
+    const { getByText, getByLabelText } = renderWithQuery(
       <PlaybookProjectRecordPanel
         detail={project}
         pending={false}

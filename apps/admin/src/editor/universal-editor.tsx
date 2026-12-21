@@ -19,6 +19,7 @@ import {
   updateFrontmatterDocument,
   validateFrontmatterText,
 } from "@/lib/frontmatter-document";
+import { isMemoContentPath } from "@/lib/memo-paths";
 import { rewriteApiFilesUrlsToRelative } from "@/lib/persisted-paths";
 import { FrontmatterBlock } from "~/editor/frontmatter-block";
 import { SourceEditor } from "~/editor/source-editor";
@@ -281,6 +282,9 @@ export const UniversalEditor = forwardRef<UniversalEditorRef, UniversalEditorPro
                 articlePath={articlePath}
                 contentSource={contentSource}
                 onImageUpload={handleImageUploadForWysiwyg}
+                tagSuggestions={
+                  isMemoContentPath(articlePath) ? frontmatterSuggestions?.tags : undefined
+                }
               />
             </div>
           ) : null}

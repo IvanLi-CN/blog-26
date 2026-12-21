@@ -872,15 +872,16 @@ function projectSource(project: ResolvedProject) {
 
 function publicProjectItem(
   project: ResolvedProject,
-  names: DisplayNames,
-  publicTopicSlugs: Set<string>
+  names: DisplayNames
 ): PlaybookPublicProjectListItem {
   return {
     slug: project.slug,
     name: names.display.get(project.slug) ?? project.rawName,
     description: project.description,
     source: projectSource(project),
-    tags: project.tags.filter((tag) => publicTopicSlugs.has(slugify(tag))),
+    // Project tags are shared metadata tags, not Topic tokens; public project
+    // records expose their declared tags as-is.
+    tags: project.tags,
     snapshot_exists: true,
     catalog_visibility: "public",
     source_visibility: project.sourceVisibility,
@@ -1087,10 +1088,7 @@ export function projectPlaybookSourceSnapshot(
     );
 
   const publicProjectItems = new Map(
-    publicProjects.map((project) => [
-      project.slug,
-      publicProjectItem(project, publicNames, publicTopicSlugs),
-    ])
+    publicProjects.map((project) => [project.slug, publicProjectItem(project, publicNames)])
   );
   const publicTopicItems = new Map(
     publicTopics.map((topic) => [
