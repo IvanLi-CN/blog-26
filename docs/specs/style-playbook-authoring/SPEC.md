@@ -44,7 +44,7 @@
 | Topic | `skills/style-playbook/references/topics/<slug>/TOPIC.md` | 正文、frontmatter、路由与关系 |
 | Topic 资源 | `skills/style-playbook/references/topics/<slug>/assets/**` | 文本/二进制模板 |
 | 项目实践 | `skills/style-playbook/references/projects/<slug>.md` | 项目快照正文 |
-| 项目记录 | `skills/style-playbook/references/data/projects/<slug>.json` | 可见性、stack、tags fallback |
+| 项目记录 | `skills/style-playbook/references/data/projects/<slug>.json` | 可见性、stack、`insights.tags`（项目标签唯一来源） |
 | Policy Skill | `skills/policies/<slug>/SKILL.md` | 指令正文与 frontmatter |
 | Policy 资源 | `skills/policies/<slug>/assets/**` | 公开资源文件 |
 | Topic 生成物 | `skills/style-playbook/references/data/topics/<slug>.json` | tag report，上游生成 |
@@ -102,7 +102,7 @@
 - 博客 MUST 从内容库的对象集合生成与现有公开读取契约兼容的目录、详情、章节、关系、Policy Skill 与公开资源投影。
 - 公开投影 MUST 应用可见性规则：`catalog_visibility=public` 的 Topic/项目才进入公开目录；`source_visibility=private` 的项目只输出 `source: private`；非公开 Policy 不进入公开目录。
 - 公开投影 MUST 过滤内部字段、私有 source URL、凭据与内部维护数据；MUST 复用 strict schema 与隐私检查的等价规则。
-- 派生字段 MUST 与上游一致或可证明等价：项目名/描述、tags、Topic H1 标题、categories、`related_projects` 名称、`project_count`、项目 stack、创建/更新时间、重复项目名消歧。Topic 标题 MUST 来自 H1 的纯文本化结果；未定义的 frontmatter 字段不参与投影。
+- 派生字段 MUST 与上游一致或可证明等价：项目名/描述、标签（按 [共享标签集合](../shared-tag-collection/SPEC.md) 从项目记录读取）、Topic H1 标题、categories、`related_projects` 名称、`project_count`、项目 stack、创建/更新时间、重复项目名消歧。Topic 标题 MUST 来自 H1 的纯文本化结果；未定义的 frontmatter 字段不参与投影。
 - 章节 MUST 从 Markdown 的 `#` 标题、preamble 与 `##` 章节派生；anchor MUST 稳定且唯一；代码块中的 `##` MUST NOT 被当作章节。
 - 公开投影 MUST 包含与目录一致的完整搜索文档，覆盖页面、章节、Policy 指令和公开资源正文；资源命中 MUST 归属于所属 Policy Skill。
 - 无效 slug、重复 slug、非法路径、悬空关系、重复 anchor、未通过隐私检查的对象 MUST 使候选无效，不得部分发布。
@@ -130,7 +130,7 @@
 ### REQ-PBA-006 — 创建对象
 
 - 创建 Topic MUST 要求 `slug`、`catalog_visibility`、`catalog_categories`、`related_projects`、`routing`（至少一个 group 与 match）和正文；slug MUST 通过路径校验且不得已存在。Topic 标题由正文 H1 提供。
-- 创建项目实践 MUST 要求 `slug`、项目名、`source`、`catalog_visibility`、`source_visibility` 和 snapshot 正文；系统 MUST 同时生成 `data/projects/<slug>.json` 记录，stack/tags 可后续补充。
+- 创建项目实践 MUST 要求 `slug`、项目名、`source`、`catalog_visibility`、`source_visibility` 和 snapshot 正文；系统 MUST 同时生成 `data/projects/<slug>.json` 记录，stack 可后续补充；项目标签只写入记录 `insights.tags`，正文不声明标签。
 - 创建 Policy Skill MUST 要求 `slug`、`name`、`description`、`primary_topic`、`visibility` 和指令正文；`policy_dependencies` 可选但必须引用已存在且可见的 Policy。
 - 创建 MUST 保存为草稿，MUST NOT 自动发布；发布对象与其资源 MUST 同属一个批次。
 - 新建对象 MUST 在下一份投影代中按其可见性出现；私有对象 MUST NOT 进入公开投影。
@@ -138,7 +138,7 @@
 ### REQ-PBA-007 — 删除对象
 
 - 删除 MUST 先检查引用；存在阻塞引用时 MUST 返回 blockers 并拒绝删除，MUST NOT 级联删除。
-- Topic 的阻塞引用 MUST 至少包括：Policy 的 `primary_topic` 和其他显式关系。项目正文 `## Taxonomy` 的 `- Tags:` 只用于标签派生，不参与阻塞。
+- Topic 的阻塞引用 MUST 至少包括：Policy 的 `primary_topic` 和其他显式关系。项目正文 `## Taxonomy` MUST NOT 声明标签；标签来源、公开派生与改名规则由 [共享标签集合](../shared-tag-collection/SPEC.md) 拥有，正文标签行不参与删除阻塞。
 - 项目的阻塞引用 MUST 至少包括：Topic 的 `related_projects`。
 - Policy 的阻塞引用 MUST 至少包括：其他 Policy 的 `policy_dependencies`。
 - 删除成功时 MUST 在同一个发布事务中移除 canonical 文件与对象资源；仅属于该对象的签入生成物 MUST 由镜像提交按对象身份删除；MUST NOT 删除全局 group 生成物。
@@ -394,6 +394,7 @@
 - [管理端只读已采用版本](../../adr/0051-adopted-version-admin-reads.md)（已被取代）
 - [管理端共享文档工作区](../../adr/0052-shared-admin-document-workspace.md)
 - [Playbook 内容权威迁入内容库](../../adr/0053-playbook-database-content-authority.md)
+- [共享标签集合以内容声明为唯一来源](../../adr/0061-shared-tag-collection.md)
 
 ## References
 
