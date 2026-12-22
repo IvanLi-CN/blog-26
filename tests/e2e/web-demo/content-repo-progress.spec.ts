@@ -60,7 +60,7 @@ test.describe("Content repository task progress Web Demo", () => {
   });
 
   test("selects eligible merge files and exposes batch actions", async ({ page }) => {
-    await page.goto("/admin/content-merge?d_scene=admin-merge-batch");
+    await page.goto("/admin/content-sync/blog/merge?d_scene=admin-merge-batch");
     const toolbar = page.getByTestId("content-merge-batch-toolbar");
     await expect(toolbar).toBeVisible();
     await page.getByTestId("content-merge-select-push").click();
@@ -80,7 +80,7 @@ test.describe("Content repository task progress Web Demo", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     ).toBe(true);
-    await page.goto("/admin/content-merge?d_scene=admin-merge-batch");
+    await page.goto("/admin/content-sync/blog/merge?d_scene=admin-merge-batch");
     await expect(page.getByTestId("content-merge-batch-toolbar")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)

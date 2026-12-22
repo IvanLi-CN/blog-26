@@ -1,14 +1,19 @@
 import { dump as dumpYaml } from "js-yaml";
 import type {
+  PlaybookDiffResult,
+  PlaybookMirrorRetryResult,
   PlaybookObjectDetail,
   PlaybookObjectKind,
   PlaybookObjectSummary,
   PlaybookPreviewView,
   PlaybookPublishResult,
+  PlaybookPullActionResult,
   PlaybookResourceView,
   PlaybookStatusResult,
 } from "@/lib/admin-api-client";
 import { parseFrontmatterDocument } from "@/lib/frontmatter-document";
+import { buildPlaybookMergeRegions } from "@/lib/playbook/merge-regions";
+import { recordWebDemoMutation } from "@/lib/web-demo-runtime";
 
 type PlaybookDraftView = NonNullable<PlaybookObjectSummary["draft"]>;
 
@@ -453,7 +458,7 @@ const demoObjects: DemoPlaybookObject[] = [
   }),
 ];
 
-const demoBatches = [
+const demoBatches: PlaybookStatusResult["batches"] = [
   {
     batch: {
       id: "demo-batch-0001",
@@ -933,6 +938,153 @@ export function handleDemoPlaybookRequest(
         finishedAt: now + 5_000,
       })),
     });
+    return json(result);
+  }
+
+  if (path === "/api/admin/playbook/diff" && method === "GET") {
+    const items = demoObjects.map((object) => {
+      if (object.slug === "testing") {
+        const baseDocument = "---\ntitle: 测试\n---\n\n# Topic: 测试\n\n基线正文\n";
+        const remoteDocument = baseDocument.replace("基线正文", "远端正文");
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "to-pull" as const,
+          localHash: object.baseHash,
+          baselineHash: object.baseHash,
+          remoteHash: `demo-remote-${object.slug}`,
+          conflicts: [],
+          files: [
+            {
+              path: object.path,
+              local: baseDocument,
+              remote: remoteDocument,
+              base: baseDocument,
+              regions: buildPlaybookMergeRegions({
+                localText: baseDocument,
+                remoteText: remoteDocument,
+                baseText: baseDocument,
+                conflicts: [],
+              }),
+            },
+          ],
+        };
+      }
+      if (object.slug === "alpha") {
+        const baseDocument =
+          "---\ntitle: 可靠交付\nvisibility: public\n---\n\n# Topic: 可靠交付\n\n## Review\n\n每次发布前运行完整校验。\n";
+        const localDocument = baseDocument.replace(
+          "每次发布前运行完整校验。",
+          "每次发布前运行完整校验，镜像失败不阻塞阅读。"
+        );
+        const remoteDocument = baseDocument.replace(
+          "每次发布前运行完整校验。",
+          "每次发布前运行完整校验，并记录批次 ID。"
+        );
+        const conflict = {
+          id: `${object.key}|${object.path}|body||6`,
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          target: "body" as const,
+          field: null,
+          section: "Review",
+          base: "每次发布前运行完整校验。",
+          remote: "每次发布前运行完整校验，并记录批次 ID。",
+          local: "每次发布前运行完整校验，镜像失败不阻塞阅读。",
+          baseLine: 6,
+          remoteLine: 6,
+          localLine: 6,
+        };
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "merge-conflict" as const,
+          localHash: object.baseHash,
+          baselineHash: object.baseHash,
+          remoteHash: `demo-remote-${object.slug}`,
+          conflicts: [conflict],
+          files: [
+            {
+              path: object.path,
+              local: localDocument,
+              remote: remoteDocument,
+              base: baseDocument,
+              regions: buildPlaybookMergeRegions({
+                localText: localDocument,
+                remoteText: remoteDocument,
+                baseText: baseDocument,
+                conflicts: [conflict],
+              }),
+            },
+          ],
+        };
+      }
+      return {
+        key: object.key,
+        kind: object.kind,
+        slug: object.slug,
+        path: object.path,
+        state: "synced" as const,
+        localHash: object.baseHash,
+        baselineHash: object.baseHash,
+        remoteHash: object.baseHash,
+        conflicts: [],
+        files: [],
+      };
+    });
+    const counts = {
+      synced: 0,
+      "to-pull": 0,
+      "remote-new": 0,
+      "remote-deleted": 0,
+      "merge-conflict": 0,
+    };
+    for (const item of items) counts[item.state] += 1;
+    return json({
+      status: "ready",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "demo-remote-commit",
+      localCommit: "demo-commit-0001",
+      items,
+      counts,
+    } satisfies PlaybookDiffResult);
+  }
+
+  if (path === "/api/admin/playbook/pull" && method === "POST") {
+    recordWebDemoMutation("拉取执念远端", "三方合并并写入内容库（模拟）");
+    const result: PlaybookPullActionResult = {
+      batchId: `demo-pull-${Date.now().toString(36)}`,
+      status: "merged",
+      revision: 4,
+      conflicts: [],
+    };
+    return json(result);
+  }
+
+  if (path === "/api/admin/playbook/mirror/retry" && method === "POST") {
+    const failed = demoBatches.find(
+      (entry) => entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending"
+    );
+    if (failed) {
+      failed.batch.mirrorStatus = "mirrored";
+      failed.batch.mirrorCommit = "demo-commit-0004";
+      failed.batch.mirrorError = null;
+    }
+    recordWebDemoMutation("重试执念镜像", "重新推送镜像批次（模拟）");
+    const result: PlaybookMirrorRetryResult = {
+      status: failed ? "mirrored" : "unchanged",
+      mirrored: failed ? 1 : 0,
+      results: failed
+        ? [{ batchId: failed.batch.id, status: "mirrored", commit: "demo-commit-0004" }]
+        : [],
+    };
     return json(result);
   }
 

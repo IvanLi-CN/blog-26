@@ -345,6 +345,8 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       pathname.startsWith("/playbook/objects/") ||
       pathname === "/playbook/publish" ||
       pathname === "/playbook/pull" ||
+      pathname === "/playbook/diff" ||
+      pathname === "/playbook/mirror/retry" ||
       pathname === "/playbook/rollback" ||
       pathname === "/playbook/status"
     ) {

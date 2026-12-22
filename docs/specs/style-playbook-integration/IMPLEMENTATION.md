@@ -4,6 +4,7 @@
 
 ## Current Status
 
+- 管理端内容同步页已统一为「文章与闪念」与「执念」两个同构来源卡，并提供共享任务历史、执念拉取、只读差异读取与镜像重试；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；旧 `/admin/content-merge` 重定向到 `/admin/content-sync/blog/merge`，旧 `/admin/content-sync/merge?source=...` 重定向到对应路径。执念通过来源适配器映射到既有文件树、批量工具栏、文件卡片与行内/双栏/三路差异编辑器，不另建独立合并页面或 diff 编辑器。
 - 内容同步状态接口恢复读取当前/上一版数据库快照对应的真实 RAG 覆盖，保留已知总量，配置或快照不可用时分类计数为 null；读取状态不会触发向量生成或修复。管理页只在明确 `snapshot-unavailable` 时显示快照不可用，其他未知原因显示覆盖状态暂不可用。回归覆盖未索引、已索引、缺少快照、未配置及公开内容范围。
 
 - 静态内容构建保留公开 catalog/search 原始字节及其摘要；现代 edition 的构建 seed 与缓存持久化同时携带原始字节证据，读取时先校验摘要，再比对受控的目录/搜索规范化投影。真实 `v2.4.7` 公共 bundle 的 seed JSON 往返与公开文件写出已通过；原始字节损坏或搜索投影篡改仍拒绝，生产内容采用仍须通过 CI 部署验证。
@@ -34,7 +35,7 @@
 | `REQ-PBI-015` | 主片段与章节共用内联 mark；仅颜色和背景强调，零 padding/margin/border，继承字体、字重与断行属性 | 字体加载后的逐字符几何、换行、容器尺寸、复制及代码缩进对比；六组视口/主题场景 |
 | `REQ-PBI-016` | `src/lib/playbook/visitor-reading.ts` 提供消费端纯函数；`PlaybookPage` 仅呈现明确影响适用性的状态提示并移除版本行；入口和分类索引不生成维护字段 | `playbook-visitor-reading.test.ts`、`playbook-contract.test.ts`、静态构建、console 首次响应、无 JavaScript、Web Demo 桌面/移动明暗视觉证据与格式检查通过 |
 | `REQ-PBI-017` | 公开 catalog 的 Policy Skill、生成的 `SKILL.md` 和附带资源进入统一词法候选；命中返回同版安全路径与下载/阅读目标 | `playbook-search.test.ts`、公开资源契约回归、正式 Web Demo 资源结果夹具已通过；无 JS 资源定位与完整资源覆盖待 Agent VM 验证 |
-| `REQ-PBI-018`、`REQ-PBI-019`、`REQ-PBI-020` | 管理员来源状态增加 Playbook 采用、词法、语义 ready/pending/failed、current/previous 历史；增加按来源 Playbook 刷新动作，语义准备异步且失败独立显示 | 路由、客户端和页面编译检查已接入；持久历史、崩溃恢复与取消边界待 Agent VM 验证 |
+| `REQ-PBI-018`、`REQ-PBI-019`、`REQ-PBI-020`、`REQ-PBI-022` | 管理员来源状态增加执念采用、词法、语义 ready/pending/failed、current/previous 历史；内容同步页统一展示文章与闪念、执念来源卡与共享任务历史；下一级差异与合并页展示冲突详情，来源固定且无 tab；执念差异、拉取与镜像重试已接入 | 组件、服务与路由测试已接入；持久历史、崩溃恢复与取消边界待 Agent VM 验证 |
 
 ## 访客元信息实现
 

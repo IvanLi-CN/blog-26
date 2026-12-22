@@ -28,7 +28,7 @@ class ChunkAction extends GutterMarker {
     wrap.className = "inline-flex gap-0.5 pr-1";
     const local = document.createElement("button");
     local.type = "button";
-    local.title = this.chosenLocal ? "已采用本地" : "采用本地的这一块";
+    local.title = this.chosenLocal ? "已采用内容库" : "采用内容库的这一块";
     local.textContent = "本";
     local.className = this.chosenLocal
       ? "cursor-pointer rounded border border-primary/60 bg-primary/20 px-1 text-[10px] leading-4 text-foreground"
@@ -67,7 +67,7 @@ class PushLocalAction extends GutterMarker {
   override toDOM() {
     const button = document.createElement("button");
     button.type = "button";
-    button.title = "把本地的这一块写回远端";
+    button.title = "把内容库的这一块写回远端";
     button.textContent = "→";
     button.className =
       "mr-1 cursor-pointer rounded border border-border bg-card px-1 text-[10px] leading-4 text-foreground hover:bg-muted";
@@ -272,7 +272,7 @@ export function ContentSplitMerge({
           ›
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceLocal(localText)}>
-          整篇回到本地
+          整篇回到内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceLocal(remoteText)}>
           整篇采用远端

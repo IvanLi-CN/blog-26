@@ -73,6 +73,8 @@ import { publishPlaybookContent } from "./playbook-content-publish";
 import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
 import {
+  diffPlaybookContent,
+  type PlaybookDiffResult,
   type PlaybookPullConflict,
   type PlaybookPullResult,
   pullPlaybookContent,
@@ -321,6 +323,18 @@ export interface PlaybookPullActionResult {
   revision?: number;
   conflicts: PlaybookPullConflict[];
   error?: PlaybookActionError;
+}
+
+export interface PlaybookMirrorRetryResult {
+  status: "mirrored" | "failed" | "unchanged";
+  mirrored: number;
+  results: Array<{
+    batchId: string;
+    status: "mirrored" | "failed";
+    commit: string | null;
+    error?: string;
+  }>;
+  message?: string;
 }
 
 export interface PlaybookPullInput {
@@ -1797,6 +1811,74 @@ export class PlaybookActionService {
       if (result.status === "mirrored") mirrored += 1;
     }
     return mirrored;
+  }
+
+  /** Explicit administrator retry for failed or pending repository mirrors. */
+  async retryMirrors(
+    input: { batchId?: string; limit?: number } = {}
+  ): Promise<PlaybookMirrorRetryResult> {
+    if (!this.options.writeTransport)
+      throw new ActionResultFailure(
+        "unconfigured",
+        "STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN is not configured"
+      );
+    if (input.batchId) {
+      const result = await this.retryMirror(input.batchId);
+      return {
+        status: result.status,
+        mirrored: result.status === "mirrored" ? 1 : 0,
+        results: [{ batchId: input.batchId, ...result }],
+      };
+    }
+    const candidates = this.store.listMirrorRetryCandidates(input.limit ?? 3);
+    if (candidates.length === 0)
+      return {
+        status: "unchanged",
+        mirrored: 0,
+        results: [],
+        message: "No pending mirror batches",
+      };
+    const results: PlaybookMirrorRetryResult["results"] = [];
+    for (const candidate of candidates) {
+      if (this.mirrorInFlight.has(candidate.id)) continue;
+      const result = await this.retryMirror(candidate.id);
+      results.push({ batchId: candidate.id, ...result });
+    }
+    const mirrored = results.filter((entry) => entry.status === "mirrored").length;
+    return {
+      status: results.length > 0 && mirrored === results.length ? "mirrored" : "failed",
+      mirrored,
+      results,
+      ...(results.length === 0 ? { message: "Mirror retry already in flight" } : {}),
+    };
+  }
+
+  /** Read-only diff between the content library and the configured remote source. */
+  async diff(control?: PlaybookSourceControl): Promise<PlaybookDiffResult> {
+    if (!this.options.sourceTransport)
+      throw new ActionResultFailure(
+        "unconfigured",
+        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
+      );
+    const loaded = await loadPlaybookSourceSnapshot(this.options.config, {
+      transport: this.options.sourceTransport,
+      cache: createPlaybookSourceSnapshotCache(),
+      clock: this.clock,
+      signal: control?.signal,
+      onProgress: control?.onProgress,
+    });
+    if (loaded.status === "unconfigured")
+      throw new ActionResultFailure(
+        "unconfigured",
+        "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured"
+      );
+    if (loaded.status !== "ready") throw new ActionResultFailure("upstream", loaded.message);
+    return diffPlaybookContent({
+      remote: loaded.snapshot,
+      repository: this.options.config.repository,
+      ref: this.options.config.ref,
+      localCommit: getPlaybookSnapshotStore().getCurrent()?.sourceRevision.commit ?? null,
+    });
   }
 
   async status(

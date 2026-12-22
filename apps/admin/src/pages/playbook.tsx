@@ -204,7 +204,7 @@ function statusLabel(labels: Record<string, string>, value: string) {
 }
 
 const PLAYBOOK_UNCONFIGURED_MESSAGE =
-  "尚未配置 Style Playbook 源库凭据（STYLE_PLAYBOOK_GITHUB_TOKEN），访问上游源库的操作暂不可用。";
+  "尚未配置执念源库凭据（STYLE_PLAYBOOK_GITHUB_TOKEN），访问上游源库的操作暂不可用。";
 
 function getPlaybookErrorMessage(error: unknown) {
   if (error instanceof AdminApiError && error.code === "unconfigured") {
@@ -700,7 +700,7 @@ export function PlaybookTree({
     <>
       <EditorFileBrowser
         title="文件浏览器"
-        description="浏览 Playbook 源库，打开对象文件。"
+        description="浏览执念源库，打开对象文件。"
         selectedSource="local"
         browserPath={browserPath}
         onNavigateUp={() => {
@@ -734,10 +734,8 @@ export function PlaybookTree({
         onFileOpen={openFile}
         onFilePermanentOpen={openFile}
         onCreateFile={createFile}
-        onCreateDirectory={() =>
-          showAdminToast("warning", "Playbook 目录由文件路径决定，请新建文件")
-        }
-        onStartRename={() => showAdminToast("warning", "Playbook 对象重命名请在对象信息中移动")}
+        onCreateDirectory={() => showAdminToast("warning", "执念目录由文件路径决定，请新建文件")}
+        onStartRename={() => showAdminToast("warning", "执念对象重命名请在对象信息中移动")}
         onMoveEntries={async () => {
           showAdminToast("warning", "暂不支持在文件浏览器内移动文件");
           return undefined;
@@ -844,7 +842,7 @@ export function PlaybookCreateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>新建 Playbook 草稿</DialogTitle>
+          <DialogTitle>新建执念草稿</DialogTitle>
           <DialogDescription>草稿只对管理员可见，发布后才会写入源库。</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1612,7 +1610,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
 
   const sidebarPanel = useMemo(
     () => ({
-      label: "Style Playbook",
+      label: "执念",
       description: "对象树",
       preferredMode: "route" as const,
       content: (
@@ -1666,8 +1664,8 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const emptyState =
     props.objects.length === 0 ? (
       <EmptyState
-        title="还没有可用的 Playbook 对象"
-        description="对象树只读取已采用的 Playbook 版本；具体原因与同步状态见「历史」。"
+        title="还没有可用的执念对象"
+        description="对象树只读取已采用的执念版本；具体原因与同步状态见「历史」。"
         action={
           <Button onClick={() => openCreate("topic")}>
             <Plus className="size-4" />
@@ -1677,7 +1675,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
       />
     ) : (
       <EmptyState
-        title="选择一个 Playbook 对象"
+        title="选择一个执念对象"
         description="从左侧对象树打开主题、项目实践或规则，在标签中编辑源文件。"
       />
     );
@@ -1685,7 +1683,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   return (
     <>
       <DocumentWorkspace
-        title="Style Playbook"
+        title="执念"
         description="对象树、源文件草稿、公共/私有预览边界，以及批次发布身份。跨来源同步仍由内容同步页负责。"
         actions={
           <>
@@ -1847,7 +1845,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
             editorId={tab.id}
             initialContent={tab.content}
             onContentChange={(nextContent) => props.onContentChange(nextContent)}
-            placeholder="编辑 Playbook 源文件..."
+            placeholder="编辑执念源文件..."
             articlePath={`/${tab.slug}.md`}
             contentKind="markdown"
             mode={tab.mode}
@@ -2057,7 +2055,7 @@ function describeSourceProgress(progress: PlaybookSourceProgress): string {
     case "parse":
       return `正在解析对象 ${progress.done}/${progress.total}…`;
     case "validate":
-      return "正在校验 Playbook 对象…";
+      return "正在校验执念对象…";
     case "project":
       return "正在生成投影代…";
     case "switch":
@@ -2378,7 +2376,7 @@ export function PlaybookPage() {
             : tab;
         })
       );
-      showAdminToast("success", "Playbook 草稿已保存。");
+      showAdminToast("success", "执念草稿已保存。");
     });
 
   const move = (toSlug: string) =>

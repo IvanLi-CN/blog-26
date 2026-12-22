@@ -1003,6 +1003,32 @@ describe("playbook action service", () => {
     expect(status.drafts).toEqual([]);
   });
 
+  test("retries failed mirror batches explicitly", async () => {
+    const { service, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n镜像重试正文。\n",
+    });
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(publish.status).toBe("published");
+    writer.failCreateCommit = null;
+
+    const retried = await service.retryMirrors();
+    expect(retried.status).toBe("mirrored");
+    expect(retried.mirrored).toBe(1);
+    const status = await service.status({ batchId: publish.batchId });
+    expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
+  });
+
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {
     const { service, writer } = createHarness();
     const current = await service.get({ kind: "project", slug: "blog-platform" });
@@ -1568,6 +1594,65 @@ describe("adopted Playbook version reads", () => {
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error(topic.error.message);
     expect(topic.value.source?.body).toContain("拉取定义");
+  });
+
+  test("diffs remote changes without writing to the content library", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "差异定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+
+    const diff = await service.diff();
+    expect(diff.status).toBe("ready");
+    expect(diff.counts["to-pull"]).toBe(1);
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("to-pull");
+    expect(diff.counts.synced).toBe(diff.items.length - 1);
+
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).not.toContain("差异定义");
+  });
+
+  test("reports a merge conflict when the remote and local sides diverged", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    db.delete(playbookSyncBaselines)
+      .where(eq(playbookSyncBaselines.objectKey, "topic:delivery"))
+      .run();
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "远端定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+
+    const diff = await service.diff();
+    const item = diff.items.find((entry) => entry.key === "topic:delivery");
+    expect(item?.state).toBe("merge-conflict");
+    expect(item?.conflicts[0]?.id).toBe("topic:delivery|baseline");
+    expect(
+      item?.files[0]?.regions.some(
+        (region) => region.kind === "conflict" && region.conflictId === item.conflicts[0]?.id
+      )
+    ).toBe(true);
   });
 
   test("resolves pull conflicts with explicit choices", async () => {

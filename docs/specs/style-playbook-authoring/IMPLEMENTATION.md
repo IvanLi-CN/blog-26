@@ -5,12 +5,13 @@
 ## Current Status
 
 - Implementation: 内容库权威、数据库事务发布、投影代、异步镜像、拉取/回滚与受控 WYSIWYG 已落地；MCP 的 delete/move/resource/status 工具、迁移 revision 的 task/public-projection 元数据与完整 rollout 证据仍未覆盖。
+- 内容同步页已整合文章与闪念、执念两个来源的同构来源卡与共享任务历史；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；执念差异读取、拉取与镜像重试接口 `/api/admin/playbook/{diff,pull,mirror/retry}` 已接入管理端，冲突解决界面与文章与闪念完全一致。
 - Lifecycle: active
 - Catalog note: 运行时读取、编辑、预览与发布只使用内容库；源库仅用于镜像、拉取与漂移检查。
 
 ## Implementation Coverage
 
-- `REQ-PBA-001` 至 `REQ-PBA-020`：核心已实现，`REQ-PBA-014` 的资源/删除/移动/状态 MCP 工具与 `REQ-PBA-017` 的部分迁移 revision 元数据仍为剩余工作。`playbook_content_objects` / `playbook_content_revisions` / `playbook_sync_baselines` 保存对象、revision 与基线；`publishPlaybookContent` 在同一事务写对象与投影代；`publish` / `pull` / `rollback` 与异步镜像已接入。
+- `REQ-PBA-001` 至 `REQ-PBA-020`：核心已实现，`REQ-PBA-014` 的资源/删除/移动/状态 MCP 工具与 `REQ-PBA-017` 的部分迁移 revision 元数据仍为剩余工作。`playbook_content_objects` / `playbook_content_revisions` / `playbook_sync_baselines` 保存对象、revision 与基线；`publishPlaybookContent` 在同一事务写对象与投影代；`publish` / `pull` / `diff` / `rollback` / `mirror_retry` 与异步镜像已接入。
 - 管理端 `/admin/playbook` 已接入共享工作区壳、对象树、标签、未保存保护与保存流水线；WYSIWYG 子集检测、顶层块拼接与 Source 降级已实现。
 - 统一搜索、公开资源与内容同步视图的消费端契约由 [Style Playbook 集成](../style-playbook-integration/SPEC.md) 拥有；它们读取当前投影代。
 

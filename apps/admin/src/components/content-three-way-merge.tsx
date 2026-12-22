@@ -21,20 +21,22 @@ export type MergeRegion =
   | { kind: "conflict"; base: string; local: string; remote: string };
 
 type Side = "local" | "base" | "remote";
+export type MergeSide = Side;
 type Pane = "local" | "result" | "remote";
 
-const PANE_LABEL: Record<Pane, string> = { local: "本地", result: "合并结果", remote: "远端" };
+const PANE_LABEL: Record<Pane, string> = { local: "内容库", result: "合并结果", remote: "远端" };
 const PANE_HINT: Record<Pane, string> = {
-  local: "只读 · 你的版本",
+  local: "只读 · 内容库版本",
   result: "可编辑 · 保存这一栏",
   remote: "只读 · 仓库版本",
 };
-const SIDE_LABEL: Record<Side, string> = { local: "本地", base: "基线", remote: "远端" };
+const SIDE_LABEL: Record<Side, string> = { local: "内容库", base: "基线", remote: "远端" };
 const DECISION_LABEL: Record<Side, string> = {
-  local: "采用本地",
+  local: "采用内容库",
   base: "采用基线",
   remote: "采用远端",
 };
+const DEFAULT_DECISION_SIDES: readonly Side[] = ["local", "base", "remote"];
 
 /** Blank block used to keep the reference panes in step with the result pane. */
 class RowSpacer extends WidgetType {
@@ -146,17 +148,19 @@ function ordinalsOf(regions: MergeRegion[]) {
 function ConflictActions({
   ordinal,
   decision,
+  sides,
   onDecide,
 }: {
   ordinal: number;
   decision: Side | null;
+  sides: readonly Side[];
   onDecide: (side: Side) => void;
 }) {
   return (
     <div className="inline-flex h-8 w-fit max-w-full items-center gap-2 rounded-lg border border-border bg-card px-2 shadow-sm">
       <span className="text-[11px] font-semibold text-foreground">冲突 {ordinal}</span>
       <Badge tone={decision ? "success" : "warning"}>{decision ? "已解决" : "未解决"}</Badge>
-      {(["local", "base", "remote"] as const).map((side) => (
+      {sides.map((side) => (
         <Button
           key={side}
           size="sm"
@@ -178,6 +182,7 @@ class ConflictPanel extends WidgetType {
     private readonly index: number,
     private readonly ordinal: number,
     private readonly decision: Side | null,
+    private readonly sides: readonly Side[],
     private readonly onDecide: (index: number, side: Side) => void
   ) {
     super();
@@ -188,7 +193,8 @@ class ConflictPanel extends WidgetType {
       other instanceof ConflictPanel &&
       other.index === this.index &&
       other.ordinal === this.ordinal &&
-      other.decision === this.decision
+      other.decision === this.decision &&
+      other.sides.join(",") === this.sides.join(",")
     );
   }
 
@@ -204,6 +210,7 @@ class ConflictPanel extends WidgetType {
       <ConflictActions
         ordinal={this.ordinal}
         decision={this.decision}
+        sides={this.sides}
         onDecide={(side) => this.onDecide(this.index, side)}
       />
     );
@@ -216,7 +223,11 @@ class ConflictPanel extends WidgetType {
   }
 }
 
-function decisionPanels(regions: MergeRegion[], onDecide: (index: number, side: Side) => void) {
+function decisionPanels(
+  regions: MergeRegion[],
+  onDecide: (index: number, side: Side) => void,
+  sides: readonly Side[]
+) {
   const ordinals = ordinalsOf(regions);
   return EditorView.decorations.compute(["doc", decisionsField], (state) => {
     const decisions = state.field(decisionsField);
@@ -230,6 +241,7 @@ function decisionPanels(regions: MergeRegion[], onDecide: (index: number, side: 
               span.index,
               ordinals.get(span.index) ?? span.index + 1,
               null,
+              sides,
               onDecide
             ),
             side: -1,
@@ -275,6 +287,7 @@ export function ContentThreeWayMerge({
   localText,
   remoteText,
   panelHeight = 32,
+  sides = DEFAULT_DECISION_SIDES,
   onReady,
   trailing,
 }: {
@@ -282,6 +295,8 @@ export function ContentThreeWayMerge({
   localText: string;
   remoteText: string;
   panelHeight?: number;
+  /** Decision sides shown in each conflict panel. */
+  sides?: readonly Side[];
   onReady?: (handle: ContentMergeHandle) => void;
   trailing?: ReactNode;
 }) {
@@ -416,7 +431,7 @@ export function ContentThreeWayMerge({
             search({ top: true }),
             contentLanguageExtension(),
             mergeEditorTheme,
-            ...(editable ? [decisionPanels(regions, decide)] : []),
+            ...(editable ? [decisionPanels(regions, decide, sides)] : []),
             conflictMarks(regions, pane, panelHeight),
             ...(editable ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
             EditorView.updateListener.of((update) => {
@@ -446,7 +461,7 @@ export function ContentThreeWayMerge({
       for (const view of created) view.destroy();
       editors.current = {};
     };
-  }, [conflictIndexes, panelHeight, regions, texts, decide, syncScroll, readStatus]);
+  }, [conflictIndexes, panelHeight, regions, sides, texts, decide, syncScroll, readStatus]);
 
   const unresolvedCount = Math.max(0, status.total - status.solved);
   const position = (() => {
@@ -489,7 +504,7 @@ export function ContentThreeWayMerge({
           已解决 {status.solved}/{status.total}
         </Badge>
         <Button size="sm" variant="outline" onClick={() => decideAll("local")}>
-          整篇采用本地
+          整篇采用内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => decideAll("remote")}>
           整篇采用远端

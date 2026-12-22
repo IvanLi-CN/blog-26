@@ -10,6 +10,7 @@ import {
   RagCoverageGrid,
   readSeenFailureTaskId,
   rememberFailureTaskId,
+  SyncSourceCard,
   shouldOpenContentTaskPanel,
   shouldRememberFailureTask,
   useActionCooldown,
@@ -157,7 +158,7 @@ describe("Playbook sync controls", () => {
         onCancel={() => undefined}
       />
     );
-    fireEvent.click(getByRole("button", { name: /刷新 Playbook/ }));
+    fireEvent.click(getByRole("button", { name: /检查执念远端/ }));
     expect(refreshed).toBe(true);
     rerender(
       <ContentSyncActions
@@ -172,7 +173,7 @@ describe("Playbook sync controls", () => {
         onCancel={() => undefined}
       />
     );
-    expect(getByRole("button", { name: /刷新 Playbook/ }).hasAttribute("disabled")).toBe(true);
+    expect(getByRole("button", { name: /检查执念远端/ }).hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -575,5 +576,35 @@ describe("content task panel lifecycle", () => {
         seenFailureTaskId: null,
       })
     ).toBe(false);
+  });
+});
+
+describe("SyncSourceCard", () => {
+  test("renders source identity, counts and actions", () => {
+    const { getByTestId, getByText } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="待处理 1"
+        statusTone="warning"
+        repository="IvanLi-CN/style-playbook-skills"
+        refName="main"
+        libraryLabel="内容库（权威）"
+        libraryValue="42 个对象"
+        libraryMeta="当前 commit 9a8b7c6"
+        remoteLabel="Git 远端"
+        remoteValue="f4e5d6a"
+        remoteMeta="最近检查 12-21 10:12"
+        counts={[{ label: "待拉取", value: 1, tone: "warn" }]}
+        actions={<button type="button">拉取远端（1）</button>}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain(
+      "IvanLi-CN/style-playbook-skills @ main"
+    );
+    expect(getByText("42 个对象")).toBeTruthy();
+    expect(getByText("待拉取")).toBeTruthy();
+    expect(getByText("拉取远端（1）")).toBeTruthy();
   });
 });

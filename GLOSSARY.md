@@ -53,8 +53,16 @@ _Avoid_: 原始命中、章节结果、搜索文档
 _Avoid_: 按来源拼接、来源固定优先、跨内容去重
 
 **内容来源**:
-内容的归属集合，例如博客自有内容与 Style Playbook。来源与文章、闪念、Topic、项目实践或 Policy Skill 等内容类型是不同维度。
+内容的归属集合，例如文章与闪念（博客自有内容）与执念（Style Playbook）。来源与文章、闪念、Topic、项目实践或 Policy Skill 等内容类型是不同维度。
 _Avoid_: 内容类型、Topic 分类
+
+**文章与闪念**:
+内容同步界面中对博客自有内容来源的显示名称，包含文章、闪念与剪藏；附件不是独立来源或内容类型，只随所属内容存在。
+_Avoid_: 本地内容、本地源
+
+**执念**:
+Style Playbook 在博客与管理端界面中的统一显示名称；技术标识、仓库名与 canonical 路径继续使用 `playbook` / `style-playbook`。
+_Avoid_: 界面栏目名 Style Playbook、Playbook
 
 **内容提供方**:
 为一个内容来源提供不可变修订与可观测状态的外部系统；它提供 provenance，不拥有内容库的权威副本。

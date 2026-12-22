@@ -59,12 +59,12 @@ class ChunkControls extends WidgetType {
     row.style.width = "fit-content";
     row.style.maxWidth = "100%";
     const label = document.createElement("span");
-    label.textContent = this.chosenLocal ? "这一处差异 · 已采用本地" : "这一处差异";
+    label.textContent = this.chosenLocal ? "这一处差异 · 已采用内容库" : "这一处差异";
     label.className = "text-[11px] font-medium text-foreground";
     row.appendChild(label);
     const keepLocal = document.createElement("button");
     keepLocal.type = "button";
-    keepLocal.textContent = "采用本地";
+    keepLocal.textContent = "采用内容库";
     keepLocal.className = this.chosenLocal
       ? "cursor-pointer rounded-md border border-primary/60 bg-primary/20 px-2 py-0.5 text-[11px] font-medium text-foreground"
       : "cursor-pointer rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted/70";
@@ -224,7 +224,7 @@ export function ContentMergeEditor({
           ›
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceWholeDocument(localText)}>
-          整篇回到本地
+          整篇回到内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceWholeDocument(remoteText)}>
           整篇采用远端

@@ -342,7 +342,7 @@ describe("PlaybookWorkspace", () => {
       const { getAllByText, getByRole } = render(
         <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
-      expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
+      expect(getAllByText("还没有可用的执念对象").length).toBeGreaterThan(0);
       expect(getByRole("button", { name: "面板" })).toBeTruthy();
     } finally {
       console.error = consoleError;
@@ -648,7 +648,7 @@ describe("PlaybookBatchPanel and status", () => {
         status={status({ sourceError: "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured" })}
       />
     );
-    expect(getByText(/尚未配置 Style Playbook 源库凭据/)).toBeTruthy();
+    expect(getByText(/尚未配置执念源库凭据/)).toBeTruthy();
     expect(queryByText("STYLE_PLAYBOOK_GITHUB_TOKEN is not configured")).toBeNull();
   });
 });

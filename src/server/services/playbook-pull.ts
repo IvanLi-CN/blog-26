@@ -1,10 +1,15 @@
 import { db } from "@/lib/db";
-import { playbookObjectKey, validatePlaybookCandidateFiles } from "@/lib/playbook/authoring";
+import {
+  decodeOptionalText,
+  playbookObjectKey,
+  validatePlaybookCandidateFiles,
+} from "@/lib/playbook/authoring";
 import {
   mergePlaybookFiles,
   type PlaybookMergeConflict,
   type PlaybookMergeResolution,
 } from "@/lib/playbook/merge";
+import { buildPlaybookMergeRegions, type PlaybookMergeRegion } from "@/lib/playbook/merge-regions";
 import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
 import { playbookSyncBaselines } from "@/lib/schema";
 import type { ContentRevisionContext } from "./content-revision-service";
@@ -21,6 +26,45 @@ export interface PlaybookPullConflict {
   conflicts: PlaybookMergeConflict[];
 }
 
+export type PlaybookDiffState =
+  | "synced"
+  | "to-pull"
+  | "remote-new"
+  | "remote-deleted"
+  | "merge-conflict";
+
+export interface PlaybookDiffItem {
+  key: string;
+  kind: PlaybookSourceObject["kind"];
+  slug: string;
+  path: string;
+  state: PlaybookDiffState;
+  localHash: string | null;
+  baselineHash: string | null;
+  remoteHash: string | null;
+  conflicts: PlaybookMergeConflict[];
+  /** Full text of each conflicted file for the diff editor. */
+  files: PlaybookDiffFileText[];
+}
+
+export interface PlaybookDiffFileText {
+  path: string;
+  local: string | null;
+  remote: string | null;
+  base: string | null;
+  regions: PlaybookMergeRegion[];
+}
+
+export interface PlaybookDiffResult {
+  status: "ready";
+  repository: string | null;
+  ref: string | null;
+  commit: string;
+  localCommit: string | null;
+  items: PlaybookDiffItem[];
+  counts: Record<PlaybookDiffState, number>;
+}
+
 export type PlaybookPullResult =
   | { status: "unchanged"; conflicts: [] }
   | { status: "merged"; revision: number; conflicts: PlaybookPullConflict[] }
@@ -31,6 +75,34 @@ function objectFiles(object: PlaybookSourceObject) {
   for (const file of object.files) files.set(file.path, file.bytes);
   if (object.kind === "project") files.set(object.record.path, object.record.bytes);
   return files;
+}
+
+function diffFileTexts(
+  conflicts: PlaybookMergeConflict[],
+  local: ReadonlyMap<string, Uint8Array> | null,
+  remote: ReadonlyMap<string, Uint8Array> | null,
+  base: ReadonlyMap<string, Uint8Array> | null,
+  paths = [...new Set(conflicts.map((conflict) => conflict.path))]
+): PlaybookDiffFileText[] {
+  const decode = (bytes: Uint8Array | undefined) => (bytes ? decodeOptionalText(bytes) : null);
+  return paths.map((path) => {
+    const localText = decode(local?.get(path));
+    const remoteText = decode(remote?.get(path));
+    const baseText = decode(base?.get(path));
+    const fileConflicts = conflicts.filter((conflict) => conflict.path === path);
+    return {
+      path,
+      local: localText,
+      remote: remoteText,
+      base: baseText,
+      regions: buildPlaybookMergeRegions({
+        localText,
+        remoteText,
+        baseText,
+        conflicts: fileConflicts,
+      }),
+    };
+  });
 }
 
 function snapshotFiles(snapshot: PlaybookSourceSnapshot) {
@@ -258,4 +330,206 @@ export async function pullPlaybookContent(input: {
     revision: input.revision ? { changeKind: "pull", actor: input.revision } : undefined,
   });
   return { status: "merged", revision: published.revision, conflicts };
+}
+
+/** Read-only object diff between the content library and a loaded remote snapshot. */
+export function diffPlaybookContent(input: {
+  remote: PlaybookSourceSnapshot;
+  repository?: string | null;
+  ref?: string | null;
+  localCommit?: string | null;
+}): PlaybookDiffResult {
+  const remote = input.remote;
+  const local = buildPlaybookSourceSnapshotFromContent(remote.sourceRevision, remote.tree);
+  const baselines = baselineObjects();
+  const localByKey = new Map<string, PlaybookSourceObject>();
+  if (local) {
+    for (const object of [...local.topics, ...local.projects, ...local.policies])
+      localByKey.set(playbookObjectKey(object.kind, object.slug), object);
+  }
+  const remoteByKey = new Map<string, PlaybookSourceObject>();
+  for (const object of [...remote.topics, ...remote.projects, ...remote.policies])
+    remoteByKey.set(playbookObjectKey(object.kind, object.slug), object);
+
+  const items: PlaybookDiffItem[] = [];
+  for (const key of new Set([...localByKey.keys(), ...remoteByKey.keys()])) {
+    const localObject = localByKey.get(key);
+    const remoteObject = remoteByKey.get(key);
+    const baseline = baselines.get(key);
+
+    if (!localObject && remoteObject) {
+      items.push({
+        key,
+        kind: remoteObject.kind,
+        slug: remoteObject.slug,
+        path: remoteObject.path,
+        state: "remote-new",
+        localHash: null,
+        baselineHash: baseline?.sourceHash ?? null,
+        remoteHash: remoteObject.sourceHash,
+        conflicts: [],
+        files: diffFileTexts(
+          [],
+          null,
+          objectFiles(remoteObject),
+          baseline ? objectFiles(baseline) : null,
+          [remoteObject.path]
+        ),
+      });
+      continue;
+    }
+    if (localObject && !remoteObject) {
+      if (baseline && baseline.sourceHash === localObject.sourceHash) {
+        items.push({
+          key,
+          kind: localObject.kind,
+          slug: localObject.slug,
+          path: localObject.path,
+          state: "remote-deleted",
+          localHash: localObject.sourceHash,
+          baselineHash: baseline.sourceHash,
+          remoteHash: null,
+          conflicts: [],
+          files: diffFileTexts(
+            [],
+            objectFiles(localObject),
+            null,
+            baseline ? objectFiles(baseline) : null,
+            [localObject.path]
+          ),
+        });
+      } else {
+        const conflicts: PlaybookMergeConflict[] = [
+          {
+            id: `${key}|deleted`,
+            key,
+            kind: localObject.kind,
+            slug: localObject.slug,
+            path: localObject.path,
+            target: "file",
+            field: null,
+            section: null,
+            base: baseline ? baseline.body : null,
+            remote: null,
+            local: localObject.body,
+            baseLine: null,
+            remoteLine: null,
+            localLine: null,
+          },
+        ];
+        items.push({
+          key,
+          kind: localObject.kind,
+          slug: localObject.slug,
+          path: localObject.path,
+          state: "merge-conflict",
+          localHash: localObject.sourceHash,
+          baselineHash: baseline?.sourceHash ?? null,
+          remoteHash: null,
+          conflicts,
+          files: diffFileTexts(
+            conflicts,
+            objectFiles(localObject),
+            null,
+            baseline ? objectFiles(baseline) : null
+          ),
+        });
+      }
+      continue;
+    }
+    if (!localObject || !remoteObject) continue;
+    if (localObject.sourceHash === remoteObject.sourceHash) {
+      items.push({
+        key,
+        kind: localObject.kind,
+        slug: localObject.slug,
+        path: localObject.path,
+        state: "synced",
+        localHash: localObject.sourceHash,
+        baselineHash: baseline?.sourceHash ?? null,
+        remoteHash: remoteObject.sourceHash,
+        conflicts: [],
+        files: [],
+      });
+      continue;
+    }
+    if (!baseline) {
+      const conflicts: PlaybookMergeConflict[] = [
+        {
+          id: `${key}|baseline`,
+          key,
+          kind: localObject.kind,
+          slug: localObject.slug,
+          path: localObject.path,
+          target: "file",
+          field: null,
+          section: null,
+          base: null,
+          remote: remoteObject.body,
+          local: localObject.body,
+          baseLine: null,
+          remoteLine: null,
+          localLine: null,
+        },
+      ];
+      items.push({
+        key,
+        kind: localObject.kind,
+        slug: localObject.slug,
+        path: localObject.path,
+        state: "merge-conflict",
+        localHash: localObject.sourceHash,
+        baselineHash: null,
+        remoteHash: remoteObject.sourceHash,
+        conflicts,
+        files: diffFileTexts(conflicts, objectFiles(localObject), objectFiles(remoteObject), null),
+      });
+      continue;
+    }
+    const merged = mergePlaybookFiles({
+      prefix: key,
+      identity: { key, kind: localObject.kind, slug: localObject.slug },
+      documentPath: localObject.path,
+      recordPath: localObject.kind === "project" ? localObject.record.path : null,
+      base: objectFiles(baseline),
+      local: objectFiles(localObject),
+      remote: objectFiles(remoteObject),
+    });
+    items.push({
+      key,
+      kind: localObject.kind,
+      slug: localObject.slug,
+      path: localObject.path,
+      state: merged.conflicts.length > 0 ? "merge-conflict" : "to-pull",
+      localHash: localObject.sourceHash,
+      baselineHash: baseline.sourceHash,
+      remoteHash: remoteObject.sourceHash,
+      conflicts: merged.conflicts,
+      files: diffFileTexts(
+        merged.conflicts,
+        objectFiles(localObject),
+        objectFiles(remoteObject),
+        objectFiles(baseline),
+        merged.conflicts.length > 0 ? undefined : [localObject.path]
+      ),
+    });
+  }
+  items.sort((left, right) => left.key.localeCompare(right.key));
+  const counts: Record<PlaybookDiffState, number> = {
+    synced: 0,
+    "to-pull": 0,
+    "remote-new": 0,
+    "remote-deleted": 0,
+    "merge-conflict": 0,
+  };
+  for (const item of items) counts[item.state] += 1;
+  return {
+    status: "ready",
+    repository: input.repository ?? remote.sourceRevision.repository,
+    ref: input.ref ?? remote.sourceRevision.ref,
+    commit: remote.sourceRevision.commit,
+    localCommit: input.localCommit ?? null,
+    items,
+    counts,
+  };
 }

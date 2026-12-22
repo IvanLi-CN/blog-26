@@ -137,6 +137,8 @@ function matchesPlaybookRoute(pathname: string) {
     pathname === "/playbook/objects" ||
     pathname === "/playbook/publish" ||
     pathname === "/playbook/pull" ||
+    pathname === "/playbook/diff" ||
+    pathname === "/playbook/mirror/retry" ||
     pathname === "/playbook/rollback" ||
     pathname === "/playbook/status" ||
     OBJECT_PATH.test(pathname)
@@ -381,6 +383,42 @@ async function executePlaybookRoute(
     };
     try {
       return { status: 200, body: await service.status(input, control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
+  }
+
+  if (pathname === "/playbook/diff") {
+    if (request.method !== "GET") return methodNotSupported();
+    try {
+      return { status: 200, body: await service.diff(control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
+  }
+
+  if (pathname === "/playbook/mirror/retry") {
+    if (request.method !== "POST") return methodNotSupported();
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = await request.json();
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        body = parsed as Record<string, unknown>;
+    } catch {
+      // An empty body retries every pending or failed mirror batch.
+    }
+    const batchId = textFrom(body.batchId);
+    const limit =
+      typeof body.limit === "number" && Number.isFinite(body.limit) && body.limit > 0
+        ? Math.min(Math.floor(body.limit), 20)
+        : undefined;
+    try {
+      return {
+        status: 200,
+        body: await service.retryMirrors({ batchId, limit }),
+      };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;
       return errorOf(toPlaybookActionError(error));
