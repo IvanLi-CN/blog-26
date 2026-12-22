@@ -15,6 +15,7 @@ import { type LlmTier, llmTierSchema } from "@/lib/llm-settings";
 import { hasTrustedSameOriginNavigation } from "@/lib/public-cors";
 import { frontendUsers } from "@/lib/schema";
 import { aiSearchModeSchema } from "@/lib/search/settings";
+import { normalizeTagPath } from "@/lib/tag-directory";
 import { createContext } from "@/server/context";
 import { handleAdminPreviewAssetRequest } from "@/server/public-media";
 import { appRouter } from "@/server/router";
@@ -57,6 +58,13 @@ import {
   updateSiteFeatureSettings,
 } from "@/server/services/site-features";
 import { organizeTagsWithAI } from "@/server/services/tag-ai";
+import {
+  assignTagDescription,
+  getAllTagDescriptions,
+  listDormantTagEnhancements,
+  removeDormantTagEnhancement,
+  TagEnhancementConflictError,
+} from "@/server/services/tag-descriptions";
 import {
   readTagGroupsFromDB,
   validateTagGroupsConfig,
@@ -1652,6 +1660,73 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       return methodNotAllowed(request.method, resHeaders);
     }
 
+    if (pathname === "/tags/descriptions") {
+      if (request.method === "GET") {
+        const [summaries, descriptions] = await Promise.all([
+          getTagSummaries({
+            includeDrafts: true,
+            includeUnpublished: true,
+            includeArchived: true,
+          }),
+          getAllTagDescriptions(),
+        ]);
+        const knownTags = summaries.map((tag) => tag.name);
+        return json(
+          {
+            descriptions,
+            dormant: await listDormantTagEnhancements(knownTags),
+          },
+          { status: 200 },
+          resHeaders
+        );
+      }
+      if (request.method === "POST") {
+        const body = (await parseJsonBody(request)) as { tag?: string; description?: string };
+        const tag = normalizeTagPath(String(body.tag || ""));
+        if (!tag)
+          return json(
+            { error: { code: "BAD_REQUEST", message: "tag required" } },
+            { status: 400 },
+            resHeaders
+          );
+        const description = typeof body.description === "string" ? body.description : "";
+        await assignTagDescription(tag, description);
+        return json({ ok: true }, { status: 200 }, resHeaders);
+      }
+      if (request.method === "DELETE") {
+        const body = (await parseJsonBody(request)) as { tag?: string };
+        const tag = String(body.tag || "").trim();
+        if (!tag)
+          return json(
+            { error: { code: "BAD_REQUEST", message: "tag required" } },
+            { status: 400 },
+            resHeaders
+          );
+        const summaries = await getTagSummaries({
+          includeDrafts: true,
+          includeUnpublished: true,
+          includeArchived: true,
+        });
+        try {
+          const removed = await removeDormantTagEnhancement(
+            tag,
+            summaries.map((item) => item.name)
+          );
+          return json({ ok: true, removed }, { status: 200 }, resHeaders);
+        } catch (error) {
+          if (error instanceof TagEnhancementConflictError) {
+            return json(
+              { error: { code: "CONFLICT", message: error.message } },
+              { status: 409 },
+              resHeaders
+            );
+          }
+          throw error;
+        }
+      }
+      return methodNotAllowed(request.method, resHeaders);
+    }
+
     if (pathname === "/tag-icons/overview") {
       if (request.method !== "GET") return methodNotAllowed(request.method, resHeaders);
       const [groupsCfg, summaries, tagIcons, categoryIcons] = await Promise.all([
@@ -1717,7 +1792,12 @@ export async function handleAdminApiRequest(request: Request, subPath: string) {
       }
       if (body.type === "tag") {
         const name = String(body.name || "").trim();
-        if (!name) return json({ error: "name required" }, { status: 400 }, resHeaders);
+        if (!name || !normalizeTagPath(name))
+          return json(
+            { error: { code: "BAD_REQUEST", message: "name required" } },
+            { status: 400 },
+            resHeaders
+          );
         await assignTagIcon(name, clearing ? null : icon);
         return json({ ok: true }, { status: 200 }, resHeaders);
       }

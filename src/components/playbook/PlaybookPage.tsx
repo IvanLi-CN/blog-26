@@ -14,7 +14,9 @@ import type {
 } from "@/lib/playbook/types";
 import { getPlaybookStatusNotice } from "@/lib/playbook/visitor-reading";
 import { toPublicSitePath } from "@/lib/public-runtime-url";
+import { buildTagHref } from "@/lib/tag-href";
 import MarkdownRenderer from "../common/MarkdownRenderer";
+import { NativeTagLink } from "../common/NativeTagLink";
 import Icon from "../ui/Icon";
 import { PlaybookContents, PlaybookMobileNavigation } from "./PlaybookNavigation";
 import PlaybookResourceBrowser from "./PlaybookResourceBrowser";
@@ -248,6 +250,7 @@ function ContentEntry({
   title,
   description,
   labels = [],
+  labelsAreTags = true,
   url,
 }: {
   icon: string;
@@ -255,15 +258,15 @@ function ContentEntry({
   title: string;
   description?: string | null;
   labels?: string[];
+  labelsAreTags?: boolean;
   url: string;
 }) {
   return (
-    <li className="nature-hover-hitbox group nature-mobile-reading-row min-w-0" data-playbook-entry>
-      <a
-        href={url}
-        aria-label={title}
-        className="nature-panel nature-panel-soft nature-hover-lift nature-hover-surface nature-mobile-reading-surface block px-5 py-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--nature-accent-strong)] [--nature-hover-border-color:rgba(var(--nature-accent-rgb),0.3)] [--nature-hover-lift-offset:0rem] [--nature-hover-shadow:0_22px_42px_rgba(8,21,16,0.14)] sm:px-6 sm:[--nature-hover-lift-offset:-0.125rem]"
-      >
+    <li
+      className="nature-hover-hitbox group nature-mobile-reading-row relative min-w-0"
+      data-playbook-entry
+    >
+      <div className="nature-panel nature-panel-soft nature-hover-lift nature-hover-surface nature-mobile-reading-surface block px-5 py-6 [--nature-hover-border-color:rgba(var(--nature-accent-rgb),0.3)] [--nature-hover-lift-offset:0rem] [--nature-hover-shadow:0_22px_42px_rgba(8,21,16,0.14)] sm:px-6 sm:[--nature-hover-lift-offset:-0.125rem]">
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
           <h2 className="nature-title flex min-w-0 flex-1 items-start gap-2 text-xl font-semibold transition-colors group-hover:text-[color:var(--nature-accent-strong)]">
             <span
@@ -272,7 +275,13 @@ function ContentEntry({
             >
               <Icon name={icon} className="h-5 w-5" />
             </span>
-            <span className="min-w-0 break-words">{title}</span>
+            <a
+              href={url}
+              aria-label={title}
+              className="min-w-0 break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--nature-accent-strong)]"
+            >
+              {title}
+            </a>
           </h2>
           {category && (
             <span className="shrink-0 text-sm text-[color:var(--nature-text-soft)]">
@@ -286,22 +295,27 @@ function ContentEntry({
           </p>
         )}
         {labels.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {labels.map((label) => (
-              <span
-                key={label}
-                className="inline-flex items-center gap-1 rounded-full border border-[color:var(--nature-line)] bg-[rgba(var(--nature-highlight-rgb),0.24)] px-2.5 py-1 text-sm font-medium text-[color:var(--nature-text-soft)]"
-              >
-                <Icon
-                  name="tabler:hash"
-                  className="hidden h-3 w-3 text-[color:var(--nature-accent-strong)] sm:block"
+          <div className="pointer-events-none relative z-10 mt-4 flex flex-wrap gap-2">
+            {labels.map((label) =>
+              labelsAreTags ? (
+                <NativeTagLink
+                  key={label}
+                  href={href(buildTagHref(label))}
+                  label={label}
+                  className="pointer-events-auto"
                 />
-                {label}
-              </span>
-            ))}
+              ) : (
+                <span
+                  key={label}
+                  className="inline-flex items-center gap-1 rounded-full border border-[color:var(--nature-line)] bg-[rgba(var(--nature-highlight-rgb),0.24)] px-2.5 py-1 text-sm font-medium text-[color:var(--nature-text-soft)]"
+                >
+                  {label}
+                </span>
+              )
+            )}
           </div>
         )}
-      </a>
+      </div>
     </li>
   );
 }
@@ -314,6 +328,7 @@ function PlaybookDetail({
   topic,
   project,
   policy,
+  labelsAreTags = true,
   versioned,
 }: {
   edition: PlaybookEdition;
@@ -323,6 +338,7 @@ function PlaybookDetail({
   topic?: PlaybookPublicTopicDetail;
   project?: PlaybookPublicProjectDetail;
   policy?: PlaybookPolicySkillDetail;
+  labelsAreTags?: boolean;
   versioned: boolean;
 }) {
   const sections = topic?.sections ?? project?.sections ?? [];
@@ -414,18 +430,11 @@ function PlaybookDetail({
           {description && (
             <p className="nature-muted mt-5 w-full text-base leading-8 sm:text-lg">{description}</p>
           )}
-          {labels.length > 0 && (
+          {labels.length > 0 && labelsAreTags && (
             <ul className="mt-5 flex list-none flex-wrap gap-2 p-0" aria-label="内容标签">
               {labels.map((label) => (
-                <li
-                  key={label}
-                  className="inline-flex items-center gap-1 rounded-full border border-[color:var(--nature-line)] bg-[rgba(var(--nature-highlight-rgb),0.24)] px-2.5 py-1 text-sm font-medium text-[color:var(--nature-text-soft)]"
-                >
-                  <Icon
-                    name="tabler:hash"
-                    className="h-3 w-3 text-[color:var(--nature-accent-strong)]"
-                  />
-                  {label}
+                <li key={label}>
+                  <NativeTagLink href={href(buildTagHref(label))} label={label} />
                 </li>
               ))}
             </ul>
@@ -589,6 +598,7 @@ export default function PlaybookPage({
               topic={topic}
               project={project}
               policy={policy || undefined}
+              labelsAreTags={groupMeta.key !== "policies"}
               versioned={versioned}
             />
           ) : null
@@ -684,6 +694,7 @@ export default function PlaybookPage({
                   title={item.title}
                   description={item.description}
                   labels={item.labels}
+                  labelsAreTags={item.group !== "policies"}
                   url={href(`/playbook/${item.group}/${item.slug}/`)}
                 />
               );

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { formatTagCounts } from "../../site/lib/format";
+import { selectTagPlaybookSections } from "../../site/lib/page-data/tag";
 import { getGroupedTags } from "../../site/lib/public-site";
 import { trimRouteSnapshot } from "../../site/lib/route-data-utils";
 import { rebuildSnapshotTags } from "../../src/lib/snapshot-tags";
@@ -26,6 +28,89 @@ describe("public tag index scope", () => {
 
     const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Harness");
     expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Harness"]);
+  });
+
+  it("indexes public topic categories and keeps playbook project tags detail-only", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      tags: {
+        ...base.tags,
+        playbook: {
+          topics: [{ slug: "topic-one", categories: ["Develop/Rust"] }],
+          projects: [{ slug: "alpha", tags: ["Develop/Rust/Embedded"] }],
+        },
+      },
+    });
+
+    const index = trimRouteSnapshot(snapshot, "tags", "/tags/");
+    const indexedNames = index?.tags.summaries.map((tag) => tag.name) ?? [];
+    expect(indexedNames).toContain("Develop");
+    expect(indexedNames).toContain("Develop/Rust");
+
+    const embedded = snapshot.tags.summaries.find((tag) => tag.name === "Develop/Rust/Embedded");
+    expect(embedded?.topicCount).toBe(0);
+    expect(embedded?.playbookProjectCount).toBe(1);
+    expect(indexedNames).not.toContain("Develop/Rust/Embedded");
+
+    const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Develop/Rust/Embedded");
+    expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Develop/Rust/Embedded"]);
+  });
+
+  it("formats all public tag type counts", () => {
+    expect(
+      formatTagCounts({
+        postCount: 2,
+        memoCount: 1,
+        topicCount: 3,
+        playbookProjectCount: 1,
+        projectCount: 4,
+      })
+    ).toBe("2 篇文章 · 1 条闪念 · 3 个主题 · 1 个项目实践 · 4 个项目");
+    expect(
+      formatTagCounts({
+        postCount: 0,
+        memoCount: 0,
+        topicCount: 1,
+        playbookProjectCount: 0,
+        projectCount: 0,
+      })
+    ).toBe("1 个主题");
+  });
+
+  it("selects tag Playbook sections from snapshot declarations with slug fallbacks", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      tags: {
+        ...base.tags,
+        playbook: {
+          topics: [
+            { slug: "delivery", categories: ["Develop/Rust"], title: "可靠交付" },
+            { slug: "raw-topic", categories: ["Develop/Rust"] },
+          ],
+          projects: [
+            {
+              slug: "sample-project",
+              tags: ["Develop/Rust"],
+              name: "Sample Project",
+            },
+            { slug: "raw-project", tags: ["Develop/Rust"] },
+          ],
+        },
+      },
+    });
+
+    expect(selectTagPlaybookSections(snapshot, "Develop/Rust")).toEqual({
+      playbookTopics: [
+        { slug: "delivery", token: "可靠交付" },
+        { slug: "raw-topic", token: "raw-topic" },
+      ],
+      playbookProjects: [
+        { slug: "sample-project", name: "Sample Project" },
+        { slug: "raw-project", name: "raw-project" },
+      ],
+    });
   });
 
   it("groups unconfigured hierarchical tags by their first segment", () => {

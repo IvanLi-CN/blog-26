@@ -611,6 +611,31 @@ describe("playbook action service", () => {
     expect((await service.status()).drafts).toEqual([]);
   });
 
+  test("requireNoDraft refuses to overwrite an existing draft", async () => {
+    const { service } = createHarness();
+    const first = await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      body: "# First\n",
+    });
+    expect(first.ok).toBe(true);
+
+    const second = await service.update({
+      actor: { id: "other-admin", source: "admin" },
+      kind: "topic",
+      slug: "delivery",
+      body: "# Second\n",
+      requireNoDraft: true,
+    });
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.error.code).toBe("base-conflict");
+    const status = await service.status();
+    expect(status.drafts).toHaveLength(1);
+    expect(status.drafts[0]).toMatchObject({ actor: "admin-1", source: "admin" });
+  });
+
   test("rejects duplicate identity, invalid resource paths and dangling relations before commit", async () => {
     const { service, writer } = createHarness();
     const duplicate = await service.create({

@@ -49,6 +49,7 @@ export interface QuickMemoEditModalProps {
   isLoading?: boolean;
   isSaving?: boolean;
   errorMessage?: string;
+  tagSuggestions?: string[];
 }
 
 export function QuickMemoEditModal({
@@ -63,6 +64,7 @@ export function QuickMemoEditModal({
   isLoading = false,
   isSaving = false,
   errorMessage,
+  tagSuggestions,
 }: QuickMemoEditModalProps) {
   const editorRef = useRef<MilkdownEditorRef>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -451,6 +453,7 @@ export function QuickMemoEditModal({
                   editorId="quick-memo-edit"
                   className="quick-memo-edit-editor"
                   data-testid="quick-memo-edit-editor"
+                  tagSuggestions={tagSuggestions}
                 />
               )}
             </section>

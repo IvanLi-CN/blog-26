@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { Save } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { PlaybookObjectDetail } from "@/lib/admin-api-client";
+import { adminApi, type PlaybookObjectDetail } from "@/lib/admin-api-client";
+import { TagListInput } from "~/components/tag-list-input";
 import { Alert, Button, FieldLabel, Input, Select, Textarea } from "~/components/ui";
 
 type RecordValue = Record<string, unknown>;
@@ -29,6 +31,12 @@ export function PlaybookProjectRecordPanel({
   pending: boolean;
   onSave?: (record: RecordValue) => void;
 }) {
+  const tagsQuery = useQuery({
+    queryKey: ["admin-tags-overview"],
+    queryFn: adminApi.getTagsOverview,
+    staleTime: 60_000,
+  });
+  const tagSuggestions = (tagsQuery.data?.tagSummaries ?? []).map((tag) => tag.name);
   const record = effectiveProjectRecord(detail) ?? {};
   const [project, setProject] = useState(typeof record.project === "string" ? record.project : "");
   const [description, setDescription] = useState(
@@ -178,12 +186,17 @@ export function PlaybookProjectRecordPanel({
         />
       </div>
       <div>
-        <FieldLabel>标签（逗号分隔）</FieldLabel>
-        <Input
+        <FieldLabel>标签（逗号分隔，来自共享标签集合）</FieldLabel>
+        <TagListInput
           value={tags}
-          aria-label="项目记录标签"
-          onChange={(event) => setTags(event.target.value)}
+          onChange={setTags}
+          suggestions={tagSuggestions}
+          ariaLabel="项目记录标签"
+          placeholder="Develop/Rust, Develop/React"
         />
+        <p className="mt-1 text-xs text-muted-foreground">
+          项目标签只写入记录 insights.tags；正文 Taxonomy 不再声明标签。
+        </p>
       </div>
       <div>
         <FieldLabel>技术栈 JSON</FieldLabel>

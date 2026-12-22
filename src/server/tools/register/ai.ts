@@ -141,7 +141,7 @@ export const aiTools: AnyToolDescriptor[] = [
     name: "ai.tag_suggest",
     title: "Suggest tags",
     description:
-      "Suggest a bounded set of tags for supplied content, preferring tags already used on the site.",
+      "Suggest a bounded set of tags for supplied content. Only tags from the site's shared tag collection are returned; new tags are never invented.",
     input: tagSuggestInput,
     capabilities: ["ai.invoke"],
     approval: "none",

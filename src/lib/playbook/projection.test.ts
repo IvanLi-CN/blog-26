@@ -193,7 +193,7 @@ function alphaProject(record: Record<string, unknown> = {}) {
   return sourceProject({
     slug: "alpha",
     frontmatter: { project: "Alpha", catalog_visibility: "public" },
-    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tags: Topic One, Hidden Topic\n\n## Architecture\n\nAlpha architecture.\n",
+    body: "# Alpha\n\nAlpha preamble.\n\n## Purpose\n\nAlpha purpose.\n\n## Taxonomy\n\n- Tags: Hidden Topic\n- Tag rationale: chosen for the delivery topic.\n\n## Architecture\n\nAlpha architecture.\n",
     record: {
       slug: "alpha",
       project: "Alpha",
@@ -202,7 +202,7 @@ function alphaProject(record: Record<string, unknown> = {}) {
       source_visibility: "public",
       description: "Alpha record description",
       stack: { framework: "Astro" },
-      insights: { tags: ["stale-tag"] },
+      insights: { tags: ["Topic One"] },
       ...record,
     },
   });
@@ -212,7 +212,7 @@ function privateProject(sourceVisibility: "public" | "private" = "private") {
   return sourceProject({
     slug: "beta-private",
     frontmatter: { project: "Beta Private", catalog_visibility: "private" },
-    body: "# Beta Private\n\n## Purpose\n\nBeta purpose.\n\n## Taxonomy\n\n- Tags: Hidden Topic\n",
+    body: "# Beta Private\n\n## Purpose\n\nBeta purpose.\n\n## Taxonomy\n\n- Tag rationale: private project.\n",
     record: {
       slug: "beta-private",
       project: "Beta Private",
@@ -221,6 +221,7 @@ function privateProject(sourceVisibility: "public" | "private" = "private") {
       source_visibility: sourceVisibility,
       description: "Beta description",
       stack: { runtime: "Bun" },
+      insights: { tags: ["Hidden Topic"] },
     },
   });
 }
@@ -295,6 +296,9 @@ describe("playbook projection", () => {
       tags: ["Topic One"],
       catalog_visibility: "public",
     });
+    expect(
+      projected.search.documents.find((document) => document.id === "project:alpha")?.keywords
+    ).not.toContain("Hidden Topic");
     expect(catalogSchema.safeParse(projected.catalog).success).toBe(true);
     expect(searchSchema.safeParse(projected.search).success).toBe(true);
 
@@ -383,6 +387,39 @@ describe("playbook projection", () => {
       tags: ["Topic One"],
     });
     expect(detail?.stack).toEqual({ framework: "Bun", nested: { runtime: "bun" } });
+  });
+
+  test("keeps hierarchical project tags on public project records", () => {
+    const record = alphaProject({
+      insights: { tags: ["Develop/Rust/Embedded", "Topic One"] },
+    });
+    const projected = projectPlaybookPublicSnapshot(
+      snapshot({ topics: [publicTopic({ related_projects: ["alpha"] })], projects: [record] }),
+      { generatedAt: "2026-11-29T00:00:00.000Z" }
+    );
+    expect(projected.catalog.snapshot.projects[0]?.tags).toEqual([
+      "Develop/Rust/Embedded",
+      "Topic One",
+    ]);
+    expect(projected.catalog.project_details[0]?.item.tags).toEqual([
+      "Develop/Rust/Embedded",
+      "Topic One",
+    ]);
+  });
+
+  test("trims, filters, and deduplicates project record tags", () => {
+    const record = alphaProject({
+      insights: { tags: [" Topic One ", "", "   ", "Topic One", "Develop/React"] },
+    });
+    const projected = projectPlaybookPublicSnapshot(
+      snapshot({ topics: [publicTopic({ related_projects: ["alpha"] })], projects: [record] }),
+      { generatedAt: "2026-11-29T00:00:00.000Z" }
+    );
+    expect(projected.catalog.snapshot.projects[0]?.tags).toEqual(["Topic One", "Develop/React"]);
+    expect(projected.catalog.project_details[0]?.item.tags).toEqual(["Topic One", "Develop/React"]);
+    expect(
+      projected.search.documents.find((document) => document.id === "project:alpha")?.keywords
+    ).toEqual(["Topic One", "Develop/React"]);
   });
 
   test("keeps headings inside fenced code blocks out of sections", () => {

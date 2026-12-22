@@ -11,6 +11,7 @@ import type {
   ContentSyncSourceStatus,
   DashboardStats,
   DataSourceInfo,
+  DormantTagEnhancement,
   FileItem,
   JobOverview,
   JobRun,
@@ -693,7 +694,12 @@ const tagSummaries: TagSummary[] = ["React", "Redis", "GraphQL", "Kubernetes"].m
   postCount: 1,
   memoCount: 0,
   projectCount: 0,
+  topicCount: 0,
+  playbookProjectCount: 0,
 }));
+
+const demoTagDescriptions: Record<string, string> = {};
+let demoDormantTags: DormantTagEnhancement[] = [];
 
 let pats: PersonalAccessTokenListRow[] = [
   createPat("pat-1", "CI deploy token", now - 8 * 86_400_000, null),
@@ -3341,6 +3347,24 @@ async function handleAdminRequest(
       categoryIcons: {},
       initialModel: "openai/gpt-4.1-mini",
     });
+  if (path === "/api/admin/tags/descriptions") {
+    if (method === "GET")
+      return json({ descriptions: demoTagDescriptions, dormant: demoDormantTags });
+    if (method === "POST") {
+      const tag = String(body?.tag ?? "").trim();
+      if (!tag) return json({ error: { code: "BAD_REQUEST", message: "tag required" } }, 400);
+      demoTagDescriptions[tag] = typeof body?.description === "string" ? body.description : "";
+      return json({ ok: true });
+    }
+    if (method === "DELETE") {
+      const tag = String(body?.tag ?? "").trim();
+      if (!tag) return json({ error: { code: "BAD_REQUEST", message: "tag required" } }, 400);
+      demoDormantTags = demoDormantTags.filter((row) => row.id !== tag);
+      delete demoTagDescriptions[tag];
+      return json({ ok: true, removed: true });
+    }
+    return json({ error: { code: "METHOD_NOT_ALLOWED", message: "method not allowed" } }, 405);
+  }
   if (path === "/api/admin/tags/organize")
     return json({
       success: true,

@@ -17,11 +17,11 @@ An English classification term attached to a curated project, identifying its te
 _Avoid_: 功能清单, 描述性徽章
 
 **原生标签**:
-A classification identity shared by the blog's article, Memo, and curated-project discovery surfaces.
-_Avoid_: 独立项目标签体系, Style Playbook Topic
+A classification identity shared by the blog's article, Memo, curated-project, and Style Playbook content discovery surfaces.
+_Avoid_: 独立项目标签体系, 独立 Playbook 标签体系, Style Playbook Topic
 
 **标签详情**:
-The focused discovery surface for one 原生标签, bringing together the associated public articles, Memos, and curated projects.
+The focused discovery surface for one 原生标签, bringing together the associated public articles, Memos, curated projects, and public Style Playbook topics and projects.
 _Avoid_: 项目专用标签页
 
 **标签分组**:

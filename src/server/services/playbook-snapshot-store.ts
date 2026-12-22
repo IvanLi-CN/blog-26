@@ -455,6 +455,7 @@ export class PlaybookSnapshotStore {
 
   async load(seedPath = process.env.PLAYBOOK_SEED_PATH || "site/generated/playbook-edition.json") {
     await this.seedIfEmpty(seedPath);
+    this.ensureContentLibrary();
     return this.getCurrent();
   }
 

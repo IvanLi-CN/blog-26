@@ -6,6 +6,8 @@ export type TagSummary = {
   postCount: number;
   memoCount: number;
   projectCount: number;
+  topicCount: number;
+  playbookProjectCount: number;
 };
 
 export type TaggedPost = {

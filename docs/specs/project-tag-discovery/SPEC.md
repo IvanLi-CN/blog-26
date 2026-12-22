@@ -2,7 +2,7 @@
 
 ## Context and Scope
 
-项目分类需要与文章、闪念共享原生标签发现能力。范围以 ADR 0013 与 ADR 0059 为准：项目目录仍是唯一分类来源，公共索引只列出内容标签；不改变项目 MDX、领域、海报或文章存储，不自动运行 AI 分组，不给项目编造日期。
+项目分类需要与文章、闪念共享原生标签发现能力。范围以 [共享标签集合](../shared-tag-collection/SPEC.md)（ADR 0062）为准，并继承 ADR 0013（已被取代）的项目目录分类边界与 ADR 0059（已被取代）的内容标签边界：项目目录仍是唯一分类来源，公共索引列出由文章、Memo 与公开 Playbook Topic 分类支撑的内容标签；不改变项目 MDX、领域、海报或文章存储，不自动运行 AI 分组，不给项目编造日期。
 
 ## Terms and Interfaces
 
@@ -19,7 +19,7 @@
 
 ### REQ-TAGS-002
 
-统一目录 MUST 合并符合读取权限及既有素材有效性条件的文章、闪念与目录项目。标签采用 NFC、分段去空白、移除前导 # 与空层；保留大小写、内部空格、+、²。每种实体每个路径含祖先最多计一次，count MUST 等于 postCount、memoCount、projectCount 之和。闪念标签以写入时合并后的存储值为准，读取侧 MUST NOT 再叠加正文解析结果。公共索引与标签数量 MUST 只包含有 dated 内容（文章或闪念）的标签；项目分类 MUST 仍参与目录聚合、保留自身路由与详情页项目分区。
+- 统一目录 MUST 合并符合读取权限及既有素材有效性条件的文章、闪念与目录项目。标签采用 NFC、分段去空白、移除前导 # 与空层；保留大小写、内部空格、+、²。每种实体每个路径含祖先最多计一次，count MUST 等于分类型计数之和。闪念标签以写入时合并后的存储值为准，读取侧 MUST NOT 再叠加正文解析结果。公共索引与标签数量 MUST 只包含由 dated 内容（文章或闪念）或 [共享标签集合](../shared-tag-collection/SPEC.md) 纳入的公开 Playbook Topic 分类所支撑的标签；项目分类 MUST 仍参与目录聚合、保留自身路由与详情页项目分区。
 
 ### REQ-TAGS-003
 
@@ -27,11 +27,13 @@
 
 ### REQ-TAGS-004
 
-标签时间线 API MUST 提供完整 projects 集合及原有 items、nextCursor、hasMore。项目按目录排序且不随 cursor 缩减；dated 内容先精确或后代匹配并过滤权限，再按日期和 id 降序分页。文章查询 MUST 保持文章专用。后台分组、图标、AI 输入及 MCP 标签列表 MUST 使用统一目录，读取不得写入数据库。
+- 标签时间线 API MUST 提供完整 projects 集合及原有 items、nextCursor、hasMore。项目按目录排序且不随 cursor 缩减；dated 内容先精确或后代匹配并过滤权限，再按日期和 id 降序分页。文章查询 MUST 保持文章专用。后台分组、图标、AI 输入及 MCP 标签列表 MUST 使用统一目录，读取不得写入数据库。
+- 公开 Playbook 主题与项目实践 MUST 通过 [共享标签集合](../shared-tag-collection/SPEC.md) 定义的独立字段返回，不混入 dated `items`。
 
 ### REQ-TAGS-005
 
-项目标签 MUST 使用无 hydration 的原生标签链接组件。标签索引 MUST 显示分类型计数且只列出内容标签；详情先呈现无日期项目紧凑条目，再呈现文章/闪念时间线。桌面项目条目 MUST 使用原生卡片；移动端 MUST 使用原生连续阅读行。项目条目 MUST 展示 Logo 或 Icon，优先复用现有项目资源；展示区域保持 1:1，非方形资源按原比例完整展示，禁止裁切或拉伸。项目独有标签 MUST 显示 dated 空状态且生成合法空 RSS；未知标签 MUST 返回 404。布局、焦点、主题和触控尺寸 MUST 遵守 Nature UI 响应式合同。
+- 项目标签 MUST 使用无 hydration 的原生标签链接组件。标签索引 MUST 显示分类型计数且只列出由文章、Memo 或公开 Playbook Topic 分类支撑的标签；详情先呈现无日期项目紧凑条目，再呈现文章/闪念时间线。桌面项目条目 MUST 使用原生卡片；移动端 MUST 使用原生连续阅读行。项目条目 MUST 展示 Logo 或 Icon，优先复用现有项目资源；展示区域保持 1:1，非方形资源按原比例完整展示，禁止裁切或拉伸。项目独有标签 MUST 显示 dated 空状态且生成合法空 RSS；未知标签 MUST 返回 404。布局、焦点、主题和触控尺寸 MUST 遵守 Nature UI 响应式合同。
+- 公开 Playbook 主题与项目实践分区由 [共享标签集合](../shared-tag-collection/SPEC.md) 定义；本主题只拥有项目条目、文章与 Memo 时间线、分类型计数和空状态。
 
 在小于 640px 的视口中，标签 MUST 使用 13px 字号及 26–28px 的单行可见胶囊，长标签允许自然换行。项目标签清单 MUST 减少横向留白并移除额外行间距；标签实际点击区域 MUST 保持至少 44px，紧凑呈现不得造成命中区域重叠。
 
@@ -91,9 +93,10 @@
 
 - [项目目录与内容边界](../../adr/0001-project-detail-mdx-authoring.md)
 - [公共移动内容流](../../adr/0003-public-mobile-content-stream.md)
-- [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)
-- [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)
+- [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)（已被取代）
+- [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)（已被取代）
 - [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md)
+- [共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 
 ## Visual Evidence
 

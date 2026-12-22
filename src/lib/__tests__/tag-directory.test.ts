@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { projectCatalog } from "@/lib/project-catalog";
-import { buildTagDirectory, matchesTag, normalizeTagPath } from "@/lib/tag-directory";
+import { buildTagDirectory, isIndexedTag, matchesTag, normalizeTagPath } from "@/lib/tag-directory";
 
 describe("unified tag directory", () => {
   it("counts each typed entity once at every ancestor", () => {
@@ -19,9 +19,16 @@ describe("unified tag directory", () => {
       postCount: 1,
       memoCount: 1,
       projectCount: 1,
+      topicCount: 0,
+      playbookProjectCount: 0,
     });
     expect(summaries.find((tag) => tag.name === "Web/React/hooks")?.count).toBe(1);
   });
+  it("indexes topic-backed tags without promoting project-only tags", () => {
+    expect(isIndexedTag({ postCount: 0, memoCount: 0, topicCount: 1 })).toBe(true);
+    expect(isIndexedTag({ postCount: 0, memoCount: 0, topicCount: 0 })).toBe(false);
+  });
+
   it("preserves meaningful spelling while normalizing path boundaries", () => {
     expect(normalizeTagPath(" ## / Cafe\u0301 // I²C / ")).toBe("Café/I²C");
     expect(matchesTag("I²C", ["I2C"])).toBe(false);

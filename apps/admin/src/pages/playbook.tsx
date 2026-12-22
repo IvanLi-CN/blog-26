@@ -46,6 +46,7 @@ import { showAdminToast } from "~/components/admin-toast";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentTextDiff } from "~/components/content-text-diff";
 import { EditorFileBrowser, type TreeSelection } from "~/components/editor-file-browser";
+import { TagListInput } from "~/components/tag-list-input";
 import {
   Alert,
   Badge,
@@ -781,6 +782,13 @@ export function PlaybookCreateDialog({
   onOpenChange: (open: boolean) => void;
   onCreate: (input: PlaybookCreateRequest) => void;
 }) {
+  const categoriesQuery = useQuery({
+    queryKey: ["admin-tags-overview"],
+    queryFn: adminApi.getTagsOverview,
+    staleTime: 60_000,
+    enabled: open,
+  });
+  const categorySuggestions = (categoriesQuery.data?.tagSummaries ?? []).map((tag) => tag.name);
   const [kind, setKind] = useState<PlaybookObjectKind>(initialKind);
   useEffect(() => {
     if (open) setKind(initialKind);
@@ -879,8 +887,14 @@ export function PlaybookCreateDialog({
           {kind === "topic" ? (
             <>
               <div>
-                <FieldLabel>分类（逗号分隔）</FieldLabel>
-                <Input value={categories} onChange={(event) => setCategories(event.target.value)} />
+                <FieldLabel>分类（逗号分隔，来自共享标签集合）</FieldLabel>
+                <TagListInput
+                  value={categories}
+                  onChange={setCategories}
+                  suggestions={categorySuggestions}
+                  ariaLabel="Topic 分类"
+                  placeholder="Develop/FE, Develop/Tools"
+                />
               </div>
               <div>
                 <FieldLabel>关联项目（逗号分隔）</FieldLabel>
@@ -1604,6 +1618,15 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
   const [createKind, setCreateKind] = useState<PlaybookObjectKind>("topic");
   const [attachmentPending, setAttachmentPending] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const tagsOverviewQuery = useQuery({
+    queryKey: ["admin-tags-overview"],
+    queryFn: adminApi.getTagsOverview,
+    staleTime: 60_000,
+  });
+  const playbookFrontmatterSuggestions = useMemo(
+    () => ({ tags: (tagsOverviewQuery.data?.tagSummaries ?? []).map((tag) => tag.name) }),
+    [tagsOverviewQuery.data?.tagSummaries]
+  );
 
   const openCreate = useCallback((kind: PlaybookObjectKind) => {
     setCreateKind(kind);
@@ -1851,6 +1874,7 @@ export function PlaybookWorkspace(props: PlaybookWorkspaceProps) {
             articlePath={`/${tab.slug}.md`}
             contentKind="markdown"
             mode={tab.mode}
+            frontmatterSuggestions={playbookFrontmatterSuggestions}
             className="min-h-0 flex-1"
             uploadAsset={(path, body, contentType) =>
               props.onUploadAsset(tab, path, body, contentType)
@@ -2141,7 +2165,6 @@ export function PlaybookPage() {
     queryKey: ["playbook-authoring", "status"],
     queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }, trackProgress("status")),
   });
-
   const detailQuery = useQuery({
     queryKey: ["playbook-authoring", "object", activeTab?.kind, activeTab?.slug],
     queryFn: () =>

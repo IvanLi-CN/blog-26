@@ -480,7 +480,6 @@ function parseTagList(raw: string): string[] {
     const tag = value.trim();
     if (tag && !tags.includes(tag)) tags.push(tag);
   }
-  if (tags.length === 0) throw new AiToolError("INVALID_OUTPUT", "AI provider returned no tags");
   return tags;
 }
 
@@ -497,10 +496,14 @@ export async function aiTagSuggest(
       includeDrafts: isAdmin,
       includeUnpublished: isAdmin,
     });
-    known = summaries.slice(0, 200).map((item) => item.name);
+    known = summaries.map((item) => item.name);
   } catch {
     known = [];
   }
+  // The prompt is the model's only view of the collection; filter against the
+  // same slice so an unseen tail tag cannot be accepted as a suggestion.
+  const promptKnown = known.slice(0, 400);
+  const knownSet = new Set(promptKnown);
   const { content, model } = await completeChat(
     {
       messages: [
@@ -508,9 +511,11 @@ export async function aiTagSuggest(
         {
           role: "user",
           content: [
-            `为以下内容推荐不超过 ${input.limit} 个标签。优先复用已有标签，必要时再创造简短、具体的标签。`,
+            `为以下内容推荐不超过 ${input.limit} 个标签。只能从已有标签中选择，不得创造新标签；没有合适标签时可以返回更少或空数组。`,
             `只输出 JSON：{"tags":["..."]}，不要解释。`,
-            known.length ? `已有标签（优先复用）：${known.join(", ")}` : "暂时没有已有标签。",
+            promptKnown.length
+              ? `已有标签（唯一可选集合）：${promptKnown.join(", ")}`
+              : "暂时没有已有标签，请返回空数组。",
             input.title ? `标题：${input.title}` : "",
             `<content>\n${input.text}\n</content>`,
           ]
@@ -524,5 +529,6 @@ export async function aiTagSuggest(
     },
     dependencies
   );
-  return { tags: parseTagList(content).slice(0, input.limit), model };
+  const tags = parseTagList(content).filter((tag) => knownSet.has(tag));
+  return { tags: tags.slice(0, input.limit), model };
 }

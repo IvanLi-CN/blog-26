@@ -6,7 +6,12 @@ import { projectCatalog } from "@/lib/project-catalog";
 import type { PublicMediaCollection } from "@/lib/public-media";
 import { rebuildSnapshotTags } from "@/lib/snapshot-tags";
 import { buildTagDirectory } from "@/lib/tag-directory";
+import {
+  type PlaybookTagDeclarations,
+  readPublicPlaybookTagDeclarations,
+} from "@/server/services/playbook-tag-source";
 import { readEligibleContent } from "@/server/services/tag-content";
+import { getAllTagDescriptions } from "@/server/services/tag-descriptions";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
 import { resolveTagIconSvgsForTags } from "@/server/services/tag-icon-ssr";
 import { getAllCategoryIcons } from "@/server/services/tag-icons";
@@ -60,6 +65,9 @@ export type PublicClippingArticle = {
 
 export type PublicTagSummary = TagSummary;
 
+/** Public Playbook tag declarations persisted so tag bundles can rebuild without I/O. */
+export type PublicPlaybookTagSource = PlaybookTagDeclarations;
+
 export interface PublicTagTimelineItem {
   clipping?: ClippingReading;
   type: "post" | "memo";
@@ -92,8 +100,10 @@ export interface PublicSnapshot {
     categoryIcons: Record<string, string | null>;
     tagIconMap: Record<string, string | null>;
     tagIconSvgMap: Record<string, string | null>;
+    tagDescriptionMap?: Record<string, string>;
     timelines: Record<string, PublicTagTimelineItem[]>;
     projectsByTag?: Record<string, string[]>;
+    playbook?: PublicPlaybookTagSource;
   };
 }
 
@@ -121,6 +131,14 @@ export async function buildPublicSnapshot(): Promise<PublicSnapshot> {
     memos: memoList,
     clippingArticles,
   } = await readEligibleContent({ includeClippingArticles: true });
+  let playbook: PublicPlaybookTagSource = { topics: [], projects: [] };
+  try {
+    playbook = readPublicPlaybookTagDeclarations();
+  } catch (error) {
+    console.warn("[public-snapshot] Playbook tags unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const tagSummaries = buildTagDirectory([
     ...postList.map((post) => ({ type: "post" as const, id: post.id, tags: post.tags })),
     ...memoList.map((memo) => ({ type: "memo" as const, id: memo.id, tags: memo.tags })),
@@ -129,10 +147,21 @@ export async function buildPublicSnapshot(): Promise<PublicSnapshot> {
       id: project.slug,
       tags: project.techTags,
     })),
+    ...playbook.topics.map((topic) => ({
+      type: "topic" as const,
+      id: `topic:${topic.slug}`,
+      tags: topic.categories,
+    })),
+    ...playbook.projects.map((project) => ({
+      type: "playbookProject" as const,
+      id: `playbook-project:${project.slug}`,
+      tags: project.tags,
+    })),
   ]);
-  const [tagGroupsConfig, categoryIcons] = await Promise.all([
+  const [tagGroupsConfig, categoryIcons, tagDescriptionMap] = await Promise.all([
     readTagGroupsFromDB(),
     getAllCategoryIcons(),
+    getAllTagDescriptions().catch(() => ({})),
   ]);
   const { iconMap, svgMap } = await resolveTagIconSvgsForTags(
     tagSummaries.map((tag) => tag.name),
@@ -165,7 +194,9 @@ export async function buildPublicSnapshot(): Promise<PublicSnapshot> {
       categoryIcons,
       tagIconMap: iconMap,
       tagIconSvgMap: svgMap,
+      tagDescriptionMap,
       timelines: {},
+      playbook,
     },
   });
 }

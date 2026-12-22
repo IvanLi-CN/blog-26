@@ -13,6 +13,7 @@
 - `REQ-PBA-001` 至 `REQ-PBA-020`：核心已实现，`REQ-PBA-014` 的资源/删除/移动/状态 MCP 工具与 `REQ-PBA-017` 的部分迁移 revision 元数据仍为剩余工作。`playbook_content_objects` / `playbook_content_revisions` / `playbook_sync_baselines` 保存对象、revision 与基线；`publishPlaybookContent` 在同一事务写对象与投影代；`publish` / `pull` / `rollback` 与异步镜像已接入。
 - 管理端 `/admin/playbook` 已接入共享工作区壳、对象树、标签、未保存保护与保存流水线；WYSIWYG 子集检测、顶层块拼接与 Source 降级已实现。
 - 统一搜索、公开资源与内容同步视图的消费端契约由 [Style Playbook 集成](../style-playbook-integration/SPEC.md) 拥有；它们读取当前投影代。
+- 标签来源、编辑推荐与公开标签投影由 [共享标签集合](../shared-tag-collection/SPEC.md) 拥有；项目正文标签解析移除与该主题的实现状态以对方文档为准。
 
 ## Verification
 
