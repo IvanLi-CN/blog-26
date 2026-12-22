@@ -33,11 +33,18 @@ export default function VirtualizedMemoList<T>({
   const itemsRef = useRef(items);
   const getKeyRef = useRef(getKey);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const scrollBeforeVirtualizerRef = useRef<number | null>(null);
   itemsRef.current = items;
   getKeyRef.current = getKey;
   const getItemKey = useCallback((index: number) => {
     const item = itemsRef.current[index];
     return item ? getKeyRef.current(item) : index;
+  }, []);
+  // The window virtualizer caches its initial offset during render and applies
+  // it on mount. Capture the live position first so a scroll that happens
+  // between render and commit is not reset back to zero.
+  useLayoutEffect(() => {
+    scrollBeforeVirtualizerRef.current = window.scrollY;
   }, []);
   const virtualizer = useWindowVirtualizer({
     count: items.length,
@@ -46,7 +53,9 @@ export default function VirtualizedMemoList<T>({
     overscan: 8,
     scrollMargin,
     initialOffset: () =>
-      typeof window === "undefined" ? 0 : (window.history.state?.publicCsrScroll?.top ?? 0),
+      typeof window === "undefined"
+        ? 0
+        : window.scrollY || (window.history.state?.publicCsrScroll?.top ?? 0),
     anchorTo: "end",
     // Keep append measurements from pinning the reader to the end; retain key anchoring for prepends.
     scrollEndThreshold: -1,
@@ -56,6 +65,11 @@ export default function VirtualizedMemoList<T>({
   useLayoutEffect(() => {
     const element = listRef.current;
     if (!element) return;
+
+    const preservedScrollY = scrollBeforeVirtualizerRef.current;
+    if (preservedScrollY !== null && preservedScrollY > 0 && window.scrollY !== preservedScrollY) {
+      window.scrollTo({ top: preservedScrollY, left: window.scrollX, behavior: "instant" });
+    }
 
     const updateScrollMargin = () => {
       const next = Math.max(0, Math.round(window.scrollY + element.getBoundingClientRect().top));

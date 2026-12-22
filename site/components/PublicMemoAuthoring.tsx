@@ -405,7 +405,7 @@ export function PublicMemoComposerIsland({
   initialPreviousCursor?: string | null;
 }) {
   const readJson = useMemoRequest();
-  const { isAdmin, isLoading } = usePublicMemoAuth(initialIsAdmin);
+  const { user, isAdmin, isLoading } = usePublicMemoAuth(initialIsAdmin);
   const tagSuggestions = useAdminTagSuggestions(isAdmin);
   const [memos, setMemos] = useState<PublicMemoRecord[]>(initialMemos);
   const [isListLoading, setIsListLoading] = useState(initialIsAdmin && initialMemos.length === 0);
@@ -802,7 +802,7 @@ export function PublicMemoComposerIsland({
     }
   }, [previousCursor, requestMemoPage]);
 
-  if (isLoading) return null;
+  if (isLoading && !user) return null;
 
   if (!isAdmin) {
     if (publicFallbackLoading) {
