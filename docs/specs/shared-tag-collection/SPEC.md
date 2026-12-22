@@ -20,7 +20,7 @@
 ### Reuse boundaries
 
 - 文章与 Memo 的标签写入、正文内联解析与回填仍由 [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md) 拥有；本主题只消费其存储结果。
-- 项目展墙的标签来源与公共索引边界沿用 [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)；本主题扩展 Playbook 内容，但不改变项目展墙不占索引的规则。
+- 项目展墙的标签来源与不占索引规则沿用 [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)；本主题通过 [ADR 0062](../../adr/0062-shared-tag-collection.md) 扩展 Playbook 内容与公开索引纳入条件。
 - Playbook 对象、草稿、发布批次、投影代与可见性由 [Style Playbook 内容库与投影](../style-playbook-authoring/SPEC.md) 拥有；本主题只规定其中标签字段的来源与公开派生。
 - 源库的 skill 文档、`catalog.py` 命令与 50 个项目快照的迁移是独立仓库交付，但必须满足本主题的标签写入契约。
 
@@ -170,11 +170,11 @@
 
 - [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)
 - [内容库与内容仓库双向同步](../../adr/0043-database-content-authority-and-repository-sync.md)
-- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)
+- [源库读写决策](../../adr/0047-source-library-playbook-authoring.md)（已被取代）
 - [Playbook 内容权威迁入内容库](../../adr/0053-playbook-database-content-authority.md)
 - [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)
 - [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md)
-- [共享标签集合以内容声明为唯一来源](../../adr/0061-shared-tag-collection.md)
+- [共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 
 ## Visual Evidence
 

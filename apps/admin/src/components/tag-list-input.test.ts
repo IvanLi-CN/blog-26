@@ -63,4 +63,22 @@ describe("TagListInput", () => {
     expect(view.queryByRole("button", { name: "Alpha" })).toBeNull();
     expect(view.getAllByRole("button")).toHaveLength(8);
   });
+
+  test("keeps a prefilled complete trailing tag when appending a suggestion", () => {
+    let value = "Develop/Rust, Tools";
+    const view = render(
+      createElement(TagListInput, {
+        value,
+        onChange: (next: string) => {
+          value = next;
+        },
+        suggestions: ["Develop/Rust", "Tools", "Develop/React"],
+        ariaLabel: "标签",
+      })
+    );
+
+    expect(view.getByRole("button", { name: "Develop/React" })).not.toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Develop/React" }));
+    expect(value).toBe("Develop/Rust, Tools, Develop/React, ");
+  });
 });

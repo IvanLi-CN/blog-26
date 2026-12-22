@@ -28,13 +28,22 @@ export function TagListInput({
   const parts = value.split(",");
   const currentToken = (parts.at(-1) ?? "").trim();
   const existing = new Set(parts.map((part) => part.trim().toLowerCase()).filter(Boolean));
-  const query = currentToken.toLowerCase();
+  const currentTokenComplete =
+    !value.trimEnd().endsWith(",") &&
+    currentToken.length > 0 &&
+    suggestions.some((tag) => tag.toLowerCase() === currentToken.toLowerCase());
+  const query = currentTokenComplete ? "" : currentToken.toLowerCase();
   const filtered = suggestions
     .filter((tag) => !existing.has(tag.toLowerCase()))
     .filter((tag) => !query || tag.toLowerCase().includes(query))
     .slice(0, 8);
 
   const append = (tag: string) => {
+    if (currentTokenComplete) {
+      const prefix = value.trim().replace(/,$/, "").trim();
+      onChange(prefix ? `${prefix}, ${tag}, ` : `${tag}, `);
+      return;
+    }
     onChange(appendTagSuggestion(value, tag));
   };
 

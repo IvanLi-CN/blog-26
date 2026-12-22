@@ -97,19 +97,20 @@ export class TagEnhancementConflictError extends Error {
   }
 }
 
-function collectProtectedLeafIds(known: Set<string>): Set<string> {
-  const leaves = new Set<string>();
+function collectProtectedIconFallbackIds(known: Set<string>): Set<string> {
+  const protectedIds = new Set<string>();
   for (const tag of known) {
+    protectedIds.add(tag.toLowerCase());
     const segments = tag.split("/");
-    if (segments.length > 1) leaves.add(segments[segments.length - 1].toLowerCase());
+    protectedIds.add(segments[segments.length - 1].toLowerCase());
   }
-  return leaves;
+  return protectedIds;
 }
 
 /**
  * Enhancement rows whose tag identity no content references: kept so a
  * temporary content removal does not lose configured icons, groups or text.
- * Rows that still act as a leaf icon fallback for a known hierarchical tag
+ * Rows that still act as a case-insensitive full-path or leaf icon fallback
  * stay protected. They never appear on public surfaces or in recommendations.
  */
 export async function listDormantTagEnhancements(
@@ -122,14 +123,14 @@ export async function listDormantTagEnhancements(
     const normalized = normalizeTagPath(tag);
     if (normalized) known.add(normalized);
   }
-  const protectedLeaves = collectProtectedLeafIds(known);
+  const protectedIconFallbackIds = collectProtectedIconFallbackIds(known);
   const rows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
   return rows
     .filter((row) => {
       const normalized = normalizeTagPath(row.id);
       if (!normalized) return true;
       if (known.has(normalized)) return false;
-      return !(row.icon?.trim() && protectedLeaves.has(normalized.toLowerCase()));
+      return !(row.icon?.trim() && protectedIconFallbackIds.has(normalized.toLowerCase()));
     })
     .map((row) => ({
       id: row.id,
@@ -155,7 +156,7 @@ export async function removeDormantTagEnhancement(
     const normalized = normalizeTagPath(tag);
     if (normalized) known.add(normalized);
   }
-  const protectedLeaves = collectProtectedLeafIds(known);
+  const protectedIconFallbackIds = collectProtectedIconFallbackIds(known);
   if (id && known.has(id)) {
     throw new TagEnhancementConflictError(
       `Tag ${id} is still referenced by content; remove the content reference first.`
@@ -164,11 +165,11 @@ export async function removeDormantTagEnhancement(
   const rows = db.select({ id: tagsTable.id, icon: tagsTable.icon }).from(tagsTable).all();
   if (
     id &&
-    protectedLeaves.has(id.toLowerCase()) &&
+    protectedIconFallbackIds.has(id.toLowerCase()) &&
     rows.some((row) => normalizeTagPath(row.id) === id && row.icon?.trim())
   ) {
     throw new TagEnhancementConflictError(
-      `Tag ${id} is still used as a leaf icon fallback; update or clear the parent tag icon first.`
+      `Tag ${id} is still used as an icon fallback; update or clear the matching tag icon first.`
     );
   }
   const matches = rows

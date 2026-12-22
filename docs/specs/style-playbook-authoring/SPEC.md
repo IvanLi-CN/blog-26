@@ -394,7 +394,7 @@
 - [管理端只读已采用版本](../../adr/0051-adopted-version-admin-reads.md)（已被取代）
 - [管理端共享文档工作区](../../adr/0052-shared-admin-document-workspace.md)
 - [Playbook 内容权威迁入内容库](../../adr/0053-playbook-database-content-authority.md)
-- [共享标签集合以内容声明为唯一来源](../../adr/0061-shared-tag-collection.md)
+- [共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 
 ## References
 

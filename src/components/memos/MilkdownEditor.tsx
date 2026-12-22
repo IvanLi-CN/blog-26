@@ -236,6 +236,15 @@ function attachTagSuggestionPopup(
       hide();
       return;
     }
+    const matchFrom = from - (match[1]?.length ?? 0) - 1;
+    const textAfter = view.state.doc.textBetween(from, $from.end(), "\n", "\uFFFC");
+    const trailing = /^[\w\u4e00-\u9fff/-]*/u.exec(textAfter)?.[0] ?? "";
+    const replaceTo = from + trailing.length;
+    const codeMark = Object.values(view.state.schema.marks).find((mark) => mark.spec.code === true);
+    if (codeMark && view.state.doc.rangeHasMark(matchFrom, replaceTo, codeMark)) {
+      hide();
+      return;
+    }
     const query = (match[1] ?? "").toLowerCase();
     if (dismissedQuery !== null && dismissedQuery !== query) dismissedQuery = null;
     if (dismissedQuery === query) {
@@ -261,7 +270,7 @@ function attachTagSuggestionPopup(
     }
     items = filtered;
     activeIndex = Math.min(activeIndex, items.length - 1);
-    replaceRange = { from: from - (match[1]?.length ?? 0) - 1, to: from };
+    replaceRange = { from: matchFrom, to: replaceTo };
     render();
     const coords = view.coordsAtPos(from);
     popup.hidden = false;
@@ -319,6 +328,7 @@ function attachTagSuggestionPopup(
   root.addEventListener("keydown", onKeyDown, true);
   root.addEventListener("compositionstart", onCompositionStart, true);
   root.addEventListener("compositionend", onCompositionEnd, true);
+  root.addEventListener("focusout", scheduleUpdate, true);
   document.addEventListener("selectionchange", onSelectionChange);
   window.addEventListener("resize", scheduleUpdate);
   window.addEventListener("scroll", onScroll, true);
@@ -332,6 +342,7 @@ function attachTagSuggestionPopup(
       root.removeEventListener("keydown", onKeyDown, true);
       root.removeEventListener("compositionstart", onCompositionStart, true);
       root.removeEventListener("compositionend", onCompositionEnd, true);
+      root.removeEventListener("focusout", scheduleUpdate, true);
       document.removeEventListener("selectionchange", onSelectionChange);
       window.removeEventListener("resize", scheduleUpdate);
       window.removeEventListener("scroll", onScroll, true);

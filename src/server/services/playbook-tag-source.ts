@@ -1,4 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { parsePlaybookDocumentText } from "@/lib/playbook/authoring";
+import { readPublicArchive } from "@/lib/playbook/bundle";
+import { validatePlaybookEdition } from "@/lib/playbook/cache";
+import { decodeUtf8, parseJson, parseManifest } from "@/lib/playbook/manifest";
+import { assertPublicCatalog } from "@/lib/playbook/schema";
 import type { PlaybookSourceObject } from "@/lib/playbook/source-snapshot";
 import {
   PlaybookActionStore,
@@ -155,7 +161,7 @@ export function readPlaybookTagDeclarations(
   // objects because no source draft can be generated.
   if (objects.length === 0) {
     try {
-      const catalog = store.getCurrent()?.catalog.snapshot;
+      const catalog = store.getCurrent()?.catalog.snapshot ?? readStaticPlaybookCatalogSnapshot();
       if (catalog) pushCatalogDeclarations(declarations, catalog);
     } catch (error) {
       if (options.strict) throw error;
@@ -195,9 +201,56 @@ export function readPlaybookTagDeclarations(
  * summaries, timeline, and Playbook pages always describe the same edition.
  */
 export function readPublicPlaybookTagDeclarations(): PlaybookTagDeclarations {
-  const catalog = getPlaybookSnapshotStore().getCurrent()?.catalog.snapshot;
-  if (!catalog) return { topics: [], projects: [] };
   const declarations: PlaybookTagDeclarations = { topics: [], projects: [] };
+  let catalog: ReturnType<typeof assertPublicCatalog>["snapshot"] | null = null;
+  try {
+    catalog = getPlaybookSnapshotStore().getCurrent()?.catalog.snapshot ?? null;
+  } catch {
+    // Public tag reads degrade to the static Playbook bundle/seed when the
+    // database snapshot is unavailable or malformed.
+  }
+  catalog ??= readStaticPlaybookCatalogSnapshot();
+  if (!catalog) return declarations;
   pushCatalogDeclarations(declarations, catalog);
   return declarations;
+}
+
+function readStaticPlaybookCatalogSnapshot():
+  | ReturnType<typeof assertPublicCatalog>["snapshot"]
+  | null {
+  const bundleDir = process.env.PLAYBOOK_BUNDLE_DIR?.trim();
+  if (bundleDir) {
+    try {
+      const root = resolve(bundleDir);
+      const manifest = parseManifest(
+        parseJson(
+          decodeUtf8(readFileSync(join(root, "playbook-public-manifest.json")), "Public manifest")
+        )
+      );
+      const archive = readFileSync(join(root, manifest.bundle.name));
+      const raw = readPublicArchive(archive, manifest).get("catalog.json");
+      if (raw) {
+        return assertPublicCatalog(parseJson(decodeUtf8(raw, "Public catalog")), {
+          stripInternalMetadata: true,
+        }).snapshot;
+      }
+    } catch {
+      // Fall through to a prepared edition seed when a bundle is incomplete.
+    }
+  }
+  const editionPath = resolve(
+    process.env.PLAYBOOK_EDITION_INPUT_PATH ||
+      process.env.PLAYBOOK_SEED_PATH ||
+      "site/generated/playbook-edition.json"
+  );
+  try {
+    const edition = validatePlaybookEdition(
+      parseJson(readFileSync(editionPath, "utf8")),
+      undefined,
+      { stripInternalMetadata: true }
+    );
+    return edition.catalog.snapshot;
+  } catch {
+    return null;
+  }
 }

@@ -96,7 +96,7 @@
 - [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)
 - [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)
 - [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md)
-- [共享标签集合以内容声明为唯一来源](../../adr/0061-shared-tag-collection.md)
+- [共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 
 ## Visual Evidence
 

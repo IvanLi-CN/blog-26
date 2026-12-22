@@ -303,23 +303,49 @@ describe("tag-service", () => {
     expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
   });
 
-  it("normalizes tag icon ids and protects leaf icon fallback rows", async () => {
+  it("normalizes tag icon ids and protects case-insensitive icon fallback rows", async () => {
     await assignTagIcon("#React", "tabler:cpu");
     expect(await getAllTagIcons()).toEqual({ React: "tabler:cpu" });
 
     await db.delete(tags);
-    await db.insert(tags).values({
-      id: "react",
-      icon: "tabler:cpu",
-      description: "",
-      postCount: 0,
-      memoCount: 0,
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const known = ["Develop", "Develop/React"];
+    await db.insert(tags).values([
+      {
+        id: "react",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "develop/react",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "vue",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    const known = ["Develop/React", "React", "Vue"];
     expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
     await expect(removeDormantTagEnhancement("react", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    await expect(removeDormantTagEnhancement("develop/react", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    await expect(removeDormantTagEnhancement("vue", known)).rejects.toBeInstanceOf(
       TagEnhancementConflictError
     );
   });

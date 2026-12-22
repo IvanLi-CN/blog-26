@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -317,5 +317,27 @@ describe("readPlaybookTagDeclarations", () => {
       topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
       projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
     });
+  });
+
+  test("public reader falls back to a static bundle when no snapshot is adopted", () => {
+    const bundleDir = join(root, "static-bundle");
+    mkdirSync(bundleDir, { recursive: true });
+    const bundle = makePublicBundle();
+    writeFileSync(
+      join(bundleDir, "playbook-public-manifest.json"),
+      JSON.stringify(bundle.manifest)
+    );
+    writeFileSync(join(bundleDir, bundle.manifest.bundle.name), bundle.archive);
+    const previous = process.env.PLAYBOOK_BUNDLE_DIR;
+    process.env.PLAYBOOK_BUNDLE_DIR = bundleDir;
+    try {
+      expect(readPublicPlaybookTagDeclarations()).toEqual({
+        topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
+        projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+      });
+    } finally {
+      if (previous === undefined) delete process.env.PLAYBOOK_BUNDLE_DIR;
+      else process.env.PLAYBOOK_BUNDLE_DIR = previous;
+    }
   });
 });

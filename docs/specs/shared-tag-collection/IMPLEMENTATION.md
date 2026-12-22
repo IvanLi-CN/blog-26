@@ -18,7 +18,7 @@
 ## Implementation Coverage
 
 - `REQ-STC-001`：`src/lib/tag-directory.ts` 以规范化字符串派生标签身份与祖先计数；`tags` / `tag_categories` 只作为增强信息读取。`shadcn/ui` 迁移为 `Develop/React/shadcn-ui`，叶子为 `shadcn-ui`；`Develop/Node` 与 `Develop/Rust/Cargo` 保持层级。
-- `REQ-STC-002`：`src/server/services/tag-service.ts` 与 `src/public-site/snapshot.ts` 合并文章、Memo、项目展墙、Topic `catalog_categories` 与项目记录 `insights.tags`。公开面统一读取已采用公开投影（`readPublicPlaybookTagDeclarations`），管理端推荐读取内容库与草稿（`readPlaybookTagDeclarations`）；`src/lib/playbook/projection.ts` 已删除正文 `## Taxonomy` 的 `- Tags:` 解析，只读 `insights.tags`。
+- `REQ-STC-002`：`src/server/services/tag-service.ts` 与 `src/public-site/snapshot.ts` 合并文章、Memo、项目展墙、Topic `catalog_categories` 与项目记录 `insights.tags`。公开面读取已采用公开投影，静态导出无已采用快照时回退到 Playbook bundle/edition seed（`readPublicPlaybookTagDeclarations`）；管理端推荐读取内容库与草稿（`readPlaybookTagDeclarations`）；`src/lib/playbook/projection.ts` 已删除正文 `## Taxonomy` 的 `- Tags:` 解析，只读 `insights.tags`。
 - `REQ-STC-003`：公开标签摘要按 `postCount + memoCount + topicCount > 0` 进入索引；Playbook 项目实践与项目展墙计数只进入详情。`publicProjectItem` 直接保留公开项目记录的标签（不再用 Topic slug 过滤），标签详情与公开项目页据此分区展示。管理端读取通过 `includePrivate` / `includeDrafts` 包含草稿、未发布与私有对象。
 - `REQ-STC-004`：`/tags` 索引包含公开 Topic 分类；`/tags/<path>` 增加 Style Playbook 主题与项目实践分区；公开快照与 `/api/public/tags/timeline` 返回独立字段；`PlaybookPage` 的标签 chip 链接到 `/tags/<path>`；标签描述在详情页展示；RSS 仍只含文章与 Memo。
 - `REQ-STC-005`：文章与 Memo 前置字段、Playbook 创建/记录面板、Playbook 编辑器 frontmatter 均从 `getTagsOverview` 的共享集合获得推荐；Memo 编辑器支持正文内联 `#tag` 补全（`MilkdownEditor` + `PublicMemoAuthoring`）；`ai.tag_suggest` 只返回共享集合内标签。
@@ -49,7 +49,7 @@
 
 ## Related Changes
 
-- [ADR 0061：共享标签集合以内容声明为唯一来源](../../adr/0061-shared-tag-collection.md)
+- [ADR 0062：共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 
 ## References
 

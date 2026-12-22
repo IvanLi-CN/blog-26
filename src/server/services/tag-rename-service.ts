@@ -20,10 +20,11 @@ import { extractInlineTagDetails, rewriteInlineTags } from "@/lib/tag-parser";
 import { storedAuthoredBody } from "@/server/clipping/store";
 import { toContentRecord } from "./content-authority-writer";
 import { PlaybookActionStore } from "./playbook-action-store";
+import type { PlaybookActionErrorCode } from "./playbook-actions";
 import { listPlaybookContentObjects } from "./playbook-content-store";
 import { type PlaybookTagDeclarations, readPlaybookTagDeclarations } from "./playbook-tag-source";
 
-export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT";
+export type TagRenameErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT" | "UPSTREAM_FAILED";
 
 export class TagRenameError extends Error {
   readonly code: TagRenameErrorCode;
@@ -256,6 +257,129 @@ function validatePaths(input: TagRenameInput): { from: string; to: string } {
   return { from, to };
 }
 
+interface BlogRenameInputs {
+  contentRows: Post[];
+  metadataRows: Array<typeof tagsTable.$inferSelect>;
+  clippingTargets: Map<string, string>;
+}
+
+interface BlogRenamePlan {
+  contentUpdates: Array<{
+    id: string;
+    tags?: string;
+    metadata?: string;
+    body?: string;
+    contentHash?: string;
+    lastModified: number;
+  }>;
+  tagMoves: Array<{
+    oldId: string;
+    nextId: string;
+    row: typeof tagsTable.$inferSelect;
+  }>;
+  groups: Map<string, TagRenameGroupSummary>;
+}
+
+async function readBlogRenameInputs(): Promise<BlogRenameInputs> {
+  const contentRows = await db.select().from(posts).orderBy(asc(posts.id));
+  const metadataRows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
+  const clippingTargets = new Map(
+    (
+      await db
+        .select({ memoId: memoClippings.memoId, targetUrl: memoClippings.targetUrl })
+        .from(memoClippings)
+    )
+      .filter((row) => Boolean(row.targetUrl))
+      .map((row) => [row.memoId, row.targetUrl as string])
+  );
+  return { contentRows, metadataRows, clippingTargets };
+}
+
+function buildBlogRenamePlan(
+  inputs: BlogRenameInputs,
+  rename: RenameFn,
+  from: string,
+  to: string,
+  inlineWritable: boolean,
+  now: number
+): BlogRenamePlan {
+  const contentUpdates: BlogRenamePlan["contentUpdates"] = [];
+  for (const row of inputs.contentRows) {
+    const currentTags = normalizeTags(row.tags);
+    const nextTags = mappedTags(currentTags, rename);
+    const nextMetadataTags = metadataTagsChanged(row.metadata, rename);
+    // 正文拥有自己解析出的标签：改名不同步改写正文，下一次保存就会把旧身份解析回存储值。
+    const authored = row.type === "memo" ? storedAuthoredBody(row) : (row.body ?? "");
+    const nextAuthored =
+      row.type === "memo"
+        ? rewriteInlineTags(authored, (name) => rename(normalizeTagPath(name)))
+        : authored;
+    const authoredChanged = nextAuthored !== authored;
+    if (authoredChanged && !inlineWritable) {
+      throw new TagRenameError(
+        "VALIDATION",
+        `Target tag cannot be written as an inline tag: #${to}`
+      );
+    }
+    if (!nextTags.changed && !nextMetadataTags && !authoredChanged) continue;
+
+    const tags = JSON.stringify(nextTags.tags);
+    let metadata = nextMetadataTags ? patchMetadataTags(row.metadata, nextMetadataTags) : null;
+    if (authoredChanged && hasAuthoredContent(row.metadata)) {
+      metadata = patchMetadataContent(metadata ?? row.metadata, nextAuthored);
+    }
+    // 只写作者原稿：剪藏行的 `posts.body` 是阅读投影，等下一次投影重建。
+    const body = authoredChanged && (row.body ?? "") === authored ? nextAuthored : null;
+    const patch: BlogRenamePlan["contentUpdates"][number] = {
+      id: row.id,
+      lastModified: now,
+      ...(nextTags.changed ? { tags } : {}),
+      ...(metadata ? { metadata } : {}),
+      ...(body !== null ? { body } : {}),
+    };
+    if (row.type === "post" || row.type === "memo") {
+      const clipping = row.type === "memo" ? (inputs.clippingTargets.get(row.id) ?? null) : null;
+      const record = toContentRecord({
+        ...row,
+        body: body ?? row.body,
+        tags: nextTags.changed ? tags : row.tags,
+        metadata: metadata ?? row.metadata,
+      });
+      patch.contentHash = buildCanonicalDocument(record, {
+        clipping: clipping ? { targetUrl: clipping } : null,
+      }).contentHash;
+    }
+    contentUpdates.push(patch);
+  }
+
+  const tagMoves = inputs.metadataRows
+    .map((row) => ({ row, path: normalizeTagPath(row.id) }))
+    .filter(({ path }) => path === from || path.startsWith(`${from}/`))
+    .map(({ row, path }) => ({
+      oldId: row.id,
+      nextId: `${to}${path.slice(from.length)}`,
+      row,
+    }));
+
+  const groups = new Map<string, TagRenameGroupSummary>();
+  for (const move of tagMoves) {
+    const key = move.row.categoryKey;
+    if (!key) continue;
+    groups.set(key, { key, title: move.row.categoryTitle ?? key });
+  }
+  return { contentUpdates, tagMoves, groups };
+}
+
+function playbookDeclarationsSignature(declarations: PlaybookTagDeclarations): string {
+  const topics = [...declarations.topics]
+    .map((topic) => ({ slug: topic.slug, categories: [...topic.categories].sort() }))
+    .sort((left, right) => left.slug.localeCompare(right.slug));
+  const projects = [...declarations.projects]
+    .map((project) => ({ slug: project.slug, tags: [...project.tags].sort() }))
+    .sort((left, right) => left.slug.localeCompare(right.slug));
+  return JSON.stringify({ topics, projects });
+}
+
 let renameChain: Promise<unknown> = Promise.resolve();
 
 /**
@@ -276,27 +400,21 @@ async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRena
   await initializeDB();
   const { from, to } = validatePaths(input);
 
-  const contentRows = await db.select().from(posts).orderBy(asc(posts.id));
-  const metadataRows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
-  const clippingTargets = new Map(
-    (
-      await db
-        .select({ memoId: memoClippings.memoId, targetUrl: memoClippings.targetUrl })
-        .from(memoClippings)
-    )
-      .filter((row) => Boolean(row.targetUrl))
-      .map((row) => [row.memoId, row.targetUrl as string])
-  );
-
+  const initialInputs = await readBlogRenameInputs();
   const playbookDeclarations = readPlaybookTagDeclarations({
     includePrivate: true,
     includeDrafts: true,
     strict: true,
   });
+  const playbookBaseDeclarations = readPlaybookTagDeclarations({
+    includePrivate: true,
+    includeDrafts: false,
+    strict: true,
+  });
   const playbookObjects = listPlaybookContentObjects();
   const knownIdentities = collectKnownIdentities(
-    contentRows,
-    metadataRows.map((row) => row.id),
+    initialInputs.contentRows,
+    initialInputs.metadataRows.map((row) => row.id),
     playbookDeclarations
   );
   if (!knownIdentities.has(from)) {
@@ -358,78 +476,7 @@ async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRena
   // `Node`、`C` 并被写回存储值，因此只要正文真的写了来源标签就直接拒绝。
   const inlineWritable = extractInlineTagDetails(`#${to}`)[0]?.name === to;
   const now = Date.now();
-  const contentUpdates: Array<{
-    id: string;
-    tags?: string;
-    metadata?: string;
-    body?: string;
-    contentHash?: string;
-    lastModified: number;
-  }> = [];
-
-  for (const row of contentRows) {
-    const currentTags = normalizeTags(row.tags);
-    const nextTags = mappedTags(currentTags, rename);
-    const nextMetadataTags = metadataTagsChanged(row.metadata, rename);
-    // 正文拥有自己解析出的标签：改名不同步改写正文，下一次保存就会把旧身份解析回存储值。
-    const authored = row.type === "memo" ? storedAuthoredBody(row) : (row.body ?? "");
-    const nextAuthored =
-      row.type === "memo"
-        ? rewriteInlineTags(authored, (name) => rename(normalizeTagPath(name)))
-        : authored;
-    const authoredChanged = nextAuthored !== authored;
-    if (authoredChanged && !inlineWritable) {
-      throw new TagRenameError(
-        "VALIDATION",
-        `Target tag cannot be written as an inline tag: #${to}`
-      );
-    }
-    if (!nextTags.changed && !nextMetadataTags && !authoredChanged) continue;
-
-    const tags = JSON.stringify(nextTags.tags);
-    let metadata = nextMetadataTags ? patchMetadataTags(row.metadata, nextMetadataTags) : null;
-    if (authoredChanged && hasAuthoredContent(row.metadata)) {
-      metadata = patchMetadataContent(metadata ?? row.metadata, nextAuthored);
-    }
-    // 只写作者原稿：剪藏行的 `posts.body` 是阅读投影，等下一次投影重建。
-    const body = authoredChanged && (row.body ?? "") === authored ? nextAuthored : null;
-    const patch: (typeof contentUpdates)[number] = {
-      id: row.id,
-      lastModified: now,
-      ...(nextTags.changed ? { tags } : {}),
-      ...(metadata ? { metadata } : {}),
-      ...(body !== null ? { body } : {}),
-    };
-    if (row.type === "post" || row.type === "memo") {
-      const clipping = row.type === "memo" ? (clippingTargets.get(row.id) ?? null) : null;
-      const record = toContentRecord({
-        ...row,
-        body: body ?? row.body,
-        tags: nextTags.changed ? tags : row.tags,
-        metadata: metadata ?? row.metadata,
-      });
-      patch.contentHash = buildCanonicalDocument(record, {
-        clipping: clipping ? { targetUrl: clipping } : null,
-      }).contentHash;
-    }
-    contentUpdates.push(patch);
-  }
-
-  const tagMoves = metadataRows
-    .map((row) => ({ row, path: normalizeTagPath(row.id) }))
-    .filter(({ path }) => path === from || path.startsWith(`${from}/`))
-    .map(({ row, path }) => ({
-      oldId: row.id,
-      nextId: `${to}${path.slice(from.length)}`,
-      row,
-    }));
-
-  const groups = new Map<string, TagRenameGroupSummary>();
-  for (const move of tagMoves) {
-    const key = move.row.categoryKey;
-    if (!key) continue;
-    groups.set(key, { key, title: move.row.categoryTitle ?? key });
-  }
+  let plan = buildBlogRenamePlan(initialInputs, rename, from, to, inlineWritable, now);
 
   // Playbook drafts are prepared before the blog transaction so a failed
   // Playbook update aborts before any blog row changes.
@@ -440,11 +487,46 @@ async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRena
     playbookObjects
   );
 
+  // Playbook draft creation awaits; re-read and recompute blog state so a
+  // concurrent post/memo/tag edit is not overwritten by the earlier snapshot.
+  try {
+    const finalInputs = await readBlogRenameInputs();
+    const finalKnownIdentities = collectKnownIdentities(
+      finalInputs.contentRows,
+      finalInputs.metadataRows.map((row) => row.id),
+      playbookDeclarations
+    );
+    if (!finalKnownIdentities.has(from)) {
+      throw new TagRenameError("NOT_FOUND", `Unknown tag: ${from}`);
+    }
+    if (finalKnownIdentities.has(to)) {
+      throw new TagRenameError("CONFLICT", `Target tag already exists: ${to}`, { tag: to });
+    }
+    const currentPlaybookBase = readPlaybookTagDeclarations({
+      includePrivate: true,
+      includeDrafts: false,
+      strict: true,
+    });
+    if (
+      playbookDeclarationsSignature(playbookBaseDeclarations) !==
+      playbookDeclarationsSignature(currentPlaybookBase)
+    ) {
+      throw new TagRenameError(
+        "CONFLICT",
+        "Playbook content changed during the rename; retry with the latest edition."
+      );
+    }
+    plan = buildBlogRenamePlan(finalInputs, rename, from, to, inlineWritable, now);
+  } catch (error) {
+    deletePlaybookDrafts(playbookDrafts.keys);
+    throw error;
+  }
+
   // Content assignments first, then the metadata identity. Any failure rolls
   // back both, so readers never observe a half-renamed tag.
   try {
     db.transaction((tx) => {
-      for (const update of contentUpdates) {
+      for (const update of plan.contentUpdates) {
         tx.update(posts)
           .set({
             ...(update.tags !== undefined ? { tags: update.tags } : {}),
@@ -456,7 +538,7 @@ async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRena
           .where(eq(posts.id, update.id))
           .run();
       }
-      for (const move of tagMoves) {
+      for (const move of plan.tagMoves) {
         tx.insert(tagsTable)
           .values({
             id: move.nextId,
@@ -485,9 +567,9 @@ async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRena
   return {
     from,
     to,
-    contentRows: contentUpdates.length,
-    tagRows: tagMoves.length,
-    groups: [...groups.values()].sort((left, right) => left.key.localeCompare(right.key)),
+    contentRows: plan.contentUpdates.length,
+    tagRows: plan.tagMoves.length,
+    groups: [...plan.groups.values()].sort((left, right) => left.key.localeCompare(right.key)),
     skippedCodeDefined: [],
     playbook: {
       topics: playbook.topics,
@@ -508,6 +590,21 @@ function deletePlaybookDrafts(keys: string[]) {
     } catch {
       /* Best effort cleanup; the rename has already failed. */
     }
+  }
+}
+
+function tagRenameErrorCodeForPlaybook(code: PlaybookActionErrorCode): TagRenameErrorCode {
+  switch (code) {
+    case "validation":
+      return "VALIDATION";
+    case "not-found":
+      return "NOT_FOUND";
+    case "base-conflict":
+      return "CONFLICT";
+    case "upstream":
+    case "unconfigured":
+    case "unavailable":
+      return "UPSTREAM_FAILED";
   }
 }
 
@@ -597,7 +694,7 @@ async function createPlaybookRenameDrafts(
               });
         if (!result.ok) {
           throw new TagRenameError(
-            result.error.code === "base-conflict" ? "CONFLICT" : "VALIDATION",
+            tagRenameErrorCodeForPlaybook(result.error.code),
             result.error.message,
             {
               playbook: {
