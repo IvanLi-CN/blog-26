@@ -29,7 +29,7 @@ export function ContentSyncMergePage() {
           <Link to="/content-sync">← 返回内容同步</Link>
         </Button>
       </div>
-      <ContentMergePage embedded source={source} />
+      <ContentMergePage key={source} embedded source={source} />
     </div>
   );
 }

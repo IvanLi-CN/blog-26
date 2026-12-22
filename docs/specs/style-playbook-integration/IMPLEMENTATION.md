@@ -4,7 +4,7 @@
 
 ## Current Status
 
-- 管理端内容同步页已统一为「文章与闪念」与「执念」两个同构来源卡，并提供共享任务历史、执念拉取、只读差异读取与镜像重试；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；旧 `/admin/content-merge` 重定向到 `/admin/content-sync/blog/merge`，旧 `/admin/content-sync/merge?source=...` 重定向到对应路径。执念通过来源适配器映射到既有文件树、批量工具栏、文件卡片与行内/双栏/三路差异编辑器，不另建独立合并页面或 diff 编辑器。
+- 管理端内容同步页已统一为「文章与闪念」与「执念」两个同构来源卡，并提供共享任务历史、执念拉取、只读差异读取与镜像重试；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；旧 `/admin/content-merge` 重定向到 `/admin/content-sync/blog/merge`，旧 `/admin/content-sync/merge?source=...` 重定向到对应路径。执念通过来源适配器映射到既有文件树、批量工具栏、文件卡片与行内/双栏/三路差异编辑器，不另建独立合并页面或 diff 编辑器；差异读取覆盖所有变更文件，对象级动作只作用于所选对象，未知状态不冒充零或一致。
 - 内容同步状态接口恢复读取当前/上一版数据库快照对应的真实 RAG 覆盖，保留已知总量，配置或快照不可用时分类计数为 null；读取状态不会触发向量生成或修复。管理页只在明确 `snapshot-unavailable` 时显示快照不可用，其他未知原因显示覆盖状态暂不可用。回归覆盖未索引、已索引、缺少快照、未配置及公开内容范围。
 
 - 静态内容构建保留公开 catalog/search 原始字节及其摘要；现代 edition 的构建 seed 与缓存持久化同时携带原始字节证据，读取时先校验摘要，再比对受控的目录/搜索规范化投影。真实 `v2.4.7` 公共 bundle 的 seed JSON 往返与公开文件写出已通过；原始字节损坏或搜索投影篡改仍拒绝，生产内容采用仍须通过 CI 部署验证。

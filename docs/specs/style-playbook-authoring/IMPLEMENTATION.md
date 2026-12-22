@@ -5,7 +5,7 @@
 ## Current Status
 
 - Implementation: 内容库权威、数据库事务发布、投影代、异步镜像、拉取/回滚与受控 WYSIWYG 已落地；MCP 的 delete/move/resource/status 工具、迁移 revision 的 task/public-projection 元数据与完整 rollout 证据仍未覆盖。
-- 内容同步页已整合文章与闪念、执念两个来源的同构来源卡与共享任务历史；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；执念差异读取、拉取与镜像重试接口 `/api/admin/playbook/{diff,pull,mirror/retry}` 已接入管理端，冲突解决界面与文章与闪念完全一致。
+- 内容同步页已整合文章与闪念、执念两个来源的同构来源卡与共享任务历史；下一级 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）两个来源共用同一个 `ContentMergePage` 布局与交互，来源由路径参数确定且不提供来源 tab 切换；执念差异读取、对象级拉取与镜像重试接口 `/api/admin/playbook/{diff,pull,mirror/retry}` 已接入管理端，多文件冲突逐文件展示并复用同一套冲突编辑器。
 - Lifecycle: active
 - Catalog note: 运行时读取、编辑、预览与发布只使用内容库；源库仅用于镜像、拉取与漂移检查。
 

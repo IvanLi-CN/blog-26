@@ -24,7 +24,9 @@ import {
   type ContentRepoDiffPayload,
   type ContentRepoSyncItem,
   type ContentTaskItem,
+  type PlaybookDiffFileText,
   type PlaybookDiffItem,
+  type PlaybookDiffResult,
 } from "@/lib/admin-api-client";
 import { buildPlaybookMergeRegions, derivePlaybookResolutions } from "@/lib/playbook/merge-regions";
 import { useAppShellSidebar } from "~/components/app-shell";
@@ -70,9 +72,11 @@ const STATE_LABEL: Record<ContentRepoSyncItem["state"], string> = {
 
 export type MergeSource = "blog" | "playbook";
 
-function playbookSyncItem(item: PlaybookDiffItem): ContentRepoSyncItem {
+const PLAYBOOK_DECISION_SIDES: readonly MergeSide[] = ["local", "remote"];
+
+function playbookSyncItem(item: PlaybookDiffItem, path = item.path): ContentRepoSyncItem {
   return {
-    path: item.path,
+    path,
     contentId: item.key,
     kind: "post",
     state: item.state,
@@ -85,10 +89,17 @@ function playbookSyncItem(item: PlaybookDiffItem): ContentRepoSyncItem {
   };
 }
 
+function playbookSyncItems(diff: PlaybookDiffResult): ContentRepoSyncItem[] {
+  return diff.items.flatMap((item) => {
+    const paths = item.files.length > 0 ? item.files.map((file) => file.path) : [item.path];
+    return [...new Set(paths)].map((path) => playbookSyncItem(item, path));
+  });
+}
+
 export type FileRow = {
   key: string;
   path: string;
-  label: "文章" | "闪念" | "附件";
+  label: "文章" | "闪念" | "附件" | "执念";
   item: ContentRepoSyncItem;
   media?: { path: string; missing: boolean };
 };
@@ -289,6 +300,8 @@ function FileCard({
   diffKey,
   getDiff,
   decisionSides,
+  saveEnabled = true,
+  readOnly = false,
   mode,
   onModeChange,
   onCount,
@@ -308,6 +321,8 @@ function FileCard({
   diffKey: string;
   getDiff: (path: string) => Promise<ContentRepoDiffPayload>;
   decisionSides?: readonly MergeSide[];
+  saveEnabled?: boolean;
+  readOnly?: boolean;
   mode: "inline" | "split" | "three";
   onModeChange: (mode: "inline" | "split" | "three") => void;
   onCount: (path: string, count: number) => void;
@@ -340,7 +355,10 @@ function FileCard({
 
   useEffect(() => {
     if (diff.data?.status !== "ready") return;
-    const conflicts = (diff.data.conflictingFields?.length ?? 0) + (diff.data.bodyConflicts ?? 0);
+    const conflicts =
+      (diff.data.conflictingFields?.length ?? 0) +
+      (diff.data.bodyConflicts ?? 0) +
+      (diff.data.fileConflicts ?? 0);
     onCount(row.path, conflicts);
   }, [diff.data, onCount, row.path]);
 
@@ -372,7 +390,7 @@ function FileCard({
               {taskItem ? <FileTaskChip item={taskItem} /> : null}
             </div>
           </div>
-          {!row.media ? (
+          {!row.media && saveEnabled ? (
             <Popover
               open={Boolean(confirm)}
               onOpenChange={(open) => {
@@ -404,7 +422,7 @@ function FileCard({
                     仍有 {confirm?.unresolved ?? 0} 处冲突未解决
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    保存会把当前合并结果写入内容库并推送；未裁决的部分保持本地窗格的现有内容。
+                    保存会把当前合并结果写入内容库；未裁决的部分保持内容库窗格的现有内容。
                   </p>
                 </div>
                 <div className="flex justify-end gap-2">
@@ -447,6 +465,7 @@ function FileCard({
               mode={mode}
               onModeChange={onModeChange}
               decisionSides={decisionSides}
+              readOnly={readOnly}
               onReady={(next) => {
                 handle.current = next;
               }}
@@ -515,12 +534,14 @@ export function ContentRepoDiffView({
   mode,
   onModeChange,
   decisionSides,
+  readOnly = false,
 }: {
   diff: ContentRepoDiffPayload | undefined;
   onReady?: (handle: ContentMergeHandle) => void;
   mode: "inline" | "split" | "three";
   onModeChange: (mode: "inline" | "split" | "three") => void;
   decisionSides?: readonly MergeSide[];
+  readOnly?: boolean;
 }) {
   if (!diff) return null;
   if (diff.status !== "ready")
@@ -553,6 +574,7 @@ export function ContentRepoDiffView({
           localText={diff.localText ?? ""}
           remoteText={diff.remoteText ?? ""}
           onReady={onReady}
+          readOnly={readOnly}
           trailing={modeSwitcher}
         />
       ) : mode === "split" ? (
@@ -560,6 +582,7 @@ export function ContentRepoDiffView({
           localText={diff.localText ?? ""}
           remoteText={diff.remoteText ?? ""}
           onReady={onReady}
+          readOnly={readOnly}
           trailing={modeSwitcher}
         />
       ) : (
@@ -570,6 +593,7 @@ export function ContentRepoDiffView({
           onReady={onReady}
           trailing={modeSwitcher}
           sides={decisionSides}
+          readOnly={readOnly}
         />
       )}
       <Disclosure summary="基线（共同祖先）">
@@ -788,7 +812,6 @@ export function ContentMergePage({
   const [snapshot, setSnapshot] = useState<ContentRepoSyncItem[] | null>(null);
   /** Selection stores content ids: repository paths are not content identities. */
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const playbookItemsRef = useRef(new Map<string, PlaybookDiffItem>());
   const repo = useContentRepoTaskMonitor({ limit: 4, enabled: source === "blog" });
 
   const status = useQuery({
@@ -802,14 +825,14 @@ export function ContentMergePage({
       if (source === "playbook") {
         try {
           const diff = await adminApi.getPlaybookDiff();
-          playbookItemsRef.current = new Map(diff.items.map((item) => [item.path, item]));
           return {
             status: "checked",
             repository: diff.repository,
             ref: diff.ref,
             commit: diff.commit,
-            items: diff.items.map(playbookSyncItem),
+            items: playbookSyncItems(diff),
             counts: diff.counts,
+            playbookDiff: diff,
           };
         } catch (error) {
           const code = error instanceof AdminApiError ? error.code : null;
@@ -834,13 +857,15 @@ export function ContentMergePage({
     [check.data]
   );
   const rows = useMemo(() => {
-    const base = buildFileRows(snapshot ?? []);
+    const base = buildFileRows(snapshot ?? []).map((row) =>
+      source === "playbook" && !row.media ? { ...row, label: "执念" as const } : row
+    );
     return base.map((row) => {
       const live = liveItems.get(row.item.path);
       if (!live) return row;
       return { ...row, item: { ...row.item, state: live.state } };
     });
-  }, [snapshot, liveItems]);
+  }, [snapshot, liveItems, source]);
   const actionable = rows.filter(rowNeedsAttention);
   const tree = useMemo(() => buildTree(rows), [rows]);
   const flatTree = useMemo(() => flattenTree(tree, expanded), [tree, expanded]);
@@ -866,13 +891,39 @@ export function ContentMergePage({
   const repository =
     source === "playbook" ? (check.data?.repository ?? null) : (status.data?.repository ?? null);
   const refName = source === "playbook" ? (check.data?.ref ?? null) : (status.data?.ref ?? null);
+  const playbookDiff = check.data?.playbookDiff;
+  const findPlaybookEntry = useCallback(
+    (path: string): { item: PlaybookDiffItem; file: PlaybookDiffFileText } | null => {
+      for (const item of playbookDiff?.items ?? []) {
+        const file = item.files.find((entry) => entry.path === path);
+        if (file) return { item, file };
+        if (item.path === path && item.files.length === 0)
+          return { item, file: { path, local: null, remote: null, base: null, regions: [] } };
+      }
+      return null;
+    },
+    [playbookDiff]
+  );
+  const playbookConflictPaths = useMemo(
+    () =>
+      new Set(
+        (playbookDiff?.items ?? []).flatMap((item) =>
+          item.conflicts.map((conflict) => conflict.path)
+        )
+      ),
+    [playbookDiff]
+  );
   const getDiff = useCallback(
     async (path: string): Promise<ContentRepoDiffPayload> => {
       if (source !== "playbook") return adminApi.getContentRepoDiff(path);
-      const item = playbookItemsRef.current.get(path);
-      if (!item) return { status: "unavailable", path, message: "未找到执念对象" };
-      const file = item.files[0];
-      if (!file) return { status: "unavailable", path, message: "该对象没有可合并的文本差异" };
+      const entry = findPlaybookEntry(path);
+      if (!entry) return { status: "unavailable", path, message: "未找到执念对象" };
+      const { item, file } = entry;
+      if (item.files.length === 0 && item.state !== "synced")
+        return { status: "unavailable", path, message: "该对象没有可合并的文本差异" };
+      const fileConflicts = item.conflicts.filter(
+        (conflict) => conflict.path === file.path && conflict.target === "file"
+      );
       return {
         status: "ready",
         path,
@@ -882,12 +933,15 @@ export function ContentMergePage({
         baseText: file.base,
         regions: file.regions,
         conflictingFields: item.conflicts
-          .filter((conflict) => conflict.target === "frontmatter")
+          .filter((conflict) => conflict.path === file.path && conflict.target === "frontmatter")
           .map((conflict) => conflict.field ?? "frontmatter"),
-        bodyConflicts: item.conflicts.filter((conflict) => conflict.target === "body").length,
+        bodyConflicts: item.conflicts.filter(
+          (conflict) => conflict.path === file.path && conflict.target === "body"
+        ).length,
+        fileConflicts: fileConflicts.length,
       };
     },
-    [source]
+    [findPlaybookEntry, source]
   );
   const onSuccess = async (result: ContentRepoActionPayload) => {
     setNotice(actionSummary(result));
@@ -920,37 +974,44 @@ export function ContentMergePage({
       message?: string;
     }> => {
       if (source === "playbook") {
-        const item = playbookItemsRef.current.get(input.path);
-        if (!item) return { status: "failed", path: input.path, message: "未找到执念对象" };
-        const resolutions = item.conflicts.map((conflict) => {
-          const file = item.files.find((entry) => entry.path === conflict.path);
-          const regions = file?.regions?.length
-            ? file.regions
-            : buildPlaybookMergeRegions({
-                localText: file?.local ?? null,
-                remoteText: file?.remote ?? null,
-                baseText: file?.base ?? null,
-                conflicts: item.conflicts.filter((entry) => entry.path === conflict.path),
-              });
-          const derived = derivePlaybookResolutions(regions, input.text);
-          return {
-            conflictId: conflict.id,
-            choice: derived.get(conflict.id) ?? ("local" as const),
-          };
-        });
+        const entry = findPlaybookEntry(input.path);
+        if (!entry) return { status: "failed", path: input.path, message: "未找到执念对象" };
+        const { item, file } = entry;
+        const fileConflicts = item.conflicts.filter((conflict) => conflict.path === file.path);
+        if (fileConflicts.length === 0)
+          return { status: "failed", path: input.path, message: "该文件没有可裁决冲突" };
+        const regions = file.regions.length
+          ? file.regions
+          : buildPlaybookMergeRegions({
+              localText: file.local,
+              remoteText: file.remote,
+              baseText: file.base,
+              conflicts: fileConflicts,
+            });
+        const derived = derivePlaybookResolutions(regions, input.text);
+        const resolutions = fileConflicts.map((conflict) => ({
+          conflictId: conflict.id,
+          choice: derived.get(conflict.id) ?? ("local" as const),
+        }));
         const result = await adminApi.pullPlaybook({
           objects: [{ kind: item.kind, slug: item.slug, resolutions }],
         });
+        const remaining = result.conflicts.length;
+        const status = result.status === "merged" && remaining === 0 ? "saved" : result.status;
         return {
-          status: result.status === "merged" ? "saved" : result.status,
+          status,
           path: input.path,
           contentId: item.key,
           message:
-            result.status === "merged"
+            result.status === "merged" && remaining === 0
               ? `已合并并写入内容库${result.revision ? `（revision ${result.revision}）` : ""}`
-              : result.status === "unchanged"
-                ? "没有可合入变更"
-                : `仍有 ${result.conflicts.length} 个冲突`,
+              : result.status === "merged"
+                ? `已写入内容库，但仍有 ${remaining} 个对象存在冲突`
+                : result.status === "unchanged"
+                  ? "没有可合入变更"
+                  : result.status === "failed"
+                    ? `执念拉取失败：${result.error?.message ?? "请重试"}`
+                    : `仍有 ${remaining} 个对象存在冲突`,
         };
       }
       return adminApi.resolveContentRepo({ path: input.path, text: input.text });
@@ -985,21 +1046,36 @@ export function ContentMergePage({
     },
     onError,
   });
-  const pullPlaybookAction = async (): Promise<ContentRepoActionPayload> => {
-    const result = await adminApi.pullPlaybook({ objects: [] });
+  const pullPlaybookAction = async (keys: string[] = []): Promise<ContentRepoActionPayload> => {
+    if (keys.length === 0) {
+      return { status: "failed", message: "未选择执念对象" };
+    }
+    const objects = keys
+      .map((key) => playbookDiff?.items.find((item) => item.key === key))
+      .filter((item): item is PlaybookDiffItem => Boolean(item))
+      .map((item) => ({ kind: item.kind, slug: item.slug }));
+    if (objects.length === 0) {
+      return { status: "failed", message: "未找到执念对象" };
+    }
+    const result = await adminApi.pullPlaybook({ objects });
+    const remaining = result.conflicts.length;
     return {
       status: result.status,
       message:
-        result.status === "merged"
+        result.status === "merged" && remaining === 0
           ? `已拉取并写入内容库${result.revision ? `（revision ${result.revision}）` : ""}`
-          : result.status === "unchanged"
-            ? "没有可拉取变更"
-            : `仍有 ${result.conflicts.length} 个对象存在冲突`,
+          : result.status === "merged"
+            ? `已写入内容库，但仍有 ${remaining} 个对象存在冲突`
+            : result.status === "unchanged"
+              ? "没有可拉取变更"
+              : result.status === "failed"
+                ? `执念拉取失败：${result.error?.message ?? "请重试"}`
+                : `仍有 ${remaining} 个对象存在冲突`,
     };
   };
   const merge = useMutation({
     mutationFn: (input: { ids?: string[] }) =>
-      source === "playbook" ? pullPlaybookAction() : adminApi.mergeContentRepo(input),
+      source === "playbook" ? pullPlaybookAction(input.ids) : adminApi.mergeContentRepo(input),
     onSuccess: async (result) => {
       await onSuccess(result);
       if (result.status === "started") setNotice("自动合并任务已开始，进度见上方任务卡片。");
@@ -1009,7 +1085,11 @@ export function ContentMergePage({
   const push = useMutation({
     mutationFn: (input: { ids?: string[] }) =>
       source === "playbook"
-        ? Promise.resolve({ status: "unsupported", message: "执念不使用内容仓库推送" })
+        ? Promise.resolve({
+            status: "unconfigured" as const,
+            operation: "push" as const,
+            message: "执念不使用内容仓库推送",
+          })
         : adminApi.pushContentRepo(input),
     onSuccess: async (result, input) => {
       const path = input.ids?.[0] ?? "";
@@ -1022,7 +1102,7 @@ export function ContentMergePage({
   });
   const pull = useMutation({
     mutationFn: (input: { ids?: string[] }) =>
-      source === "playbook" ? pullPlaybookAction() : adminApi.pullContentRepo(input),
+      source === "playbook" ? pullPlaybookAction(input.ids) : adminApi.pullContentRepo(input),
     onSuccess: async (result) => {
       await onSuccess(result);
       if (result.status === "started") setNotice("拉取任务已开始，进度见上方任务卡片。");
@@ -1030,14 +1110,24 @@ export function ContentMergePage({
     onError,
   });
   const accept = useMutation({
-    mutationFn: (input: { paths?: string[] }) =>
-      source === "playbook" ? pullPlaybookAction() : adminApi.acceptRemoteContent(input),
+    mutationFn: (input: { paths?: string[] }) => {
+      if (source !== "playbook") return adminApi.acceptRemoteContent(input);
+      const keys = (input.paths ?? [])
+        .map((path) => findPlaybookEntry(path)?.item.key)
+        .filter((key): key is string => Boolean(key));
+      return pullPlaybookAction(keys);
+    },
     onSuccess,
     onError,
   });
   const remove = useMutation({
-    mutationFn: (input: { paths?: string[] }) =>
-      source === "playbook" ? pullPlaybookAction() : adminApi.removeRemoteDeletedContent(input),
+    mutationFn: (input: { paths?: string[] }) => {
+      if (source !== "playbook") return adminApi.removeRemoteDeletedContent(input);
+      const keys = (input.paths ?? [])
+        .map((path) => findPlaybookEntry(path)?.item.key)
+        .filter((key): key is string => Boolean(key));
+      return pullPlaybookAction(keys);
+    },
     onSuccess,
     onError,
   });
@@ -1137,7 +1227,7 @@ export function ContentMergePage({
 
   const sidebarPanel = useMemo(
     () => ({
-      label: "内容仓库",
+      label: source === "playbook" ? "执念" : "内容仓库",
       description: `${repository ?? "-"} · ${refName ?? "-"}`,
       preferredMode: "route" as const,
       content: (
@@ -1226,6 +1316,7 @@ export function ContentMergePage({
       resync,
       rows,
       saved,
+      source,
     ]
   );
   useAppShellSidebar(sidebarPanel);
@@ -1234,8 +1325,12 @@ export function ContentMergePage({
     <div className="space-y-6">
       {embedded ? null : (
         <PageHeader
-          title="内容差异与合并"
-          description="按文件处理内容库与内容仓库的差异；保存到内容库后才算解决冲突。"
+          title={source === "playbook" ? "执念差异与合并" : "内容差异与合并"}
+          description={
+            source === "playbook"
+              ? "按文件处理内容库与执念远端的差异；保存到内容库后才算解决冲突。"
+              : "按文件处理内容库与内容仓库的差异；保存到内容库后才算解决冲突。"
+          }
         />
       )}
 
@@ -1375,18 +1470,25 @@ export function ContentMergePage({
 
       <div className="space-y-4">
         {actionable.length === 0 ? (
-          <EmptyState title="没有待处理文件" description="内容库与内容仓库一致。" />
+          <EmptyState
+            title="没有待处理文件"
+            description={
+              source === "playbook" ? "内容库与执念远端一致。" : "内容库与内容仓库一致。"
+            }
+          />
         ) : (
           actionable.map((row) => {
             const contentId = row.item.contentId;
             const taskItem = taskItems.get(row.path);
             return (
               <FileCard
-                key={`${row.path}|${row.item.remoteSha ?? "-"}|${row.item.localHash ?? "-"}`}
+                key={`${row.path}|${row.item.remoteSha ?? "-"}|${row.item.localHash ?? "-"}|${row.item.baselineSha ?? "-"}`}
                 row={row}
-                diffKey={source}
+                diffKey={source === "playbook" ? `playbook:${check.dataUpdatedAt}` : "blog"}
                 getDiff={getDiff}
-                decisionSides={source === "playbook" ? (["local", "remote"] as const) : undefined}
+                decisionSides={source === "playbook" ? PLAYBOOK_DECISION_SIDES : undefined}
+                saveEnabled={source === "blog" || playbookConflictPaths.has(row.path)}
+                readOnly={source === "playbook"}
                 mode={mode}
                 onModeChange={setMode}
                 onCount={onCount}

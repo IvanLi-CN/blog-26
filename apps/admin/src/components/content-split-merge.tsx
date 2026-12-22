@@ -1,6 +1,6 @@
 import { getChunks, MergeView } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
-import { RangeSet, StateEffect } from "@codemirror/state";
+import { EditorState, RangeSet, StateEffect } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, highlightActiveLine, keymap } from "@codemirror/view";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
@@ -89,11 +89,13 @@ export function ContentSplitMerge({
   localText,
   remoteText,
   onReady,
+  readOnly = false,
   trailing,
 }: {
   localText: string;
   remoteText: string;
   onReady?: (handle: ContentMergeHandle) => void;
+  readOnly?: boolean;
   trailing?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -176,6 +178,7 @@ export function ContentSplitMerge({
           keymap.of(searchKeymap),
           search({ top: true }),
           contentLanguageExtension(),
+          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
         ],
       },
       b: {
@@ -185,6 +188,7 @@ export function ContentSplitMerge({
           keymap.of(searchKeymap),
           search({ top: true }),
           contentLanguageExtension(),
+          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
         ],
       },
       highlightChanges: true,
@@ -223,7 +227,7 @@ export function ContentSplitMerge({
       next.destroy();
       view.current = null;
     };
-  }, [localText, remoteText]);
+  }, [localText, remoteText, readOnly]);
 
   function replaceLocal(text: string) {
     const editor = view.current?.b;

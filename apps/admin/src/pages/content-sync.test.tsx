@@ -607,4 +607,33 @@ describe("SyncSourceCard", () => {
     expect(getByText("待拉取")).toBeTruthy();
     expect(getByText("拉取远端（1）")).toBeTruthy();
   });
+
+  test("shows unknown counts and unconfigured repositories without implying zero or current", () => {
+    const { getByTestId, queryByText } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="文章与闪念"
+        category="文章 · 闪念 · 附件"
+        statusLabel="状态不可用"
+        statusTone="neutral"
+        repository={null}
+        refName={null}
+        configured={false}
+        libraryLabel="内容库（权威）"
+        libraryValue="42 条"
+        libraryMeta="当前基线 —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="尚未检查远端"
+        counts={[
+          { label: "一致", value: "—" },
+          { label: "待拉取", value: "—" },
+        ]}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain("仓库未配置");
+    expect(getByTestId("source-card").textContent).toContain("当前基线 —");
+    expect(getByTestId("source-card").textContent).not.toContain("@ null");
+    expect(queryByText("0")).toBeNull();
+  });
 });

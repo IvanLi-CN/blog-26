@@ -337,6 +337,13 @@ export class PlaybookActionStore {
     );
   }
 
+  clearMirrorPlan(id: string): void {
+    db.update(playbookPublishBatches)
+      .set({ mirrorPlan: null })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
   listMirrorRetryCandidates(limit = 3): Array<{ id: string; plan: string }> {
     return db
       .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })

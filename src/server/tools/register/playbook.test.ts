@@ -76,6 +76,8 @@ describe("playbook tools", () => {
     expect(tool(tools, "playbook.publish_batch").approval).toBe("required");
     expect(tool(tools, "playbook.withdraw").approval).toBe("required");
     expect(tool(tools, "playbook.list").readOnly).toBe(true);
+    expect(tool(tools, "playbook.diff").readOnly).toBe(true);
+    expect(tool(tools, "playbook.mirror_retry").approval).toBe("required");
   });
 
   test("maps an unavailable read to an upstream failure", async () => {

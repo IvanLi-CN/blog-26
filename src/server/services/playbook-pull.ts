@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import {
   decodeOptionalText,
+  encodeBase64,
   playbookObjectKey,
   validatePlaybookCandidateFiles,
 } from "@/lib/playbook/authoring";
@@ -28,6 +29,7 @@ export interface PlaybookPullConflict {
 
 export type PlaybookDiffState =
   | "synced"
+  | "to-push"
   | "to-pull"
   | "remote-new"
   | "remote-deleted"
@@ -77,6 +79,49 @@ function objectFiles(object: PlaybookSourceObject) {
   return files;
 }
 
+function sameBytes(left: Uint8Array | undefined, right: Uint8Array | undefined) {
+  if (!left || !right) return left === right;
+  if (left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index += 1)
+    if (left[index] !== right[index]) return false;
+  return true;
+}
+
+function sameFiles(left: ReadonlyMap<string, Uint8Array>, right: ReadonlyMap<string, Uint8Array>) {
+  if (left.size !== right.size) return false;
+  for (const [path, bytes] of left) {
+    if (!sameBytes(bytes, right.get(path))) return false;
+  }
+  return true;
+}
+
+function changedPaths(
+  local: ReadonlyMap<string, Uint8Array> | null,
+  remote: ReadonlyMap<string, Uint8Array> | null,
+  base: ReadonlyMap<string, Uint8Array> | null,
+  conflicts: PlaybookMergeConflict[] = []
+) {
+  const paths = new Set<string>([...conflicts.map((conflict) => conflict.path)]);
+  const all = new Set([
+    ...(local?.keys() ?? []),
+    ...(remote?.keys() ?? []),
+    ...(base?.keys() ?? []),
+  ]);
+  for (const path of all) {
+    const localBytes = local?.get(path);
+    const remoteBytes = remote?.get(path);
+    const baseBytes = base?.get(path);
+    if (!sameBytes(localBytes, remoteBytes) || !sameBytes(localBytes, baseBytes)) paths.add(path);
+  }
+  return [...paths].sort();
+}
+
+function decodeDiffText(bytes: Uint8Array | undefined) {
+  if (!bytes) return null;
+  const text = decodeOptionalText(bytes);
+  return text === null ? `base64:${encodeBase64(bytes)}` : text;
+}
+
 function diffFileTexts(
   conflicts: PlaybookMergeConflict[],
   local: ReadonlyMap<string, Uint8Array> | null,
@@ -84,11 +129,10 @@ function diffFileTexts(
   base: ReadonlyMap<string, Uint8Array> | null,
   paths = [...new Set(conflicts.map((conflict) => conflict.path))]
 ): PlaybookDiffFileText[] {
-  const decode = (bytes: Uint8Array | undefined) => (bytes ? decodeOptionalText(bytes) : null);
   return paths.map((path) => {
-    const localText = decode(local?.get(path));
-    const remoteText = decode(remote?.get(path));
-    const baseText = decode(base?.get(path));
+    const localText = decodeDiffText(local?.get(path));
+    const remoteText = decodeDiffText(remote?.get(path));
+    const baseText = decodeDiffText(base?.get(path));
     const fileConflicts = conflicts.filter((conflict) => conflict.path === path);
     return {
       path,
@@ -138,6 +182,8 @@ export async function pullPlaybookContent(input: {
   batchId: string;
   now?: number;
   resolutions?: Map<string, PlaybookMergeResolution[]>;
+  /** When present, only these object keys may change; others keep their baseline. */
+  scopeKeys?: ReadonlySet<string>;
   expectedCurrent?: PlaybookSnapshotIdentity | null;
   revision?: ContentRevisionContext;
 }): Promise<PlaybookPullResult> {
@@ -146,26 +192,10 @@ export async function pullPlaybookContent(input: {
     input.remote.sourceRevision,
     input.remote.tree
   );
-  if (!local) {
-    const published = publishPlaybookContent({
-      snapshot: input.remote,
-      sourceRevision: input.remote.sourceRevision,
-      tree: input.remote.tree,
-      batchId: input.batchId,
-      actor: input.actor,
-      now,
-      expectedCurrent: input.expectedCurrent,
-      baseline: { snapshot: input.remote },
-      revision: input.revision ? { changeKind: "pull", actor: input.revision } : undefined,
-    });
-    return { status: "merged", revision: published.revision, conflicts: [] };
-  }
-
   const localByKey = new Map(
-    [...local.topics, ...local.projects, ...local.policies].map((object) => [
-      playbookObjectKey(object.kind, object.slug),
-      object,
-    ])
+    [...(local?.topics ?? []), ...(local?.projects ?? []), ...(local?.policies ?? [])].map(
+      (object) => [playbookObjectKey(object.kind, object.slug), object]
+    )
   );
   const remoteByKey = new Map(
     [...input.remote.topics, ...input.remote.projects, ...input.remote.policies].map((object) => [
@@ -174,23 +204,75 @@ export async function pullPlaybookContent(input: {
     ])
   );
   const baselines = baselineObjects();
-  const target = snapshotFiles(local);
+  const target = local ? snapshotFiles(local) : new Map<string, Uint8Array>();
   const conflicts: PlaybookPullConflict[] = [];
   const preserveBaselineKeys = new Set<string>();
+  const scopeKeys = input.scopeKeys;
+  if (scopeKeys) {
+    for (const key of new Set([...localByKey.keys(), ...remoteByKey.keys(), ...baselines.keys()])) {
+      if (!scopeKeys.has(key)) preserveBaselineKeys.add(key);
+    }
+  }
   let changes = 0;
 
   for (const key of new Set([...localByKey.keys(), ...remoteByKey.keys()])) {
+    if (scopeKeys && !scopeKeys.has(key)) continue;
     const localObject = localByKey.get(key);
     const remoteObject = remoteByKey.get(key);
     const baseline = baselines.get(key);
 
     if (!localObject && remoteObject) {
+      if (baseline) {
+        if (baseline.sourceHash === remoteObject.sourceHash) {
+          preserveBaselineKeys.add(key);
+          continue;
+        }
+        const choice = input.resolutions
+          ?.get(key)
+          ?.find((entry) => entry.conflictId === `${key}|deleted`)?.choice;
+        if (choice === "remote") {
+          addObjectFiles(target, objectFiles(remoteObject));
+          changes += 1;
+          continue;
+        }
+        if (choice === "local") {
+          // Keeping the local deletion advances the baseline to the remote object,
+          // so the next diff reports it as a local change to push instead of a conflict.
+          continue;
+        }
+        conflicts.push({
+          key,
+          conflicts: [
+            {
+              id: `${key}|deleted`,
+              key,
+              kind: remoteObject.kind,
+              slug: remoteObject.slug,
+              path: remoteObject.path,
+              target: "file",
+              field: null,
+              section: null,
+              base: baseline.body,
+              remote: remoteObject.body,
+              local: null,
+              baseLine: null,
+              remoteLine: null,
+              localLine: null,
+            },
+          ],
+        });
+        continue;
+      }
       addObjectFiles(target, objectFiles(remoteObject));
       changes += 1;
       continue;
     }
     if (localObject && !remoteObject) {
-      if (baseline && baseline.sourceHash === localObject.sourceHash) {
+      if (!baseline) {
+        preserveBaselineKeys.add(key);
+        continue;
+      }
+      if (baseline.sourceHash === localObject.sourceHash) {
         removeObjectFiles(target, localObject);
         changes += 1;
       } else {
@@ -203,7 +285,8 @@ export async function pullPlaybookContent(input: {
           continue;
         }
         if (choice === "local") {
-          preserveBaselineKeys.add(key);
+          // Rejecting the remote deletion drops the stale baseline so the kept
+          // local object becomes a local change to push.
           continue;
         }
         conflicts.push({
@@ -218,7 +301,7 @@ export async function pullPlaybookContent(input: {
               target: "file",
               field: null,
               section: null,
-              base: baseline ? baseline.body : null,
+              base: baseline.body,
               remote: null,
               local: localObject.body,
               baseLine: null,
@@ -243,7 +326,7 @@ export async function pullPlaybookContent(input: {
         continue;
       }
       if (choice === "local") {
-        preserveBaselineKeys.add(key);
+        // Keeping local content advances the baseline to the remote object.
         continue;
       }
       conflicts.push({
@@ -269,6 +352,10 @@ export async function pullPlaybookContent(input: {
       });
       continue;
     }
+    if (remoteObject.sourceHash === baseline.sourceHash) {
+      preserveBaselineKeys.add(key);
+      continue;
+    }
 
     const merged = mergePlaybookFiles({
       prefix: key,
@@ -282,6 +369,12 @@ export async function pullPlaybookContent(input: {
     });
     if (merged.conflicts.length > 0) {
       conflicts.push({ key, conflicts: merged.conflicts });
+      continue;
+    }
+    if (sameFiles(merged.files, objectFiles(localObject))) {
+      // An explicit resolution that keeps local content still advances the baseline;
+      // otherwise the next diff would report the same conflict again.
+      if ((input.resolutions?.get(key)?.length ?? 0) === 0) preserveBaselineKeys.add(key);
       continue;
     }
     removeObjectFiles(target, localObject);
@@ -358,6 +451,68 @@ export function diffPlaybookContent(input: {
     const baseline = baselines.get(key);
 
     if (!localObject && remoteObject) {
+      const remoteFiles = objectFiles(remoteObject);
+      const baseFiles = baseline ? objectFiles(baseline) : null;
+      if (baseline && baseline.sourceHash === remoteObject.sourceHash) {
+        items.push({
+          key,
+          kind: remoteObject.kind,
+          slug: remoteObject.slug,
+          path: remoteObject.path,
+          state: "to-push",
+          localHash: null,
+          baselineHash: baseline.sourceHash,
+          remoteHash: remoteObject.sourceHash,
+          conflicts: [],
+          files: diffFileTexts(
+            [],
+            null,
+            remoteFiles,
+            baseFiles,
+            changedPaths(null, remoteFiles, baseFiles)
+          ),
+        });
+        continue;
+      }
+      if (baseline) {
+        const conflicts: PlaybookMergeConflict[] = [
+          {
+            id: `${key}|deleted`,
+            key,
+            kind: remoteObject.kind,
+            slug: remoteObject.slug,
+            path: remoteObject.path,
+            target: "file",
+            field: null,
+            section: null,
+            base: baseline.body,
+            remote: remoteObject.body,
+            local: null,
+            baseLine: null,
+            remoteLine: null,
+            localLine: null,
+          },
+        ];
+        items.push({
+          key,
+          kind: remoteObject.kind,
+          slug: remoteObject.slug,
+          path: remoteObject.path,
+          state: "merge-conflict",
+          localHash: null,
+          baselineHash: baseline.sourceHash,
+          remoteHash: remoteObject.sourceHash,
+          conflicts,
+          files: diffFileTexts(
+            conflicts,
+            null,
+            remoteFiles,
+            baseFiles,
+            changedPaths(null, remoteFiles, baseFiles, conflicts)
+          ),
+        });
+        continue;
+      }
       items.push({
         key,
         kind: remoteObject.kind,
@@ -365,21 +520,32 @@ export function diffPlaybookContent(input: {
         path: remoteObject.path,
         state: "remote-new",
         localHash: null,
-        baselineHash: baseline?.sourceHash ?? null,
+        baselineHash: null,
         remoteHash: remoteObject.sourceHash,
         conflicts: [],
-        files: diffFileTexts(
-          [],
-          null,
-          objectFiles(remoteObject),
-          baseline ? objectFiles(baseline) : null,
-          [remoteObject.path]
-        ),
+        files: diffFileTexts([], null, remoteFiles, null, changedPaths(null, remoteFiles, null)),
       });
       continue;
     }
     if (localObject && !remoteObject) {
-      if (baseline && baseline.sourceHash === localObject.sourceHash) {
+      const localFiles = objectFiles(localObject);
+      const baseFiles = baseline ? objectFiles(baseline) : null;
+      if (!baseline) {
+        items.push({
+          key,
+          kind: localObject.kind,
+          slug: localObject.slug,
+          path: localObject.path,
+          state: "to-push",
+          localHash: localObject.sourceHash,
+          baselineHash: null,
+          remoteHash: null,
+          conflicts: [],
+          files: diffFileTexts([], localFiles, null, null, [...localFiles.keys()].sort()),
+        });
+        continue;
+      }
+      if (baseline.sourceHash === localObject.sourceHash) {
         items.push({
           key,
           kind: localObject.kind,
@@ -392,10 +558,10 @@ export function diffPlaybookContent(input: {
           conflicts: [],
           files: diffFileTexts(
             [],
-            objectFiles(localObject),
+            localFiles,
             null,
-            baseline ? objectFiles(baseline) : null,
-            [localObject.path]
+            baseFiles,
+            changedPaths(localFiles, null, baseFiles)
           ),
         });
       } else {
@@ -409,7 +575,7 @@ export function diffPlaybookContent(input: {
             target: "file",
             field: null,
             section: null,
-            base: baseline ? baseline.body : null,
+            base: baseline.body,
             remote: null,
             local: localObject.body,
             baseLine: null,
@@ -429,9 +595,10 @@ export function diffPlaybookContent(input: {
           conflicts,
           files: diffFileTexts(
             conflicts,
-            objectFiles(localObject),
+            localFiles,
             null,
-            baseline ? objectFiles(baseline) : null
+            baseFiles,
+            changedPaths(localFiles, null, baseFiles, conflicts)
           ),
         });
       }
@@ -453,6 +620,9 @@ export function diffPlaybookContent(input: {
       });
       continue;
     }
+    const localFiles = objectFiles(localObject);
+    const remoteFiles = objectFiles(remoteObject);
+    const baseFiles = baseline ? objectFiles(baseline) : null;
     if (!baseline) {
       const conflicts: PlaybookMergeConflict[] = [
         {
@@ -482,7 +652,34 @@ export function diffPlaybookContent(input: {
         baselineHash: null,
         remoteHash: remoteObject.sourceHash,
         conflicts,
-        files: diffFileTexts(conflicts, objectFiles(localObject), objectFiles(remoteObject), null),
+        files: diffFileTexts(
+          conflicts,
+          localFiles,
+          remoteFiles,
+          null,
+          changedPaths(localFiles, remoteFiles, null, conflicts)
+        ),
+      });
+      continue;
+    }
+    if (remoteObject.sourceHash === baseline.sourceHash) {
+      items.push({
+        key,
+        kind: localObject.kind,
+        slug: localObject.slug,
+        path: localObject.path,
+        state: "to-push",
+        localHash: localObject.sourceHash,
+        baselineHash: baseline.sourceHash,
+        remoteHash: remoteObject.sourceHash,
+        conflicts: [],
+        files: diffFileTexts(
+          [],
+          localFiles,
+          remoteFiles,
+          baseFiles,
+          changedPaths(localFiles, remoteFiles, baseFiles)
+        ),
       });
       continue;
     }
@@ -491,32 +688,34 @@ export function diffPlaybookContent(input: {
       identity: { key, kind: localObject.kind, slug: localObject.slug },
       documentPath: localObject.path,
       recordPath: localObject.kind === "project" ? localObject.record.path : null,
-      base: objectFiles(baseline),
-      local: objectFiles(localObject),
-      remote: objectFiles(remoteObject),
+      base: baseFiles ?? new Map(),
+      local: localFiles,
+      remote: remoteFiles,
     });
+    const cleanAndNoop = merged.conflicts.length === 0 && sameFiles(merged.files, localFiles);
     items.push({
       key,
       kind: localObject.kind,
       slug: localObject.slug,
       path: localObject.path,
-      state: merged.conflicts.length > 0 ? "merge-conflict" : "to-pull",
+      state: merged.conflicts.length > 0 ? "merge-conflict" : cleanAndNoop ? "to-push" : "to-pull",
       localHash: localObject.sourceHash,
       baselineHash: baseline.sourceHash,
       remoteHash: remoteObject.sourceHash,
       conflicts: merged.conflicts,
       files: diffFileTexts(
         merged.conflicts,
-        objectFiles(localObject),
-        objectFiles(remoteObject),
-        objectFiles(baseline),
-        merged.conflicts.length > 0 ? undefined : [localObject.path]
+        localFiles,
+        remoteFiles,
+        baseFiles,
+        changedPaths(localFiles, remoteFiles, baseFiles, merged.conflicts)
       ),
     });
   }
   items.sort((left, right) => left.key.localeCompare(right.key));
   const counts: Record<PlaybookDiffState, number> = {
     synced: 0,
+    "to-push": 0,
     "to-pull": 0,
     "remote-new": 0,
     "remote-deleted": 0,

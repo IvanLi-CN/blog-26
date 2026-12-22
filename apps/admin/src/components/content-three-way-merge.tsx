@@ -288,6 +288,7 @@ export function ContentThreeWayMerge({
   remoteText,
   panelHeight = 32,
   sides = DEFAULT_DECISION_SIDES,
+  readOnly = false,
   onReady,
   trailing,
 }: {
@@ -297,6 +298,7 @@ export function ContentThreeWayMerge({
   panelHeight?: number;
   /** Decision sides shown in each conflict panel. */
   sides?: readonly Side[];
+  readOnly?: boolean;
   onReady?: (handle: ContentMergeHandle) => void;
   trailing?: ReactNode;
 }) {
@@ -320,6 +322,8 @@ export function ContentThreeWayMerge({
     () => regions.flatMap((region, index) => (region.kind === "conflict" ? [index] : [])),
     [regions]
   );
+  const sidesKey = sides.join(",");
+  const stableSides = useMemo(() => (sidesKey ? (sidesKey.split(",") as Side[]) : []), [sidesKey]);
 
   const readStatus = useCallback(
     (view: EditorView) => {
@@ -416,6 +420,7 @@ export function ContentThreeWayMerge({
       const parent = hosts.current[pane];
       if (!parent) continue;
       const editable = pane === "result";
+      const canEdit = editable && !readOnly;
       const view = new EditorView({
         parent,
         state: EditorState.create({
@@ -431,9 +436,9 @@ export function ContentThreeWayMerge({
             search({ top: true }),
             contentLanguageExtension(),
             mergeEditorTheme,
-            ...(editable ? [decisionPanels(regions, decide, sides)] : []),
+            ...(editable ? [decisionPanels(regions, decide, stableSides)] : []),
             conflictMarks(regions, pane, panelHeight),
-            ...(editable ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
+            ...(canEdit ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
             EditorView.updateListener.of((update) => {
               if (update.docChanged || update.transactions.length) readStatus(update.view);
             }),
@@ -461,7 +466,17 @@ export function ContentThreeWayMerge({
       for (const view of created) view.destroy();
       editors.current = {};
     };
-  }, [conflictIndexes, panelHeight, regions, sides, texts, decide, syncScroll, readStatus]);
+  }, [
+    conflictIndexes,
+    panelHeight,
+    regions,
+    stableSides,
+    readOnly,
+    texts,
+    decide,
+    syncScroll,
+    readStatus,
+  ]);
 
   const unresolvedCount = Math.max(0, status.total - status.solved);
   const position = (() => {

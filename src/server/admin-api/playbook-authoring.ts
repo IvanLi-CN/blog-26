@@ -402,22 +402,27 @@ async function executePlaybookRoute(
   if (pathname === "/playbook/mirror/retry") {
     if (request.method !== "POST") return methodNotSupported();
     let body: Record<string, unknown> = {};
-    try {
-      const parsed: unknown = await request.json();
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+    const raw = await request.text();
+    if (raw.trim() !== "") {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return invalidJsonResult();
+        }
         body = parsed as Record<string, unknown>;
-    } catch {
-      // An empty body retries every pending or failed mirror batch.
+      } catch {
+        return invalidJsonResult();
+      }
     }
     const batchId = textFrom(body.batchId);
     const limit =
       typeof body.limit === "number" && Number.isFinite(body.limit) && body.limit > 0
-        ? Math.min(Math.floor(body.limit), 20)
+        ? Math.max(1, Math.min(Math.floor(body.limit), 20))
         : undefined;
     try {
       return {
         status: 200,
-        body: await service.retryMirrors({ batchId, limit }),
+        body: await service.retryMirrors({ batchId, limit, actor }),
       };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;

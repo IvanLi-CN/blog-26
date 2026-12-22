@@ -1433,7 +1433,7 @@ export function PlaybookStatusPanel({ status }: { status: PlaybookStatusResult |
           </div>
         ) : (
           <Alert tone="warning">
-            尚未采用任何 Playbook 版本，对象树不可用。请在内容同步页执行一次 Playbook 同步。
+            尚未采用任何执念版本，对象树不可用。请在内容同步页执行一次执念同步。
           </Alert>
         )}
         {status?.drift.state === "stale" ? (

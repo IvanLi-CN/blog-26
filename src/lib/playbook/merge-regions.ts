@@ -15,18 +15,62 @@ interface LineSpan {
   end: number;
 }
 
+function normalizeText(text: string | null | undefined) {
+  return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
+}
+
 function frontmatterLineCount(text: string) {
   const lines = text.split("\n");
-  if (lines[0]?.trim() !== "---") return 0;
+  if (lines[0] !== "---") return 0;
   for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index]?.trim() === "---") return index + 1;
+    if (lines[index] === "---") return index + 1;
   }
   return 0;
 }
 
+function frontmatterClosingLine(text: string) {
+  const count = frontmatterLineCount(text);
+  return count > 0 ? count - 1 : null;
+}
+
 function frontmatterFieldSpan(lines: string[], start: number): LineSpan {
+  const first = lines[start] ?? "";
+  const colon = first.indexOf(":");
+  const valuePart = colon >= 0 ? first.slice(colon + 1).trim() : "";
+  const blockScalar = /^[|>][0-9+-]*$/u.test(valuePart);
   let end = start + 1;
-  while (end < lines.length && /^\s+/u.test(lines[end] ?? "")) end += 1;
+  while (end < lines.length) {
+    const line = lines[end] ?? "";
+    if (/^\s+/u.test(line)) {
+      end += 1;
+      continue;
+    }
+    if (blockScalar) {
+      if (line.trim() === "") {
+        let next = end + 1;
+        while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
+        if (next < lines.length && /^\s+/u.test(lines[next] ?? "")) {
+          end += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    if (/^-\s|^-$/u.test(line)) {
+      end += 1;
+      continue;
+    }
+    if (line.trim() === "") {
+      let next = end + 1;
+      while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
+      const nextLine = lines[next] ?? "";
+      if (/^\s+/u.test(nextLine) || /^-\s|^-$/u.test(nextLine)) {
+        end += 1;
+        continue;
+      }
+    }
+    break;
+  }
   return { start, end };
 }
 
@@ -37,27 +81,65 @@ function conflictSpan(input: {
 }): LineSpan | null {
   const { conflict, side, text } = input;
   if (text === null) return null;
-  if (conflict.target === "file") return { start: 0, end: text.split("\n").length };
+  const lines = text.split("\n");
+  if (conflict.target === "file") return { start: 0, end: lines.length };
   const line =
     side === "local"
       ? conflict.localLine
       : side === "remote"
         ? conflict.remoteLine
         : conflict.baseLine;
-  if (line === null) return null;
-  const lines = text.split("\n");
-  const offset = conflict.target === "body" ? frontmatterLineCount(text) : 0;
-  const start = offset + line - 1;
-  if (start < 0 || start >= lines.length) return null;
-  if (conflict.target === "frontmatter") return frontmatterFieldSpan(lines, start);
-  const value = conflict[side] ?? "";
-  const count = Math.max(1, value.split("\n").length);
+  if (conflict.target === "frontmatter") {
+    if (line === null) {
+      const index = frontmatterClosingLine(text) ?? lines.length;
+      return { start: index, end: index };
+    }
+    const start = line - 1;
+    if (start < 0 || start >= lines.length) {
+      const index = frontmatterClosingLine(text) ?? lines.length;
+      return { start: index, end: index };
+    }
+    return frontmatterFieldSpan(lines, start);
+  }
+  const offset = frontmatterLineCount(text);
+  const value = normalizeText(conflict[side]);
+  if (line === null) {
+    const index = Math.max(offset, lines.length);
+    return { start: index, end: index };
+  }
+  const start = Math.max(offset, Math.min(offset + line - 1, lines.length));
+  if (value === "") return { start, end: start };
+  const count = value.split("\n").length;
   return { start, end: Math.min(lines.length, start + count) };
 }
 
 function sliceLines(lines: string[], span: LineSpan | null) {
   if (!span) return "";
   return lines.slice(span.start, span.end).join("\n");
+}
+
+function lineStarts(lines: string[]) {
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
+  }
+  return starts;
+}
+
+function lineEndOffset(text: string, lines: string[], starts: number[], index: number) {
+  if (index < 0 || index >= lines.length) return text.length;
+  const start = starts[index];
+  const line = lines[index];
+  if (start === undefined || line === undefined) return text.length;
+  return start + line.length;
+}
+
+function lineStartOffset(text: string, starts: number[], index: number) {
+  if (index < 0) return 0;
+  if (index >= starts.length) return text.length;
+  return starts[index] ?? text.length;
 }
 
 /**
@@ -70,23 +152,24 @@ export function buildPlaybookMergeRegions(input: {
   baseText: string | null;
   conflicts: PlaybookMergeConflict[];
 }): PlaybookMergeRegion[] {
-  const localText = input.localText ?? "";
-  const remoteText = input.remoteText ?? "";
-  const baseText = input.baseText ?? "";
+  const localText = normalizeText(input.localText);
+  const remoteText = normalizeText(input.remoteText);
+  const baseText = normalizeText(input.baseText);
   const fileConflicts = input.conflicts.filter((conflict) => conflict.target === "file");
   if (fileConflicts.length > 0) {
     return fileConflicts.map((conflict) => ({
       kind: "conflict" as const,
       conflictId: conflict.id,
-      base: baseText,
-      local: localText,
-      remote: remoteText,
+      base: normalizeText(input.baseText ?? conflict.base),
+      local: normalizeText(input.localText ?? conflict.local),
+      remote: normalizeText(input.remoteText ?? conflict.remote),
     }));
   }
 
   const localLines = localText.split("\n");
   const remoteLines = remoteText.split("\n");
   const baseLines = baseText.split("\n");
+  const localStarts = lineStarts(localLines);
   const entries = input.conflicts
     .map((conflict, order) => {
       const local = conflictSpan({ conflict, side: "local", text: input.localText });
@@ -94,7 +177,6 @@ export function buildPlaybookMergeRegions(input: {
       const base = conflictSpan({ conflict, side: "base", text: input.baseText });
       return { conflict, order, local, remote, base };
     })
-    .filter((entry) => entry.local !== null)
     .sort((left, right) => {
       const leftStart = left.local?.start ?? 0;
       const rightStart = right.local?.start ?? 0;
@@ -106,23 +188,27 @@ export function buildPlaybookMergeRegions(input: {
   for (const entry of entries) {
     const localSpan = entry.local;
     if (!localSpan) continue;
-    if (localSpan.start > cursor) {
-      regions.push({
-        kind: "stable",
-        text: localLines.slice(cursor, localSpan.start).join("\n"),
-      });
+    const conflictStart = lineStartOffset(localText, localStarts, localSpan.start);
+    const conflictEnd =
+      localSpan.end > localSpan.start
+        ? lineEndOffset(localText, localLines, localStarts, localSpan.end - 1)
+        : conflictStart;
+    const safeStart = Math.max(cursor, Math.min(conflictStart, localText.length));
+    const safeEnd = Math.max(safeStart, Math.min(conflictEnd, localText.length));
+    if (safeStart > cursor) {
+      regions.push({ kind: "stable", text: localText.slice(cursor, safeStart) });
     }
     regions.push({
       kind: "conflict",
       conflictId: entry.conflict.id,
-      base: sliceLines(baseLines, entry.base) || entry.conflict.base || "",
-      local: sliceLines(localLines, localSpan) || entry.conflict.local || "",
-      remote: sliceLines(remoteLines, entry.remote) || entry.conflict.remote || "",
+      base: sliceLines(baseLines, entry.base),
+      local: localText.slice(safeStart, safeEnd),
+      remote: sliceLines(remoteLines, entry.remote),
     });
-    cursor = Math.max(cursor, localSpan.end);
+    cursor = Math.max(cursor, safeEnd);
   }
-  if (cursor < localLines.length) {
-    regions.push({ kind: "stable", text: localLines.slice(cursor).join("\n") });
+  if (cursor < localText.length) {
+    regions.push({ kind: "stable", text: localText.slice(cursor) });
   }
   return regions;
 }
@@ -134,8 +220,9 @@ export function buildPlaybookMergeRegions(input: {
  */
 export function derivePlaybookResolutions(
   regions: PlaybookMergeRegion[],
-  text: string
+  input: string
 ): Map<string, PlaybookMergeChoice> {
+  const text = normalizeText(input);
   const choices = new Map<string, PlaybookMergeChoice>();
   let cursor = 0;
   for (const region of regions) {
@@ -145,44 +232,56 @@ export function derivePlaybookResolutions(
       if (found !== -1) cursor = found + region.text.length;
       continue;
     }
-    const { local, remote } = region;
+    const local = normalizeText(region.local);
+    const remote = normalizeText(region.remote);
     let choice: PlaybookMergeChoice = "local";
     let end = cursor;
+    const localAt = text.startsWith(local, cursor);
+    const remoteAt = text.startsWith(remote, cursor);
     if (local === remote) {
       choice = "local";
-      end = cursor + local.length;
-    } else if (local.length === 0 && remote.length > 0) {
-      if (text.startsWith(remote, cursor)) {
+      end = localAt ? cursor + local.length : cursor;
+    } else if (local.length === 0) {
+      if (remoteAt) {
         choice = "remote";
         end = cursor + remote.length;
       }
-    } else if (remote.length === 0 && local.length > 0) {
-      if (text.startsWith(local, cursor)) {
+    } else if (remote.length === 0) {
+      if (localAt) {
         choice = "local";
         end = cursor + local.length;
       } else {
         choice = "remote";
         end = cursor;
       }
-    } else {
-      const localAt = text.startsWith(local, cursor);
-      const remoteAt = text.startsWith(remote, cursor);
-      if (localAt && !remoteAt) {
-        choice = "local";
-        end = cursor + local.length;
-      } else if (remoteAt && !localAt) {
+    } else if (localAt && remoteAt) {
+      if (remote.length > local.length) {
         choice = "remote";
         end = cursor + remote.length;
       } else {
-        const localIndex = text.indexOf(local, cursor);
-        const remoteIndex = text.indexOf(remote, cursor);
-        if (localIndex !== -1 && (remoteIndex === -1 || localIndex <= remoteIndex)) {
-          choice = "local";
-          end = localIndex + local.length;
-        } else if (remoteIndex !== -1) {
-          choice = "remote";
-          end = remoteIndex + remote.length;
-        }
+        choice = "local";
+        end = cursor + local.length;
+      }
+    } else if (localAt) {
+      choice = "local";
+      end = cursor + local.length;
+    } else if (remoteAt) {
+      choice = "remote";
+      end = cursor + remote.length;
+    } else {
+      const localIndex = text.indexOf(local, cursor);
+      const remoteIndex = text.indexOf(remote, cursor);
+      if (
+        localIndex !== -1 &&
+        (remoteIndex === -1 ||
+          localIndex < remoteIndex ||
+          (localIndex === remoteIndex && local.length >= remote.length))
+      ) {
+        choice = "local";
+        end = localIndex + local.length;
+      } else if (remoteIndex !== -1) {
+        choice = "remote";
+        end = remoteIndex + remote.length;
       }
     }
     choices.set(region.conflictId, choice);

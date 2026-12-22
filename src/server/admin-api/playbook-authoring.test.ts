@@ -652,4 +652,20 @@ describe("admin Playbook authoring API", () => {
     expect(body).toContain("event: result");
     expect(body).toContain('"status":"invalid"');
   });
+
+  test("rejects malformed mirror retry request bodies", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/mirror/retry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{",
+      }),
+      "/playbook/mirror/retry",
+      actor,
+      { service }
+    );
+    expect(response?.status).toBe(400);
+    expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
+  });
 });

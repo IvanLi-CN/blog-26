@@ -204,7 +204,7 @@
 
 ### REQ-PBA-014 — MCP 契约
 
-- MCP MUST 暴露与 action surface 对应的工具：`playbook_list`、`playbook_get`、`playbook_create`、`playbook_update`、`playbook_delete`、`playbook_move`、`playbook_list_resources`、`playbook_read_resource`、`playbook_write_resource`、`playbook_delete_resource`、`playbook_publish`、`playbook_pull`、`playbook_rollback`、`playbook_status`。
+- MCP MUST 暴露与 action surface 对应的工具：`playbook_list`、`playbook_get`、`playbook_create`、`playbook_update`、`playbook_delete`、`playbook_move`、`playbook_list_resources`、`playbook_read_resource`、`playbook_write_resource`、`playbook_delete_resource`、`playbook_publish`、`playbook_pull`、`playbook.diff`、`playbook_rollback`、`playbook.mirror_retry`、`playbook_status`。
 - MCP MUST 复用管理端认证与管理员 scope；MUST NOT 提供独立的写入路径或绕过校验。
 - 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook_publish` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
 - 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook_pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
@@ -212,7 +212,7 @@
 
 ### REQ-PBA-015 — 审计与状态
 
-- 系统 MUST 持久记录每个 action：批次 ID、revision、actor、来源（admin/MCP）、对象、动作、base 指纹/revision、结果、错误、开始/结束时间。
+- 系统 MUST 持久记录每个 action：批次 ID、revision、actor、来源（admin/MCP）、对象、动作、base 指纹/revision、结果、错误、开始/结束时间；镜像重试 MUST 记录 actor、批次、结果、错误与时间。
 - 批次 MUST 持久记录整体状态、产出的 revision、镜像状态与逐对象状态；任一对象失败时不得出现部分发布，但审计仍保留每个对象的校验或冲突结果。
 - 对象状态 MUST 至少覆盖：`draft`、`published`、`conflict`、`deleted`；批次 MUST 额外记录 `mirror-pending`、`mirrored`、`mirror-failed`。
 - 内容仓库漂移与镜像状态 MUST 分开记录：漂移表示远端有可拉取变更，镜像状态表示最近一次推送结果。
@@ -254,7 +254,7 @@
 - 编辑器 MUST 默认 WYSIWYG，并保留 Source 与对照；不满足 WYSIWYG 子集的文档 MUST 强制 Source 并说明原因。frontmatter MUST 独立编辑；保存 MUST 只替换变更的顶层块，无法保证未修改区域时 MUST 拒绝保存并引导切换到 Source。
 - 内联图片与附件上传 MUST 经适配器写入该对象的资源，MUST NOT 写入文章文件通道。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、镜像失败、冲突与拉取裁决状态 MUST 可操作，并链接到批次、revision、base 与对象身份。
-- 内容库与内容仓库之间的同步 MUST 统一在 `/admin/content-sync` 展示，并以下一级页面 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）展示冲突详情与合并；来源由路径参数确定，页面不得提供来源 tab 切换。执念的拉取、冲突裁决与镜像重试 MUST 在该管理端界面可用，发布草稿仍由 `/admin/playbook` 完成；冲突解决界面 MUST 与文章与闪念完全一致，复用同一个 `ContentMergePage` 布局与行内/双栏/三路差异对比组件，不得另建独立合并页面、第二套 diff 编辑器或字段表。界面显示名称 MUST 使用「执念」，技术标识与仓库/路径继续使用 `playbook` / `style-playbook`。
+- 内容库与内容仓库之间的同步 MUST 统一在 `/admin/content-sync` 展示，并以下一级页面 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）展示冲突详情与合并；来源由路径参数确定，页面不得提供来源 tab 切换。执念的拉取、冲突裁决与镜像重试 MUST 在该管理端界面可用，发布草稿仍由 `/admin/playbook` 完成；冲突解决界面 MUST 与文章与闪念完全一致，复用同一个 `ContentMergePage` 布局与行内/双栏/三路差异对比组件，不得另建独立合并页面、第二套 diff 编辑器或字段表。执念冲突裁决只提供 `local` / `remote` 两侧，基线通过共用折叠项只读查看；对象级操作 MUST 只作用于所选对象，未选对象保持原内容与基线。界面显示名称 MUST 使用「执念」，技术标识与仓库/路径继续使用 `playbook` / `style-playbook`。
 - 工作区的编辑壳、标签、未保存保护与保存流水线由 [管理端共享文档工作区](../admin-document-workspace/SPEC.md) 拥有。
 
 ### REQ-PBA-020 — 流式进度

@@ -183,8 +183,8 @@ Playbook 数量按当前投影代的公开投影中可独立阅读的 Topic、�
 
 ### REQ-PBI-022 — 内容来源统一同步界面
 
-- `/admin/content-sync` MUST 以同构来源卡同时展示「文章与闪念」与「执念」：仓库/ref、内容库与远端身份、同步基线、统一状态计数（一致、待拉取、待推送、远端新增、远端删除、需合并、镜像失败）、来源动作、在途任务与共享任务历史。文章与闪念的推送/拉取/检查继续使用内容仓库能力；执念的检查、拉取、差异读取与镜像重试使用 `/api/admin/playbook/{diff,pull,mirror/retry}` 与既有检查调度。
-- 逐项差异与合并 MUST 是内容同步的下一级页面 `/admin/content-sync/:source/merge`，其中 `:source` 为路径参数 `blog` 或 `playbook`；`/admin/content-merge` MUST 作为兼容入口重定向到 `/admin/content-sync/blog/merge`。来源由路径参数确定，页面 MUST NOT 提供来源 tab 切换。两个来源 MUST 使用同一个 `ContentMergePage` 布局与交互：应用壳文件树侧栏、批量工具栏、文件卡片、行内/双栏/三路差异编辑器与冲突裁决完全一致；执念只通过来源适配器提供对象级数据与拉取动作，不得另建独立合并页面、第二套 diff 编辑器或字段表。
+- `/admin/content-sync` MUST 以同构来源卡同时展示「文章与闪念」与「执念」：仓库/ref、内容库与远端身份、同步基线、统一状态计数（一致、待拉取、待推送、远端新增、远端删除、需合并、镜像待处理）、来源动作、在途任务与共享任务历史；加载、失败或未知状态 MUST 显示未知，MUST NOT 冒充零或一致。文章与闪念的推送/拉取/检查继续使用内容仓库能力；执念的检查、拉取、差异读取与镜像重试使用 `/api/admin/playbook/{diff,pull,mirror/retry}` 与既有检查调度。
+- 逐项差异与合并 MUST 是内容同步的下一级页面 `/admin/content-sync/:source/merge`，其中 `:source` 为路径参数 `blog` 或 `playbook`；`/admin/content-merge` MUST 作为兼容入口重定向到 `/admin/content-sync/blog/merge`。来源由路径参数确定，页面 MUST NOT 提供来源 tab 切换。两个来源 MUST 使用同一个 `ContentMergePage` 布局与交互：应用壳文件树侧栏、批量工具栏、文件卡片、行内/双栏/三路差异编辑器与冲突裁决完全一致；执念只通过来源适配器提供对象级数据与拉取动作，对象级动作只作用于所选对象，多文件冲突逐文件展示且不得默认采用 local，不得另建独立合并页面、第二套 diff 编辑器或字段表。
 - 执念的发布草稿 MUST 继续在 `/admin/playbook` 完成；内容同步页只负责内容库与内容仓库之间的检查、拉取、镜像状态与镜像重试，MUST NOT 把草稿发布与远端镜像混为同一动作。执念镜像失败或待处理批次 MUST 可从管理端显式重试。
 - 文章与闪念的差异页 MUST 继续把附件作为所属内容的附属资源展示，不得把「附件」作为内容来源或独立内容类型呈现；UI 中 MUST NOT 使用「本地内容」称呼文章与闪念来源。
 
@@ -330,6 +330,12 @@ Playbook 的自动与手动尝试必须进入同一可持久读取的来源历�
 - Method: 使用现实项目 Web Demo 的正式路径，检查递归 JSON、空值和维护字段过滤、四类分组、未知键、重复 chip、长值及不同宽度；检查标签键盘操作、chip 开合、原始面板工具栏坐标、高亮、复制成功与失败、全屏及退出，以及无 JavaScript 原生展开。
 - covers: `REQ-PBI-021`
 - Pass condition: 1280、393、320px 无页面横向溢出，折叠 chip 始终单行且 `+N` 紧邻可见项目，展开不丢值；工具栏开合各控件坐标不变且与代码区同为左右 12px 内缩；原始数据折叠无卡片边框，全屏占满视口，关闭后焦点和滚动恢复，明暗主题沿用共享 Nature 样式。
+
+### VER-PBI-022 — 统一内容来源同步界面
+
+- Method: 在 `/admin/content-sync` 检查文章与闪念、执念两个同构来源卡，分别触发检查、拉取、镜像重试并观察未知/加载/失败状态；进入 `/admin/content-sync/blog/merge` 与 `/admin/content-sync/playbook/merge`，检查旧入口重定向、来源固定且无 tab、单文件/多文件冲突、对象级操作范围与附件展示。
+- covers: `REQ-PBI-022`
+- Pass condition: 两个来源卡始终存在且状态计数不把未知冒充零或一致；来源由路径参数确定，旧入口保留 query 重定向；执念冲突详情复用同一套行内/双栏/三路组件，多文件冲突逐文件展示且不默认采用 local；对象级拉取/合并/接受/删除只影响所选对象；附件只作为所属内容的附属资源出现，界面统一使用「执念」而不使用「本地内容」或「Style Playbook」。
 
 ## Related ADRs
 

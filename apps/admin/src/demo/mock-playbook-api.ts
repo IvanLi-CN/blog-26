@@ -535,14 +535,14 @@ const demoBatches: PlaybookStatusResult["batches"] = [
       id: "demo-batch-0002",
       actor: "demo-admin",
       source: "admin",
-      status: "failed" as const,
-      commit: null,
+      status: "published" as const,
+      commit: "demo-commit-0002",
       revision: 2,
       mirrorStatus: "failed" as const,
       mirrorCommit: null,
       mirrorError: "远端提交被拒绝",
-      errorCode: "upstream_failed",
-      error: "远端提交被拒绝",
+      errorCode: null,
+      error: null,
       createdAt: now - 259_200_000,
       completedAt: now - 259_190_000,
       durationMs: 10_000,
@@ -554,13 +554,13 @@ const demoBatches: PlaybookStatusResult["batches"] = [
         kind: "project",
         slug: "ledger",
         action: "update",
-        status: "failed",
+        status: "pushed",
         baseHash: "demo-base-ledger",
         baseCommit: "demo-commit-0001",
-        commit: null,
-        hash: null,
-        errorCode: "upstream_failed",
-        error: "远端提交被拒绝",
+        commit: "demo-commit-0002",
+        hash: "demo-hash-ledger",
+        errorCode: null,
+        error: null,
         path: "skills/style-playbook/references/projects/ledger.md",
         startedAt: now - 259_200_000,
         finishedAt: now - 259_195_000,
@@ -623,6 +623,40 @@ const demoBatches: PlaybookStatusResult["batches"] = [
   },
 ] satisfies PlaybookStatusResult["batches"];
 
+const demoPullResolved = new Set<string>();
+
+const DEMO_TESTING_BASE = "---\ntitle: 测试\n---\n\n# Topic: 测试\n\n基线正文\n";
+const DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace("基线正文", "远端正文");
+const DEMO_ALPHA_BASE =
+  "---\ntitle: 可靠交付\nvisibility: public\n---\n\n# Topic: 可靠交付\n\n## Review\n\n每次发布前运行完整校验。\n";
+const DEMO_ALPHA_LOCAL = DEMO_ALPHA_BASE.replace(
+  "每次发布前运行完整校验。",
+  "每次发布前运行完整校验，镜像失败不阻塞阅读。"
+);
+const DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
+  "每次发布前运行完整校验。",
+  "每次发布前运行完整校验，并记录批次 ID。"
+);
+
+function demoAlphaConflict(object: DemoPlaybookObject) {
+  return {
+    id: `${object.key}|${object.path}|body||6`,
+    key: object.key,
+    kind: object.kind,
+    slug: object.slug,
+    path: object.path,
+    target: "body" as const,
+    field: null,
+    section: "Review",
+    base: "每次发布前运行完整校验。",
+    remote: "每次发布前运行完整校验，并记录批次 ID。",
+    local: "每次发布前运行完整校验，镜像失败不阻塞阅读。",
+    baseLine: 6,
+    remoteLine: 6,
+    localLine: 6,
+  };
+}
+
 const demoAudits = [
   {
     id: "demo-audit-0001",
@@ -649,11 +683,11 @@ const demoAudits = [
     action: "publish",
     kind: "project",
     slug: "ledger",
-    result: "failed",
+    result: "success",
     baseHash: "demo-base-ledger",
-    commit: null,
-    errorCode: "upstream_failed",
-    error: "远端提交被拒绝",
+    commit: "demo-commit-0002",
+    errorCode: null,
+    error: null,
     startedAt: now - 259_200_000,
     finishedAt: now - 259_190_000,
     durationMs: 10_000,
@@ -944,8 +978,20 @@ export function handleDemoPlaybookRequest(
   if (path === "/api/admin/playbook/diff" && method === "GET") {
     const items = demoObjects.map((object) => {
       if (object.slug === "testing") {
-        const baseDocument = "---\ntitle: 测试\n---\n\n# Topic: 测试\n\n基线正文\n";
-        const remoteDocument = baseDocument.replace("基线正文", "远端正文");
+        if (demoPullResolved.has(object.key)) {
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: "synced" as const,
+            localHash: object.baseHash,
+            baselineHash: object.baseHash,
+            remoteHash: `demo-remote-${object.slug}`,
+            conflicts: [],
+            files: [],
+          };
+        }
         return {
           key: object.key,
           kind: object.kind,
@@ -959,13 +1005,13 @@ export function handleDemoPlaybookRequest(
           files: [
             {
               path: object.path,
-              local: baseDocument,
-              remote: remoteDocument,
-              base: baseDocument,
+              local: DEMO_TESTING_BASE,
+              remote: DEMO_TESTING_REMOTE,
+              base: DEMO_TESTING_BASE,
               regions: buildPlaybookMergeRegions({
-                localText: baseDocument,
-                remoteText: remoteDocument,
-                baseText: baseDocument,
+                localText: DEMO_TESTING_BASE,
+                remoteText: DEMO_TESTING_REMOTE,
+                baseText: DEMO_TESTING_BASE,
                 conflicts: [],
               }),
             },
@@ -973,32 +1019,21 @@ export function handleDemoPlaybookRequest(
         };
       }
       if (object.slug === "alpha") {
-        const baseDocument =
-          "---\ntitle: 可靠交付\nvisibility: public\n---\n\n# Topic: 可靠交付\n\n## Review\n\n每次发布前运行完整校验。\n";
-        const localDocument = baseDocument.replace(
-          "每次发布前运行完整校验。",
-          "每次发布前运行完整校验，镜像失败不阻塞阅读。"
-        );
-        const remoteDocument = baseDocument.replace(
-          "每次发布前运行完整校验。",
-          "每次发布前运行完整校验，并记录批次 ID。"
-        );
-        const conflict = {
-          id: `${object.key}|${object.path}|body||6`,
-          key: object.key,
-          kind: object.kind,
-          slug: object.slug,
-          path: object.path,
-          target: "body" as const,
-          field: null,
-          section: "Review",
-          base: "每次发布前运行完整校验。",
-          remote: "每次发布前运行完整校验，并记录批次 ID。",
-          local: "每次发布前运行完整校验，镜像失败不阻塞阅读。",
-          baseLine: 6,
-          remoteLine: 6,
-          localLine: 6,
-        };
+        if (demoPullResolved.has(object.key)) {
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: "synced" as const,
+            localHash: object.baseHash,
+            baselineHash: object.baseHash,
+            remoteHash: `demo-remote-${object.slug}`,
+            conflicts: [],
+            files: [],
+          };
+        }
+        const conflict = demoAlphaConflict(object);
         return {
           key: object.key,
           kind: object.kind,
@@ -1012,13 +1047,13 @@ export function handleDemoPlaybookRequest(
           files: [
             {
               path: object.path,
-              local: localDocument,
-              remote: remoteDocument,
-              base: baseDocument,
+              local: DEMO_ALPHA_LOCAL,
+              remote: DEMO_ALPHA_REMOTE,
+              base: DEMO_ALPHA_BASE,
               regions: buildPlaybookMergeRegions({
-                localText: localDocument,
-                remoteText: remoteDocument,
-                baseText: baseDocument,
+                localText: DEMO_ALPHA_LOCAL,
+                remoteText: DEMO_ALPHA_REMOTE,
+                baseText: DEMO_ALPHA_BASE,
                 conflicts: [conflict],
               }),
             },
@@ -1040,6 +1075,7 @@ export function handleDemoPlaybookRequest(
     });
     const counts = {
       synced: 0,
+      "to-push": 0,
       "to-pull": 0,
       "remote-new": 0,
       "remote-deleted": 0,
@@ -1058,32 +1094,93 @@ export function handleDemoPlaybookRequest(
   }
 
   if (path === "/api/admin/playbook/pull" && method === "POST") {
+    const requested = Array.isArray(body.objects)
+      ? body.objects.filter(
+          (
+            entry
+          ): entry is {
+            kind: PlaybookObjectKind;
+            slug: string;
+            resolutions?: Array<{ conflictId: string; choice: "local" | "remote" }>;
+          } =>
+            typeof entry === "object" &&
+            entry !== null &&
+            typeof (entry as { kind?: unknown }).kind === "string" &&
+            typeof (entry as { slug?: unknown }).slug === "string"
+        )
+      : [];
+    const selectedKeys =
+      requested.length > 0
+        ? new Set(requested.map((entry) => `${entry.kind}:${entry.slug}`))
+        : null;
+    let changed = false;
+    const conflicts: PlaybookPullActionResult["conflicts"] = [];
+    for (const object of demoObjects) {
+      if (object.slug !== "testing" && object.slug !== "alpha") continue;
+      if (selectedKeys && !selectedKeys.has(object.key)) continue;
+      if (demoPullResolved.has(object.key)) continue;
+      if (object.slug === "testing") {
+        demoPullResolved.add(object.key);
+        changed = true;
+        continue;
+      }
+      const conflict = demoAlphaConflict(object);
+      const entry = requested.find(
+        (candidate) => `${candidate.kind}:${candidate.slug}` === object.key
+      );
+      if (entry?.resolutions?.some((resolution) => resolution.conflictId === conflict.id)) {
+        demoPullResolved.add(object.key);
+        changed = true;
+      } else {
+        conflicts.push({ key: object.key, conflicts: [conflict] });
+      }
+    }
+    if (!changed && conflicts.length === 0) {
+      return json({
+        batchId: `demo-pull-${Date.now().toString(36)}`,
+        status: "unchanged",
+        conflicts: [],
+      } satisfies PlaybookPullActionResult);
+    }
     recordWebDemoMutation("拉取执念远端", "三方合并并写入内容库（模拟）");
     const result: PlaybookPullActionResult = {
       batchId: `demo-pull-${Date.now().toString(36)}`,
-      status: "merged",
-      revision: 4,
-      conflicts: [],
+      status: changed ? "merged" : "conflict",
+      ...(changed ? { revision: 4 } : {}),
+      conflicts,
     };
     return json(result);
   }
 
   if (path === "/api/admin/playbook/mirror/retry" && method === "POST") {
-    const failed = demoBatches.find(
-      (entry) => entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending"
-    );
-    if (failed) {
-      failed.batch.mirrorStatus = "mirrored";
-      failed.batch.mirrorCommit = "demo-commit-0004";
-      failed.batch.mirrorError = null;
+    const batchId = typeof body.batchId === "string" ? body.batchId : undefined;
+    const limit =
+      typeof body.limit === "number" && Number.isFinite(body.limit)
+        ? Math.max(1, Math.min(Math.floor(body.limit), 20))
+        : 3;
+    const candidates = demoBatches
+      .filter(
+        (entry) =>
+          entry.batch.status === "published" &&
+          (entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending") &&
+          (!batchId || entry.batch.id === batchId)
+      )
+      .sort((left, right) => left.batch.createdAt - right.batch.createdAt)
+      .slice(0, limit);
+    for (const candidate of candidates) {
+      candidate.batch.mirrorStatus = "mirrored";
+      candidate.batch.mirrorCommit = "demo-commit-0004";
+      candidate.batch.mirrorError = null;
     }
     recordWebDemoMutation("重试执念镜像", "重新推送镜像批次（模拟）");
     const result: PlaybookMirrorRetryResult = {
-      status: failed ? "mirrored" : "unchanged",
-      mirrored: failed ? 1 : 0,
-      results: failed
-        ? [{ batchId: failed.batch.id, status: "mirrored", commit: "demo-commit-0004" }]
-        : [],
+      status: candidates.length > 0 ? "mirrored" : "unchanged",
+      mirrored: candidates.length,
+      results: candidates.map((candidate) => ({
+        batchId: candidate.batch.id,
+        status: "mirrored" as const,
+        commit: "demo-commit-0004",
+      })),
     };
     return json(result);
   }

@@ -90,6 +90,12 @@ const pullInput = z.object({
     .optional(),
 });
 const rollbackInput = z.object({ reason: reasonField });
+const diffInput = z.object({});
+const mirrorRetryInput = z.object({
+  batchId: z.string().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(20).optional(),
+  reason: reasonField,
+});
 
 const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
   validation: "VALIDATION",
@@ -328,6 +334,50 @@ export function createPlaybookTools(
               { signal: ctx.signal },
               revisionActor(ctx, "playbook.pull", input.reason)
             )
+          );
+        } catch (error) {
+          return playbookFailure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof diffInput>, unknown>({
+      name: "playbook.diff",
+      title: "Diff Playbook content",
+      description:
+        "Compare the content library with the configured source library and baseline without writing.",
+      input: diffInput,
+      capabilities: ["content.read_private"],
+      approval: "none",
+      readOnly: true,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx) {
+        try {
+          return ok(await service.diff({ signal: ctx.signal }));
+        } catch (error) {
+          return playbookFailure(error);
+        }
+      },
+    }),
+
+    defineTool<z.infer<typeof mirrorRetryInput>, unknown>({
+      name: "playbook.mirror_retry",
+      title: "Retry Playbook mirror",
+      description:
+        "Retry pending or failed Playbook repository mirror batches without changing published revisions.",
+      input: mirrorRetryInput,
+      capabilities: ["content.publish"],
+      approval: "required",
+      readOnly: false,
+      surfaces: ["mcp", "assistant", "command"],
+      async execute(ctx, input) {
+        try {
+          return ok(
+            await service.retryMirrors({
+              batchId: input.batchId,
+              limit: input.limit,
+              actor: actorFor(ctx),
+            })
           );
         } catch (error) {
           return playbookFailure(error);

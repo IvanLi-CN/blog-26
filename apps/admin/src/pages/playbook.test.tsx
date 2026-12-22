@@ -359,7 +359,7 @@ describe("PlaybookWorkspace", () => {
         drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
       };
       const { getByText } = render(<PlaybookStatusPanel status={payload} />);
-      expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
+      expect(getByText(/尚未采用任何执念版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
@@ -639,7 +639,7 @@ describe("PlaybookBatchPanel and status", () => {
 
   test("does not claim a missing adopted version before status loads", () => {
     const { queryByText } = render(<PlaybookStatusPanel status={null} />);
-    expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
+    expect(queryByText(/尚未采用任何执念版本/)).toBeNull();
   });
 
   test("translates the unconfigured source error", () => {

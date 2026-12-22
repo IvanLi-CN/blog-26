@@ -1027,6 +1027,10 @@ describe("playbook action service", () => {
     expect(retried.mirrored).toBe(1);
     const status = await service.status({ batchId: publish.batchId });
     expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
+    expect(status.audits.some((entry) => entry.action === "mirror_retry")).toBe(true);
+    await expect(service.retryMirrors({ batchId: publish.batchId })).rejects.toThrow(
+      /No mirror plan/u
+    );
   });
 
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {
@@ -1624,6 +1628,99 @@ describe("adopted Playbook version reads", () => {
     expect(topic.value.source?.body).not.toContain("差异定义");
   });
 
+  test("classifies local-only changes as to-push and keeps pull idempotent", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error(current.error.message);
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      baseCommit: current.value.baseCommit,
+      body: "# Topic: 可靠交付\n\n本地发布正文。\n",
+    });
+    const published = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(published.status).toBe("published");
+
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("to-push");
+    expect(diff.counts["to-pull"]).toBe(0);
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("unchanged");
+  });
+
+  test("classifies local deletions as to-push when the remote is unchanged", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    const current = await service.get({ kind: "policy", slug: "safe-release" });
+    if (!current.ok) throw new Error(current.error.message);
+    await service.delete({
+      actor,
+      kind: "policy",
+      slug: "safe-release",
+      baseHash: current.value.baseHash,
+      baseCommit: current.value.baseCommit,
+    });
+    const published = await service.publish({
+      actor,
+      objects: [{ kind: "policy", slug: "safe-release" }],
+    });
+    expect(published.status).toBe("published");
+
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "policy:safe-release")?.state).toBe("to-push");
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("unchanged");
+  });
+
+  test("scopes a Playbook pull to the requested object", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "范围定义。"))
+    );
+    moved.set(
+      policyPath,
+      bytesOf(
+        bytesAt(moved, policyPath).replace("Release instructions.", "Scoped release instructions.")
+      )
+    );
+    source.adopt(moved, commitB, treeB);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+
+    const pulled = await service.pull({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(pulled.status).toBe("merged");
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("synced");
+    expect(diff.items.find((item) => item.key === "policy:safe-release")?.state).toBe("to-pull");
+  });
+
   test("reports a merge conflict when the remote and local sides diverged", async () => {
     const source = new SourceHarness(fixtureFiles());
     await adoptSource(source);
@@ -1695,6 +1792,50 @@ describe("adopted Playbook version reads", () => {
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error(topic.error.message);
     expect(topic.value.source?.body).toContain("远端定义");
+  });
+
+  test("advances the baseline when a pull conflict keeps local content", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    db.delete(playbookSyncBaselines)
+      .where(eq(playbookSyncBaselines.objectKey, "topic:delivery"))
+      .run();
+
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("可靠交付定义。", "远端定义。"))
+    );
+    source.adopt(moved, commitB, treeB);
+
+    const conflicted = await service.pull({ actor });
+    expect(conflicted.status).toBe("conflict");
+    const conflictId = conflicted.conflicts[0]?.conflicts[0]?.id;
+    expect(conflictId).toBeString();
+
+    const resolved = await service.pull({
+      actor,
+      objects: [
+        {
+          kind: "topic",
+          slug: "delivery",
+          resolutions: [{ conflictId: conflictId ?? "", choice: "local" }],
+        },
+      ],
+    });
+    expect(resolved.status).toBe("unchanged");
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("to-push");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("可靠交付定义");
   });
 
   test("publishes without repository credentials", async () => {

@@ -595,7 +595,7 @@ export default function PlaybookPage({
         ) : (
           <header className="mb-8 text-center sm:mb-12">
             <a className="nature-kicker justify-center" href={href("/playbook/")}>
-              Style Playbook
+              执念
             </a>
             <h1 className="nature-title mt-4 break-words text-4xl sm:text-5xl lg:text-6xl">
               {title ?? "内容未找到"}

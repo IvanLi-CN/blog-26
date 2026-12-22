@@ -930,6 +930,7 @@ export interface ContentRepoCheckPayload {
   commit?: string;
   items?: ContentRepoSyncItem[];
   counts?: Record<string, number>;
+  playbookDiff?: PlaybookDiffResult;
   message?: string;
 }
 
@@ -951,6 +952,7 @@ export interface ContentRepoDiffPayload {
   mergedText?: string | null;
   conflictingFields?: string[];
   bodyConflicts?: number;
+  fileConflicts?: number;
   regions?: (
     | { kind: "stable"; text: string }
     | { kind: "conflict"; base: string; local: string; remote: string }

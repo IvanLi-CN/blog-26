@@ -122,6 +122,8 @@ export interface ContentMergeEditorProps {
   /** Document currently stored in the repository. */
   remoteText: string;
   onReady?: (handle: ContentMergeHandle) => void;
+  /** When true, the document can only change through conflict controls. */
+  readOnly?: boolean;
   /** Rendered at the far right of the operation row. */
   trailing?: ReactNode;
 }
@@ -136,6 +138,7 @@ export function ContentMergeEditor({
   localText,
   remoteText,
   onReady,
+  readOnly = false,
   trailing,
 }: ContentMergeEditorProps) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -164,6 +167,7 @@ export function ContentMergeEditor({
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
+          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
           controlsLayer(remote),
           EditorView.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet || update.transactions.length)
@@ -191,7 +195,7 @@ export function ContentMergeEditor({
       next.destroy();
       view.current = null;
     };
-  }, [localText, remoteText]);
+  }, [localText, remoteText, readOnly]);
 
   function replaceWholeDocument(text: string) {
     const editor = view.current;
