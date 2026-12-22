@@ -85,7 +85,9 @@
 - `tag.rename` MUST 被定义为内容批量改写与增强信息迁移，MUST NOT 被定义为修改标签目录。
 - 文章与 Memo 的标签改写 MUST 在一个事务内完成，并继续遵守既有内联标签与 canonical 文件规则。
 - 项目展墙的代码维护引用 MUST 继续导致改名拒绝，不得部分应用。
-- Playbook 侧 MUST 先返回受影响对象预览；实际改名 MUST 只为受影响对象生成或更新草稿，MUST NOT 自动发布。
+- Playbook 侧 MUST 在改名响应中返回受影响对象与生成的草稿；实际改名 MUST 只为受影响对象生成或更新草稿，MUST NOT 自动发布。
+- 改名 MUST 串行化执行；冲突检查后并发出现的 Playbook 草稿 MUST 使改名中止，MUST NOT 覆盖或删除其他操作者的草稿。
+- Playbook 标签仅来自已采用目录且源内容库为空时，改名 MUST 以冲突拒绝并说明需要同步源库；MUST NOT 写入博客数据。
 - 任一受影响 Playbook 对象存在未合并草稿冲突时，改名 MUST 在写入博客数据前整体中止并返回冲突。
 - 目标标签已存在时 MUST 拒绝改名；MUST NOT 隐式合并两个身份。
 - 改名 MUST 迁移旧身份的增强信息；MUST NOT 依赖正文 Taxonomy 标签行，正文标签行的删除由源库迁移拥有。

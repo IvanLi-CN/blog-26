@@ -97,10 +97,20 @@ export class TagEnhancementConflictError extends Error {
   }
 }
 
+function collectProtectedLeafIds(known: Set<string>): Set<string> {
+  const leaves = new Set<string>();
+  for (const tag of known) {
+    const segments = tag.split("/");
+    if (segments.length > 1) leaves.add(segments[segments.length - 1].toLowerCase());
+  }
+  return leaves;
+}
+
 /**
  * Enhancement rows whose tag identity no content references: kept so a
  * temporary content removal does not lose configured icons, groups or text.
- * They never appear on public surfaces or in recommendations.
+ * Rows that still act as a leaf icon fallback for a known hierarchical tag
+ * stay protected. They never appear on public surfaces or in recommendations.
  */
 export async function listDormantTagEnhancements(
   knownTags: Iterable<string>
@@ -112,11 +122,14 @@ export async function listDormantTagEnhancements(
     const normalized = normalizeTagPath(tag);
     if (normalized) known.add(normalized);
   }
+  const protectedLeaves = collectProtectedLeafIds(known);
   const rows = await db.select().from(tagsTable).orderBy(asc(tagsTable.id));
   return rows
     .filter((row) => {
       const normalized = normalizeTagPath(row.id);
-      return !normalized || !known.has(normalized);
+      if (!normalized) return true;
+      if (known.has(normalized)) return false;
+      return !(row.icon?.trim() && protectedLeaves.has(normalized.toLowerCase()));
     })
     .map((row) => ({
       id: row.id,
@@ -142,12 +155,22 @@ export async function removeDormantTagEnhancement(
     const normalized = normalizeTagPath(tag);
     if (normalized) known.add(normalized);
   }
+  const protectedLeaves = collectProtectedLeafIds(known);
   if (id && known.has(id)) {
     throw new TagEnhancementConflictError(
       `Tag ${id} is still referenced by content; remove the content reference first.`
     );
   }
-  const rows = db.select({ id: tagsTable.id }).from(tagsTable).all();
+  const rows = db.select({ id: tagsTable.id, icon: tagsTable.icon }).from(tagsTable).all();
+  if (
+    id &&
+    protectedLeaves.has(id.toLowerCase()) &&
+    rows.some((row) => normalizeTagPath(row.id) === id && row.icon?.trim())
+  ) {
+    throw new TagEnhancementConflictError(
+      `Tag ${id} is still used as a leaf icon fallback; update or clear the parent tag icon first.`
+    );
+  }
   const matches = rows
     .filter((row) =>
       id ? normalizeTagPath(row.id) === id : normalizeTagPath(row.id) === "" && row.id === rawId

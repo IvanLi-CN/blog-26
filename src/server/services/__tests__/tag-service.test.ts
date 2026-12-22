@@ -303,6 +303,27 @@ describe("tag-service", () => {
     expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
   });
 
+  it("normalizes tag icon ids and protects leaf icon fallback rows", async () => {
+    await assignTagIcon("#React", "tabler:cpu");
+    expect(await getAllTagIcons()).toEqual({ React: "tabler:cpu" });
+
+    await db.delete(tags);
+    await db.insert(tags).values({
+      id: "react",
+      icon: "tabler:cpu",
+      description: "",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const known = ["Develop", "Develop/React"];
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
+    await expect(removeDormantTagEnhancement("react", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+  });
+
   it("keeps enhancements referenced only by archived content and normalizes dormant ids", async () => {
     await seedPost({
       slug: "archived-only",

@@ -57,15 +57,13 @@ export interface TagRenamePlaybookDraft {
   slug: string;
 }
 
-export interface TagRenamePlaybookPreview {
+export interface TagRenamePlaybookSummary {
   /** Playbook topic slugs whose catalog_categories include the renamed tag. */
   topics: string[];
   /** Playbook project slugs whose record insights.tags include the renamed tag. */
   projects: string[];
   /** Drafts generated for affected objects; no object is published automatically. */
   draftsCreated: TagRenamePlaybookDraft[];
-  /** Affected objects skipped because a draft already exists (a conflict). */
-  draftConflicts: TagRenamePlaybookDraft[];
 }
 
 export interface TagRenameSummary {
@@ -80,7 +78,7 @@ export interface TagRenameSummary {
   /** Code-defined references the rename left untouched; always empty on success. */
   skippedCodeDefined: TagRenameSkippedReference[];
   /** Playbook content affected by the rename; drafts are generated, never published. */
-  playbook: TagRenamePlaybookPreview;
+  playbook: TagRenamePlaybookSummary;
 }
 
 type RenameFn = (tag: string) => string | null;
@@ -258,12 +256,23 @@ function validatePaths(input: TagRenameInput): { from: string; to: string } {
   return { from, to };
 }
 
+let renameChain: Promise<unknown> = Promise.resolve();
+
 /**
  * Rename one tag identity and its descendants across every data-owned
  * reference. Throws `TagRenameError` before writing when the identity is
  * unknown, the target already exists, or the project catalog owns the tag.
  */
 export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenameSummary> {
+  const run = renameChain.then(
+    () => renameTagIdentityUnlocked(input),
+    () => renameTagIdentityUnlocked(input)
+  );
+  renameChain = run.catch(() => undefined);
+  return run;
+}
+
+async function renameTagIdentityUnlocked(input: TagRenameInput): Promise<TagRenameSummary> {
   await initializeDB();
   const { from, to } = validatePaths(input);
 
@@ -284,6 +293,7 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
     includeDrafts: true,
     strict: true,
   });
+  const playbookObjects = listPlaybookContentObjects();
   const knownIdentities = collectKnownIdentities(
     contentRows,
     metadataRows.map((row) => row.id),
@@ -325,6 +335,21 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
       "CONFLICT",
       `The project catalog defines ${tags} as build-time source. Update src/lib/project-catalog.ts in code instead of renaming this tag at runtime.`,
       { references: codeDefined }
+    );
+  }
+  if (
+    (playbook.topics.length > 0 || playbook.projects.length > 0) &&
+    playbookObjects.length === 0
+  ) {
+    throw new TagRenameError(
+      "CONFLICT",
+      "Playbook tags come from the shipped catalog without a source content library. Sync the Playbook source library before renaming Playbook tags.",
+      {
+        playbook: {
+          topics: playbook.topics,
+          projects: playbook.projects,
+        },
+      }
     );
   }
 
@@ -408,7 +433,12 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
 
   // Playbook drafts are prepared before the blog transaction so a failed
   // Playbook update aborts before any blog row changes.
-  const playbookDrafts = await createPlaybookRenameDrafts(playbook, rename, playbookDeclarations);
+  const playbookDrafts = await createPlaybookRenameDrafts(
+    playbook,
+    rename,
+    playbookDeclarations,
+    playbookObjects
+  );
 
   // Content assignments first, then the metadata identity. Any failure rolls
   // back both, so readers never observe a half-renamed tag.
@@ -463,7 +493,6 @@ export async function renameTagIdentity(input: TagRenameInput): Promise<TagRenam
       topics: playbook.topics,
       projects: playbook.projects,
       draftsCreated: playbookDrafts.created,
-      draftConflicts: [],
     },
   };
 }
@@ -473,6 +502,8 @@ function deletePlaybookDrafts(keys: string[]) {
   const store = new PlaybookActionStore();
   for (const key of keys) {
     try {
+      const draft = store.getDraft(key);
+      if (draft?.actor !== "tag-rename" || draft?.source !== "admin") continue;
       store.deleteDraft(key);
     } catch {
       /* Best effort cleanup; the rename has already failed. */
@@ -484,7 +515,8 @@ function deletePlaybookDrafts(keys: string[]) {
 async function createPlaybookRenameDrafts(
   playbook: { topics: string[]; projects: string[] },
   rename: RenameFn,
-  declarations: PlaybookTagDeclarations
+  declarations: PlaybookTagDeclarations,
+  playbookObjects: ReturnType<typeof listPlaybookContentObjects>
 ): Promise<{ created: TagRenamePlaybookDraft[]; keys: string[] }> {
   const created: TagRenamePlaybookDraft[] = [];
   const keys: string[] = [];
@@ -502,7 +534,7 @@ async function createPlaybookRenameDrafts(
     declarations.projects.map((project) => [project.slug, project.tags])
   );
   const recordBySlug = new Map(
-    listPlaybookContentObjects().flatMap((record) =>
+    playbookObjects.flatMap((record) =>
       record.object.kind === "project"
         ? [[record.object.slug, record.object.recordMetadata] as const]
         : []
@@ -546,7 +578,6 @@ async function createPlaybookRenameDrafts(
     for (const plan of plans) {
       const expectedKey = playbookObjectKey(plan.kind, plan.slug);
       const store = new PlaybookActionStore();
-      const existedBefore = store.getDraft(expectedKey) !== null;
       try {
         const result =
           plan.kind === "topic"
@@ -555,12 +586,14 @@ async function createPlaybookRenameDrafts(
                 kind: "topic",
                 slug: plan.slug,
                 frontmatter: { catalog_categories: plan.categories },
+                requireNoDraft: true,
               })
             : await service.update({
                 actor,
                 kind: "project",
                 slug: plan.slug,
                 record: { insights: plan.insights },
+                requireNoDraft: true,
               });
         if (!result.ok) {
           throw new TagRenameError(
@@ -579,11 +612,9 @@ async function createPlaybookRenameDrafts(
         keys.push(result.value.key);
         created.push({ kind: plan.kind, slug: plan.slug });
       } catch (error) {
-        if (!existedBefore) {
-          const draft = store.getDraft(expectedKey);
-          if (draft && draft.actor === actor.id && draft.source === actor.source) {
-            keys.push(expectedKey);
-          }
+        const draft = store.getDraft(expectedKey);
+        if (draft && draft.actor === actor.id && draft.source === actor.source) {
+          keys.push(expectedKey);
         }
         throw error;
       }

@@ -1,10 +1,12 @@
 import Icon from "@/components/ui/Icon";
 import { buildTagHref } from "@/lib/tag-href";
+import { formatTagCounts } from "../../lib/format";
 import type { loadtags } from "../../lib/page-data/tags";
 import { pickTagIconSvg } from "../../lib/public-site-client";
 import { toPublicSitePath } from "../../lib/runtime-urls";
 export default function tagsPage(data: Awaited<ReturnType<typeof loadtags>>) {
   const { snapshot, groups } = data;
+  const tagCount = groups.reduce((total, group) => total + group.items.length, 0);
 
   return (
     <section className="nature-container w-full px-2 py-8 sm:px-6 lg:px-8 lg:py-12">
@@ -17,13 +19,15 @@ export default function tagsPage(data: Awaited<ReturnType<typeof loadtags>>) {
             </span>
             <div>
               <h1 className="nature-title text-3xl sm:text-4xl">浏览所有标签</h1>
-              <p className="nature-muted mt-2 text-sm">按标签发现公开文章、闪念与项目。</p>
+              <p className="nature-muted mt-2 text-sm">
+                按标签发现公开文章、闪念、项目与 Style Playbook 内容。
+              </p>
             </div>
           </div>
           <div className="nature-panel-soft flex items-center gap-4 px-4 py-3 text-sm text-[color:var(--nature-text-soft)]">
             <div>
               <p className="nature-stat-label">标签数量</p>
-              <p className="nature-stat-value text-2xl">{snapshot.tags.summaries.length}</p>
+              <p className="nature-stat-value text-2xl">{tagCount}</p>
             </div>
           </div>
         </div>
@@ -76,8 +80,7 @@ export default function tagsPage(data: Awaited<ReturnType<typeof loadtags>>) {
                                 {tag.lastSegment}
                               </p>
                               <p className="mt-1 text-xs text-[color:var(--nature-text-soft)]">
-                                {tag.postCount} 篇文章 · {tag.memoCount} 条闪念 · {tag.projectCount}{" "}
-                                个项目
+                                {formatTagCounts(tag)}
                               </p>
                             </div>
                             <Icon

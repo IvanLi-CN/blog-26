@@ -26,7 +26,8 @@ export async function suggestTagIcon(tagId: string, options: { metering?: AiUsag
 }
 
 export async function assignTagIcon(tagId: string, icon: string | null | undefined) {
-  if (!normalizeTagPath(tagId)) throw new Error("Tag id must not be empty");
+  const id = normalizeTagPath(tagId);
+  if (!id) throw new Error("Tag id must not be empty");
   const normalized = icon?.trim() ? icon : null;
   const validIcon = normalized && isValidIconId(normalized) ? normalized : null;
   await ensureDB();
@@ -35,7 +36,7 @@ export async function assignTagIcon(tagId: string, icon: string | null | undefin
   await db
     .insert(tagsTable)
     .values({
-      id: tagId,
+      id,
       icon: validIcon,
       description: "",
       postCount: 0,

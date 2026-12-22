@@ -150,8 +150,9 @@ export function readPlaybookTagDeclarations(
     return declarations;
   }
   // Seed/new databases may only have the shipped public edition and no source
-  // content library yet. Fall back to that catalog so administrator reads and
-  // rename previews still see the same Playbook tag identities.
+  // content library yet. Fall back to that catalog so administrator reads
+  // still see the same Playbook tag identities; rename rejects catalog-only
+  // objects because no source draft can be generated.
   if (objects.length === 0) {
     try {
       const catalog = store.getCurrent()?.catalog.snapshot;

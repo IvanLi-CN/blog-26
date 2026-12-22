@@ -17,7 +17,7 @@ status: accepted
 - `tags` 与 `tag_categories` 只保存标签增强信息：图标、描述与浏览分组；它们不创建身份、成员关系或计数。没有内容支撑的增强信息保留为休眠行，不自动删除；计数全部由派生集合计算。分组沿用“显式配置优先、层级标签按第一段自动分组、其余归 Other”的既有规则，不为单段 Playbook 分类新增自动分组。本期补齐单个标签描述的编辑与公开展示，不新增搜索标签筛选。
 - Playbook 源库与博客协同切换。源库侧把项目标签的写入路径改为记录元数据，`sync-insights` 不再从正文回写标签，`audit` 改为校验元数据并拒绝正文 `- Tags:` 声明；迁移删除 50 个项目快照中的现有标签行。发布顺序为源库先迁移并发布新 revision，博客旧解析器在正文无标签时回退到元数据，随后博客删除正文解析并上线新的共享集合。
 - 旧扁平项目标签与 Topic 分类按显式映射迁移为多级路径，不自动推断层级；映射在内容写入前确认。`Embedded Rust` 归入 `Develop/Rust/Embedded`，`React app` 归入 `Develop/React`，其余见 [旧标签迁移映射](../specs/shared-tag-collection/TAG-MIGRATION.md)。
-- 改名仍是对内容的批量改写，不是修改标签目录：文章与 Memo 在一个事务内改写；项目展墙的代码引用继续拒绝；Playbook 侧返回预览、只为受影响对象生成或更新草稿且不自动发布，存在未合并草稿冲突时整次中止。目标标签已存在时拒绝，不做隐式合并。
+- 改名仍是对内容的批量改写，不是修改标签目录：文章与 Memo 在一个事务内改写；项目展墙的代码引用继续拒绝；Playbook 侧在改名响应中返回受影响对象与生成的草稿、只为受影响对象生成或更新草稿且不自动发布，存在未合并草稿冲突时整次中止并返回冲突对象。目标标签已存在时拒绝，不做隐式合并。
 - 博客 MCP 在 server instructions 与 `playbook.create_draft` / `playbook.update_draft` 的字段描述中声明标签写入位置：Topic 写 `frontmatter.catalog_categories`，项目写 `record.insights.tags`，正文不写 `- Tags:`。不新增 authoring 工具，也不假设存在独立的远端生成服务。
 
 ## Considered Options

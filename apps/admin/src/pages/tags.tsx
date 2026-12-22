@@ -35,6 +35,15 @@ export function TagsPage() {
   const [pendingDescriptionTags, setPendingDescriptionTags] = useState<Set<string>>(
     () => new Set()
   );
+  const [descriptionErrors, setDescriptionErrors] = useState<Record<string, string>>({});
+  const clearDescriptionError = (tag: string) => {
+    setDescriptionErrors((current) => {
+      if (!(tag in current)) return current;
+      const next = { ...current };
+      delete next[tag];
+      return next;
+    });
+  };
   const setDescriptionPending = (tag: string, pending: boolean) => {
     setPendingDescriptionTags((current) => {
       const next = new Set(current);
@@ -60,6 +69,7 @@ export function TagsPage() {
     mutationFn: adminApi.saveTagDescription,
     onMutate: (variables) => {
       setDescriptionPending(variables.tag, true);
+      clearDescriptionError(variables.tag);
     },
     onSuccess: (_data, variables) => {
       setDescriptionDraft((current) => {
@@ -68,8 +78,17 @@ export function TagsPage() {
         }
         return current;
       });
+      clearDescriptionError(variables.tag);
       setNotice("标签描述已保存。\n公开标签详情会展示该描述。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+    },
+    onError: (error, variables) => {
+      if (variables) {
+        setDescriptionErrors((current) => ({
+          ...current,
+          [variables.tag]: getErrorMessage(error),
+        }));
+      }
     },
     onSettled: (_data, _error, variables) => {
       if (variables) setDescriptionPending(variables.tag, false);
@@ -195,9 +214,11 @@ export function TagsPage() {
       {saveMutation.error ? (
         <Alert tone="danger">{getErrorMessage(saveMutation.error)}</Alert>
       ) : null}
-      {descriptionMutation.error ? (
-        <Alert tone="danger">{getErrorMessage(descriptionMutation.error)}</Alert>
-      ) : null}
+      {Object.entries(descriptionErrors).map(([tag, message]) => (
+        <Alert key={tag} tone="danger">
+          {tag}：{message}
+        </Alert>
+      ))}
       {descriptionsQuery.error ? (
         <Alert tone="danger">{getErrorMessage(descriptionsQuery.error)}</Alert>
       ) : null}

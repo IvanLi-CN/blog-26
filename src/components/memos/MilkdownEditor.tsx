@@ -19,6 +19,7 @@ import { rewriteApiFilesUrlsToRelative } from "@/lib/persisted-paths";
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
 import { isInlineTagName } from "@/lib/tag-parser";
 import { isExternalUrl, resolveRelativePath } from "../../utils/path-resolver";
+import { isTagCompletionBlocked } from "./milkdown-tag-completion";
 
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
@@ -224,7 +225,7 @@ function attachTagSuggestionPopup(
     }
     const { from } = view.state.selection;
     const $from = view.state.doc.resolve(from);
-    if (!$from.parent.isTextblock || $from.parent.type.spec.code) {
+    if (isTagCompletionBlocked($from)) {
       hide();
       return;
     }

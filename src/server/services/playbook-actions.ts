@@ -382,6 +382,8 @@ export interface PlaybookUpdateInput extends PlaybookObjectRef {
   frontmatter?: Record<string, unknown>;
   body?: string;
   record?: Record<string, unknown>;
+  /** Refuse to mutate an existing draft; used by cross-object operations that only create drafts. */
+  requireNoDraft?: boolean;
 }
 
 export interface PlaybookMoveInput extends PlaybookObjectRef {
@@ -1056,6 +1058,11 @@ export class PlaybookActionService {
       async () => {
         const snapshot = await this.adoptedSource();
         const draft = this.store.findDraft(input.kind, input.slug);
+        if (draft && input.requireNoDraft)
+          throw new ActionResultFailure(
+            "base-conflict",
+            `Playbook draft already exists: ${input.kind}:${input.slug}`
+          );
         const object = sourceObject(snapshot, input.kind, input.slug);
         if (!draft && !object) notFound(`Playbook object not found: ${input.kind}:${input.slug}`);
         if (draft?.operation === "delete")

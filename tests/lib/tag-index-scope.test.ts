@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { formatTagCounts } from "../../site/lib/format";
 import { getGroupedTags } from "../../site/lib/public-site";
 import { trimRouteSnapshot } from "../../site/lib/route-data-utils";
 import { rebuildSnapshotTags } from "../../src/lib/snapshot-tags";
@@ -53,6 +54,27 @@ describe("public tag index scope", () => {
 
     const detail = trimRouteSnapshot(snapshot, "tag", "/tags/Develop/Rust/Embedded");
     expect(detail?.tags.summaries.map((tag) => tag.name)).toEqual(["Develop/Rust/Embedded"]);
+  });
+
+  it("formats all public tag type counts", () => {
+    expect(
+      formatTagCounts({
+        postCount: 2,
+        memoCount: 1,
+        topicCount: 3,
+        playbookProjectCount: 1,
+        projectCount: 4,
+      })
+    ).toBe("2 篇文章 · 1 条闪念 · 3 个主题 · 1 个项目实践 · 4 个项目");
+    expect(
+      formatTagCounts({
+        postCount: 0,
+        memoCount: 0,
+        topicCount: 1,
+        playbookProjectCount: 0,
+        projectCount: 0,
+      })
+    ).toBe("1 个主题");
   });
 
   it("groups unconfigured hierarchical tags by their first segment", () => {

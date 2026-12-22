@@ -489,7 +489,13 @@ function readProjectRecordTags(record: Record<string, unknown>) {
   if (!insights || typeof insights !== "object" || Array.isArray(insights)) return [];
   const tags = (insights as Record<string, unknown>).tags;
   if (!Array.isArray(tags)) return [];
-  return tags.filter((tag): tag is string => typeof tag === "string");
+  const normalized: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const value = tag.trim();
+    if (value && !normalized.includes(value)) normalized.push(value);
+  }
+  return normalized;
 }
 
 function sanitizeJsonValue(value: unknown, privateSource: string | null): unknown {

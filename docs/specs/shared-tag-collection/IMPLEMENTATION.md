@@ -23,7 +23,7 @@
 - `REQ-STC-004`：`/tags` 索引包含公开 Topic 分类；`/tags/<path>` 增加 Style Playbook 主题与项目实践分区；公开快照与 `/api/public/tags/timeline` 返回独立字段；`PlaybookPage` 的标签 chip 链接到 `/tags/<path>`；标签描述在详情页展示；RSS 仍只含文章与 Memo。
 - `REQ-STC-005`：文章与 Memo 前置字段、Playbook 创建/记录面板、Playbook 编辑器 frontmatter 均从 `getTagsOverview` 的共享集合获得推荐；Memo 编辑器支持正文内联 `#tag` 补全（`MilkdownEditor` + `PublicMemoAuthoring`）；`ai.tag_suggest` 只返回共享集合内标签。
 - `REQ-STC-006`：`src/server/services/tag-descriptions.ts` 与 `/api/admin/tags/descriptions` 支持标签描述编辑、休眠增强信息查看与手动清理（活跃标签拒绝清理）；分组与图标规则沿用既有实现，不改变身份或计数。
-- `REQ-STC-007`：`src/server/services/tag-rename-service.ts` 在博客内容改写前检查受影响 Playbook 对象；有草稿冲突时整体中止；无冲突时生成 Playbook 草稿（保留记录其他 `insights` 字段），不自动发布；目标标签已存在时拒绝。
+- `REQ-STC-007`：`src/server/services/tag-rename-service.ts` 在博客内容改写前检查受影响 Playbook 对象；改名串行执行，已有或并发出现的草稿冲突都会整体中止；无冲突时生成 Playbook 草稿（保留记录其他 `insights` 字段），不自动发布；目标标签已存在时拒绝；仅种子目录无源内容库时明确冲突拒绝。
 - `REQ-STC-008`：源库仓库已更新 `skills/style-playbook-write/SKILL.md`、`catalog.py`（`set-project-tags`、`sync-insights` 不再回写标签、`audit` 拒绝正文 `- Tags:`）、`src/read_model.rs`、`src/codex.rs` 与 50 个项目快照；旧标签按迁移映射转为多级路径，Topic 分类同步映射；Topic 覆盖与派生报告改以 `related_projects` 为关联来源并已重建。
 - `REQ-STC-009`：`src/server/mcp.ts` 提供 authoring instructions；`playbook.create_draft` / `playbook.update_draft` 的 `frontmatter`、`body`、`record` 字段带有标签位置说明；`ai.tag_suggest` 提示与描述删除“创造新标签”。
 

@@ -407,6 +407,21 @@ describe("playbook projection", () => {
     ]);
   });
 
+  test("trims, filters, and deduplicates project record tags", () => {
+    const record = alphaProject({
+      insights: { tags: [" Topic One ", "", "   ", "Topic One", "Develop/React"] },
+    });
+    const projected = projectPlaybookPublicSnapshot(
+      snapshot({ topics: [publicTopic({ related_projects: ["alpha"] })], projects: [record] }),
+      { generatedAt: "2026-11-29T00:00:00.000Z" }
+    );
+    expect(projected.catalog.snapshot.projects[0]?.tags).toEqual(["Topic One", "Develop/React"]);
+    expect(projected.catalog.project_details[0]?.item.tags).toEqual(["Topic One", "Develop/React"]);
+    expect(
+      projected.search.documents.find((document) => document.id === "project:alpha")?.keywords
+    ).toEqual(["Topic One", "Develop/React"]);
+  });
+
   test("keeps headings inside fenced code blocks out of sections", () => {
     const topic = sourceTopic({
       slug: "fenced",

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -30,13 +30,17 @@ import {
 } from "@/lib/schema";
 import { PlaybookActionStore } from "@/server/services/playbook-action-store";
 import { importPlaybookSourceSnapshot } from "@/server/services/playbook-content-store";
-import { PlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
+import {
+  getPlaybookSnapshotStore,
+  PlaybookSnapshotStore,
+} from "@/server/services/playbook-snapshot-store";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
 import { getTagSummaries } from "@/server/services/tag-service";
 import { ALL_TOOL_CAPABILITIES } from "@/server/tools/capabilities";
 import { executeTool, getTool } from "@/server/tools/registry";
 import type { ToolExecutionContext, ToolPrincipal, ToolResult } from "@/server/tools/types";
 import "@/server/tools/register";
+import { makePublicBundle } from "../../../../tests/lib/playbook-fixture";
 
 const environment = { ...process.env };
 let root: string;
@@ -305,6 +309,11 @@ describe("tag.rename", () => {
       tagRows: number;
       groups: Array<{ key: string; title: string }>;
       skippedCodeDefined: unknown[];
+      playbook: {
+        topics: string[];
+        projects: string[];
+        draftsCreated: Array<{ kind: string; slug: string }>;
+      };
     }>(await execute(admin, { from: "#Tools", to: " /Beta " }));
 
     expect(summary).toEqual({
@@ -317,7 +326,7 @@ describe("tag.rename", () => {
         { key: "dev", title: "Dev" },
       ],
       skippedCodeDefined: [],
-      playbook: { topics: [], projects: [], draftsCreated: [], draftConflicts: [] },
+      playbook: { topics: [], projects: [], draftsCreated: [] },
     });
 
     expect(await storedTags("posts/a.md")).toEqual(["Beta", "Beta/CLI", "Other"]);
@@ -574,6 +583,20 @@ describe("tag.rename", () => {
     expect(await db.select().from(playbookDrafts)).toHaveLength(1);
   });
 
+  test("rejects renaming catalog-only Playbook tags without a source content library", async () => {
+    await db.insert(posts).values(content({ id: "posts/topic.md", type: "post", tags: ["工程"] }));
+    const seedPath = join(root, "seed-edition.json");
+    writeFileSync(seedPath, JSON.stringify(makePublicBundle().edition));
+    await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
+
+    const result = await execute(admin, { from: "工程", to: "Engineering" });
+    expect(result).toMatchObject({ status: "error", error: { code: "CONFLICT" } });
+    if (result.status !== "error") throw new Error("expected error");
+    expect(result.error.message).toContain("source content library");
+    expect(await storedTags("posts/topic.md")).toEqual(["工程"]);
+    expect(await db.select().from(playbookDrafts)).toHaveLength(0);
+  });
+
   test("creates a Playbook topic draft without publishing when a topic category is renamed", async () => {
     await db.insert(posts).values(baseContent());
     const source = playbookTopicSnapshot("alpha", ["Tools"]);
@@ -595,7 +618,6 @@ describe("tag.rename", () => {
         topics: string[];
         projects: string[];
         draftsCreated: Array<{ kind: string; slug: string }>;
-        draftConflicts: unknown[];
       };
     }>(await execute(admin, { from: "Tools", to: "Beta" }));
 
@@ -603,7 +625,6 @@ describe("tag.rename", () => {
       topics: ["alpha"],
       projects: [],
       draftsCreated: [{ kind: "topic", slug: "alpha" }],
-      draftConflicts: [],
     });
     const draft = new PlaybookActionStore().getDraft("topic:alpha");
     expect(draft?.operation).toBe("update");
@@ -635,7 +656,6 @@ describe("tag.rename", () => {
         topics: string[];
         projects: string[];
         draftsCreated: Array<{ kind: string; slug: string }>;
-        draftConflicts: unknown[];
       };
     }>(await execute(admin, { from: "Tools", to: "Beta" }));
 
@@ -643,7 +663,6 @@ describe("tag.rename", () => {
       topics: [],
       projects: ["alpha-project"],
       draftsCreated: [{ kind: "project", slug: "alpha-project" }],
-      draftConflicts: [],
     });
     const draft = new PlaybookActionStore().getDraft("project:alpha-project");
     expect(draft?.operation).toBe("update");
