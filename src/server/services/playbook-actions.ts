@@ -43,6 +43,7 @@ import {
   type PlaybookSourceSnapshotConfig,
   type PlaybookSourceTopic,
 } from "@/lib/playbook/source-snapshot";
+import { computePlaybookSourceSnapshotIdentity } from "@/lib/playbook/source-snapshot-codec";
 import {
   createPlaybookSourceSnapshotTransport,
   type PlaybookSourceSnapshotTransport,
@@ -359,6 +360,8 @@ export interface PlaybookStatusResult {
   drafts: PlaybookDraftView[];
   batches: PlaybookBatchDetail[];
   audits: PlaybookAuditRecord[];
+  /** Pending or failed batches that still have a persisted mirror plan to retry. */
+  mirrorRetryable: number;
   /** Error reported by the last persisted Playbook sync check. */
   sourceError: string | null;
   /** Adopted version identity; null when no version has been adopted. */
@@ -1785,22 +1788,28 @@ export class PlaybookActionService {
       baseCommit: string;
       message: string;
       contentHash?: string;
+      sourceContentHash?: string;
       upserts: Array<{ path: string; data: string }>;
       deletes: string[];
     };
-    if (plan.contentHash) {
-      const current = getPlaybookSnapshotStore().getCurrent();
-      if (
-        !current?.sourceSnapshot ||
-        current.sourceRevision.provider !== "github" ||
-        current.sourceRevision.commit !== plan.baseCommit ||
-        current.contentHash !== plan.contentHash
-      ) {
-        const message = "Playbook provenance changed before mirror retry";
-        this.store.updateBatchMirror(batchId, { status: "failed", error: message });
-        this.store.clearMirrorPlan(batchId);
-        return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
-      }
+    const sourceContentHash = plan.sourceContentHash;
+    const current = getPlaybookSnapshotStore().getCurrent();
+    if (
+      !plan.contentHash ||
+      !sourceContentHash ||
+      !current?.sourceSnapshot ||
+      current.sourceRevision.provider !== "github" ||
+      current.sourceRevision.commit !== plan.baseCommit ||
+      current.contentHash !== plan.contentHash ||
+      current.sourceIdentity.contentHash !== sourceContentHash ||
+      current.sourceIdentity.tree !== plan.baseTree
+    ) {
+      const message = sourceContentHash
+        ? "Playbook provenance changed before mirror retry"
+        : "Playbook mirror plan is missing source identity";
+      this.store.updateBatchMirror(batchId, { status: "failed", error: message });
+      this.store.clearMirrorPlan(batchId);
+      return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
     }
     this.mirrorInFlight.add(batchId);
     try {
@@ -1827,19 +1836,19 @@ export class PlaybookActionService {
         parents: [head.commit],
       });
       await this.options.writeTransport.updateRef(commit);
-      if (plan.contentHash) {
-        const updated = getPlaybookSnapshotStore().updateCurrentProvenance(
-          plan.baseCommit,
-          plan.contentHash,
-          commit,
-          tree
-        );
-        if (!updated) {
-          const message = "Playbook provenance changed before mirror retry completed";
-          this.store.updateBatchMirror(batchId, { status: "failed", error: message });
-          this.store.clearMirrorPlan(batchId);
-          return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
-        }
+      const updated = getPlaybookSnapshotStore().updateCurrentProvenance(
+        plan.baseCommit,
+        plan.contentHash,
+        sourceContentHash,
+        plan.baseTree,
+        commit,
+        tree
+      );
+      if (!updated) {
+        const message = "Playbook provenance changed before mirror retry completed";
+        this.store.updateBatchMirror(batchId, { status: "failed", error: message });
+        this.store.clearMirrorPlan(batchId);
+        return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
       }
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
       this.store.clearMirrorPlan(batchId);
@@ -2042,6 +2051,7 @@ export class PlaybookActionService {
       drafts: drafts.map((draft) => this.draftView(draft)),
       batches,
       audits,
+      mirrorRetryable: this.store.countMirrorRetryCandidates(),
       sourceError: drift.message,
       adopted: edition
         ? {
@@ -2417,6 +2427,11 @@ export class PlaybookActionService {
     }
 
     let commit: string | null = null;
+    const sourceContentHash = computePlaybookSourceSnapshotIdentity({
+      ...plan.candidate,
+      sourceRevision: snapshot.sourceRevision,
+      tree: snapshot.tree,
+    }).contentHash;
     if (this.options.writeTransport) {
       const writeTransport = this.options.writeTransport;
       const message = commitMessage({
@@ -2433,6 +2448,7 @@ export class PlaybookActionService {
           baseCommit: snapshot.sourceRevision.commit,
           message,
           contentHash: publishedContentHash,
+          sourceContentHash,
           upserts: plan.upserts.map((upsert) => ({
             path: upsert.path,
             data: Buffer.from(upsert.bytes).toString("base64"),
@@ -2471,6 +2487,8 @@ export class PlaybookActionService {
             const updated = getPlaybookSnapshotStore().updateCurrentProvenance(
               snapshot.sourceRevision.commit,
               publishedContentHash,
+              sourceContentHash,
+              snapshot.tree,
               next.commit,
               next.tree
             );
@@ -2499,6 +2517,8 @@ export class PlaybookActionService {
           const updated = getPlaybookSnapshotStore().updateCurrentProvenance(
             snapshot.sourceRevision.commit,
             publishedContentHash,
+            sourceContentHash,
+            snapshot.tree,
             mirrored.commit,
             mirrored.tree
           );

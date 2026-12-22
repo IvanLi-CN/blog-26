@@ -19,6 +19,12 @@ function normalizeText(text: string | null | undefined) {
   return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
 }
 
+/** Line count for a merge value; CRLF merge values keep a trailing CR on each line. */
+function conflictValueLines(value: string | null | undefined) {
+  const normalized = (value ?? "").replace(/^\uFEFF/u, "").replace(/\r\n/g, "\n");
+  return normalized.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
 function frontmatterLineCount(text: string) {
   const lines = text.split("\n");
   if (lines[0] !== "---") return 0;
@@ -103,14 +109,15 @@ function conflictSpan(input: {
     return frontmatterFieldSpan(lines, start);
   }
   const offset = frontmatterLineCount(normalized);
-  const value = normalizeText(conflict[side]);
+  const valueLines = conflictValueLines(conflict[side]);
+  const value = valueLines.join("\n");
   if (line === null) {
     const index = Math.max(offset, lines.length);
     return { start: index, end: index };
   }
   const start = Math.max(offset, Math.min(offset + line - 1, lines.length));
   if (value === "") return { start, end: start };
-  const count = value.split("\n").length;
+  const count = valueLines.length;
   return { start, end: Math.min(lines.length, start + count) };
 }
 
@@ -226,8 +233,11 @@ export function derivePlaybookResolutions(
   const text = normalizeText(input);
   const choices = new Map<string, PlaybookMergeChoice>();
   let cursor = 0;
-  for (const region of regions) {
+  let previousConflictConsumed = false;
+  for (let index = 0; index < regions.length; index += 1) {
+    const region = regions[index];
     if (region.kind === "stable") {
+      previousConflictConsumed = false;
       if (!region.text) continue;
       const found = text.indexOf(region.text, cursor);
       if (found !== -1) cursor = found + region.text.length;
@@ -243,14 +253,20 @@ export function derivePlaybookResolutions(
       choice = "local";
       end = localAt ? cursor + local.length : cursor;
     } else if (local.length === 0) {
-      const remoteMatch = matchValueAt(text, remote, cursor);
-      if (remoteMatch !== -1) {
+      const remoteMatch = matchValueAt(text, remote, cursor, previousConflictConsumed);
+      if (
+        remoteMatch !== -1 &&
+        followingStableMatches(regions, index, text, remoteMatch + remote.length)
+      ) {
         choice = "remote";
         end = remoteMatch + remote.length;
       }
     } else if (remote.length === 0) {
-      const localMatch = matchValueAt(text, local, cursor);
-      if (localMatch !== -1) {
+      const localMatch = matchValueAt(text, local, cursor, previousConflictConsumed);
+      if (
+        localMatch !== -1 &&
+        followingStableMatches(regions, index, text, localMatch + local.length)
+      ) {
         choice = "local";
         end = localMatch + local.length;
       } else {
@@ -288,14 +304,38 @@ export function derivePlaybookResolutions(
       }
     }
     choices.set(region.conflictId, choice);
+    previousConflictConsumed = end > cursor;
     if (end >= cursor) cursor = end;
   }
   return choices;
 }
 
-/** Match a value at the cursor, allowing the line break left between adjacent zero-width regions. */
-function matchValueAt(text: string, value: string, cursor: number) {
+/** Match a value at the cursor, allowing a line break only after a consumed adjacent conflict. */
+function matchValueAt(text: string, value: string, cursor: number, allowNewlineSkip: boolean) {
   if (text.startsWith(value, cursor)) return cursor;
-  if (text[cursor] === "\n" && text.startsWith(value, cursor + 1)) return cursor + 1;
+  if (allowNewlineSkip && text[cursor] === "\n" && text.startsWith(value, cursor + 1))
+    return cursor + 1;
   return -1;
+}
+
+/** An empty-side conflict only chose the non-empty side if the following stable text aligns. */
+function followingStableMatches(
+  regions: PlaybookMergeRegion[],
+  index: number,
+  text: string,
+  end: number
+) {
+  let next = index + 1;
+  while (next < regions.length) {
+    const region = regions[next];
+    if (!region) return true;
+    if (region.kind === "conflict") return true;
+    if (!region.text) {
+      next += 1;
+      continue;
+    }
+    if (text.startsWith(region.text, end)) return true;
+    return text[end] === "\n" && text.startsWith(region.text, end + 1);
+  }
+  return true;
 }

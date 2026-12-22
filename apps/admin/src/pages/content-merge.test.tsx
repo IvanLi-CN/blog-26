@@ -9,6 +9,7 @@ import type {
   ContentRepoSyncItem,
   ContentTaskItem,
 } from "@/lib/admin-api-client";
+import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import {
   ContentRepoDiffView,
   eligibleContentIds,
@@ -104,6 +105,28 @@ describe("ContentRepoDiffView modes", () => {
     );
     expect(queryByTestId("content-three-way-merge")).toBeTruthy();
     expect(getByText(/已解决 0\/1/u)).toBeTruthy();
+  });
+
+  test("resolves restored local chunks after a read-only whole-document round trip", () => {
+    for (const mode of ["inline", "split"] as const) {
+      let handle: ContentMergeHandle | null = null;
+      const { getByText, unmount } = render(
+        <ContentRepoDiffView
+          diff={diffPayload({ localText: "local line", remoteText: "remote line" })}
+          mode={mode}
+          onModeChange={noop}
+          onReady={(next) => {
+            handle = next;
+          }}
+          readOnly
+        />
+      );
+      fireEvent.click(getByText("整篇采用远端"));
+      fireEvent.click(getByText("整篇回到内容库"));
+      expect(handle?.getText()).toBe("local line");
+      expect(handle?.pending().unresolved).toBe(0);
+      unmount();
+    }
   });
 });
 

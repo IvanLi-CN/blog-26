@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
-import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
+import { mergeControlAnnotation, readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
@@ -127,6 +127,7 @@ export function ContentSplitMerge({
           to: chunk.toB,
           insert: merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
         },
+        annotations: mergeControlAnnotation.of(true),
       });
     };
 
@@ -163,6 +164,7 @@ export function ContentSplitMerge({
                   to: chunk.toA,
                   insert: merge.b.state.sliceDoc(chunk.fromB, chunk.toB),
                 },
+                annotations: mergeControlAnnotation.of(true),
               });
               refresh();
             }).range(pane.state.doc.lineAt(Math.min(chunk.fromA, pane.state.doc.length)).from)
@@ -235,13 +237,14 @@ export function ContentSplitMerge({
   function replaceLocal(text: string, markLocal = false) {
     const editor = view.current?.b;
     if (!editor) return;
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: text },
+      annotations: mergeControlAnnotation.of(true),
+    });
     if (markLocal) {
       for (const chunk of getChunks(editor.state)?.chunks ?? []) {
         chosenLocal.current.add(chunkKey(chunk));
       }
-    }
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
-    if (markLocal) {
       view.current?.a.dispatch({});
       view.current?.b.dispatch({});
     }

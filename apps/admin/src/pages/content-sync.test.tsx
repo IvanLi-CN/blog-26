@@ -636,4 +636,29 @@ describe("SyncSourceCard", () => {
     expect(getByTestId("source-card").textContent).not.toContain("@ null");
     expect(queryByText("0")).toBeNull();
   });
+
+  test("uses a source-specific unconfigured label", () => {
+    const { getByTestId } = render(
+      <SyncSourceCard
+        testId="playbook-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="未配置"
+        statusTone="outline"
+        repository={null}
+        refName={null}
+        configured={false}
+        unconfiguredLabel="执念源库未配置"
+        libraryLabel="内容库（权威）"
+        libraryValue="—"
+        libraryMeta="当前基线 —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="尚未检查远端"
+        counts={[]}
+        actions={null}
+      />
+    );
+    expect(getByTestId("playbook-card").textContent).toContain("执念源库未配置");
+  });
 });

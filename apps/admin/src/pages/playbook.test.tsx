@@ -182,6 +182,7 @@ function status(overrides: Partial<PlaybookStatusResult> = {}): PlaybookStatusRe
         durationMs: 20,
       },
     ],
+    mirrorRetryable: 0,
     sourceError: null,
     adopted: {
       provider: "github",

@@ -409,6 +409,8 @@ export class PlaybookSnapshotStore {
   updateCurrentProvenance(
     expectedCommit: string,
     expectedContentHash: string,
+    expectedSourceContentHash: string,
+    expectedTree: string,
     commit: string,
     tree: string
   ): boolean {
@@ -417,7 +419,9 @@ export class PlaybookSnapshotStore {
       !current?.sourceSnapshot ||
       current.sourceRevision.provider !== "github" ||
       current.sourceRevision.commit !== expectedCommit ||
-      current.contentHash !== expectedContentHash
+      current.contentHash !== expectedContentHash ||
+      current.sourceIdentity.contentHash !== expectedSourceContentHash ||
+      current.sourceIdentity.tree !== expectedTree
     )
       return false;
     const sourceSnapshot: PlaybookSourceSnapshot = {
@@ -497,6 +501,7 @@ export class PlaybookSnapshotStore {
         commit: playbookSnapshots.commit,
         contentHash: playbookSnapshots.contentHash,
         publicProjectionHash: playbookSnapshots.publicProjectionHash,
+        sourceIdentity: playbookSnapshots.sourceIdentity,
         checkedAt: playbookSnapshots.checkedAt,
         adoptedAt: playbookSnapshots.adoptedAt,
       })
@@ -504,7 +509,7 @@ export class PlaybookSnapshotStore {
       .where(eq(playbookSnapshots.slot, slot))
       .get();
     const key = meta
-      ? `${meta.commit}\u0000${meta.contentHash}\u0000${meta.publicProjectionHash ?? ""}\u0000${meta.checkedAt}\u0000${meta.adoptedAt}`
+      ? `${meta.commit}\u0000${meta.contentHash}\u0000${meta.publicProjectionHash ?? ""}\u0000${meta.sourceIdentity ?? ""}\u0000${meta.checkedAt}\u0000${meta.adoptedAt}`
       : "";
     const cached = this.versions.get(slot);
     if (cached && cached.key === key) return cached.version;

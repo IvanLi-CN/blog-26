@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Button } from "~/components/ui";
-import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
+import { mergeControlAnnotation, readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
@@ -88,6 +88,7 @@ class ChunkControls extends WidgetType {
       const target = EditorView.findFromDOM(view);
       target?.dispatch({
         changes: { from: this.chunk.fromB, to: this.chunk.toB, insert: this.remoteSlice },
+        annotations: mergeControlAnnotation.of(true),
       });
     });
     row.appendChild(takeRemote);
@@ -202,12 +203,16 @@ export function ContentMergeEditor({
   function replaceWholeDocument(text: string, markLocal = false) {
     const editor = view.current;
     if (!editor) return;
-    const effects = markLocal
-      ? (getChunks(editor.state)?.chunks ?? []).map((chunk) => chooseLocal.of(chunkKey(chunk)))
-      : [];
     editor.dispatch({
       changes: { from: 0, to: editor.state.doc.length, insert: text },
-      ...(effects.length ? { effects } : {}),
+      annotations: mergeControlAnnotation.of(true),
+    });
+    if (!markLocal) return;
+    const chunks = getChunks(editor.state)?.chunks ?? [];
+    if (!chunks.length) return;
+    editor.dispatch({
+      effects: chunks.map((chunk) => chooseLocal.of(chunkKey(chunk))),
+      annotations: mergeControlAnnotation.of(true),
     });
   }
 

@@ -815,9 +815,16 @@ export function ContentMergePage({
   const [saved, setSaved] = useState<Record<string, SavedMark>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [snapshot, setSnapshot] = useState<ContentRepoSyncItem[] | null>(null);
-  const pendingPlaybookResolutions = useRef<Map<string, Map<string, PlaybookMergeChoice>>>(
-    new Map()
-  );
+  const pendingPlaybookResolutions = useRef<
+    Map<
+      string,
+      {
+        remoteHash: string | null;
+        baselineHash: string | null;
+        choices: Map<string, PlaybookMergeChoice>;
+      }
+    >
+  >(new Map());
   /** Selection stores content ids: repository paths are not content identities. */
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const repo = useContentRepoTaskMonitor({ limit: 4, enabled: source === "blog" });
@@ -859,6 +866,21 @@ export function ContentMergePage({
   useEffect(() => {
     if (!snapshot && check.data?.items) setSnapshot(check.data.items);
   }, [check.data, snapshot]);
+
+  useEffect(() => {
+    const items = check.data?.playbookDiff?.items;
+    if (!items) return;
+    const current = new Map(items.map((item) => [item.key, item]));
+    for (const [key, pending] of pendingPlaybookResolutions.current) {
+      const item = current.get(key);
+      if (
+        !item ||
+        item.remoteHash !== pending.remoteHash ||
+        item.baselineHash !== pending.baselineHash
+      )
+        pendingPlaybookResolutions.current.delete(key);
+    }
+  }, [check.data]);
 
   const liveItems = useMemo(
     () => new Map((check.data?.items ?? []).map((item) => [item.path, item])),
@@ -1006,13 +1028,21 @@ export function ContentMergePage({
             path: input.path,
             message: "请先逐项选择内容库或远端，再保存该文件",
           };
+        const existing = pendingPlaybookResolutions.current.get(item.key);
         const pending =
-          pendingPlaybookResolutions.current.get(item.key) ??
-          new Map<string, PlaybookMergeChoice>();
+          existing &&
+          existing.remoteHash === item.remoteHash &&
+          existing.baselineHash === item.baselineHash
+            ? existing.choices
+            : new Map<string, PlaybookMergeChoice>();
         for (const conflict of fileConflicts) {
           pending.set(conflict.id, derived.get(conflict.id) as PlaybookMergeChoice);
         }
-        pendingPlaybookResolutions.current.set(item.key, pending);
+        pendingPlaybookResolutions.current.set(item.key, {
+          remoteHash: item.remoteHash,
+          baselineHash: item.baselineHash,
+          choices: pending,
+        });
         const conflictIds = [...new Set(item.conflicts.map((conflict) => conflict.id))];
         const unresolved = item.conflicts.filter((conflict) => !pending.has(conflict.id));
         if (unresolved.length > 0) {
@@ -1036,6 +1066,10 @@ export function ContentMergePage({
         if (result.status === "unchanged") pendingPlaybookResolutions.current.delete(item.key);
         const remaining = result.conflicts.length;
         const status = result.status === "merged" && remaining === 0 ? "saved" : result.status;
+        const conflictMessage =
+          remaining === 0
+            ? (result.error?.message ?? "执念拉取冲突")
+            : `仍有 ${remaining} 个对象存在冲突`;
         return {
           status,
           path: input.path,
@@ -1049,7 +1083,7 @@ export function ContentMergePage({
                   ? "没有可合入变更"
                   : result.status === "failed"
                     ? `执念拉取失败：${result.error?.message ?? "请重试"}`
-                    : `仍有 ${remaining} 个对象存在冲突`,
+                    : conflictMessage,
         };
       }
       return adminApi.resolveContentRepo({ path: input.path, text: input.text });
@@ -1098,6 +1132,10 @@ export function ContentMergePage({
     }
     const result = await adminApi.pullPlaybook({ objects });
     const remaining = result.conflicts.length;
+    const conflictMessage =
+      remaining === 0
+        ? (result.error?.message ?? "执念拉取冲突")
+        : `仍有 ${remaining} 个对象存在冲突`;
     return {
       status: result.status,
       message:
@@ -1109,7 +1147,7 @@ export function ContentMergePage({
               ? "没有可拉取变更"
               : result.status === "failed"
                 ? `执念拉取失败：${result.error?.message ?? "请重试"}`
-                : `仍有 ${remaining} 个对象存在冲突`,
+                : conflictMessage,
     };
   };
   const merge = useMutation({
@@ -1542,7 +1580,11 @@ export function ContentMergePage({
               <FileCard
                 key={`${row.path}|${row.item.remoteSha ?? "-"}|${row.item.localHash ?? "-"}|${row.item.baselineSha ?? "-"}`}
                 row={row}
-                diffKey={source === "playbook" ? `playbook:${check.dataUpdatedAt}` : "blog"}
+                diffKey={
+                  source === "playbook"
+                    ? `playbook:${row.item.remoteSha ?? "-"}:${row.item.localHash ?? "-"}:${row.item.baselineSha ?? "-"}`
+                    : "blog"
+                }
                 getDiff={getDiff}
                 decisionSides={source === "playbook" ? PLAYBOOK_DECISION_SIDES : undefined}
                 saveEnabled={source === "blog" || playbookConflictPaths.has(row.path)}

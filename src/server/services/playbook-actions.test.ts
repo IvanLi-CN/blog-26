@@ -229,8 +229,7 @@ interface Harness {
   writer: FakeWriter;
 }
 
-function createHarness(): Harness {
-  const files = fixtureFiles();
+function createHarness(files: Record<string, string | Uint8Array> = fixtureFiles()): Harness {
   const source = new SourceHarness(files);
   const writer = new FakeWriter(files);
   const service = new PlaybookActionService({
@@ -1081,6 +1080,58 @@ describe("playbook action service", () => {
     await expect(service.retryMirrors({ batchId: first.batchId })).rejects.toThrow(
       /No mirror plan/u
     );
+  });
+
+  test("rejects mirror retry when only private source content changed", async () => {
+    const files = privateFixtureFiles();
+    const source = new SourceHarness(files);
+    const writer = new FakeWriter(files);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+      clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
+      generateId: () => `private-${++sequence}`,
+    });
+    await adoptSource(source);
+    const initial = await service.get({ kind: "topic", slug: "internal" });
+    if (!initial.ok) throw new Error("private topic missing");
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "internal",
+      baseHash: initial.value.baseHash,
+      baseCommit: initial.value.baseCommit,
+      body: "# Topic: 内部\n\n第一次私有改动。\n",
+    });
+    const first = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "internal" }],
+    });
+    expect(first.status).toBe("published");
+
+    const current = await service.get({ kind: "topic", slug: "internal" });
+    if (!current.ok) throw new Error("private topic missing after first publish");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "internal",
+      baseHash: current.value.baseHash,
+      baseCommit: current.value.baseCommit,
+      body: "# Topic: 内部\n\n第二次私有改动。\n",
+    });
+    const second = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "internal" }],
+    });
+    expect(second.status).toBe("published");
+    expect(writer.refUpdates).toHaveLength(0);
+
+    const retried = await service.retryMirrors({ batchId: first.batchId });
+    expect(retried.status).toBe("failed");
+    expect(retried.results[0]?.errorCode).toBe("base-conflict");
+    expect(writer.refUpdates).toHaveLength(0);
   });
 
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {

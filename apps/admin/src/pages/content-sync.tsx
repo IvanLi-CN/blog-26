@@ -584,6 +584,7 @@ export function SyncSourceCard({
   repository,
   refName,
   configured,
+  unconfiguredLabel,
   headerAction,
   libraryLabel,
   libraryValue,
@@ -604,6 +605,7 @@ export function SyncSourceCard({
   repository: string | null;
   refName: string | null;
   configured?: boolean;
+  unconfiguredLabel?: string;
   headerAction?: ReactNode;
   libraryLabel: string;
   libraryValue: string;
@@ -629,7 +631,7 @@ export function SyncSourceCard({
             {repository
               ? `${repository} @ ${refName ?? "-"}`
               : configured === false
-                ? "内容仓库未配置"
+                ? (unconfiguredLabel ?? "内容仓库未配置")
                 : "仓库信息不可用"}
           </CardDescription>
         </div>
@@ -803,15 +805,22 @@ export function ContentSyncPage() {
         if (playbook.ok)
           messages.push(playbook.value.queued ? "执念检查任务已开始。" : "执念远端检查完成。");
         else messages.push(`执念检查失败：${getErrorMessage(playbook.error)}`);
-      } else if (repoChecked) {
-        messages.push("文章与闪念远端检查完成。");
+      } else {
+        messages.push("执念检查已跳过（未配置、已禁用或已有在途检查）。");
+        if (repoChecked) messages.push("文章与闪念远端检查完成。");
       }
       setNotice(messages.join("；") || null);
       refresh();
     },
   });
   const checkAllDisabled =
-    checkAll.isPending || checkBlog.isPending || checkPlaybook.isPending || repoCheck.isFetching;
+    checkAll.isPending ||
+    checkBlog.isPending ||
+    checkPlaybook.isPending ||
+    repoCheck.isFetching ||
+    statusQuery.isLoading ||
+    Boolean(statusQuery.error) ||
+    !data;
   const index = useMutation({
     mutationFn: (mode: "repair" | "rebuild") => adminApi.triggerRagIndex(source, mode),
     onSuccess: refresh,
@@ -960,11 +969,7 @@ export function ContentSyncPage() {
   const playbookSource = data?.sources.find((item) => item.name === "playbook");
   const playbookCounts =
     playbookDiff.data && !playbookDiff.error ? playbookDiff.data.counts : undefined;
-  const playbookMirrorPending = playbookAuthoring.data
-    ? playbookAuthoring.data.batches.filter(
-        (entry) => entry.batch.mirrorStatus === "pending" || entry.batch.mirrorStatus === "failed"
-      ).length
-    : undefined;
+  const playbookMirrorPending = playbookAuthoring.data?.mirrorRetryable;
   const playbookPullable = playbookCounts
     ? (playbookCounts["to-pull"] ?? 0) +
       (playbookCounts["remote-new"] ?? 0) +
@@ -1221,6 +1226,7 @@ export function ContentSyncPage() {
             data?.playbook.repository ?? playbookAuthoring.data?.adopted?.repository ?? null
           }
           refName={data?.playbook.ref ?? playbookAuthoring.data?.adopted?.ref ?? null}
+          unconfiguredLabel="执念源库未配置"
           configured={
             playbookEnabled === false || data?.playbook.state === "unconfigured"
               ? false

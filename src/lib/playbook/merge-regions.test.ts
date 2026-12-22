@@ -319,9 +319,9 @@ describe("playbook merge regions", () => {
     const remoteText = "---\ntitle: 标题\n---\n\n# 标题\n\n远端正文\n".replace(/\n/g, "\r\n");
     const item = conflict({
       id: "topic:demo|body|4",
-      base: "基线正文",
-      local: "内容库正文",
-      remote: "远端正文",
+      base: "基线正文\r",
+      local: "内容库正文\r",
+      remote: "远端正文\r",
       baseLine: 4,
       localLine: 4,
       remoteLine: 4,
@@ -338,6 +338,51 @@ describe("playbook merge regions", () => {
       base: "基线正文",
     });
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("does not infer a non-empty side from matching stable text", () => {
+    const baseText = "---\ntitle: 标题\n---\n\nA\nB\nC\n";
+    const localText = "---\ntitle: 标题\n---\n\nA\nC\n";
+    const remoteText = "---\ntitle: 标题\n---\n\nA\nC\nC\n";
+    const localDeletion = conflict({
+      id: "topic:demo|body|3",
+      base: "B",
+      local: "",
+      remote: "C",
+      baseLine: 3,
+      localLine: 3,
+      remoteLine: 3,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [localDeletion],
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(localDeletion.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(localDeletion.id)).toBe("remote");
+
+    const remoteDeletion = conflict({
+      id: "topic:demo|body|3",
+      base: "B",
+      local: "C",
+      remote: "",
+      baseLine: 3,
+      localLine: 3,
+      remoteLine: 3,
+    });
+    const reverseRegions = buildPlaybookMergeRegions({
+      localText: remoteText,
+      remoteText: localText,
+      baseText,
+      conflicts: [remoteDeletion],
+    });
+    expect(derivePlaybookResolutions(reverseRegions, remoteText).get(remoteDeletion.id)).toBe(
+      "local"
+    );
+    expect(derivePlaybookResolutions(reverseRegions, localText).get(remoteDeletion.id)).toBe(
+      "remote"
+    );
   });
 
   test("resolves consecutive zero-width local conflicts from remote text", () => {

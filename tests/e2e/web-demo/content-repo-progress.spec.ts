@@ -103,11 +103,14 @@ test.describe("Content repository task progress Web Demo", () => {
 
   test("redirects legacy merge routes to the source path", async ({ page }) => {
     await page.goto("/admin/content-merge?d_scene=admin-merge-batch");
-    await expect(page).toHaveURL(/\/admin\/content-sync\/blog\/merge/);
+    await expect(page).toHaveURL(/\/admin\/content-sync\/blog\/merge\?d_scene=admin-merge-batch/);
+    await expect(page.getByTestId("content-merge-batch-toolbar")).toBeVisible();
     await page.goto("/admin/content-sync/merge?source=playbook");
-    await expect(page).toHaveURL(/\/admin\/content-sync\/playbook\/merge/);
+    await expect(page).toHaveURL(/\/admin\/content-sync\/playbook\/merge\?source=playbook/);
+    await expect(page.getByTestId("content-merge-batch-toolbar")).toBeVisible();
     await page.goto("/admin/content-sync/other/merge");
     await expect(page).toHaveURL(/\/admin\/content-sync\/blog\/merge/);
+    await expect(page.getByTestId("content-merge-batch-toolbar")).toBeVisible();
   });
 
   test("keeps the task and batch surfaces within a narrow viewport", {

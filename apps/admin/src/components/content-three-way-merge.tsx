@@ -14,7 +14,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Badge, Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
-import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
+import { mergeControlAnnotation, readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 export type MergeRegion =
@@ -366,6 +366,7 @@ export function ContentThreeWayMerge({
       result.dispatch({
         changes: span ? { from: span.from, to: span.to, insert: region[side] } : undefined,
         effects: setDecision.of({ index, side }),
+        annotations: mergeControlAnnotation.of(true),
       });
       setActive(index);
     },
@@ -386,6 +387,7 @@ export function ContentThreeWayMerge({
     result.dispatch({
       changes: changes.sort((left, right) => left.from - right.from),
       effects,
+      annotations: mergeControlAnnotation.of(true),
     });
   }
 
