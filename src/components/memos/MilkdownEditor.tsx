@@ -17,7 +17,7 @@ import { PROGRAMMATIC_EDITOR_CHANGE, USER_EDITOR_CHANGE } from "@/editor/editor-
 import { processInlineImagesCompat } from "@/lib/image-processing";
 import { rewriteApiFilesUrlsToRelative } from "@/lib/persisted-paths";
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
-import { isInlineTagName } from "@/lib/tag-parser";
+import { isInlineTagName, isPartOfUrlHash } from "@/lib/tag-parser";
 import { isExternalUrl, resolveRelativePath } from "../../utils/path-resolver";
 import { isTagCompletionBlocked } from "./milkdown-tag-completion";
 
@@ -237,6 +237,10 @@ function attachTagSuggestionPopup(
       return;
     }
     const matchFrom = from - (match[1]?.length ?? 0) - 1;
+    if (isPartOfUrlHash(textBefore, matchFrom - $from.start())) {
+      hide();
+      return;
+    }
     const textAfter = view.state.doc.textBetween(from, $from.end(), "\n", "\uFFFC");
     const trailing = /^[\w\u4e00-\u9fff/-]*/u.exec(textAfter)?.[0] ?? "";
     const replaceTo = from + trailing.length;

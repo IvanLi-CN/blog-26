@@ -6,7 +6,10 @@ import { projectCatalog } from "@/lib/project-catalog";
 import type { PublicMediaCollection } from "@/lib/public-media";
 import { rebuildSnapshotTags } from "@/lib/snapshot-tags";
 import { buildTagDirectory } from "@/lib/tag-directory";
-import { readPublicPlaybookTagDeclarations } from "@/server/services/playbook-tag-source";
+import {
+  type PlaybookTagDeclarations,
+  readPublicPlaybookTagDeclarations,
+} from "@/server/services/playbook-tag-source";
 import { readEligibleContent } from "@/server/services/tag-content";
 import { getAllTagDescriptions } from "@/server/services/tag-descriptions";
 import { readTagGroupsFromDB } from "@/server/services/tag-groups";
@@ -63,10 +66,7 @@ export type PublicClippingArticle = {
 export type PublicTagSummary = TagSummary;
 
 /** Public Playbook tag declarations persisted so tag bundles can rebuild without I/O. */
-export interface PublicPlaybookTagSource {
-  topics: Array<{ slug: string; categories: string[] }>;
-  projects: Array<{ slug: string; tags: string[] }>;
-}
+export type PublicPlaybookTagSource = PlaybookTagDeclarations;
 
 export interface PublicTagTimelineItem {
   clipping?: ClippingReading;

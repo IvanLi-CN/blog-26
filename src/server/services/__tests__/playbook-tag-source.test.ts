@@ -296,8 +296,20 @@ describe("readPlaybookTagDeclarations", () => {
     await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
 
     expect(readPlaybookTagDeclarations({ includePrivate: false })).toEqual({
-      topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
-      projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+      topics: [
+        expect.objectContaining({
+          slug: "delivery",
+          categories: ["工程", "Release"],
+          title: "可靠交付",
+        }),
+      ],
+      projects: [
+        expect.objectContaining({
+          slug: "sample-project",
+          tags: ["astro", "交付"],
+          name: "Sample Project",
+        }),
+      ],
     });
   });
 
@@ -314,8 +326,20 @@ describe("readPlaybookTagDeclarations", () => {
     await getPlaybookSnapshotStore().seedIfEmpty(seedPath);
 
     expect(readPublicPlaybookTagDeclarations()).toEqual({
-      topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
-      projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+      topics: [
+        expect.objectContaining({
+          slug: "delivery",
+          categories: ["工程", "Release"],
+          title: "可靠交付",
+        }),
+      ],
+      projects: [
+        expect.objectContaining({
+          slug: "sample-project",
+          tags: ["astro", "交付"],
+          name: "Sample Project",
+        }),
+      ],
     });
   });
 
@@ -332,8 +356,20 @@ describe("readPlaybookTagDeclarations", () => {
     process.env.PLAYBOOK_BUNDLE_DIR = bundleDir;
     try {
       expect(readPublicPlaybookTagDeclarations()).toEqual({
-        topics: [{ slug: "delivery", categories: ["工程", "Release"] }],
-        projects: [{ slug: "sample-project", tags: ["astro", "交付"] }],
+        topics: [
+          expect.objectContaining({
+            slug: "delivery",
+            categories: ["工程", "Release"],
+            title: "可靠交付",
+          }),
+        ],
+        projects: [
+          expect.objectContaining({
+            slug: "sample-project",
+            tags: ["astro", "交付"],
+            name: "Sample Project",
+          }),
+        ],
       });
     } finally {
       if (previous === undefined) delete process.env.PLAYBOOK_BUNDLE_DIR;

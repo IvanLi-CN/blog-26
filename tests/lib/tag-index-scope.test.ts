@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { formatTagCounts } from "../../site/lib/format";
+import { selectTagPlaybookSections } from "../../site/lib/page-data/tag";
 import { getGroupedTags } from "../../site/lib/public-site";
 import { trimRouteSnapshot } from "../../site/lib/route-data-utils";
 import { rebuildSnapshotTags } from "../../src/lib/snapshot-tags";
@@ -75,6 +76,41 @@ describe("public tag index scope", () => {
         projectCount: 0,
       })
     ).toBe("1 个主题");
+  });
+
+  it("selects tag Playbook sections from snapshot declarations with slug fallbacks", () => {
+    const base = projectTagsFixture();
+    const snapshot = rebuildSnapshotTags({
+      ...base,
+      tags: {
+        ...base.tags,
+        playbook: {
+          topics: [
+            { slug: "delivery", categories: ["Develop/Rust"], title: "可靠交付" },
+            { slug: "raw-topic", categories: ["Develop/Rust"] },
+          ],
+          projects: [
+            {
+              slug: "sample-project",
+              tags: ["Develop/Rust"],
+              name: "Sample Project",
+            },
+            { slug: "raw-project", tags: ["Develop/Rust"] },
+          ],
+        },
+      },
+    });
+
+    expect(selectTagPlaybookSections(snapshot, "Develop/Rust")).toEqual({
+      playbookTopics: [
+        { slug: "delivery", token: "可靠交付" },
+        { slug: "raw-topic", token: "raw-topic" },
+      ],
+      playbookProjects: [
+        { slug: "sample-project", name: "Sample Project" },
+        { slug: "raw-project", name: "raw-project" },
+      ],
+    });
   });
 
   it("groups unconfigured hierarchical tags by their first segment", () => {

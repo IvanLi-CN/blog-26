@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WandSparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { adminApi } from "@/lib/admin-api-client";
+import { adminApi, type TagDescriptionsResponse } from "@/lib/admin-api-client";
 import { type LlmModelSource, toBuiltinLlmModelOptions } from "@/lib/llm-models";
+import { normalizeTagPath } from "@/lib/tag-directory";
 import type { TagGroup } from "@/types/tag-groups";
 import { LlmModelPicker } from "~/components/llm-model-picker";
 import {
@@ -20,6 +21,10 @@ import {
 } from "~/components/ui";
 import { getErrorMessage, PageHeader } from "~/pages/helpers";
 
+function dormantTagKey(tag: string): string {
+  return normalizeTagPath(tag) || tag.trim();
+}
+
 export function TagsPage() {
   const queryClient = useQueryClient();
   const overviewQuery = useQuery({
@@ -35,6 +40,7 @@ export function TagsPage() {
   const [pendingDescriptionTags, setPendingDescriptionTags] = useState<Set<string>>(
     () => new Set()
   );
+  const [pendingDormantTagKeys, setPendingDormantTagKeys] = useState<Set<string>>(() => new Set());
   const [descriptionErrors, setDescriptionErrors] = useState<Record<string, string>>({});
   const clearDescriptionError = (tag: string) => {
     setDescriptionErrors((current) => {
@@ -49,6 +55,15 @@ export function TagsPage() {
       const next = new Set(current);
       if (pending) next.add(tag);
       else next.delete(tag);
+      return next;
+    });
+  };
+  const setDormantRemovalPending = (tag: string, pending: boolean) => {
+    const key = dormantTagKey(tag);
+    setPendingDormantTagKeys((current) => {
+      const next = new Set(current);
+      if (pending) next.add(key);
+      else next.delete(key);
       return next;
     });
   };
@@ -96,16 +111,38 @@ export function TagsPage() {
   });
   const removeDormantMutation = useMutation({
     mutationFn: adminApi.removeDormantTagEnhancement,
+    onMutate: (tag) => {
+      setDormantRemovalPending(tag, true);
+    },
     onSuccess: (_data, tag) => {
+      const key = dormantTagKey(tag);
+      dirtyDescriptionsRef.current.delete(key);
       dirtyDescriptionsRef.current.delete(tag);
       setDescriptionDraft((current) => {
-        if (!(tag in current)) return current;
+        if (!(key in current) && !(tag in current)) return current;
         const next = { ...current };
+        delete next[key];
         delete next[tag];
         return next;
       });
+      clearDescriptionError(key);
+      clearDescriptionError(tag);
+      queryClient.setQueryData<TagDescriptionsResponse>(["admin-tag-descriptions"], (current) => {
+        if (!current) return current;
+        const descriptions = { ...current.descriptions };
+        delete descriptions[key];
+        delete descriptions[tag];
+        return {
+          ...current,
+          descriptions,
+          dormant: current.dormant.filter((row) => row.id !== tag && dormantTagKey(row.id) !== key),
+        };
+      });
       setNotice("已清理休眠的标签增强信息。");
       queryClient.invalidateQueries({ queryKey: ["admin-tag-descriptions"] });
+    },
+    onSettled: (_data, _error, tag) => {
+      if (tag) setDormantRemovalPending(tag, false);
     },
   });
   const [targetGroups, setTargetGroups] = useState("8");
@@ -285,13 +322,14 @@ export function TagsPage() {
             <div className="max-h-[320px] space-y-2 overflow-auto pr-1">
               {descriptionTags.map((tag) => {
                 const pending = pendingDescriptionTags.has(tag);
+                const dormantPending = pendingDormantTagKeys.has(dormantTagKey(tag));
                 return (
                   <div key={tag} className="flex flex-wrap items-center gap-2">
                     <code className="min-w-[160px] text-xs text-muted-foreground">{tag}</code>
                     <Input
                       className="min-w-[240px] flex-1"
                       value={descriptionDraft[tag] ?? ""}
-                      disabled={!descriptionsQuery.data || pending}
+                      disabled={!descriptionsQuery.data || pending || dormantPending}
                       onChange={(event) => {
                         dirtyDescriptionsRef.current.add(tag);
                         setDescriptionDraft((current) => ({
@@ -303,7 +341,7 @@ export function TagsPage() {
                     />
                     <Button
                       size="sm"
-                      disabled={!descriptionsQuery.data || pending}
+                      disabled={!descriptionsQuery.data || pending || dormantPending}
                       onClick={() =>
                         descriptionMutation.mutate({
                           tag,
@@ -355,7 +393,10 @@ export function TagsPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={removeDormantMutation.isPending}
+                    disabled={
+                      removeDormantMutation.isPending ||
+                      pendingDescriptionTags.has(dormantTagKey(row.id))
+                    }
                     onClick={() => {
                       const details = [row.categoryTitle, row.icon, row.description]
                         .filter(Boolean)

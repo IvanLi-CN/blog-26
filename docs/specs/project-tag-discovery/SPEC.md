@@ -2,7 +2,7 @@
 
 ## Context and Scope
 
-项目分类需要与文章、闪念共享原生标签发现能力。范围以 ADR 0013、ADR 0059 与 [共享标签集合](../shared-tag-collection/SPEC.md) 为准：项目目录仍是唯一分类来源，公共索引列出由文章、Memo 与公开 Playbook Topic 分类支撑的内容标签；不改变项目 MDX、领域、海报或文章存储，不自动运行 AI 分组，不给项目编造日期。
+项目分类需要与文章、闪念共享原生标签发现能力。范围以 [共享标签集合](../shared-tag-collection/SPEC.md)（ADR 0062）为准，并继承 ADR 0013（已被取代）的项目目录分类边界与 ADR 0059（已被取代）的内容标签边界：项目目录仍是唯一分类来源，公共索引列出由文章、Memo 与公开 Playbook Topic 分类支撑的内容标签；不改变项目 MDX、领域、海报或文章存储，不自动运行 AI 分组，不给项目编造日期。
 
 ## Terms and Interfaces
 
@@ -93,8 +93,8 @@
 
 - [项目目录与内容边界](../../adr/0001-project-detail-mdx-authoring.md)
 - [公共移动内容流](../../adr/0003-public-mobile-content-stream.md)
-- [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)
-- [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)
+- [原生项目标签发现](../../adr/0013-native-project-tag-discovery.md)（已被取代）
+- [公共标签索引只列出内容标签](../../adr/0059-content-tag-index-scope.md)（已被取代）
 - [标签以写入为唯一解析点](../../adr/0060-tag-write-side-authority.md)
 - [共享标签集合以内容声明为唯一来源](../../adr/0062-shared-tag-collection.md)
 

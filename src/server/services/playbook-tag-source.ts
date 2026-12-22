@@ -17,11 +17,27 @@ import {
 import { getPlaybookSnapshotStore } from "@/server/services/playbook-snapshot-store";
 
 /** The tag declarations a Playbook object contributes to the shared tag set. */
+export interface PlaybookTagTopicDeclaration {
+  slug: string;
+  categories: string[];
+  /** Display title from the adopted public catalog, when available. */
+  title?: string;
+  description?: string;
+}
+
+export interface PlaybookTagProjectDeclaration {
+  slug: string;
+  tags: string[];
+  /** Display name from the adopted public catalog, when available. */
+  name?: string;
+  description?: string;
+}
+
 export interface PlaybookTagDeclarations {
   /** Topic catalog categories, one entry per public or private topic. */
-  topics: Array<{ slug: string; categories: string[] }>;
+  topics: PlaybookTagTopicDeclaration[];
   /** Project record `insights.tags`, one entry per project. */
-  projects: Array<{ slug: string; tags: string[] }>;
+  projects: PlaybookTagProjectDeclaration[];
 }
 
 export interface PlaybookTagSourceOptions {
@@ -81,17 +97,37 @@ function pushObject(declarations: PlaybookTagDeclarations, object: PlaybookSourc
 function pushCatalogDeclarations(
   declarations: PlaybookTagDeclarations,
   catalog: {
-    topics: Array<{ slug: string; categories: string[] }>;
-    projects: Array<{ slug: string; tags: string[] }>;
+    topics: Array<{
+      slug: string;
+      categories: string[];
+      token?: string;
+      description?: string | null;
+    }>;
+    projects: Array<{
+      slug: string;
+      tags: string[];
+      name?: string;
+      description?: string | null;
+    }>;
   }
 ) {
   for (const topic of catalog.topics) {
     if (topic.categories.length > 0)
-      declarations.topics.push({ slug: topic.slug, categories: topic.categories });
+      declarations.topics.push({
+        slug: topic.slug,
+        categories: topic.categories,
+        ...(topic.token ? { title: topic.token } : {}),
+        ...(topic.description ? { description: topic.description } : {}),
+      });
   }
   for (const project of catalog.projects) {
     if (project.tags.length > 0)
-      declarations.projects.push({ slug: project.slug, tags: project.tags });
+      declarations.projects.push({
+        slug: project.slug,
+        tags: project.tags,
+        ...(project.name ? { name: project.name } : {}),
+        ...(project.description ? { description: project.description } : {}),
+      });
   }
 }
 
