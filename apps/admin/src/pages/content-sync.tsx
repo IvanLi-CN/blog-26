@@ -703,6 +703,7 @@ export function ContentSyncPage() {
   const [source, setSource] = useState<"all" | "blog" | "playbook">("all");
   const [edition, setEdition] = useState<"current" | "previous">("current");
   const [notice, setNotice] = useState<string | null>(null);
+  const [checkErrorOwner, setCheckErrorOwner] = useState<"blog" | "playbook" | "all" | null>(null);
   const statusQuery = useQuery({
     queryKey: ["content-sync", source, edition],
     queryFn: () => adminApi.getContentSyncStatus({ source, edition }),
@@ -756,16 +757,20 @@ export function ContentSyncPage() {
   const checkBlog = useMutation({
     mutationFn: () => adminApi.checkContentRepo(),
     onSuccess: (result) => {
+      setCheckErrorOwner("blog");
       queryClient.setQueryData(["content-repo", "check"], result);
       refresh();
     },
+    onError: () => setCheckErrorOwner("blog"),
   });
   const checkPlaybook = useMutation({
     mutationFn: () => adminApi.triggerPlaybookSync(),
     onSuccess: (result) => {
+      setCheckErrorOwner("playbook");
       setNotice(result.queued ? "执念检查任务已开始，结果会写入任务历史。" : "执念远端检查完成。");
       refresh();
     },
+    onError: () => setCheckErrorOwner("playbook"),
   });
   const playbookCheckDisabled =
     checkPlaybook.isPending ||
@@ -791,6 +796,7 @@ export function ContentSyncPage() {
       return { repo, playbook };
     },
     onSuccess: async ({ repo, playbook }) => {
+      setCheckErrorOwner("all");
       const messages: string[] = [];
       let repoChecked = false;
       if (repo.ok) {
@@ -812,6 +818,7 @@ export function ContentSyncPage() {
       setNotice(messages.join("；") || null);
       refresh();
     },
+    onError: () => setCheckErrorOwner("all"),
   });
   const checkAllDisabled =
     checkAll.isPending ||
@@ -977,15 +984,13 @@ export function ContentSyncPage() {
     : undefined;
   const playbookConflict = playbookCounts?.["merge-conflict"];
   const playbookToPush = playbookCounts?.["to-push"];
-  const playbookPending =
-    playbookCounts && playbookMirrorPending !== undefined
-      ? (playbookCounts["to-pull"] ?? 0) +
-        (playbookCounts["to-push"] ?? 0) +
-        (playbookCounts["remote-new"] ?? 0) +
-        (playbookCounts["remote-deleted"] ?? 0) +
-        (playbookCounts["merge-conflict"] ?? 0) +
-        playbookMirrorPending
-      : undefined;
+  const playbookPending = playbookCounts
+    ? (playbookCounts["to-pull"] ?? 0) +
+      (playbookCounts["to-push"] ?? 0) +
+      (playbookCounts["remote-new"] ?? 0) +
+      (playbookCounts["remote-deleted"] ?? 0) +
+      (playbookCounts["merge-conflict"] ?? 0)
+    : undefined;
 
   const blogStatus = repoStatus.error
     ? { label: "状态不可用", tone: "danger" as const }
@@ -1025,9 +1030,11 @@ export function ContentSyncPage() {
                     ? { label: "未知", tone: "outline" as const }
                     : playbookPending > 0
                       ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
-                      : data.playbook.adopted
-                        ? { label: "一致", tone: "success" as const }
-                        : { label: "未采用", tone: "outline" as const };
+                      : (playbookMirrorPending ?? 0) > 0
+                        ? { label: `镜像待处理 ${playbookMirrorPending}`, tone: "warning" as const }
+                        : data.playbook.adopted
+                          ? { label: "一致", tone: "success" as const }
+                          : { label: "未采用", tone: "outline" as const };
 
   return (
     <div className="space-y-6">
@@ -1077,9 +1084,12 @@ export function ContentSyncPage() {
         <Alert tone="warning">最近日志读取失败：{getErrorMessage(logsQuery.error)}</Alert>
       ) : null}
       {[
-        { key: "check-blog", error: checkBlog.error },
-        { key: "check-playbook", error: checkPlaybook.error },
-        { key: "check-all", error: checkAll.error },
+        { key: "check-blog", error: checkErrorOwner === "blog" ? checkBlog.error : null },
+        {
+          key: "check-playbook",
+          error: checkErrorOwner === "playbook" ? checkPlaybook.error : null,
+        },
+        { key: "check-all", error: checkErrorOwner === "all" ? checkAll.error : null },
         {
           key: "repo",
           error: pushConfirmOpen && repoAction.variables === "push" ? null : repoAction.error,

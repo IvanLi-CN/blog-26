@@ -22,6 +22,10 @@ function conflict(overrides: Partial<PlaybookMergeConflict>): PlaybookMergeConfl
   };
 }
 
+function jsonFieldLine(text: string, field: string) {
+  return text.split("\n").findIndex((line) => line.includes(`"${field}":`)) + 1;
+}
+
 describe("playbook merge regions", () => {
   test("builds frontmatter and body regions and derives choices from editor text", () => {
     const baseText = "---\ntitle: 标题\n---\n\n# 标题\n\n基线正文\n";
@@ -151,7 +155,7 @@ describe("playbook merge regions", () => {
       conflicts: [item],
     });
     const region = regions.find((entry) => entry.kind === "conflict");
-    expect(region).toMatchObject({ local: "", remote: "title: 新标题" });
+    expect(region).toMatchObject({ local: "", remote: "title: 新标题\n" });
     expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
   });
@@ -177,7 +181,7 @@ describe("playbook merge regions", () => {
     });
     expect(regions.find((entry) => entry.kind === "conflict")).toMatchObject({
       local: "",
-      remote: "X",
+      remote: "X\n",
     });
     expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
@@ -418,5 +422,165 @@ describe("playbook merge regions", () => {
     const choices = derivePlaybookResolutions(regions, remoteText);
     expect(choices.get(conflicts[0].id)).toBe("remote");
     expect(choices.get(conflicts[1].id)).toBe("remote");
+  });
+
+  test("resolves local frontmatter deletion of non-last and last fields from remote text", () => {
+    const baseText = "---\ntitle: 旧标题\ndescription: D\n---\n正文\n";
+    const localText = "---\ndescription: D\n---\n正文\n";
+    const remoteText = "---\ntitle: 新标题\ndescription: D\n---\n正文\n";
+    const item = conflict({
+      id: "topic:demo|frontmatter|title",
+      target: "frontmatter",
+      field: "title",
+      section: null,
+      base: "旧标题",
+      local: null,
+      remote: "新标题",
+      baseLine: 2,
+      localLine: null,
+      remoteLine: 2,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "",
+      remote: "title: 新标题\n",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+
+    const lastBase = "---\ntitle: T\ndescription: 旧描述\n---\n正文\n";
+    const lastLocal = "---\ntitle: T\n---\n正文\n";
+    const lastRemote = "---\ntitle: T\ndescription: 新描述\n---\n正文\n";
+    const lastConflict = conflict({
+      id: "topic:demo|frontmatter|description",
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "旧描述",
+      local: null,
+      remote: "新描述",
+      baseLine: 3,
+      localLine: null,
+      remoteLine: 3,
+    });
+    const lastRegions = buildPlaybookMergeRegions({
+      localText: lastLocal,
+      remoteText: lastRemote,
+      baseText: lastBase,
+      conflicts: [lastConflict],
+    });
+    expect(derivePlaybookResolutions(lastRegions, lastLocal).get(lastConflict.id)).toBe("local");
+    expect(derivePlaybookResolutions(lastRegions, lastRemote).get(lastConflict.id)).toBe("remote");
+  });
+
+  test("builds JSON record field spans without swallowing sibling fields", () => {
+    const jsonPath = "skills/style-playbook/references/data/projects/demo.json";
+    const make = (framework: string, description: string) =>
+      `${JSON.stringify(
+        {
+          slug: "demo",
+          project: "Demo",
+          description,
+          stack: { framework },
+          insights: { tags: ["demo"] },
+        },
+        null,
+        2
+      )}\n`;
+    const baseText = make("Astro", "Base");
+    const localText = make("Next", "Local");
+    const remoteText = make("Vue", "Remote");
+    const stackConflict = conflict({
+      id: "project:demo|stack",
+      path: jsonPath,
+      target: "frontmatter",
+      field: "stack",
+      section: null,
+      base: JSON.stringify({ framework: "Astro" }, null, 2),
+      local: JSON.stringify({ framework: "Next" }, null, 2),
+      remote: JSON.stringify({ framework: "Vue" }, null, 2),
+      baseLine: jsonFieldLine(baseText, "stack"),
+      localLine: jsonFieldLine(localText, "stack"),
+      remoteLine: jsonFieldLine(remoteText, "stack"),
+    });
+    const descriptionConflict = conflict({
+      id: "project:demo|description",
+      path: jsonPath,
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "Base",
+      local: "Local",
+      remote: "Remote",
+      baseLine: jsonFieldLine(baseText, "description"),
+      localLine: jsonFieldLine(localText, "description"),
+      remoteLine: jsonFieldLine(remoteText, "description"),
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [stackConflict, descriptionConflict],
+    });
+    const stackRegion = regions.find(
+      (region) => region.kind === "conflict" && region.conflictId === stackConflict.id
+    );
+    expect(stackRegion).toMatchObject({ field: "stack", format: "json" });
+    if (stackRegion?.kind !== "conflict") throw new Error("stack region missing");
+    expect(stackRegion.local).toContain('"framework": "Next"');
+    expect(stackRegion.local).not.toContain('"insights"');
+    expect(derivePlaybookResolutions(regions, localText).get(stackConflict.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(stackConflict.id)).toBe("remote");
+    expect(derivePlaybookResolutions(regions, remoteText).get(descriptionConflict.id)).toBe(
+      "remote"
+    );
+  });
+
+  test("resolves a deleted JSON record field from the remote text", () => {
+    const jsonPath = "skills/style-playbook/references/data/projects/demo.json";
+    const make = (description?: string) =>
+      `${JSON.stringify(
+        {
+          slug: "demo",
+          project: "Demo",
+          ...(description === undefined ? {} : { description }),
+          source: "https://example.com/demo",
+        },
+        null,
+        2
+      )}\n`;
+    const baseText = make("Base");
+    const localText = make();
+    const remoteText = make("Remote");
+    const item = conflict({
+      id: "project:demo|description",
+      path: jsonPath,
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "Base",
+      local: null,
+      remote: "Remote",
+      baseLine: jsonFieldLine(baseText, "description"),
+      localLine: null,
+      remoteLine: jsonFieldLine(remoteText, "description"),
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "",
+      remote: '  "description": "Remote",\n',
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
   });
 });

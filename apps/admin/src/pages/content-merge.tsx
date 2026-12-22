@@ -821,6 +821,7 @@ export function ContentMergePage({
       {
         remoteHash: string | null;
         baselineHash: string | null;
+        localHash: string | null;
         choices: Map<string, PlaybookMergeChoice>;
       }
     >
@@ -876,7 +877,8 @@ export function ContentMergePage({
       if (
         !item ||
         item.remoteHash !== pending.remoteHash ||
-        item.baselineHash !== pending.baselineHash
+        item.baselineHash !== pending.baselineHash ||
+        item.localHash !== pending.localHash
       )
         pendingPlaybookResolutions.current.delete(key);
     }
@@ -888,7 +890,9 @@ export function ContentMergePage({
   );
   const rows = useMemo(() => {
     const sourceItems =
-      source === "playbook" ? (check.data?.items ?? snapshot ?? []) : (snapshot ?? []);
+      source === "playbook"
+        ? (check.data?.items ?? (check.data?.status === "checked" ? (snapshot ?? []) : []))
+        : (snapshot ?? []);
     const base = buildFileRows(sourceItems).map((row) =>
       source === "playbook" && !row.media ? { ...row, label: "执念" as const } : row
     );
@@ -1032,7 +1036,8 @@ export function ContentMergePage({
         const pending =
           existing &&
           existing.remoteHash === item.remoteHash &&
-          existing.baselineHash === item.baselineHash
+          existing.baselineHash === item.baselineHash &&
+          existing.localHash === item.localHash
             ? existing.choices
             : new Map<string, PlaybookMergeChoice>();
         for (const conflict of fileConflicts) {
@@ -1041,6 +1046,7 @@ export function ContentMergePage({
         pendingPlaybookResolutions.current.set(item.key, {
           remoteHash: item.remoteHash,
           baselineHash: item.baselineHash,
+          localHash: item.localHash,
           choices: pending,
         });
         const conflictIds = [...new Set(item.conflicts.map((conflict) => conflict.id))];

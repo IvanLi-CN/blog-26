@@ -121,7 +121,7 @@
 
 ### REQ-PBA-005 — 统一 action service
 
-- 系统 MUST 为 Topic、项目实践、Policy Skill 提供 `list/get/create/update/delete/move`，为资源提供 `list_resources/read_resource/write_resource/delete_resource`，并提供 `publish`、`pull`、`diff`、`rollback`、`mirror_retry` 与 `status`。
+- 系统 MUST 为 Topic、项目实践、Policy Skill 提供 `list/get/create/update/delete/move`，为资源提供 `list_resources/read_resource/write_resource/delete_resource`，并提供 `publish`、`withdraw`、`pull`、`diff`、`rollback`、`mirror_retry` 与 `status`。
 - 管理端 UI 与 MCP MUST 使用同一 action service、同一校验、同一草稿、同一基线与同一发布事务；MUST NOT 出现只对某一个入口生效的旁路。
 - 每个对象的写操作 MUST 通过各自的对象 revision 与编辑基线做乐观并发；任一不匹配时 MUST 返回冲突，不得静默覆盖。
 - 一次 `publish` MUST 产出一个发布批次与一次 revision；对象集合、快照指纹或公开投影指纹变化时 MUST 生成新投影代，均未变化时 MUST NOT 生成；批次内任一对象失败 MUST 整批不发布。

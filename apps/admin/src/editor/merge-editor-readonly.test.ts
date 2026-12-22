@@ -45,6 +45,7 @@ describe("readOnlyMergeExtensions", () => {
       }),
     });
     try {
+      expect(view.dom.classList.contains("cm-readonly-merge")).toBe(true);
       expect(toggleComment(view)).toBe(true);
       expect(view.state.doc.toString()).toBe("hello");
     } finally {

@@ -955,7 +955,14 @@ export interface ContentRepoDiffPayload {
   fileConflicts?: number;
   regions?: (
     | { kind: "stable"; text: string }
-    | { kind: "conflict"; base: string; local: string; remote: string }
+    | {
+        kind: "conflict";
+        base: string;
+        local: string;
+        remote: string;
+        field?: string | null;
+        format?: "json";
+      }
   )[];
   message?: string;
 }

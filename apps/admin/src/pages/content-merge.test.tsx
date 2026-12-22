@@ -128,6 +128,65 @@ describe("ContentRepoDiffView modes", () => {
       unmount();
     }
   });
+
+  test("resolves an empty-side conflict in three-way mode", () => {
+    let handle: ContentMergeHandle | null = null;
+    const { getByTitle, getByText } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({
+          localText: "A\nC\n",
+          remoteText: "A\nX\nC\n",
+          baseText: "A\nB\nC\n",
+          regions: [
+            { kind: "stable", text: "A\n" },
+            { kind: "conflict", base: "B", local: "", remote: "X\n" },
+            { kind: "stable", text: "C\n" },
+          ],
+        })}
+        mode="three"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.click(getByTitle("采用远端"));
+    expect(handle?.getText()).toBe("A\nX\nC\n");
+    expect(handle?.pending().unresolved).toBe(0);
+    expect(getByText(/已解决 1\/1/u)).toBeTruthy();
+    fireEvent.click(getByText("整篇采用内容库"));
+    expect(handle?.getText()).toBe("A\nC\n");
+    fireEvent.click(getByText("整篇采用远端"));
+    expect(handle?.getText()).toBe("A\nX\nC\n");
+  });
+
+  test("keeps split-merge pending counts after pushing an earlier chunk", () => {
+    let handle: ContentMergeHandle | null = null;
+    const { getAllByText, unmount } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({
+          localText: "local-one\nsame\nlocal-two\n",
+          remoteText: "remote-one-longer\nsame\nremote-two\n",
+        })}
+        mode="split"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(handle?.pending().unresolved).toBe(2);
+    const localButtons = getAllByText("本");
+    expect(localButtons).toHaveLength(2);
+    fireEvent.mouseDown(localButtons[1] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(getAllByText("→")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(0);
+    unmount();
+  });
 });
 
 function repoItem(overrides: Partial<ContentRepoSyncItem> = {}): ContentRepoSyncItem {

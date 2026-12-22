@@ -1701,6 +1701,23 @@ describe("adopted Playbook version reads", () => {
     expect(topic.value.source?.body).toContain("拉取定义");
   });
 
+  test("preserves generated artifacts when pulling into an empty content library", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    db.delete(playbookSyncBaselines).run();
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("merged");
+    const snapshot = new PlaybookSnapshotStore().getCurrent()?.sourceSnapshot;
+    expect(snapshot?.artifacts.map((artifact) => artifact.path).sort()).toEqual(
+      [projectFingerprint, topicReport].sort()
+    );
+  });
+
   test("diffs remote changes without writing to the content library", async () => {
     const source = new SourceHarness(fixtureFiles());
     await adoptSource(source);

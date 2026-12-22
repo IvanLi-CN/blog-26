@@ -1974,6 +1974,7 @@ export class PlaybookActionService {
           status: "failed",
           commit: null,
           error: failure.message,
+          errorCode: failure.code,
         });
       }
     }

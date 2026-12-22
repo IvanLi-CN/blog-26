@@ -159,10 +159,32 @@ function snapshotFiles(snapshot: PlaybookSourceSnapshot) {
 function removeObjectFiles(target: Map<string, Uint8Array>, object: PlaybookSourceObject) {
   for (const file of object.files) target.delete(file.path);
   if (object.kind === "project") target.delete(object.record.path);
+  for (const artifact of object.generatedArtifacts) target.delete(artifact.file.path);
 }
 
 function addObjectFiles(target: Map<string, Uint8Array>, files: Map<string, Uint8Array>) {
   for (const [path, bytes] of files) target.set(path, bytes);
+}
+
+function objectArtifactFiles(object: PlaybookSourceObject) {
+  const files = new Map<string, Uint8Array>();
+  for (const artifact of object.generatedArtifacts)
+    files.set(artifact.file.path, artifact.file.bytes);
+  return files;
+}
+
+function addObjectArtifacts(target: Map<string, Uint8Array>, object: PlaybookSourceObject) {
+  for (const artifact of object.generatedArtifacts)
+    target.set(artifact.file.path, artifact.file.bytes);
+}
+
+function removeObjectArtifacts(target: Map<string, Uint8Array>, object: PlaybookSourceObject) {
+  for (const artifact of object.generatedArtifacts) target.delete(artifact.file.path);
+}
+
+function addRemoteObjectFiles(target: Map<string, Uint8Array>, object: PlaybookSourceObject) {
+  addObjectFiles(target, objectFiles(object));
+  addObjectArtifacts(target, object);
 }
 
 function baselineObjects() {
@@ -231,7 +253,7 @@ export async function pullPlaybookContent(input: {
           ?.get(key)
           ?.find((entry) => entry.conflictId === `${key}|deleted`)?.choice;
         if (choice === "remote") {
-          addObjectFiles(target, objectFiles(remoteObject));
+          addRemoteObjectFiles(target, remoteObject);
           changes += 1;
           continue;
         }
@@ -263,7 +285,7 @@ export async function pullPlaybookContent(input: {
         });
         continue;
       }
-      addObjectFiles(target, objectFiles(remoteObject));
+      addRemoteObjectFiles(target, remoteObject);
       changes += 1;
       continue;
     }
@@ -314,14 +336,23 @@ export async function pullPlaybookContent(input: {
       continue;
     }
     if (!localObject || !remoteObject) continue;
-    if (localObject.sourceHash === remoteObject.sourceHash) continue;
+    if (localObject.sourceHash === remoteObject.sourceHash) {
+      const localArtifacts = objectArtifactFiles(localObject);
+      const remoteArtifacts = objectArtifactFiles(remoteObject);
+      if (!sameFiles(localArtifacts, remoteArtifacts)) {
+        removeObjectArtifacts(target, localObject);
+        addObjectArtifacts(target, remoteObject);
+        changes += 1;
+      }
+      continue;
+    }
     if (!baseline) {
       const choice = input.resolutions
         ?.get(key)
         ?.find((entry) => entry.conflictId === `${key}|baseline`)?.choice;
       if (choice === "remote") {
         removeObjectFiles(target, localObject);
-        addObjectFiles(target, objectFiles(remoteObject));
+        addRemoteObjectFiles(target, remoteObject);
         changes += 1;
         continue;
       }
@@ -374,10 +405,18 @@ export async function pullPlaybookContent(input: {
     if (sameFiles(merged.files, objectFiles(localObject))) {
       // A clean merge that already matches local content still advances the baseline;
       // keeping the old baseline would turn later remote edits into false conflicts.
+      const localArtifacts = objectArtifactFiles(localObject);
+      const remoteArtifacts = objectArtifactFiles(remoteObject);
+      if (!sameFiles(localArtifacts, remoteArtifacts)) {
+        removeObjectArtifacts(target, localObject);
+        addObjectArtifacts(target, remoteObject);
+        changes += 1;
+      }
       continue;
     }
     removeObjectFiles(target, localObject);
     addObjectFiles(target, merged.files);
+    addObjectArtifacts(target, remoteObject);
     changes += 1;
   }
 

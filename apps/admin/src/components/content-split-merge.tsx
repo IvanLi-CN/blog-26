@@ -11,8 +11,8 @@ import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
 
-function chunkKey(chunk: Chunk) {
-  return `${chunk.fromA}:${chunk.toA}`;
+function chunkKey(remote: string, local: string) {
+  return `${remote}\u0000${local}`;
 }
 
 class ChunkAction extends GutterMarker {
@@ -112,6 +112,14 @@ export function ContentSplitMerge({
     if (!parent) return undefined;
     chosenLocal.current = new Set();
     const openChunks = () => (view.current ? (getChunks(view.current.b.state)?.chunks ?? []) : []);
+    const keyFor = (chunk: Chunk) => {
+      const merge = view.current;
+      if (!merge) return "";
+      return chunkKey(
+        merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
+        merge.b.state.sliceDoc(chunk.fromB, chunk.toB)
+      );
+    };
 
     const refresh = () => {
       view.current?.a.dispatch({});
@@ -137,9 +145,9 @@ export function ContentSplitMerge({
         RangeSet.of(
           openChunks().map((chunk) =>
             new ChunkAction(
-              chosenLocal.current.has(chunkKey(chunk)),
+              chosenLocal.current.has(keyFor(chunk)),
               () => {
-                chosenLocal.current.add(chunkKey(chunk));
+                chosenLocal.current.add(keyFor(chunk));
                 refresh();
                 trackRef.current();
               },
@@ -204,7 +212,7 @@ export function ContentSplitMerge({
       getText: () => next.b.state.doc.toString(),
       pending: () => {
         const list = openChunks();
-        const unresolved = list.filter((chunk) => !chosenLocal.current.has(chunkKey(chunk))).length;
+        const unresolved = list.filter((chunk) => !chosenLocal.current.has(keyFor(chunk))).length;
         return { unresolved, total: list.length };
       },
     });
@@ -243,7 +251,14 @@ export function ContentSplitMerge({
     });
     if (markLocal) {
       for (const chunk of getChunks(editor.state)?.chunks ?? []) {
-        chosenLocal.current.add(chunkKey(chunk));
+        const merge = view.current;
+        if (!merge) continue;
+        chosenLocal.current.add(
+          chunkKey(
+            merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
+            editor.state.sliceDoc(chunk.fromB, chunk.toB)
+          )
+        );
       }
       view.current?.a.dispatch({});
       view.current?.b.dispatch({});

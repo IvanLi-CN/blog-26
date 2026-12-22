@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -106,6 +106,13 @@ interface Span {
   to: number;
 }
 
+/** Preserve the line break that follows a zero-width insertion into line text. */
+function insertForSpan(text: string, span: Span, value: string) {
+  if (!value || span.to > span.from) return value;
+  if (value.endsWith("\n") || span.from >= text.length || text[span.from] === "\n") return value;
+  return `${value}\n`;
+}
+
 function paneText(region: Extract<MergeRegion, { kind: "conflict" }>, pane: Pane, decision?: Side) {
   if (pane === "result") return decision ? region[decision] : region.local;
   return region[pane];
@@ -126,7 +133,10 @@ function conflictSpans(
       return;
     }
     const value = paneText(region, pane, decisions.get(index));
-    if (!value) return;
+    if (!value) {
+      spans.push({ index, from: cursor, to: cursor });
+      return;
+    }
     const from = text.indexOf(value, cursor);
     if (from === -1) return;
     cursor = from + value.length;
@@ -257,15 +267,12 @@ function decisionPanels(
 const conflictMarks = (regions: MergeRegion[], pane: Pane, panelHeight: number) =>
   EditorView.decorations.compute(["doc", decisionsField], (state) => {
     const decisions = state.field(decisionsField);
-    const decorations: Decoration[] = conflictSpans(
-      state.doc.toString(),
-      regions,
-      pane,
-      decisions
-    ).map((span) => Decoration.mark({ class: "cm-merge-conflict" }).range(span.from, span.to));
-    if (pane !== "result") {
-      for (const span of conflictSpans(state.doc.toString(), regions, pane, decisions)) {
-        if (decisions.has(span.index)) continue;
+    const decorations: Range<Decoration>[] = [];
+    for (const span of conflictSpans(state.doc.toString(), regions, pane, decisions)) {
+      if (span.to > span.from) {
+        decorations.push(Decoration.mark({ class: "cm-merge-conflict" }).range(span.from, span.to));
+      }
+      if (pane !== "result" && !decisions.has(span.index)) {
         decorations.push(
           Decoration.widget({
             widget: new RowSpacer(panelHeight),
@@ -357,14 +364,13 @@ export function ContentThreeWayMerge({
       const result = editors.current.result;
       const region = regions[index];
       if (!result || !region || region.kind !== "conflict") return;
-      const span = conflictSpans(
-        result.state.doc.toString(),
-        regions,
-        "result",
-        result.state.field(decisionsField)
-      ).find((candidate) => candidate.index === index);
+      const text = result.state.doc.toString();
+      const span = conflictSpans(text, regions, "result", result.state.field(decisionsField)).find(
+        (candidate) => candidate.index === index
+      );
+      const insert = span ? insertForSpan(text, span, region[side]) : undefined;
       result.dispatch({
-        changes: span ? { from: span.from, to: span.to, insert: region[side] } : undefined,
+        changes: span ? { from: span.from, to: span.to, insert } : undefined,
         effects: setDecision.of({ index, side }),
         annotations: mergeControlAnnotation.of(true),
       });
@@ -377,15 +383,28 @@ export function ContentThreeWayMerge({
     const result = editors.current.result;
     if (!result) return;
     const decisions = result.state.field(decisionsField);
-    const spans = conflictSpans(result.state.doc.toString(), regions, "result", decisions);
-    const changes = spans.flatMap((span) => {
+    const text = result.state.doc.toString();
+    const spans = conflictSpans(text, regions, "result", decisions);
+    const grouped = new Map<string, { from: number; to: number; insert: string }>();
+    for (const span of spans) {
       const region = regions[span.index];
-      if (region.kind !== "conflict") return [];
-      return [{ from: span.from, to: span.to, insert: region[side] }];
-    });
+      if (region?.kind !== "conflict") continue;
+      const change = {
+        from: span.from,
+        to: span.to,
+        insert: insertForSpan(text, span, region[side]),
+      };
+      const key = `${change.from}:${change.to}`;
+      const existing = grouped.get(key);
+      if (existing) existing.insert += change.insert;
+      else grouped.set(key, change);
+    }
+    const changes = [...grouped.values()].sort(
+      (left, right) => left.from - right.from || left.to - right.to
+    );
     const effects = conflictIndexes.map((index) => setDecision.of({ index, side }));
     result.dispatch({
-      changes: changes.sort((left, right) => left.from - right.from),
+      changes,
       effects,
       annotations: mergeControlAnnotation.of(true),
     });

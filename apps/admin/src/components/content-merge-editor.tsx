@@ -26,14 +26,15 @@ const localChoices = StateField.define<Set<string>>({
   },
 });
 
-function chunkKey(chunk: Chunk) {
-  return `${chunk.fromA}:${chunk.toA}`;
+function chunkKey(remote: string, local: string) {
+  return `${remote}\u0000${local}`;
 }
 
 class ChunkControls extends WidgetType {
   constructor(
     private readonly chunk: Chunk,
     private readonly remoteSlice: string,
+    private readonly localSlice: string,
     private readonly chosenLocal: boolean
   ) {
     super();
@@ -43,6 +44,8 @@ class ChunkControls extends WidgetType {
     return (
       other instanceof ChunkControls &&
       other.chunk.fromB === this.chunk.fromB &&
+      other.remoteSlice === this.remoteSlice &&
+      other.localSlice === this.localSlice &&
       other.chosenLocal === this.chosenLocal
     );
   }
@@ -72,8 +75,10 @@ class ChunkControls extends WidgetType {
       event.preventDefault();
       event.stopPropagation();
       const view = (event.currentTarget as HTMLElement).closest(".cm-editor") as HTMLElement | null;
-      const target = EditorView.findFromDOM(view);
-      target?.dispatch({ effects: chooseLocal.of(chunkKey(this.chunk)) });
+      const target = view ? EditorView.findFromDOM(view) : null;
+      target?.dispatch({
+        effects: chooseLocal.of(chunkKey(this.remoteSlice, this.localSlice)),
+      });
     });
     row.appendChild(keepLocal);
     const takeRemote = document.createElement("button");
@@ -85,7 +90,7 @@ class ChunkControls extends WidgetType {
       event.preventDefault();
       event.stopPropagation();
       const view = (event.currentTarget as HTMLElement).closest(".cm-editor") as HTMLElement | null;
-      const target = EditorView.findFromDOM(view);
+      const target = view ? EditorView.findFromDOM(view) : null;
       target?.dispatch({
         changes: { from: this.chunk.fromB, to: this.chunk.toB, insert: this.remoteSlice },
         annotations: mergeControlAnnotation.of(true),
@@ -101,17 +106,20 @@ function controlsLayer(remote: Text) {
     const chosen = state.field(localChoices);
     const chunks = getChunks(state)?.chunks ?? [];
     return Decoration.set(
-      chunks.map((chunk) =>
-        Decoration.widget({
+      chunks.map((chunk) => {
+        const remoteSlice = remote.sliceString(chunk.fromA, chunk.toA);
+        const localSlice = state.sliceDoc(chunk.fromB, chunk.toB);
+        return Decoration.widget({
           widget: new ChunkControls(
             chunk,
-            remote.sliceString(chunk.fromA, chunk.toA),
-            chosen.has(chunkKey(chunk))
+            remoteSlice,
+            localSlice,
+            chosen.has(chunkKey(remoteSlice, localSlice))
           ),
           side: -1,
           block: true,
-        }).range(chunk.fromB)
-      ),
+        }).range(chunk.fromB);
+      }),
       true
     );
   });
@@ -189,7 +197,15 @@ export function ContentMergeEditor({
       pending: () => {
         const list = getChunks(next.state)?.chunks ?? [];
         const chosen = next.state.field(localChoices);
-        const unresolved = list.filter((chunk) => !chosen.has(chunkKey(chunk))).length;
+        const unresolved = list.filter(
+          (chunk) =>
+            !chosen.has(
+              chunkKey(
+                remote.sliceString(chunk.fromA, chunk.toA),
+                next.state.sliceDoc(chunk.fromB, chunk.toB)
+              )
+            )
+        ).length;
         return { unresolved, total: list.length };
       },
     });
@@ -210,8 +226,16 @@ export function ContentMergeEditor({
     if (!markLocal) return;
     const chunks = getChunks(editor.state)?.chunks ?? [];
     if (!chunks.length) return;
+    const remote = Text.of(remoteText.split("\n"));
     editor.dispatch({
-      effects: chunks.map((chunk) => chooseLocal.of(chunkKey(chunk))),
+      effects: chunks.map((chunk) =>
+        chooseLocal.of(
+          chunkKey(
+            remote.sliceString(chunk.fromA, chunk.toA),
+            editor.state.sliceDoc(chunk.fromB, chunk.toB)
+          )
+        )
+      ),
       annotations: mergeControlAnnotation.of(true),
     });
   }

@@ -8,6 +8,8 @@ export type PlaybookMergeRegion =
       base: string;
       local: string;
       remote: string;
+      field?: string | null;
+      format?: "json";
     };
 
 interface LineSpan {
@@ -17,6 +19,10 @@ interface LineSpan {
 
 function normalizeText(text: string | null | undefined) {
   return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
 /** Line count for a merge value; CRLF merge values keep a trailing CR on each line. */
@@ -37,6 +43,179 @@ function frontmatterLineCount(text: string) {
 function frontmatterClosingLine(text: string) {
   const count = frontmatterLineCount(text);
   return count > 0 ? count - 1 : null;
+}
+
+function frontmatterFieldOrder(text: string) {
+  const normalized = normalizeText(text);
+  const lines = normalized.split("\n");
+  const count = frontmatterLineCount(normalized);
+  if (count === 0) return [];
+  const fields: string[] = [];
+  for (let index = 1; index < count - 1; index += 1) {
+    const match = /^([^\s:#][^:]*?)\s*:/u.exec(lines[index] ?? "");
+    if (match?.[1]) fields.push(match[1].trim());
+  }
+  return fields;
+}
+
+function frontmatterFieldLineIndex(text: string, field: string) {
+  const normalized = normalizeText(text);
+  const lines = normalized.split("\n");
+  const count = frontmatterLineCount(normalized);
+  if (count === 0) return null;
+  const pattern = new RegExp(`^\\s*${escapeRegExp(field)}\\s*:`, "u");
+  for (let index = 1; index < count - 1; index += 1) {
+    if (pattern.test(lines[index] ?? "")) return index;
+  }
+  return null;
+}
+
+/** Place a deleted frontmatter field where its next surviving field sits. */
+function deletedFrontmatterAnchor(input: {
+  field: string | null;
+  localText: string;
+  remoteText: string | null;
+  baseText: string | null;
+}) {
+  if (!input.field) return null;
+  const reference = input.remoteText ?? input.baseText;
+  if (reference === null) return null;
+  const order = frontmatterFieldOrder(reference);
+  const position = order.indexOf(input.field);
+  if (position === -1) return null;
+  for (let index = position + 1; index < order.length; index += 1) {
+    const next = order[index];
+    if (!next) continue;
+    const line = frontmatterFieldLineIndex(input.localText, next);
+    if (line !== null) return line;
+  }
+  return frontmatterClosingLine(normalizeText(input.localText));
+}
+
+function jsonClosingLine(text: string) {
+  const lines = normalizeText(text).split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const trimmed = (lines[index] ?? "").trim();
+    if (trimmed === "}" || trimmed === "]") return index;
+  }
+  return lines.length;
+}
+
+function jsonFieldOrder(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return Object.keys(parsed as Record<string, unknown>);
+  } catch {
+    return [];
+  }
+  return [];
+}
+
+function jsonFieldLineIndex(text: string, field: string) {
+  const normalized = normalizeText(text);
+  const lines = normalized.split("\n");
+  const pattern = new RegExp(`^\\s*"${escapeRegExp(field)}"\\s*:`, "u");
+  for (let index = 0; index < lines.length; index += 1) {
+    if (pattern.test(lines[index] ?? "")) return index;
+  }
+  return null;
+}
+
+function deletedJsonAnchor(input: {
+  field: string | null;
+  localText: string;
+  remoteText: string | null;
+  baseText: string | null;
+}) {
+  if (!input.field) return null;
+  const reference = input.remoteText ?? input.baseText;
+  if (reference === null) return null;
+  const order = jsonFieldOrder(reference);
+  const position = order.indexOf(input.field);
+  if (position === -1) return null;
+  for (let index = position + 1; index < order.length; index += 1) {
+    const next = order[index];
+    if (!next) continue;
+    const line = jsonFieldLineIndex(input.localText, next);
+    if (line !== null) return line;
+  }
+  return jsonClosingLine(input.localText);
+}
+
+function lineIndexAt(starts: number[], offset: number) {
+  let low = 0;
+  let high = starts.length - 1;
+  let answer = 0;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((starts[middle] ?? 0) <= offset) {
+      answer = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return answer;
+}
+
+function jsonValueEnd(text: string, start: number) {
+  let index = start;
+  while (index < text.length && /\s/u.test(text[index] ?? "")) index += 1;
+  const first = text[index];
+  if (first === '"') {
+    index += 1;
+    let escaped = false;
+    for (; index < text.length; index += 1) {
+      const char = text[index];
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        return index + 1;
+      }
+    }
+    return text.length;
+  }
+  if (first === "{" || first === "[") {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (; index < text.length; index += 1) {
+      const char = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') {
+        inString = true;
+        continue;
+      }
+      if (char === "{" || char === "[") depth += 1;
+      else if (char === "}" || char === "]") {
+        depth -= 1;
+        if (depth === 0) return index + 1;
+      }
+    }
+    return text.length;
+  }
+  while (index < text.length && !/[\s,}\]]/u.test(text[index] ?? "")) index += 1;
+  return index;
+}
+
+function jsonFieldSpan(text: string, lines: string[], starts: number[], start: number): LineSpan {
+  const lineStart = starts[start] ?? 0;
+  const line = lines[start] ?? "";
+  const match = /^\s*"[^"]*"\s*:/u.exec(line);
+  const colon = match ? (match.index ?? 0) + match[0].length - 1 : -1;
+  if (colon < 0) return { start, end: start + 1 };
+  let index = lineStart + colon + 1;
+  while (index < text.length && /\s/u.test(text[index] ?? "")) index += 1;
+  const end = jsonValueEnd(text, index);
+  return { start, end: lineIndexAt(starts, Math.max(lineStart, end - 1)) + 1 };
 }
 
 function frontmatterFieldSpan(lines: string[], start: number): LineSpan {
@@ -84,6 +263,7 @@ function conflictSpan(input: {
   conflict: PlaybookMergeConflict;
   side: "local" | "remote" | "base";
   text: string | null;
+  anchorLine?: number | null;
 }): LineSpan | null {
   const { conflict, side, text } = input;
   if (text === null) return null;
@@ -96,14 +276,27 @@ function conflictSpan(input: {
       : side === "remote"
         ? conflict.remoteLine
         : conflict.baseLine;
-  if (conflict.target === "frontmatter") {
+  const jsonRecord = conflict.path.endsWith(".json");
+  if (jsonRecord) {
     if (line === null) {
-      const index = frontmatterClosingLine(normalized) ?? lines.length;
+      const index = input.anchorLine ?? jsonClosingLine(normalized);
       return { start: index, end: index };
     }
     const start = line - 1;
     if (start < 0 || start >= lines.length) {
-      const index = frontmatterClosingLine(normalized) ?? lines.length;
+      const index = input.anchorLine ?? jsonClosingLine(normalized);
+      return { start: index, end: index };
+    }
+    return jsonFieldSpan(normalized, lines, lineStarts(lines), start);
+  }
+  if (conflict.target === "frontmatter") {
+    if (line === null) {
+      const index = input.anchorLine ?? frontmatterClosingLine(normalized) ?? lines.length;
+      return { start: index, end: index };
+    }
+    const start = line - 1;
+    if (start < 0 || start >= lines.length) {
+      const index = input.anchorLine ?? frontmatterClosingLine(normalized) ?? lines.length;
       return { start: index, end: index };
     }
     return frontmatterFieldSpan(lines, start);
@@ -178,12 +371,41 @@ export function buildPlaybookMergeRegions(input: {
   const remoteLines = remoteText.split("\n");
   const baseLines = baseText.split("\n");
   const localStarts = lineStarts(localLines);
+  const localDeletedAnchor = (conflict: PlaybookMergeConflict) => {
+    if (conflict.target !== "frontmatter" || conflict.localLine !== null) return null;
+    if (conflict.path.endsWith(".json")) {
+      return deletedJsonAnchor({
+        field: conflict.field,
+        localText: input.localText ?? "",
+        remoteText: input.remoteText,
+        baseText: input.baseText,
+      });
+    }
+    return deletedFrontmatterAnchor({
+      field: conflict.field,
+      localText: input.localText ?? "",
+      remoteText: input.remoteText,
+      baseText: input.baseText,
+    });
+  };
   const entries = input.conflicts
     .map((conflict, order) => {
-      const local = conflictSpan({ conflict, side: "local", text: input.localText });
+      const local = conflictSpan({
+        conflict,
+        side: "local",
+        text: input.localText,
+        anchorLine: localDeletedAnchor(conflict),
+      });
       const remote = conflictSpan({ conflict, side: "remote", text: input.remoteText });
       const base = conflictSpan({ conflict, side: "base", text: input.baseText });
-      return { conflict, order, local, remote, base };
+      return {
+        conflict,
+        order,
+        local,
+        remote,
+        base,
+        json: conflict.path.endsWith(".json"),
+      };
     })
     .sort((left, right) => {
       const leftStart = left.local?.start ?? 0;
@@ -206,14 +428,35 @@ export function buildPlaybookMergeRegions(input: {
     if (safeStart > cursor) {
       regions.push({ kind: "stable", text: localText.slice(cursor, safeStart) });
     }
+    let localValue = localText.slice(safeStart, safeEnd);
+    let remoteValue = sliceLines(remoteLines, entry.remote);
+    let nextCursor = safeEnd;
+    if (
+      localValue === "" &&
+      remoteValue !== "" &&
+      entry.remote &&
+      entry.remote.end < remoteLines.length
+    ) {
+      remoteValue = `${remoteValue}\n`;
+    }
+    if (
+      remoteValue === "" &&
+      localValue !== "" &&
+      nextCursor < localText.length &&
+      localText[nextCursor] === "\n"
+    ) {
+      localValue = `${localValue}\n`;
+      nextCursor += 1;
+    }
     regions.push({
       kind: "conflict",
       conflictId: entry.conflict.id,
       base: sliceLines(baseLines, entry.base),
-      local: localText.slice(safeStart, safeEnd),
-      remote: sliceLines(remoteLines, entry.remote),
+      local: localValue,
+      remote: remoteValue,
+      ...(entry.json ? { field: entry.conflict.field, format: "json" as const } : {}),
     });
-    cursor = Math.max(cursor, safeEnd);
+    cursor = Math.max(cursor, nextCursor);
   }
   if (cursor < localText.length) {
     regions.push({ kind: "stable", text: localText.slice(cursor) });
@@ -221,12 +464,81 @@ export function buildPlaybookMergeRegions(input: {
   return regions;
 }
 
-/**
- * Recover per-conflict choices from the text currently held by the active diff
- * editor. Inline and split modes only expose an editable local buffer, while
- * three-way mode stores decisions alongside its result buffer.
- */
-export function derivePlaybookResolutions(
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonPropertyValue(text: string, field: string) {
+  const trimmed = text.trim().replace(/,$/u, "");
+  if (!trimmed) return { found: false as const, value: undefined };
+  try {
+    const parsed = JSON.parse(`{${trimmed}}`) as Record<string, unknown>;
+    if (Object.hasOwn(parsed, field)) return { found: true as const, value: parsed[field] };
+  } catch {
+    return { found: false as const, value: undefined };
+  }
+  return { found: false as const, value: undefined };
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
+      left.localeCompare(right)
+    );
+    return `{${entries
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
+function jsonValuesEqual(left: unknown, right: unknown) {
+  return canonicalJson(left) === canonicalJson(right);
+}
+
+function deriveJsonResolutions(
+  regions: PlaybookMergeRegion[],
+  text: string
+): Map<string, PlaybookMergeChoice> {
+  const choices = new Map<string, PlaybookMergeChoice>();
+  const parsed = parseJsonObject(text);
+  if (!parsed) return choices;
+  for (const region of regions) {
+    if (region.kind !== "conflict" || region.format !== "json" || !region.field) continue;
+    const local = parseJsonPropertyValue(region.local, region.field);
+    const remote = parseJsonPropertyValue(region.remote, region.field);
+    const inputHas = Object.hasOwn(parsed, region.field);
+    const inputValue = parsed[region.field];
+    if (local.found && remote.found && jsonValuesEqual(local.value, remote.value)) {
+      choices.set(region.conflictId, "local");
+      continue;
+    }
+    if (inputHas) {
+      if (local.found && jsonValuesEqual(inputValue, local.value)) {
+        choices.set(region.conflictId, "local");
+        continue;
+      }
+      if (remote.found && jsonValuesEqual(inputValue, remote.value)) {
+        choices.set(region.conflictId, "remote");
+        continue;
+      }
+      continue;
+    }
+    if (!local.found) choices.set(region.conflictId, "local");
+    else if (!remote.found) choices.set(region.conflictId, "remote");
+  }
+  return choices;
+}
+
+function deriveTextResolutions(
   regions: PlaybookMergeRegion[],
   input: string
 ): Map<string, PlaybookMergeChoice> {
@@ -306,6 +618,23 @@ export function derivePlaybookResolutions(
     choices.set(region.conflictId, choice);
     previousConflictConsumed = end > cursor;
     if (end >= cursor) cursor = end;
+  }
+  return choices;
+}
+
+/**
+ * Recover per-conflict choices from the text currently held by the active diff
+ * editor. Inline and split modes only expose an editable local buffer, while
+ * three-way mode stores decisions alongside its result buffer.
+ */
+export function derivePlaybookResolutions(
+  regions: PlaybookMergeRegion[],
+  input: string
+): Map<string, PlaybookMergeChoice> {
+  const text = normalizeText(input);
+  const choices = deriveTextResolutions(regions, text);
+  for (const [conflictId, choice] of deriveJsonResolutions(regions, text)) {
+    choices.set(conflictId, choice);
   }
   return choices;
 }

@@ -11,7 +11,12 @@ export const mergeControlAnnotation = Annotation.define<boolean>();
 export function readOnlyMergeExtensions() {
   return [
     EditorView.editable.of(false),
+    EditorView.editorAttributes.of({ class: "cm-readonly-merge" }),
     EditorView.contentAttributes.of({ tabindex: "0", "aria-readonly": "true" }),
+    EditorView.theme({
+      "&.cm-readonly-merge .cm-search input[name=replace], &.cm-readonly-merge .cm-search button[name=replace], &.cm-readonly-merge .cm-search button[name=replaceAll], &.cm-readonly-merge .cm-search br":
+        { display: "none" },
+    }),
     EditorState.transactionFilter.of((transaction) => {
       if (!transaction.docChanged) return transaction;
       if (transaction.annotation(mergeControlAnnotation)) return transaction;
