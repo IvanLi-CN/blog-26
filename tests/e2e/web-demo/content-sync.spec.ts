@@ -115,7 +115,7 @@ test.describe("Content sync RAG coverage Web Demo", () => {
     const task = page
       .locator("section")
       .filter({ has: page.getByRole("heading", { name: "任务与历史" }) });
-    await expect(task).toContainText("playbook · RAG 索引");
+    await expect(task).toContainText("执念 · RAG 索引");
     await expect(task).toContainText("144/240");
     await page.getByRole("button", { name: "取消此任务" }).click();
     await expect(task).toContainText("已取消");
