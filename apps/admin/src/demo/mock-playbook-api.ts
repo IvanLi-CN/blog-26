@@ -623,7 +623,15 @@ const demoBatches: PlaybookStatusResult["batches"] = [
   },
 ] satisfies PlaybookStatusResult["batches"];
 
-const demoPullResolved = new Set<string>();
+interface DemoPullState {
+  localText: string;
+  localHash: string;
+  baselineHash: string;
+  remoteHash: string;
+  state: "synced" | "to-push";
+}
+
+const demoPullStates = new Map<string, DemoPullState>();
 
 const DEMO_TESTING_BASE = "---\ntitle: 测试\n---\n\n# Topic: 测试\n\n基线正文\n";
 const DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace("基线正文", "远端正文");
@@ -671,6 +679,7 @@ const demoAudits = [
     commit: "demo-commit-0002",
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 86_400_000,
     finishedAt: now - 86_390_000,
     durationMs: 10_000,
@@ -688,6 +697,7 @@ const demoAudits = [
     commit: "demo-commit-0002",
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 259_200_000,
     finishedAt: now - 259_190_000,
     durationMs: 10_000,
@@ -705,6 +715,7 @@ const demoAudits = [
     commit: "demo-commit-0001",
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 604_800_000,
     finishedAt: now - 604_790_000,
     durationMs: 10_000,
@@ -722,6 +733,7 @@ const demoAudits = [
     commit: null,
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 3_600_000,
     finishedAt: now - 3_598_000,
     durationMs: 2_000,
@@ -978,18 +990,35 @@ export function handleDemoPlaybookRequest(
   if (path === "/api/admin/playbook/diff" && method === "GET") {
     const items = demoObjects.map((object) => {
       if (object.slug === "testing") {
-        if (demoPullResolved.has(object.key)) {
+        const state = demoPullStates.get(object.key);
+        if (state) {
           return {
             key: object.key,
             kind: object.kind,
             slug: object.slug,
             path: object.path,
-            state: "synced" as const,
-            localHash: object.baseHash,
-            baselineHash: object.baseHash,
-            remoteHash: `demo-remote-${object.slug}`,
+            state: state.state,
+            localHash: state.localHash,
+            baselineHash: state.baselineHash,
+            remoteHash: state.remoteHash,
             conflicts: [],
-            files: [],
+            files:
+              state.state === "to-push"
+                ? [
+                    {
+                      path: object.path,
+                      local: state.localText,
+                      remote: DEMO_TESTING_REMOTE,
+                      base: DEMO_TESTING_REMOTE,
+                      regions: buildPlaybookMergeRegions({
+                        localText: state.localText,
+                        remoteText: DEMO_TESTING_REMOTE,
+                        baseText: DEMO_TESTING_REMOTE,
+                        conflicts: [],
+                      }),
+                    },
+                  ]
+                : [],
           };
         }
         return {
@@ -1019,18 +1048,35 @@ export function handleDemoPlaybookRequest(
         };
       }
       if (object.slug === "alpha") {
-        if (demoPullResolved.has(object.key)) {
+        const state = demoPullStates.get(object.key);
+        if (state) {
           return {
             key: object.key,
             kind: object.kind,
             slug: object.slug,
             path: object.path,
-            state: "synced" as const,
-            localHash: object.baseHash,
-            baselineHash: object.baseHash,
-            remoteHash: `demo-remote-${object.slug}`,
+            state: state.state,
+            localHash: state.localHash,
+            baselineHash: state.baselineHash,
+            remoteHash: state.remoteHash,
             conflicts: [],
-            files: [],
+            files:
+              state.state === "to-push"
+                ? [
+                    {
+                      path: object.path,
+                      local: state.localText,
+                      remote: DEMO_ALPHA_REMOTE,
+                      base: DEMO_ALPHA_REMOTE,
+                      regions: buildPlaybookMergeRegions({
+                        localText: state.localText,
+                        remoteText: DEMO_ALPHA_REMOTE,
+                        baseText: DEMO_ALPHA_REMOTE,
+                        conflicts: [],
+                      }),
+                    },
+                  ]
+                : [],
           };
         }
         const conflict = demoAlphaConflict(object);
@@ -1118,9 +1164,17 @@ export function handleDemoPlaybookRequest(
     for (const object of demoObjects) {
       if (object.slug !== "testing" && object.slug !== "alpha") continue;
       if (selectedKeys && !selectedKeys.has(object.key)) continue;
-      if (demoPullResolved.has(object.key)) continue;
+      if (demoPullStates.has(object.key)) continue;
       if (object.slug === "testing") {
-        demoPullResolved.add(object.key);
+        demoPullStates.set(object.key, {
+          localText: DEMO_TESTING_REMOTE,
+          localHash: "demo-remote-testing",
+          baselineHash: "demo-remote-testing",
+          remoteHash: "demo-remote-testing",
+          state: "synced",
+        });
+        object.sourceText = DEMO_TESTING_REMOTE;
+        object.baseHash = "demo-remote-testing";
         changed = true;
         continue;
       }
@@ -1128,8 +1182,31 @@ export function handleDemoPlaybookRequest(
       const entry = requested.find(
         (candidate) => `${candidate.kind}:${candidate.slug}` === object.key
       );
-      if (entry?.resolutions?.some((resolution) => resolution.conflictId === conflict.id)) {
-        demoPullResolved.add(object.key);
+      const resolution = entry?.resolutions?.find(
+        (candidate) => candidate.conflictId === conflict.id
+      );
+      if (resolution) {
+        if (resolution.choice === "remote") {
+          demoPullStates.set(object.key, {
+            localText: DEMO_ALPHA_REMOTE,
+            localHash: "demo-remote-alpha",
+            baselineHash: "demo-remote-alpha",
+            remoteHash: "demo-remote-alpha",
+            state: "synced",
+          });
+          object.sourceText = DEMO_ALPHA_REMOTE;
+          object.baseHash = "demo-remote-alpha";
+        } else {
+          demoPullStates.set(object.key, {
+            localText: DEMO_ALPHA_LOCAL,
+            localHash: "demo-local-alpha",
+            baselineHash: "demo-remote-alpha",
+            remoteHash: "demo-remote-alpha",
+            state: "to-push",
+          });
+          object.sourceText = DEMO_ALPHA_LOCAL;
+          object.baseHash = "demo-local-alpha";
+        }
         changed = true;
       } else {
         conflicts.push({ key: object.key, conflicts: [conflict] });
@@ -1142,7 +1219,7 @@ export function handleDemoPlaybookRequest(
         conflicts: [],
       } satisfies PlaybookPullActionResult);
     }
-    recordWebDemoMutation("拉取执念远端", "三方合并并写入内容库（模拟）");
+    if (changed) recordWebDemoMutation("拉取执念远端", "三方合并并写入内容库（模拟）");
     const result: PlaybookPullActionResult = {
       batchId: `demo-pull-${Date.now().toString(36)}`,
       status: changed ? "merged" : "conflict",

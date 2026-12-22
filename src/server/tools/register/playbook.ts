@@ -372,11 +372,13 @@ export function createPlaybookTools(
       surfaces: ["mcp", "assistant", "command"],
       async execute(ctx, input) {
         try {
+          const revision = revisionActor(ctx, "playbook.mirror_retry", input.reason);
           return ok(
             await service.retryMirrors({
               batchId: input.batchId,
               limit: input.limit,
               actor: actorFor(ctx),
+              reason: revision.reason,
             })
           );
         } catch (error) {

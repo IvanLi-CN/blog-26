@@ -14,6 +14,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Badge, Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
+import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 export type MergeRegion =
@@ -438,7 +439,7 @@ export function ContentThreeWayMerge({
             mergeEditorTheme,
             ...(editable ? [decisionPanels(regions, decide, stableSides)] : []),
             conflictMarks(regions, pane, panelHeight),
-            ...(canEdit ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
+            ...(canEdit ? [] : readOnlyMergeExtensions()),
             EditorView.updateListener.of((update) => {
               if (update.docChanged || update.transactions.length) readStatus(update.view);
             }),
@@ -536,7 +537,9 @@ export function ContentThreeWayMerge({
             <div key={pane} className="flex items-center gap-2 px-3 py-1.5">
               <span className="text-[11px] font-semibold text-foreground">{PANE_LABEL[pane]}</span>
               {pane === "result" ? <Badge tone="default">保存这一栏</Badge> : null}
-              <span className="ml-auto text-[10px] text-muted-foreground">{PANE_HINT[pane]}</span>
+              <span className="ml-auto text-[10px] text-muted-foreground">
+                {pane === "result" && readOnly ? "只读 · 冲突裁决后保存这一栏" : PANE_HINT[pane]}
+              </span>
             </div>
           ))}
         </div>

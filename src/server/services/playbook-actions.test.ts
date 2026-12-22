@@ -1033,6 +1033,56 @@ describe("playbook action service", () => {
     );
   });
 
+  test("clears a stale mirror plan when newer provenance advanced", async () => {
+    const { service, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n第一个镜像失败正文。\n",
+    });
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const first = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(first.status).toBe("published");
+    writer.failCreateCommit = null;
+
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error("topic missing after first publish");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      body: "# Topic: 可靠交付\n\n第二个发布成功正文。\n",
+    });
+    const second = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(second.status).toBe("published");
+    expect(second.commit).not.toBeNull();
+
+    const refUpdates = writer.refUpdates.length;
+    const retried = await service.retryMirrors({ batchId: first.batchId, reason: "retry stale" });
+    expect(retried.status).toBe("failed");
+    expect(retried.results[0]?.errorCode).toBe("base-conflict");
+    expect(writer.refUpdates).toHaveLength(refUpdates);
+    const status = await service.status({ batchId: first.batchId });
+    expect(status.batches[0]?.batch.mirrorStatus).toBe("failed");
+    const audit = status.audits.find((entry) => entry.action === "mirror_retry");
+    expect(audit?.errorCode).toBe("base-conflict");
+    expect(audit?.reason).toBe("retry stale");
+    await expect(service.retryMirrors({ batchId: first.batchId })).rejects.toThrow(
+      /No mirror plan/u
+    );
+  });
+
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {
     const { service, writer } = createHarness();
     const current = await service.get({ kind: "project", slug: "blog-platform" });
@@ -1657,6 +1707,54 @@ describe("adopted Playbook version reads", () => {
     expect(diff.counts["to-pull"]).toBe(0);
     const pulled = await service.pull({ actor });
     expect(pulled.status).toBe("unchanged");
+  });
+
+  test("advances the baseline after a clean no-op merge", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error(current.error.message);
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      baseCommit: current.value.baseCommit,
+      frontmatter: { token: "未来 token" },
+      body: "# Topic: 可靠交付\n\n本地正文。\n",
+    });
+    const published = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(published.status).toBe("published");
+
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(
+      topicPath,
+      bytesOf(bytesAt(moved, topicPath).replace("token: 可靠交付", "token: 未来 token"))
+    );
+    source.adopt(moved, commitB, treeB);
+
+    const noop = await service.pull({ actor });
+    expect(noop.status).toBe("unchanged");
+
+    const movedAgain = new Map(moved);
+    movedAgain.set(
+      topicPath,
+      bytesOf(bytesAt(movedAgain, topicPath).replace("token: 未来 token", "token: 远端 token"))
+    );
+    source.adopt(movedAgain, "c".repeat(40), "3".repeat(40));
+
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("to-pull");
   });
 
   test("classifies local deletions as to-push when the remote is unchanged", async () => {

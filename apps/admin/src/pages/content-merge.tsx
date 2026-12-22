@@ -28,6 +28,7 @@ import {
   type PlaybookDiffItem,
   type PlaybookDiffResult,
 } from "@/lib/admin-api-client";
+import type { PlaybookMergeChoice } from "@/lib/playbook/merge";
 import { buildPlaybookMergeRegions, derivePlaybookResolutions } from "@/lib/playbook/merge-regions";
 import { useAppShellSidebar } from "~/components/app-shell";
 import { ContentMediaCompare } from "~/components/content-media-compare";
@@ -422,23 +423,27 @@ function FileCard({
                     仍有 {confirm?.unresolved ?? 0} 处冲突未解决
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    保存会把当前合并结果写入内容库；未裁决的部分保持内容库窗格的现有内容。
+                    {readOnly
+                      ? "请先逐项选择内容库或远端，全部裁决后再保存。"
+                      : "保存会把当前合并结果写入内容库；未裁决的部分保持内容库窗格的现有内容。"}
                   </p>
                 </div>
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" size="sm" onClick={() => setConfirm(null)}>
                     取消
                   </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (!confirm) return;
-                      onSave(row.path, confirm.text);
-                      setConfirm(null);
-                    }}
-                  >
-                    继续保存
-                  </Button>
+                  {!readOnly ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (!confirm) return;
+                        onSave(row.path, confirm.text);
+                        setConfirm(null);
+                      }}
+                    >
+                      继续保存
+                    </Button>
+                  ) : null}
                 </div>
               </PopoverContent>
             </Popover>
@@ -479,7 +484,7 @@ function FileCard({
             <>
               <Separator />
               <div className="flex flex-wrap gap-2">
-                {!row.media && row.item.state === "merge-conflict" ? (
+                {!row.media && !readOnly && row.item.state === "merge-conflict" ? (
                   <Button disabled={taskBusy} onClick={() => onMerge(row.path)}>
                     尝试自动合并
                   </Button>
@@ -767,12 +772,12 @@ function FileTreeRow({
 
 /** Only document rows with a content id can be selected; media rows cannot. */
 export function eligibleContentIds(rows: FileRow[], state: ContentRepoSyncItem["state"]) {
-  const ids: string[] = [];
+  const ids = new Set<string>();
   for (const row of rows) {
     if (row.media || row.item.state !== state || !row.item.contentId) continue;
-    ids.push(row.item.contentId);
+    ids.add(row.item.contentId);
   }
-  return ids;
+  return [...ids];
 }
 
 /** Selection survives a refresh only for ids that still have actionable work. */
@@ -810,6 +815,9 @@ export function ContentMergePage({
   const [saved, setSaved] = useState<Record<string, SavedMark>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [snapshot, setSnapshot] = useState<ContentRepoSyncItem[] | null>(null);
+  const pendingPlaybookResolutions = useRef<Map<string, Map<string, PlaybookMergeChoice>>>(
+    new Map()
+  );
   /** Selection stores content ids: repository paths are not content identities. */
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const repo = useContentRepoTaskMonitor({ limit: 4, enabled: source === "blog" });
@@ -857,7 +865,9 @@ export function ContentMergePage({
     [check.data]
   );
   const rows = useMemo(() => {
-    const base = buildFileRows(snapshot ?? []).map((row) =>
+    const sourceItems =
+      source === "playbook" ? (check.data?.items ?? snapshot ?? []) : (snapshot ?? []);
+    const base = buildFileRows(sourceItems).map((row) =>
       source === "playbook" && !row.media ? { ...row, label: "执念" as const } : row
     );
     return base.map((row) => {
@@ -865,7 +875,7 @@ export function ContentMergePage({
       if (!live) return row;
       return { ...row, item: { ...row.item, state: live.state } };
     });
-  }, [snapshot, liveItems, source]);
+  }, [check.data, snapshot, liveItems, source]);
   const actionable = rows.filter(rowNeedsAttention);
   const tree = useMemo(() => buildTree(rows), [rows]);
   const flatTree = useMemo(() => flattenTree(tree, expanded), [tree, expanded]);
@@ -989,13 +999,41 @@ export function ContentMergePage({
               conflicts: fileConflicts,
             });
         const derived = derivePlaybookResolutions(regions, input.text);
-        const resolutions = fileConflicts.map((conflict) => ({
-          conflictId: conflict.id,
-          choice: derived.get(conflict.id) ?? ("local" as const),
+        const unresolvedInFile = fileConflicts.filter((conflict) => !derived.has(conflict.id));
+        if (unresolvedInFile.length > 0)
+          return {
+            status: "failed",
+            path: input.path,
+            message: "请先逐项选择内容库或远端，再保存该文件",
+          };
+        const pending =
+          pendingPlaybookResolutions.current.get(item.key) ??
+          new Map<string, PlaybookMergeChoice>();
+        for (const conflict of fileConflicts) {
+          pending.set(conflict.id, derived.get(conflict.id) as PlaybookMergeChoice);
+        }
+        pendingPlaybookResolutions.current.set(item.key, pending);
+        const conflictIds = [...new Set(item.conflicts.map((conflict) => conflict.id))];
+        const unresolved = item.conflicts.filter((conflict) => !pending.has(conflict.id));
+        if (unresolved.length > 0) {
+          const paths = [...new Set(unresolved.map((conflict) => conflict.path))];
+          return {
+            status: "pending",
+            path: input.path,
+            contentId: item.key,
+            message: `已记录该文件裁决；还需处理 ${paths.length} 个冲突文件：${paths.join("、")}`,
+          };
+        }
+        const resolutions = conflictIds.map((conflictId) => ({
+          conflictId,
+          choice: pending.get(conflictId) as PlaybookMergeChoice,
         }));
         const result = await adminApi.pullPlaybook({
           objects: [{ kind: item.kind, slug: item.slug, resolutions }],
         });
+        if (result.status === "merged" && result.conflicts.length === 0)
+          pendingPlaybookResolutions.current.delete(item.key);
+        if (result.status === "unchanged") pendingPlaybookResolutions.current.delete(item.key);
         const remaining = result.conflicts.length;
         const status = result.status === "merged" && remaining === 0 ? "saved" : result.status;
         return {
@@ -1019,6 +1057,7 @@ export function ContentMergePage({
     onSuccess: async (result, input) => {
       if (source === "playbook") {
         setNotice(result.message ?? result.status);
+        if (result.status === "pending" || result.status === "failed") return;
         await refresh();
         return;
       }
@@ -1086,12 +1125,16 @@ export function ContentMergePage({
     mutationFn: (input: { ids?: string[] }) =>
       source === "playbook"
         ? Promise.resolve({
-            status: "unconfigured" as const,
+            status: "failed" as const,
             operation: "push" as const,
-            message: "执念不使用内容仓库推送",
+            message: "执念请在执念工作区发布",
           })
         : adminApi.pushContentRepo(input),
     onSuccess: async (result, input) => {
+      if (source === "playbook") {
+        setNotice("执念内容请在执念工作区发布；此处不执行推送。");
+        return;
+      }
       const path = input.ids?.[0] ?? "";
       if (result.status === "started")
         setNotice(`已保存到内容库，推送已开始：${path}（任务 ${result.taskId ?? "-"}）`);
@@ -1162,6 +1205,7 @@ export function ContentMergePage({
   }, []);
 
   const resync = useCallback(async () => {
+    pendingPlaybookResolutions.current.clear();
     const result = await check.refetch();
     const items = result.data?.items;
     if (items) {
@@ -1195,9 +1239,9 @@ export function ContentMergePage({
   const repoProgress = source === "blog" ? repo.progress : undefined;
   const repoBusy = source === "blog" && repo.busy;
 
-  const pushableIds = eligibleContentIds(rows, "to-push");
+  const pushableIds = source === "blog" ? eligibleContentIds(rows, "to-push") : [];
   const pullableIds = eligibleContentIds(rows, "to-pull");
-  const mergeableIds = eligibleContentIds(rows, "merge-conflict");
+  const mergeableIds = source === "blog" ? eligibleContentIds(rows, "merge-conflict") : [];
   const selectedCount = selected.size;
   const batchBusy = repoBusy || push.isPending || pull.isPending || merge.isPending;
 
@@ -1220,8 +1264,14 @@ export function ContentMergePage({
   const runBatch = (operation: "push" | "pull" | "merge") => {
     const ids = [...selected];
     if (!ids.length) return;
-    if (operation === "push") push.mutate({ ids });
-    else if (operation === "pull") pull.mutate({ ids });
+    if (operation === "push") {
+      if (source === "blog") push.mutate({ ids });
+      return;
+    }
+    if (operation === "merge" && source === "playbook") {
+      setNotice("执念冲突请在文件卡片逐项裁决后保存。");
+      return;
+    } else if (operation === "pull") pull.mutate({ ids });
     else merge.mutate({ ids });
   };
 
@@ -1392,15 +1442,17 @@ export function ContentMergePage({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium tabular-nums">已选 {selectedCount} 项</span>
             <span className="flex-1" />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={batchBusy || pushableIds.length === 0}
-              onClick={() => selectAll(pushableIds)}
-              data-testid="content-merge-select-push"
-            >
-              全选待推送（{pushableIds.length}）
-            </Button>
+            {source === "blog" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={batchBusy || pushableIds.length === 0}
+                onClick={() => selectAll(pushableIds)}
+                data-testid="content-merge-select-push"
+              >
+                全选待推送（{pushableIds.length}）
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
@@ -1410,15 +1462,17 @@ export function ContentMergePage({
             >
               全选待拉取（{pullableIds.length}）
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={batchBusy || mergeableIds.length === 0}
-              onClick={() => selectAll(mergeableIds)}
-              data-testid="content-merge-select-merge"
-            >
-              全选可合并（{mergeableIds.length}）
-            </Button>
+            {source === "blog" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={batchBusy || mergeableIds.length === 0}
+                onClick={() => selectAll(mergeableIds)}
+                data-testid="content-merge-select-merge"
+              >
+                全选可合并（{mergeableIds.length}）
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"
@@ -1430,15 +1484,17 @@ export function ContentMergePage({
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={batchBusy || selectedCount === 0}
-              onClick={() => runBatch("push")}
-              data-testid="content-merge-push-selected"
-            >
-              <Upload className="size-4" />
-              推送所选
-            </Button>
+            {source === "blog" ? (
+              <Button
+                size="sm"
+                disabled={batchBusy || selectedCount === 0}
+                onClick={() => runBatch("push")}
+                data-testid="content-merge-push-selected"
+              >
+                <Upload className="size-4" />
+                推送所选
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
@@ -1449,16 +1505,18 @@ export function ContentMergePage({
               <Download className="size-4" />
               拉取所选
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={batchBusy || selectedCount === 0}
-              onClick={() => runBatch("merge")}
-              data-testid="content-merge-merge-selected"
-            >
-              <GitMerge className="size-4" />
-              自动合并所选
-            </Button>
+            {source === "blog" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={batchBusy || selectedCount === 0}
+                onClick={() => runBatch("merge")}
+                data-testid="content-merge-merge-selected"
+              >
+                <GitMerge className="size-4" />
+                自动合并所选
+              </Button>
+            ) : null}
             {repoBusy ? (
               <span className="text-xs text-muted-foreground">
                 内容仓库任务在途：批量操作暂停，等待任务结束后可重试。

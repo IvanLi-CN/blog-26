@@ -81,7 +81,8 @@ function conflictSpan(input: {
 }): LineSpan | null {
   const { conflict, side, text } = input;
   if (text === null) return null;
-  const lines = text.split("\n");
+  const normalized = normalizeText(text);
+  const lines = normalized.split("\n");
   if (conflict.target === "file") return { start: 0, end: lines.length };
   const line =
     side === "local"
@@ -91,17 +92,17 @@ function conflictSpan(input: {
         : conflict.baseLine;
   if (conflict.target === "frontmatter") {
     if (line === null) {
-      const index = frontmatterClosingLine(text) ?? lines.length;
+      const index = frontmatterClosingLine(normalized) ?? lines.length;
       return { start: index, end: index };
     }
     const start = line - 1;
     if (start < 0 || start >= lines.length) {
-      const index = frontmatterClosingLine(text) ?? lines.length;
+      const index = frontmatterClosingLine(normalized) ?? lines.length;
       return { start: index, end: index };
     }
     return frontmatterFieldSpan(lines, start);
   }
-  const offset = frontmatterLineCount(text);
+  const offset = frontmatterLineCount(normalized);
   const value = normalizeText(conflict[side]);
   if (line === null) {
     const index = Math.max(offset, lines.length);
@@ -242,14 +243,16 @@ export function derivePlaybookResolutions(
       choice = "local";
       end = localAt ? cursor + local.length : cursor;
     } else if (local.length === 0) {
-      if (remoteAt) {
+      const remoteMatch = matchValueAt(text, remote, cursor);
+      if (remoteMatch !== -1) {
         choice = "remote";
-        end = cursor + remote.length;
+        end = remoteMatch + remote.length;
       }
     } else if (remote.length === 0) {
-      if (localAt) {
+      const localMatch = matchValueAt(text, local, cursor);
+      if (localMatch !== -1) {
         choice = "local";
-        end = cursor + local.length;
+        end = localMatch + local.length;
       } else {
         choice = "remote";
         end = cursor;
@@ -288,4 +291,11 @@ export function derivePlaybookResolutions(
     if (end >= cursor) cursor = end;
   }
   return choices;
+}
+
+/** Match a value at the cursor, allowing the line break left between adjacent zero-width regions. */
+function matchValueAt(text: string, value: string, cursor: number) {
+  if (text.startsWith(value, cursor)) return cursor;
+  if (text[cursor] === "\n" && text.startsWith(value, cursor + 1)) return cursor + 1;
+  return -1;
 }

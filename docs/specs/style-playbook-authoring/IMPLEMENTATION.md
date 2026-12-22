@@ -11,7 +11,7 @@
 
 ## Implementation Coverage
 
-- `REQ-PBA-001` 至 `REQ-PBA-020`：核心已实现，`REQ-PBA-014` 的资源/删除/移动/状态 MCP 工具与 `REQ-PBA-017` 的部分迁移 revision 元数据仍为剩余工作。`playbook_content_objects` / `playbook_content_revisions` / `playbook_sync_baselines` 保存对象、revision 与基线；`publishPlaybookContent` 在同一事务写对象与投影代；`publish` / `pull` / `diff` / `rollback` / `mirror_retry` 与异步镜像已接入。
+- `REQ-PBA-001` 至 `REQ-PBA-020`：核心已实现，`REQ-PBA-014` 的资源/删除/移动/状态 MCP 工具与 `REQ-PBA-017` 的部分迁移 revision 元数据仍为剩余工作；`playbook.diff`、`playbook.pull`、`playbook.mirror_retry` 等管理端 action 与 MCP 工具已接入。`playbook_content_objects` / `playbook_content_revisions` / `playbook_sync_baselines` 保存对象、revision 与基线；`publishPlaybookContent` 在同一事务写对象与投影代；`publish` / `pull` / `diff` / `rollback` / `mirror_retry` 与异步镜像已接入。
 - 管理端 `/admin/playbook` 已接入共享工作区壳、对象树、标签、未保存保护与保存流水线；WYSIWYG 子集检测、顶层块拼接与 Source 降级已实现。
 - 统一搜索、公开资源与内容同步视图的消费端契约由 [Style Playbook 集成](../style-playbook-integration/SPEC.md) 拥有；它们读取当前投影代。
 

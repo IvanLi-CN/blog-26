@@ -204,11 +204,11 @@
 
 ### REQ-PBA-014 — MCP 契约
 
-- MCP MUST 暴露与 action surface 对应的工具：`playbook_list`、`playbook_get`、`playbook_create`、`playbook_update`、`playbook_delete`、`playbook_move`、`playbook_list_resources`、`playbook_read_resource`、`playbook_write_resource`、`playbook_delete_resource`、`playbook_publish`、`playbook_pull`、`playbook.diff`、`playbook_rollback`、`playbook.mirror_retry`、`playbook_status`。
+- MCP MUST 暴露与 action surface 对应的工具：`playbook.list`、`playbook.get`、`playbook.create_draft`、`playbook.update_draft`、`playbook.delete`、`playbook.move`、`playbook.list_resources`、`playbook.read_resource`、`playbook.write_resource`、`playbook.delete_resource`、`playbook.publish_batch`、`playbook.withdraw`、`playbook.pull`、`playbook.diff`、`playbook.rollback`、`playbook.mirror_retry`、`playbook.status`。
 - MCP MUST 复用管理端认证与管理员 scope；MUST NOT 提供独立的写入路径或绕过校验。
-- 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook_publish` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
-- 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook_pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
-- `playbook_pull` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
+- 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook.publish_batch` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
+- 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook.pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
+- `playbook.pull` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
 
 ### REQ-PBA-015 — 审计与状态
 
@@ -349,7 +349,7 @@
 
 ### VER-PBA-014
 
-- Method: 对每个 MCP 工具执行成功、校验失败、冲突、未授权样例，以及单对象和多对象 `playbook_publish`。
+- Method: 对每个 MCP 工具执行成功、校验失败、冲突、未授权样例，以及单对象和多对象 `playbook.publish_batch`。
 - covers: `REQ-PBA-014`
 - Pass condition: 工具语义与管理端一致；资源可枚举；管理员 scope 生效；输出包含 revision 与镜像状态；无绕路。
 

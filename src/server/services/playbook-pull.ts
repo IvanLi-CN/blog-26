@@ -372,9 +372,8 @@ export async function pullPlaybookContent(input: {
       continue;
     }
     if (sameFiles(merged.files, objectFiles(localObject))) {
-      // An explicit resolution that keeps local content still advances the baseline;
-      // otherwise the next diff would report the same conflict again.
-      if ((input.resolutions?.get(key)?.length ?? 0) === 0) preserveBaselineKeys.add(key);
+      // A clean merge that already matches local content still advances the baseline;
+      // keeping the old baseline would turn later remote edits into false conflicts.
       continue;
     }
     removeObjectFiles(target, localObject);

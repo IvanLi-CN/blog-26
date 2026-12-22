@@ -1,11 +1,12 @@
 import { getChunks, MergeView } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorState, RangeSet, StateEffect } from "@codemirror/state";
+import { RangeSet, StateEffect } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, highlightActiveLine, keymap } from "@codemirror/view";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
+import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
@@ -109,6 +110,7 @@ export function ContentSplitMerge({
   useEffect(() => {
     const parent = host.current;
     if (!parent) return undefined;
+    chosenLocal.current = new Set();
     const openChunks = () => (view.current ? (getChunks(view.current.b.state)?.chunks ?? []) : []);
 
     const refresh = () => {
@@ -178,7 +180,7 @@ export function ContentSplitMerge({
           keymap.of(searchKeymap),
           search({ top: true }),
           contentLanguageExtension(),
-          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
+          ...(readOnly ? readOnlyMergeExtensions() : []),
         ],
       },
       b: {
@@ -188,7 +190,7 @@ export function ContentSplitMerge({
           keymap.of(searchKeymap),
           search({ top: true }),
           contentLanguageExtension(),
-          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
+          ...(readOnly ? readOnlyMergeExtensions() : []),
         ],
       },
       highlightChanges: true,
@@ -199,8 +201,9 @@ export function ContentSplitMerge({
     onReadyRef.current?.({
       getText: () => next.b.state.doc.toString(),
       pending: () => {
-        const count = getChunks(next.b.state)?.chunks.length ?? 0;
-        return { unresolved: count, total: count };
+        const list = openChunks();
+        const unresolved = list.filter((chunk) => !chosenLocal.current.has(chunkKey(chunk))).length;
+        return { unresolved, total: list.length };
       },
     });
     next.a.dispatch({ effects: StateEffect.appendConfig.of(mergeEditorTheme) });
@@ -229,10 +232,19 @@ export function ContentSplitMerge({
     };
   }, [localText, remoteText, readOnly]);
 
-  function replaceLocal(text: string) {
+  function replaceLocal(text: string, markLocal = false) {
     const editor = view.current?.b;
     if (!editor) return;
+    if (markLocal) {
+      for (const chunk of getChunks(editor.state)?.chunks ?? []) {
+        chosenLocal.current.add(chunkKey(chunk));
+      }
+    }
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    if (markLocal) {
+      view.current?.a.dispatch({});
+      view.current?.b.dispatch({});
+    }
   }
 
   function jump(direction: 1 | -1) {
@@ -275,7 +287,7 @@ export function ContentSplitMerge({
         >
           ›
         </Button>
-        <Button size="sm" variant="outline" onClick={() => replaceLocal(localText)}>
+        <Button size="sm" variant="outline" onClick={() => replaceLocal(localText, true)}>
           整篇回到内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceLocal(remoteText)}>

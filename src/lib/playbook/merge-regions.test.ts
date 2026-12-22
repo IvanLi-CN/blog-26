@@ -312,4 +312,66 @@ describe("playbook merge regions", () => {
     });
     expect(derivePlaybookResolutions(regions, "base64:CCC=").get(item.id)).toBe("remote");
   });
+
+  test("keeps CRLF body conflicts aligned after frontmatter", () => {
+    const baseText = "---\ntitle: 标题\n---\n\n# 标题\n\n基线正文\n".replace(/\n/g, "\r\n");
+    const localText = "---\ntitle: 标题\n---\n\n# 标题\n\n内容库正文\n".replace(/\n/g, "\r\n");
+    const remoteText = "---\ntitle: 标题\n---\n\n# 标题\n\n远端正文\n".replace(/\n/g, "\r\n");
+    const item = conflict({
+      id: "topic:demo|body|4",
+      base: "基线正文",
+      local: "内容库正文",
+      remote: "远端正文",
+      baseLine: 4,
+      localLine: 4,
+      remoteLine: 4,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((entry) => entry.kind === "conflict")).toMatchObject({
+      local: "内容库正文",
+      remote: "远端正文",
+      base: "基线正文",
+    });
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("resolves consecutive zero-width local conflicts from remote text", () => {
+    const baseText = "---\ntitle: 标题\n---\n\nA\nB\nD\nC\n";
+    const localText = "---\ntitle: 标题\n---\n\nA\nC\n";
+    const remoteText = "---\ntitle: 标题\n---\n\nA\nX\nY\nC\n";
+    const conflicts = [
+      conflict({
+        id: "topic:demo|body|3",
+        base: "B",
+        local: "",
+        remote: "X",
+        baseLine: 3,
+        localLine: 3,
+        remoteLine: 3,
+      }),
+      conflict({
+        id: "topic:demo|body|4",
+        base: "D",
+        local: "",
+        remote: "Y",
+        baseLine: 4,
+        localLine: 3,
+        remoteLine: 4,
+      }),
+    ];
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts,
+    });
+    const choices = derivePlaybookResolutions(regions, remoteText);
+    expect(choices.get(conflicts[0].id)).toBe("remote");
+    expect(choices.get(conflicts[1].id)).toBe("remote");
+  });
 });

@@ -80,6 +80,16 @@ describe("playbook tools", () => {
     expect(tool(tools, "playbook.mirror_retry").approval).toBe("required");
   });
 
+  test("requires a reason for MCP mirror retry", async () => {
+    const harness = createPlaybookActionsHarness();
+    const tools = createPlaybookTools(harness.service);
+    const result = await tool(tools, "playbook.mirror_retry").execute(
+      { ...ctx, surface: "mcp" },
+      {}
+    );
+    expect(result).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
+  });
+
   test("maps an unavailable read to an upstream failure", async () => {
     const service = new PlaybookActionService({
       config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "" },

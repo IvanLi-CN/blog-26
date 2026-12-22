@@ -333,6 +333,7 @@ export interface PlaybookMirrorRetryResult {
     status: "mirrored" | "failed";
     commit: string | null;
     error?: string;
+    errorCode?: PlaybookActionErrorCode;
   }>;
   message?: string;
 }
@@ -1751,11 +1752,19 @@ export class PlaybookActionService {
   }
 
   /** Pushes a persisted mirror plan again after a failure. */
-  async retryMirror(
-    batchId: string
-  ): Promise<{ status: "mirrored" | "failed"; commit: string | null; error?: string }> {
+  async retryMirror(batchId: string): Promise<{
+    status: "mirrored" | "failed";
+    commit: string | null;
+    error?: string;
+    errorCode?: PlaybookActionErrorCode;
+  }> {
     if (this.mirrorInFlight.has(batchId)) {
-      return { status: "failed", commit: null, error: "Mirror retry already in flight" };
+      return {
+        status: "failed",
+        commit: null,
+        error: "Mirror retry already in flight",
+        errorCode: "unavailable",
+      };
     }
     const raw = this.store.getMirrorPlan(batchId);
     if (!raw) throw new ActionResultFailure("not-found", `No mirror plan for batch ${batchId}`);
@@ -1779,6 +1788,20 @@ export class PlaybookActionService {
       upserts: Array<{ path: string; data: string }>;
       deletes: string[];
     };
+    if (plan.contentHash) {
+      const current = getPlaybookSnapshotStore().getCurrent();
+      if (
+        !current?.sourceSnapshot ||
+        current.sourceRevision.provider !== "github" ||
+        current.sourceRevision.commit !== plan.baseCommit ||
+        current.contentHash !== plan.contentHash
+      ) {
+        const message = "Playbook provenance changed before mirror retry";
+        this.store.updateBatchMirror(batchId, { status: "failed", error: message });
+        this.store.clearMirrorPlan(batchId);
+        return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
+      }
+    }
     this.mirrorInFlight.add(batchId);
     try {
       const head = this.options.writeTransport.resolveHead
@@ -1814,7 +1837,8 @@ export class PlaybookActionService {
         if (!updated) {
           const message = "Playbook provenance changed before mirror retry completed";
           this.store.updateBatchMirror(batchId, { status: "failed", error: message });
-          return { status: "failed", commit: null, error: message };
+          this.store.clearMirrorPlan(batchId);
+          return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
         }
       }
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
@@ -1823,7 +1847,7 @@ export class PlaybookActionService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.store.updateBatchMirror(batchId, { status: "failed", error: message });
-      return { status: "failed", commit: null, error: message };
+      return { status: "failed", commit: null, error: message, errorCode: "upstream" };
     } finally {
       this.mirrorInFlight.delete(batchId);
     }
@@ -1845,7 +1869,7 @@ export class PlaybookActionService {
 
   /** Explicit administrator retry for failed or pending repository mirrors. */
   async retryMirrors(
-    input: { batchId?: string; limit?: number; actor?: PlaybookActor } = {}
+    input: { batchId?: string; limit?: number; actor?: PlaybookActor; reason?: string | null } = {}
   ): Promise<PlaybookMirrorRetryResult> {
     if (!this.options.writeTransport)
       throw new ActionResultFailure(
@@ -1870,8 +1894,10 @@ export class PlaybookActionService {
           input.batchId,
           startedAt,
           result.status,
+          result.errorCode ?? null,
           result.error ?? null,
-          result.commit
+          result.commit,
+          input.reason ?? null
         );
         return {
           status: result.status,
@@ -1885,8 +1911,10 @@ export class PlaybookActionService {
           input.batchId,
           startedAt,
           "failed",
+          failure.code,
           failure.message,
-          null
+          null,
+          input.reason ?? null
         );
         throw error;
       }
@@ -1914,8 +1942,10 @@ export class PlaybookActionService {
           candidate.id,
           startedAt,
           result.status,
+          result.errorCode ?? null,
           result.error ?? null,
-          result.commit
+          result.commit,
+          input.reason ?? null
         );
         results.push({ batchId: candidate.id, ...result });
       } catch (error) {
@@ -1925,8 +1955,10 @@ export class PlaybookActionService {
           candidate.id,
           startedAt,
           "failed",
+          failure.code,
           failure.message,
-          null
+          null,
+          input.reason ?? null
         );
         results.push({
           batchId: candidate.id,
@@ -2447,6 +2479,7 @@ export class PlaybookActionService {
                 status: "failed",
                 error: "Playbook provenance changed before mirror completed",
               });
+              this.store.clearMirrorPlan(batchId);
               return;
             }
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next.commit });
@@ -2474,6 +2507,7 @@ export class PlaybookActionService {
               status: "failed",
               error: "Playbook provenance changed before mirror completed",
             });
+            this.store.clearMirrorPlan(batchId);
           } else {
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
             this.store.clearMirrorPlan(batchId);
@@ -2963,6 +2997,7 @@ export class PlaybookActionService {
       commit,
       errorCode: failure?.code ?? null,
       error: failure?.message ?? null,
+      reason: null,
       startedAt,
       finishedAt,
       durationMs: Math.max(0, finishedAt - startedAt),
@@ -2974,8 +3009,10 @@ export class PlaybookActionService {
     batchId: string,
     startedAt: number,
     result: "mirrored" | "failed",
+    errorCode: PlaybookActionErrorCode | null,
     error: string | null,
-    commit: string | null
+    commit: string | null,
+    reason: string | null
   ) {
     const finishedAt = this.clock.now().getTime();
     this.store.recordAudit({
@@ -2989,8 +3026,9 @@ export class PlaybookActionService {
       result,
       baseHash: null,
       commit,
-      errorCode: error ? "upstream" : null,
+      errorCode,
       error,
+      reason,
       startedAt,
       finishedAt,
       durationMs: Math.max(0, finishedAt - startedAt),

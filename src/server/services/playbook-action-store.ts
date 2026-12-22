@@ -94,6 +94,7 @@ export interface PlaybookAuditRecord {
   commit: string | null;
   errorCode: string | null;
   error: string | null;
+  reason: string | null;
   startedAt: number;
   finishedAt: number;
   durationMs: number;

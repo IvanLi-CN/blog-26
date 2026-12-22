@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Button } from "~/components/ui";
-import { contentLanguageExtension } from "~/editor/merge-editor-language";
+import { readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
@@ -167,7 +167,7 @@ export function ContentMergeEditor({
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
-          ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
+          ...(readOnly ? readOnlyMergeExtensions() : []),
           controlsLayer(remote),
           EditorView.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet || update.transactions.length)
@@ -186,8 +186,10 @@ export function ContentMergeEditor({
     onReadyRef.current?.({
       getText: () => next.state.doc.toString(),
       pending: () => {
-        const count = getChunks(next.state)?.chunks.length ?? 0;
-        return { unresolved: count, total: count };
+        const list = getChunks(next.state)?.chunks ?? [];
+        const chosen = next.state.field(localChoices);
+        const unresolved = list.filter((chunk) => !chosen.has(chunkKey(chunk))).length;
+        return { unresolved, total: list.length };
       },
     });
     track(next);
@@ -197,10 +199,16 @@ export function ContentMergeEditor({
     };
   }, [localText, remoteText, readOnly]);
 
-  function replaceWholeDocument(text: string) {
+  function replaceWholeDocument(text: string, markLocal = false) {
     const editor = view.current;
     if (!editor) return;
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    const effects = markLocal
+      ? (getChunks(editor.state)?.chunks ?? []).map((chunk) => chooseLocal.of(chunkKey(chunk)))
+      : [];
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: text },
+      ...(effects.length ? { effects } : {}),
+    });
   }
 
   return (
@@ -227,7 +235,7 @@ export function ContentMergeEditor({
         >
           ›
         </Button>
-        <Button size="sm" variant="outline" onClick={() => replaceWholeDocument(localText)}>
+        <Button size="sm" variant="outline" onClick={() => replaceWholeDocument(localText, true)}>
           整篇回到内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => replaceWholeDocument(remoteText)}>

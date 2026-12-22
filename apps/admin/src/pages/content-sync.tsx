@@ -746,6 +746,7 @@ export function ContentSyncPage() {
   const refreshRepo = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["content-repo", "status"] }),
+      queryClient.invalidateQueries({ queryKey: ["content-repo", "check"] }),
       queryClient.invalidateQueries({ queryKey: ["content-repo", "tasks"] }),
       queryClient.invalidateQueries({ queryKey: ["content-repo", "task-progress"] }),
     ]);
@@ -789,19 +790,28 @@ export function ContentSyncPage() {
     },
     onSuccess: async ({ repo, playbook }) => {
       const messages: string[] = [];
-      if (repo.ok) queryClient.setQueryData(["content-repo", "check"], repo.value);
-      else messages.push(`文章与闪念检查失败：${getErrorMessage(repo.error)}`);
+      let repoChecked = false;
+      if (repo.ok) {
+        queryClient.setQueryData(["content-repo", "check"], repo.value);
+        if (repo.value.status === "checked") repoChecked = true;
+        else if (repo.value.status === "unconfigured") messages.push("文章与闪念内容仓库未配置。");
+        else messages.push(`文章与闪念检查失败：${repo.value.message ?? repo.value.status}`);
+      } else {
+        messages.push(`文章与闪念检查失败：${getErrorMessage(repo.error)}`);
+      }
       if (!("skipped" in playbook)) {
         if (playbook.ok)
           messages.push(playbook.value.queued ? "执念检查任务已开始。" : "执念远端检查完成。");
         else messages.push(`执念检查失败：${getErrorMessage(playbook.error)}`);
-      } else if (repo.ok) {
+      } else if (repoChecked) {
         messages.push("文章与闪念远端检查完成。");
       }
       setNotice(messages.join("；") || null);
       refresh();
     },
   });
+  const checkAllDisabled =
+    checkAll.isPending || checkBlog.isPending || checkPlaybook.isPending || repoCheck.isFetching;
   const index = useMutation({
     mutationFn: (mode: "repair" | "rebuild") => adminApi.triggerRagIndex(source, mode),
     onSuccess: refresh,
@@ -990,7 +1000,7 @@ export function ContentSyncPage() {
     ? statusQuery.error
       ? { label: "状态不可用", tone: "danger" as const }
       : { label: "检查中", tone: "warning" as const }
-    : data.playbook.state === "unconfigured"
+    : playbookEnabled === false || data.playbook.state === "unconfigured"
       ? { label: "未配置", tone: "outline" as const }
       : data.playbook.state === "checking"
         ? { label: "检查中", tone: "warning" as const }
@@ -999,7 +1009,9 @@ export function ContentSyncPage() {
           : data.playbook.state === "stale"
             ? { label: "有远端更新", tone: "warning" as const }
             : data.playbook.state === "unavailable"
-              ? { label: "未知", tone: "outline" as const }
+              ? data.playbook.adopted
+                ? { label: "未知", tone: "outline" as const }
+                : { label: "未采用", tone: "outline" as const }
               : playbookDiff.isLoading || playbookDiff.isFetching
                 ? { label: "检查中", tone: "warning" as const }
                 : playbookDiff.error || playbookAuthoring.error
@@ -1026,7 +1038,7 @@ export function ContentSyncPage() {
             <Button
               variant="outline"
               onClick={() => checkAll.mutate()}
-              disabled={checkAll.isPending || (checkBlog.isPending && playbookCheckDisabled)}
+              disabled={checkAllDisabled}
               data-testid="content-sync-check-all"
             >
               {checkAll.isPending ? <Spinner /> : <PlayCircle className="size-4" />}
@@ -1063,7 +1075,10 @@ export function ContentSyncPage() {
         { key: "check-blog", error: checkBlog.error },
         { key: "check-playbook", error: checkPlaybook.error },
         { key: "check-all", error: checkAll.error },
-        { key: "repo", error: repoAction.error },
+        {
+          key: "repo",
+          error: pushConfirmOpen && repoAction.variables === "push" ? null : repoAction.error,
+        },
         { key: "pull-playbook", error: pullPlaybook.error },
         { key: "retry-mirror", error: retryMirror.error },
         { key: "index", error: index.error },
@@ -1109,7 +1124,7 @@ export function ContentSyncPage() {
               size="sm"
               variant="outline"
               onClick={() => checkBlog.mutate()}
-              disabled={checkBlog.isPending}
+              disabled={checkBlog.isPending || checkAll.isPending || repoCheck.isFetching}
               data-testid="blog-check-remote"
             >
               {checkBlog.isPending ? <Spinner /> : <RefreshCcw className="size-4" />}
@@ -1207,7 +1222,7 @@ export function ContentSyncPage() {
           }
           refName={data?.playbook.ref ?? playbookAuthoring.data?.adopted?.ref ?? null}
           configured={
-            data?.playbook.state === "unconfigured"
+            playbookEnabled === false || data?.playbook.state === "unconfigured"
               ? false
               : data || playbookAuthoring.data
                 ? true
@@ -1218,7 +1233,7 @@ export function ContentSyncPage() {
               size="sm"
               variant="outline"
               onClick={() => checkPlaybook.mutate()}
-              disabled={playbookCheckDisabled}
+              disabled={playbookCheckDisabled || checkAll.isPending}
               data-testid="playbook-check-remote"
             >
               {checkPlaybook.isPending ? <Spinner /> : <RefreshCcw className="size-4" />}

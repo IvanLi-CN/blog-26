@@ -668,4 +668,25 @@ describe("admin Playbook authoring API", () => {
     expect(response?.status).toBe(400);
     expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
   });
+
+  test("rejects invalid mirror retry scopes instead of retrying all batches", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    for (const body of [
+      { batchId: "" },
+      { batchId: 123 },
+      { limit: 0 },
+      { limit: 21 },
+      { limit: 1.5 },
+    ]) {
+      const response = await authoringRequest(
+        service,
+        actor,
+        "POST",
+        "/playbook/mirror/retry",
+        body
+      );
+      expect(response?.status).toBe(400);
+      expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
+    }
+  });
 });

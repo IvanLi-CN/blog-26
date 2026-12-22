@@ -184,7 +184,7 @@ Playbook 数量按当前投影代的公开投影中可独立阅读的 Topic、�
 ### REQ-PBI-022 — 内容来源统一同步界面
 
 - `/admin/content-sync` MUST 以同构来源卡同时展示「文章与闪念」与「执念」：仓库/ref、内容库与远端身份、同步基线、统一状态计数（一致、待拉取、待推送、远端新增、远端删除、需合并、镜像待处理）、来源动作、在途任务与共享任务历史；加载、失败或未知状态 MUST 显示未知，MUST NOT 冒充零或一致。文章与闪念的推送/拉取/检查继续使用内容仓库能力；执念的检查、拉取、差异读取与镜像重试使用 `/api/admin/playbook/{diff,pull,mirror/retry}` 与既有检查调度。
-- 逐项差异与合并 MUST 是内容同步的下一级页面 `/admin/content-sync/:source/merge`，其中 `:source` 为路径参数 `blog` 或 `playbook`；`/admin/content-merge` MUST 作为兼容入口重定向到 `/admin/content-sync/blog/merge`。来源由路径参数确定，页面 MUST NOT 提供来源 tab 切换。两个来源 MUST 使用同一个 `ContentMergePage` 布局与交互：应用壳文件树侧栏、批量工具栏、文件卡片、行内/双栏/三路差异编辑器与冲突裁决完全一致；执念只通过来源适配器提供对象级数据与拉取动作，对象级动作只作用于所选对象，多文件冲突逐文件展示且不得默认采用 local，不得另建独立合并页面、第二套 diff 编辑器或字段表。
+- 逐项差异与合并 MUST 是内容同步的下一级页面 `/admin/content-sync/:source/merge`，其中 `:source` 为路径参数 `blog` 或 `playbook`；`/admin/content-merge` MUST 作为兼容入口重定向到 `/admin/content-sync/blog/merge`；旧 `/admin/content-sync/merge?source=blog|playbook` MUST 重定向到对应路径，其他 source 值回退到 `blog`。来源由路径参数确定，页面 MUST NOT 提供来源 tab 切换。两个来源 MUST 使用同一个 `ContentMergePage` 布局与交互：应用壳文件树侧栏、批量工具栏、文件卡片、行内/双栏/三路差异编辑器与冲突裁决完全一致；执念只通过来源适配器提供对象级数据与拉取动作，对象级动作只作用于所选对象，多文件冲突逐文件展示且不得默认采用 local，不得另建独立合并页面、第二套 diff 编辑器或字段表。
 - 执念的发布草稿 MUST 继续在 `/admin/playbook` 完成；内容同步页只负责内容库与内容仓库之间的检查、拉取、镜像状态与镜像重试，MUST NOT 把草稿发布与远端镜像混为同一动作。执念镜像失败或待处理批次 MUST 可从管理端显式重试。
 - 文章与闪念的差异页 MUST 继续把附件作为所属内容的附属资源展示，不得把「附件」作为内容来源或独立内容类型呈现；UI 中 MUST NOT 使用「本地内容」称呼文章与闪念来源。
 

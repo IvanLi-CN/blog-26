@@ -71,6 +71,45 @@ test.describe("Content repository task progress Web Demo", () => {
     await expect(page.getByTestId("content-merge-push-selected")).toBeEnabled();
   });
 
+  test("resolves Playbook merge conflicts and pulls clean objects", async ({ page }) => {
+    await page.goto("/admin/content-sync/playbook/merge");
+    await expect(page.getByTestId("content-merge-batch-toolbar")).toBeVisible();
+    await expect(page.getByTestId("content-merge-select-push")).toHaveCount(0);
+    await expect(page.getByTestId("content-merge-push-selected")).toHaveCount(0);
+    await expect(page.getByTestId("content-merge-select-merge")).toHaveCount(0);
+
+    const testingCard = page.getByTestId(
+      "file-card-skills/style-playbook/references/topics/testing/TOPIC.md"
+    );
+    await expect(testingCard).toBeVisible();
+    await testingCard.getByRole("button", { name: "拉取到内容库", exact: true }).click();
+    await expect(page.getByText(/已拉取并写入内容库/)).toBeVisible();
+    await expect(testingCard).toHaveCount(0);
+
+    const alphaCard = page.getByTestId(
+      "file-card-skills/style-playbook/references/projects/alpha.md"
+    );
+    await expect(alphaCard).toBeVisible();
+    await expect(alphaCard.getByRole("button", { name: "尝试自动合并" })).toHaveCount(0);
+    await alphaCard.getByRole("button", { name: "采用远端", exact: true }).click();
+    await alphaCard.locator(".cm-content").first().click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+    await expect(alphaCard.getByRole("button", { name: "采用远端", exact: true })).toBeVisible();
+    await alphaCard.getByRole("button", { name: "采用远端", exact: true }).click();
+    await alphaCard.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText(/已合并并写入内容库/)).toBeVisible();
+    await expect(alphaCard).toHaveCount(0);
+  });
+
+  test("redirects legacy merge routes to the source path", async ({ page }) => {
+    await page.goto("/admin/content-merge?d_scene=admin-merge-batch");
+    await expect(page).toHaveURL(/\/admin\/content-sync\/blog\/merge/);
+    await page.goto("/admin/content-sync/merge?source=playbook");
+    await expect(page).toHaveURL(/\/admin\/content-sync\/playbook\/merge/);
+    await page.goto("/admin/content-sync/other/merge");
+    await expect(page).toHaveURL(/\/admin\/content-sync\/blog\/merge/);
+  });
+
   test("keeps the task and batch surfaces within a narrow viewport", {
     tag: "@own-viewport",
   }, async ({ page }) => {

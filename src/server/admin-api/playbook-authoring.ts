@@ -414,11 +414,33 @@ async function executePlaybookRoute(
         return invalidJsonResult();
       }
     }
-    const batchId = textFrom(body.batchId);
-    const limit =
-      typeof body.limit === "number" && Number.isFinite(body.limit) && body.limit > 0
-        ? Math.max(1, Math.min(Math.floor(body.limit), 20))
-        : undefined;
+    let batchId: string | undefined;
+    if (body.batchId !== undefined) {
+      if (
+        typeof body.batchId !== "string" ||
+        body.batchId.length === 0 ||
+        body.batchId.length > 200
+      )
+        return errorOf({
+          code: "validation",
+          message: "batchId must be a non-empty string up to 200 characters",
+        });
+      batchId = body.batchId;
+    }
+    let limit: number | undefined;
+    if (body.limit !== undefined) {
+      if (
+        typeof body.limit !== "number" ||
+        !Number.isInteger(body.limit) ||
+        body.limit < 1 ||
+        body.limit > 20
+      )
+        return errorOf({
+          code: "validation",
+          message: "limit must be an integer between 1 and 20",
+        });
+      limit = body.limit;
+    }
     try {
       return {
         status: 200,

@@ -152,6 +152,14 @@ describe("batch selection helpers", () => {
     expect(eligibleContentIds(rows, "merge-conflict")).toEqual([]);
   });
 
+  test("deduplicates object ids shared by multiple changed files", () => {
+    const rows = [
+      { key: "a.md", path: "a.md", label: "执念" as const, item: repoItem({ path: "a.md" }) },
+      { key: "b.md", path: "b.md", label: "执念" as const, item: repoItem({ path: "b.md" }) },
+    ];
+    expect(eligibleContentIds(rows, "to-push")).toEqual(["content-a"]);
+  });
+
   test("keeps only still-actionable content ids after a refresh", () => {
     const next = pruneActionableSelection(
       ["content-a", "content-b", "content-c", "content-d"],
