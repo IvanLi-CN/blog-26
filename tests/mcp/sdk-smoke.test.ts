@@ -161,7 +161,7 @@ async function seedAdminPats() {
       userId,
       label: "MCP read-only PAT",
       tokenHash: hashPersonalAccessToken(TEST_READ_PAT),
-      scopes: JSON.stringify(["content.read"]),
+      scopes: JSON.stringify(["content.read_public"]),
       createdAt: now,
       updatedAt: now,
       revokedAt: null,

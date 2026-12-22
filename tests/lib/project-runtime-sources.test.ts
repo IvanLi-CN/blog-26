@@ -6,6 +6,7 @@ import {
   getProjectRuntimeRefreshInterval,
   parseProjectRuntimeMetrics,
 } from "../../site/lib/project-runtime-sources";
+import { toPublicApiUrl } from "../../site/lib/runtime-urls";
 
 const envNames = [
   "PUBLIC_TOKEN_NE_METRICS_BASE_URL",
@@ -75,6 +76,28 @@ function asOctoPayload() {
   };
 }
 
+function asXpPayload(nowMs = Date.now()) {
+  const metrics = structuredClone(projectRuntimeMetricsBySlug.xp);
+  const windowEnd = Math.floor(nowMs / 300_000) * 300_000;
+  const firstStart = windowEnd - 24 * 3_600_000;
+  return {
+    kind: "xp",
+    observed_at: new Date(nowMs).toISOString(),
+    nodes: metrics.nodes.map((node) => ({
+      name: node.name,
+      uptime_24h: node.uptime24h,
+      components_24h: node.components24h.map((hour) =>
+        hour.map((component) => ({ name: component.name, status: component.status }))
+      ),
+    })),
+    traffic_24h: metrics.traffic24h.map((hour, index) => ({
+      start_at: new Date(firstStart + index * 3_600_000).toISOString(),
+      total_bytes: hour.totalBytes,
+      complete: hour.complete,
+    })),
+  };
+}
+
 describe("project runtime sources", () => {
   const pressureHours = (offsetHours = 0) => {
     const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
@@ -122,6 +145,8 @@ describe("project runtime sources", () => {
       expect(getProjectRuntimeBaseUrl(slug)).toBe("");
       expect(getProjectRuntimeEndpoint(slug)).toBe("");
     }
+    expect(getProjectRuntimeBaseUrl("xp")).toBe("");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/public/projects/xp/status");
   });
 
   test("normalizes an enabled BaseURL and appends the shared endpoint path", () => {
@@ -141,6 +166,192 @@ describe("project runtime sources", () => {
       "https://agent-vm.example.test/api/v1/public/metrics"
     );
     expect(getProjectRuntimeRefreshInterval("agent-vm")).toBe(30_000);
+  });
+
+  test("serves XP status from the same-origin blog relay", () => {
+    expect(getProjectRuntimeBaseUrl("xp")).toBe("");
+    expect(getProjectRuntimeEndpoint("xp")).toBe("/api/public/projects/xp/status");
+    expect(getProjectRuntimeRefreshInterval("xp")).toBe(60_000);
+  });
+
+  test("builds the XP relay URL through the public API base", () => {
+    const previous = process.env.PUBLIC_API_BASE_URL;
+    delete process.env.PUBLIC_API_BASE_URL;
+    try {
+      const endpoint = getProjectRuntimeEndpoint("xp");
+      expect(toPublicApiUrl(endpoint)).toBe("/api/public/projects/xp/status");
+    } finally {
+      if (previous === undefined) delete process.env.PUBLIC_API_BASE_URL;
+      else process.env.PUBLIC_API_BASE_URL = previous;
+    }
+  });
+
+  test("adapts the XP public status and traffic contract", () => {
+    const nowMs = Date.parse("2026-12-10T11:00:05Z");
+    setSystemTime(new Date(nowMs));
+    try {
+      const parsed = parseProjectRuntimeMetrics("xp", asXpPayload(nowMs));
+
+      expect(parsed).toMatchObject({
+        kind: "xp",
+        observedAt: new Date(nowMs).toISOString(),
+      });
+      expect(parsed?.kind === "xp" ? parsed.nodes.map((node) => node.name) : []).toEqual([
+        "101",
+        "hk2",
+        "us2",
+        "us4",
+        "us-shlii",
+      ]);
+      expect(parsed?.kind === "xp" ? parsed.nodes[2].uptime24h.slice(6, 10) : []).toEqual([
+        "up",
+        "degraded",
+        "degraded",
+        "up",
+      ]);
+      expect(parsed?.kind === "xp" ? parsed.nodes[2].components24h[7] : []).toEqual([
+        { name: "xp", status: "up" },
+        { name: "xp_proxy", status: "degraded" },
+        { name: "cloudflared", status: "up" },
+      ]);
+      expect(
+        parsed?.kind === "xp" ? parsed.nodes[4].uptime24h.every((s) => s === "unknown") : false
+      ).toBe(true);
+      expect(
+        parsed?.kind === "xp"
+          ? parsed.nodes[4].components24h.every((hour) =>
+              hour.every((component) => component.status === "unknown")
+            )
+          : false
+      ).toBe(true);
+      expect(parsed?.kind === "xp" ? parsed.traffic24h : []).toHaveLength(24);
+      expect(parsed?.kind === "xp" ? parsed.traffic24h.at(-1)?.startAt : null).toBe(
+        "2026-12-10T10:00:00.000Z"
+      );
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("rejects XP payloads outside the public contract", () => {
+    const nowMs = Date.parse("2026-12-10T11:00:05Z");
+    setSystemTime(new Date(nowMs));
+    try {
+      const valid = asXpPayload(nowMs);
+      expect(parseProjectRuntimeMetrics("xp", valid)).not.toBeNull();
+      expect(parseProjectRuntimeMetrics("xp", { ...valid, node_id: "private" })).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node) => ({ ...node, node_id: "private" })),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node) => ({ ...node, uptime_24h: node.uptime_24h.slice(1) })),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node, index) =>
+            index === 0
+              ? { ...node, uptime_24h: [...node.uptime_24h.slice(0, -1), "healthy"] }
+              : node
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node, index) =>
+            index === 0 ? { name: node.name, uptime_24h: node.uptime_24h } : node
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node, index) =>
+            index === 0
+              ? {
+                  ...node,
+                  components_24h: node.components_24h.map((hour, hourIndex) =>
+                    hourIndex === 0 ? [{ name: "canary", status: "up" }] : hour
+                  ),
+                }
+              : node
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node, index) =>
+            index === 0
+              ? {
+                  ...node,
+                  components_24h: node.components_24h.map((hour, hourIndex) =>
+                    hourIndex === 0 ? [{ name: "xp", status: "healthy" }] : hour
+                  ),
+                }
+              : node
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          nodes: valid.nodes.map((node, index) =>
+            index === 0
+              ? {
+                  ...node,
+                  components_24h: node.components_24h.map((hour, hourIndex) =>
+                    hourIndex === 0
+                      ? [
+                          { name: "xp", status: "up" },
+                          { name: "xp", status: "up" },
+                        ]
+                      : hour
+                  ),
+                }
+              : node
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          traffic_24h: valid.traffic_24h.map((hour, index) =>
+            index === 23
+              ? { ...hour, start_at: new Date(Date.parse(hour.start_at) + 300_000).toISOString() }
+              : hour
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          traffic_24h: valid.traffic_24h.map((hour, index) =>
+            index === 0 ? { ...hour, total_bytes: null, complete: true } : hour
+          ),
+        })
+      ).toBeNull();
+      expect(
+        parseProjectRuntimeMetrics("xp", {
+          ...valid,
+          traffic_24h: valid.traffic_24h.map((hour, index) =>
+            index === 0 ? { ...hour, total_bytes: 1.5 } : hour
+          ),
+        })
+      ).toBeNull();
+      expect(parseProjectRuntimeMetrics("xp", { ...valid, nodes: [] })).toBeNull();
+      setSystemTime(new Date(nowMs + 11 * 60_000));
+      expect(parseProjectRuntimeMetrics("xp", valid)).toBeNull();
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("adapts the Agent VM public metrics contract", () => {

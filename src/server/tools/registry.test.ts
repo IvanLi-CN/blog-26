@@ -32,7 +32,7 @@ const admin: ToolPrincipal = {
 const reader: ToolPrincipal = {
   kind: "reader",
   userId: "reader-1",
-  scopes: ["content.read", "comment.create", "ai.invoke"],
+  scopes: ["content.read_public", "comment.create", "ai.invoke"],
 };
 
 function context(
@@ -76,7 +76,7 @@ function readOnlyTool(name: string) {
     title: name,
     description: name,
     input: z.object({}),
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
     approval: "none",
     readOnly: true,
     surfaces: ["mcp", "assistant", "command"],
@@ -220,7 +220,7 @@ describe("catalog registration", () => {
     ]);
     expect(listTools({ kind: "pat", userId: "pat-1", scopes: [] }, "command")).toEqual([]);
     expect(getTool("ai.web_search")).toBeUndefined();
-    expect(getTool("search.query")?.capabilities).toEqual(["content.read"]);
+    expect(getTool("search.query")?.capabilities).toEqual(["content.read_public"]);
   });
 });
 
@@ -379,7 +379,11 @@ describe("interactive approval", () => {
     const registry = createToolRegistry();
     const write = mutationTool("demo.publish", { approval: "required" });
     registry.registerTools(write.tool);
-    const mcpWriter: ToolPrincipal = { kind: "pat", userId: "pat-1", scopes: ["content.write"] };
+    const mcpWriter: ToolPrincipal = {
+      kind: "pat",
+      userId: "pat-1",
+      scopes: ["content.read_public", "content.read_private", "content.write"],
+    };
 
     const result = await registry.executeTool({
       name: "demo.publish",

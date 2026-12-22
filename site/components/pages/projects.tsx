@@ -3,7 +3,7 @@ import { getProjectRuntimeMetrics } from "../../lib/project-runtime-metrics";
 import { getProjectRuntimeEndpoint } from "../../lib/project-runtime-sources";
 import { getProjectCardEntries, getProjectDetailPath, projectCatalog } from "../../lib/projects";
 import { cssStyle } from "../../lib/react-template";
-import { toPublicSitePath } from "../../lib/runtime-urls";
+import { toPublicApiUrl, toPublicSitePath } from "../../lib/runtime-urls";
 import ProjectExternalLinks from "../projects/ProjectExternalLinks";
 import ProjectPoster from "../projects/ProjectPoster";
 import ProjectRuntimeDataPanel from "../projects/ProjectRuntimeDataPanel";
@@ -50,7 +50,11 @@ export default function projectsPage(data: Awaited<ReturnType<typeof loadproject
               >
                 {group.projects.map((project) => {
                   const runtimeMetrics = getProjectRuntimeMetrics(project.slug);
-                  const runtimeSourceUrl = getProjectRuntimeEndpoint(project.slug);
+                  const runtimeEndpoint = getProjectRuntimeEndpoint(project.slug);
+                  const runtimeSourceUrl =
+                    project.slug === "xp" && runtimeEndpoint
+                      ? toPublicApiUrl(runtimeEndpoint)
+                      : runtimeEndpoint;
                   const runtimePanelEnabled = Boolean(runtimeMetrics && runtimeSourceUrl);
                   const detailUrl = toPublicSitePath(getProjectDetailPath(project.slug));
 

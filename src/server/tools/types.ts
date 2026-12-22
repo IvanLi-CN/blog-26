@@ -1,21 +1,12 @@
 import type { z } from "zod";
 import type { AiUsageContext } from "@/lib/ai-usage";
+import type { PatScope } from "@/lib/pat-scope-rules";
 
 /** Where a tool call originates. Surface shapes approval binding and audit records. */
 export type ToolSurface = "mcp" | "assistant" | "command";
 
 /** Capability granted to a principal or required by a tool. */
-export type ToolCapability =
-  | "content.read"
-  | "content.write"
-  | "content.publish"
-  | "content.history"
-  | "comment.create"
-  | "comment.moderate"
-  | "config.read"
-  | "config.write"
-  | "media.upload"
-  | "ai.invoke";
+export type ToolCapability = PatScope;
 
 /** Stable error codes shared by every surface. */
 export type ToolErrorCode =

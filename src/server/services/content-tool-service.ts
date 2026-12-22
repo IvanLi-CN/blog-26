@@ -7,7 +7,7 @@
  * semantics (ADR 0046, ADR 0050).
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, isNull, like, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, like, or, type SQL } from "drizzle-orm";
 import { clearSearchCache } from "@/lib/ai/search-cache";
 import { claimSlug, SlugConflictError } from "@/lib/content-slug";
 import { db, initializeDB } from "@/lib/db";
@@ -72,7 +72,12 @@ export type ContentListInput = {
   search?: string;
   category?: string;
   tag?: string;
+  includeDrafts?: boolean;
   includeArchived?: boolean;
+};
+
+export type ContentReadAccess = {
+  canReadPrivate: boolean;
 };
 
 export type ContentListResult = {
@@ -202,21 +207,34 @@ async function ensureDatabase(): Promise<void> {
   if (!db) await initializeDB();
 }
 
-/** Archived content is hidden from every principal unless an admin asks explicitly. */
+/** Callers without content.read_private stay on the public set regardless of flags. */
 function visibilityConditions(
-  principalKind: "admin" | "reader" | "pat",
+  access: ContentReadAccess,
+  includeDrafts: boolean,
   includeArchived: boolean
 ): SQL[] {
-  if (principalKind === "admin") return includeArchived ? [] : [isNull(posts.archivedAt)];
-  return [eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt)];
+  const publicSet = [eq(posts.draft, false), eq(posts.public, true), isNull(posts.archivedAt)];
+  if (!access.canReadPrivate) return publicSet;
+  if (includeDrafts && includeArchived) return [];
+  if (includeDrafts) return [isNull(posts.archivedAt)];
+  if (includeArchived) {
+    const publishedOrArchived = or(eq(posts.public, true), isNotNull(posts.archivedAt));
+    const condition = publishedOrArchived
+      ? and(eq(posts.draft, false), publishedOrArchived)
+      : undefined;
+    return condition ? [condition] : [];
+  }
+  return publicSet;
 }
 
 export async function listContent(
-  principalKind: "admin" | "reader" | "pat",
+  access: ContentReadAccess,
   input: ContentListInput
 ): Promise<ContentListResult> {
   await ensureDatabase();
-  const conditions = [...visibilityConditions(principalKind, input.includeArchived === true)];
+  const conditions = [
+    ...visibilityConditions(access, input.includeDrafts === true, input.includeArchived === true),
+  ];
   conditions.push(eq(posts.type, input.kind));
   if (input.category) conditions.push(eq(posts.category, input.category));
   if (input.tag) conditions.push(like(posts.tags, `%${input.tag}%`));
@@ -229,7 +247,7 @@ export async function listContent(
   // Only memo rows can be hidden by the clipping projection. Page numbers count
   // visible rows, so hidden clippings never shrink a page or drop hasMore.
   const visibleRows =
-    principalKind === "admin" || input.kind !== "memo"
+    access.canReadPrivate || input.kind !== "memo"
       ? await db
           .select()
           .from(posts)
@@ -271,7 +289,7 @@ export async function listContent(
     items: visibleRows
       .slice(0, input.limit)
       .map((row) =>
-        principalKind === "admin" ? toContentToolView(row, false) : publicContentView(row, false)
+        access.canReadPrivate ? toContentToolView(row, false) : publicContentView(row, false)
       ),
     page: input.page,
     limit: input.limit,
@@ -280,8 +298,13 @@ export async function listContent(
 }
 
 export async function getContent(
-  principalKind: "admin" | "reader" | "pat",
-  input: { kind: ContentToolKind; slug: string; includeArchived?: boolean }
+  access: ContentReadAccess,
+  input: {
+    kind: ContentToolKind;
+    slug: string;
+    includeDrafts?: boolean;
+    includeArchived?: boolean;
+  }
 ): Promise<ContentToolView> {
   await ensureDatabase();
   const row = await db
@@ -289,7 +312,11 @@ export async function getContent(
     .from(posts)
     .where(
       and(
-        ...visibilityConditions(principalKind, input.includeArchived === true),
+        ...visibilityConditions(
+          access,
+          input.includeDrafts === true,
+          input.includeArchived === true
+        ),
         eq(posts.type, input.kind),
         eq(posts.slug, input.slug)
       )
@@ -297,10 +324,10 @@ export async function getContent(
     .limit(1)
     .then((rows) => rows[0]);
   if (!row) throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
-  if (principalKind !== "admin" && !(await isClippingRowPublic(row))) {
+  if (!access.canReadPrivate && !(await isClippingRowPublic(row))) {
     throw new ContentToolError("NOT_FOUND", `${input.kind} not found`);
   }
-  return principalKind === "admin" ? toContentToolView(row) : publicContentView(row, true);
+  return access.canReadPrivate ? toContentToolView(row) : publicContentView(row, true);
 }
 
 export type CreateContentInput = {

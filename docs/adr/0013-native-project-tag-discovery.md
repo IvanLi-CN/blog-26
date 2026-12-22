@@ -75,10 +75,11 @@ The approved replacement assignments are:
 | Dockrev | Rust, Tokio, Axum, tracing, Docker Engine API, Docker Compose, React, TypeScript, Vite, Supervisor |
 | Oidrune | Cloudflare Workers, GitHub Actions, GitHub OIDC, Telegram, Hono, TypeScript, Bun, D1, Queues, Cloudflare Access |
 | Agent VM | Agent, Harness, Incus, Go, Gin, React, TypeScript, Vite, rqlite, Caddy, systemd, OIDC |
+| TelevyBackup | Rust, Swift, macOS, Telegram, MTProto, SQLite, Keychain, Encryption, Deduplication, Daemon |
 
 ## Acceptance Evidence
 
-- All 17 catalog projects receive the approved tag sets and use English labels.
+- All 18 catalog projects receive the approved tag sets and use English labels.
 - Every visible project tag resolves to its native detail route, including project-only tags, tags containing spaces or `+`, and `I²C`, on static and console targets and under a configured public base path.
 - A shared tag returns each associated project, article, and Memo once; public counts equal the displayed eligible associations, and ancestors use the same descendant rule. Private, draft, or unpublishable content does not enter public discovery.
 - Reusing an article/Memo content bundle while changing catalog tags produces routes and associations from the current catalog, with no stale project results.

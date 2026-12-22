@@ -45,23 +45,24 @@ afterAll(() => {
 });
 
 describe("personal access token scopes", () => {
-  test("omitted scopes default to content.read", async () => {
+  test("omitted scopes default to content.read_public", async () => {
     const created = await createPersonalAccessToken({ userId: "admin-1" });
-    expect(created.record.scopes).toBe('["content.read"]');
+    expect(created.record.scopes).toBe('["content.read_public"]');
 
     const resolved = await resolveUserByPersonalAccessToken(created.token);
     expect(resolved).not.toBeNull();
-    expect(parseStoredPatScopes(resolved?.token.scopes)).toEqual(["content.read"]);
+    expect(parseStoredPatScopes(resolved?.token.scopes)).toEqual(["content.read_public"]);
   });
 
   test("explicit scope arrays are stored verbatim", async () => {
     const created = await createPersonalAccessToken({
       userId: "admin-1",
       label: "writer",
-      scopes: ["content.read", "content.write", "ai.invoke"],
+      scopes: ["content.read_public", "content.read_private", "content.write", "ai.invoke"],
     });
     expect(parseStoredPatScopes(created.record.scopes)).toEqual([
-      "content.read",
+      "content.read_public",
+      "content.read_private",
       "content.write",
       "ai.invoke",
     ]);
@@ -78,22 +79,32 @@ describe("personal access token scopes", () => {
       createPersonalAccessToken({
         userId: "admin-1",
         // @ts-expect-error runtime validation of a scope the type system excludes
-        scopes: ["content.read", "admin"],
+        scopes: ["content.read_public", "admin"],
       })
     ).rejects.toThrow("Unknown tool capability");
     expect(await db.select().from(personalAccessTokens)).toHaveLength(0);
   });
 
   test("duplicate scopes are normalized and an omitted value stays the read-only default", async () => {
-    expect(parsePatScopes(undefined)).toEqual(["content.read"]);
-    expect(parsePatScopes(["content.read", "content.read", "ai.invoke"])).toEqual([
-      "content.read",
+    expect(parsePatScopes(undefined)).toEqual(["content.read_public"]);
+    expect(parsePatScopes(["content.read_public", "content.read_public", "ai.invoke"])).toEqual([
+      "content.read_public",
       "ai.invoke",
     ]);
-    expect(() => parsePatScopes("content.read")).toThrow("must be an array");
+    expect(() => parsePatScopes("content.read_public")).toThrow("must be an array");
   });
 
-  test("the admin API defaults to content.read and validates selected scopes", async () => {
+  test("prerequisite-free write scopes are rejected before a token is created", async () => {
+    await expect(
+      createPersonalAccessToken({
+        userId: "admin-1",
+        scopes: ["content.read_public", "content.write"],
+      })
+    ).rejects.toThrow("require prerequisites");
+    expect(await db.select().from(personalAccessTokens)).toHaveLength(0);
+  });
+
+  test("the admin API defaults to content.read_public and validates selected scopes", async () => {
     const caller = adminPersonalAccessTokensRouter.createCaller({
       req: new Request("http://localhost/api/trpc"),
       resHeaders: new Headers(),
@@ -103,13 +114,18 @@ describe("personal access token scopes", () => {
     } satisfies Context);
 
     const defaulted = await caller.create({ label: "default" });
-    expect(defaulted.record.scopes).toEqual(["content.read"]);
+    expect(defaulted.record.scopes).toEqual(["content.read_public"]);
 
     const selected = await caller.create({
       label: "writer",
-      scopes: ["content.read", "content.write", "ai.invoke"],
+      scopes: ["content.read_public", "content.read_private", "content.write", "ai.invoke"],
     });
-    expect(selected.record.scopes).toEqual(["content.read", "content.write", "ai.invoke"]);
+    expect(selected.record.scopes).toEqual([
+      "content.read_public",
+      "content.read_private",
+      "content.write",
+      "ai.invoke",
+    ]);
 
     const listed = await caller.list({});
     expect(listed.every((row) => Array.isArray(row.token.scopes))).toBe(true);
@@ -118,9 +134,16 @@ describe("personal access token scopes", () => {
       caller.create({
         label: "invalid",
         // @ts-expect-error runtime rejection of a capability the schema excludes
-        scopes: ["content.read", "admin"],
+        scopes: ["content.read_public", "admin"],
       })
     ).rejects.toThrow();
+
+    await expect(
+      caller.create({
+        label: "missing-prerequisite",
+        scopes: ["content.read_public", "content.write"],
+      })
+    ).rejects.toThrow("缺少前置权限");
   });
 
   test("the admin API updates scopes and label without rotating the token", async () => {
@@ -134,29 +157,41 @@ describe("personal access token scopes", () => {
 
     const created = await caller.create({
       label: "before",
-      scopes: ["content.read"],
+      scopes: ["content.read_public"],
     });
 
     const updated = await caller.update({
       tokenId: created.record.id,
       label: "after",
-      scopes: ["content.read", "content.publish"],
+      scopes: ["content.read_public", "content.read_private", "content.publish"],
     });
 
     expect(updated.record.label).toBe("after");
-    expect(updated.record.scopes).toEqual(["content.read", "content.publish"]);
+    expect(updated.record.scopes).toEqual([
+      "content.read_public",
+      "content.read_private",
+      "content.publish",
+    ]);
 
     const resolved = await resolveUserByPersonalAccessToken(created.token);
     expect(parseStoredPatScopes(resolved?.token.scopes)).toEqual([
-      "content.read",
+      "content.read_public",
+      "content.read_private",
       "content.publish",
     ]);
 
     await expect(
       caller.update({
+        tokenId: created.record.id,
+        scopes: ["content.read_public", "content.publish"],
+      })
+    ).rejects.toThrow("缺少前置权限");
+
+    await expect(
+      caller.update({
         tokenId: "00000000-0000-4000-8000-000000000000",
         label: "missing",
-        scopes: ["content.read"],
+        scopes: ["content.read_public"],
       })
     ).rejects.toThrow("令牌不存在");
   });
@@ -176,7 +211,7 @@ describe("personal access token scopes", () => {
       userId: "admin-1",
       label: "seed",
       tokenHash: "seed-hash",
-      scopes: '["content.read"]',
+      scopes: '["content.read_public"]',
       createdAt: now,
       updatedAt: now,
       revokedAt: null,
@@ -186,7 +221,7 @@ describe("personal access token scopes", () => {
     const updated = await caller.update({
       tokenId: "mcp-e2e-admin-token",
       label: "edited",
-      scopes: ["content.read", "content.publish"],
+      scopes: ["content.read_public", "content.read_private", "content.publish"],
     });
     expect(updated.record.label).toBe("edited");
 

@@ -105,7 +105,7 @@ async function setupTestDb(): Promise<TestContext> {
         userId,
         label: "MCP HTTP token A",
         tokenHash: hashPersonalAccessToken(rawA),
-        scopes: JSON.stringify(["content.read", "content.write"]),
+        scopes: JSON.stringify(["content.read_public", "content.read_private", "content.write"]),
         createdAt: now,
         updatedAt: now,
         revokedAt: null,
@@ -116,7 +116,7 @@ async function setupTestDb(): Promise<TestContext> {
         userId,
         label: "MCP HTTP token B",
         tokenHash: hashPersonalAccessToken(rawB),
-        scopes: JSON.stringify(["content.read"]),
+        scopes: JSON.stringify(["content.read_public"]),
         createdAt: now,
         updatedAt: now,
         revokedAt: null,
@@ -127,7 +127,7 @@ async function setupTestDb(): Promise<TestContext> {
         userId,
         label: "MCP HTTP wrong-prefix token",
         tokenHash: hashPersonalAccessToken(wrongPrefixToken),
-        scopes: JSON.stringify(["content.read"]),
+        scopes: JSON.stringify(["content.read_public"]),
         createdAt: now,
         updatedAt: now,
         revokedAt: null,
@@ -324,7 +324,7 @@ describe("MCP HTTP authentication and sessions", () => {
       isAdmin: true,
       userId: context.userId,
       tokenId: context.tokenAId,
-      scopes: ["content.read", "content.write"],
+      scopes: ["content.read_public", "content.read_private", "content.write"],
     });
   });
 

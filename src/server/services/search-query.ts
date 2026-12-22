@@ -8,7 +8,7 @@ import {
 
 export type SearchQueryContext = Pick<
   ContentSearchExecutionContext,
-  "isAdmin" | "publishedOnly" | "signal" | "metering" | "transport"
+  "isAdmin" | "publishedOnly" | "canReadPrivate" | "signal" | "metering" | "transport"
 >;
 
 /**

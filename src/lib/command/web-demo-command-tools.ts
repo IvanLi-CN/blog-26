@@ -254,7 +254,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["slug", "targetType", "page", "limit", "includeDeleted"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "comment.moderate",
@@ -700,7 +700,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["page", "limit"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "media.upload",
@@ -865,7 +865,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["slug", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "memo.list",
@@ -913,7 +913,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["page", "limit", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "memo.publish",
@@ -1159,7 +1159,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["kind", "slug"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "playbook.list",
@@ -1179,7 +1179,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       },
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "playbook.publish_batch",
@@ -1451,7 +1451,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["slug", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "post.list",
@@ -1499,7 +1499,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["page", "limit", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "post.publish",
@@ -1787,7 +1787,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["slug", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "project.list",
@@ -1835,7 +1835,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["page", "limit", "includeArchived"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "project.publish",
@@ -2035,7 +2035,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       required: ["q", "mode", "topK", "source", "type"],
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "tag.list",
@@ -2050,7 +2050,7 @@ export const WEB_DEMO_COMMAND_TOOLS = [
       properties: {},
       additionalProperties: false,
     },
-    capabilities: ["content.read"],
+    capabilities: ["content.read_public"],
   },
   {
     name: "tag.rename",
