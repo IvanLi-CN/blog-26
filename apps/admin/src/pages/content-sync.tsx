@@ -16,6 +16,8 @@ import {
   adminApi,
   type ContentTaskSummary,
   type PlaybookContentSyncStatus,
+  type PlaybookDiffResult,
+  type PlaybookStatusResult,
   type PlaybookSyncState,
   type UnifiedContentSyncStatus,
   type VectorizationStats,
@@ -575,6 +577,109 @@ export function RagCoverageGrid({
 
 type SyncBadgeTone = "default" | "muted" | "success" | "warning" | "danger" | "outline";
 
+export function derivePlaybookSourceCardView(input: {
+  data?: UnifiedContentSyncStatus;
+  statusError?: unknown;
+  playbookEnabled?: boolean;
+  playbookAuthoring?: { data?: PlaybookStatusResult; isLoading: boolean; error: unknown };
+  playbookDiff: {
+    data?: PlaybookDiffResult;
+    isLoading: boolean;
+    isFetching: boolean;
+    error: unknown;
+  };
+  checkError?: unknown;
+  checkFailure?: string | null;
+  playbookSource?: UnifiedContentSyncStatus["sources"][number];
+}) {
+  const data = input.data;
+  const count = (value?: number | null) =>
+    value === undefined || value === null ? "—" : formatCount(value);
+  const playbookCounts =
+    input.playbookDiff.data && !input.playbookDiff.error
+      ? input.playbookDiff.data.counts
+      : undefined;
+  const playbookMirrorPending = input.playbookAuthoring?.data?.mirrorRetryable;
+  const playbookPullable = playbookCounts
+    ? (playbookCounts["to-pull"] ?? 0) +
+      (playbookCounts["remote-new"] ?? 0) +
+      (playbookCounts["remote-deleted"] ?? 0)
+    : undefined;
+  const playbookConflict = playbookCounts?.["merge-conflict"];
+  const playbookToPush = playbookCounts?.["to-push"];
+  const playbookPending = playbookCounts
+    ? (playbookCounts["to-pull"] ?? 0) +
+      (playbookCounts["to-push"] ?? 0) +
+      (playbookCounts["remote-new"] ?? 0) +
+      (playbookCounts["remote-deleted"] ?? 0) +
+      (playbookCounts["merge-conflict"] ?? 0)
+    : undefined;
+  const playbookStatus = !data
+    ? input.statusError
+      ? { label: "状态不可用", tone: "danger" as const }
+      : { label: "检查中", tone: "warning" as const }
+    : input.playbookEnabled === false || data.playbook.state === "unconfigured"
+      ? { label: "未配置", tone: "outline" as const }
+      : input.checkError || input.checkFailure
+        ? { label: "检查失败", tone: "danger" as const }
+        : data.playbook.state === "checking"
+          ? { label: "检查中", tone: "warning" as const }
+          : data.playbook.state === "failed" || data.playbook.state === "invalid"
+            ? { label: "失败", tone: "danger" as const }
+            : data.playbook.state === "stale"
+              ? { label: "有远端更新", tone: "warning" as const }
+              : data.playbook.state === "unavailable"
+                ? data.playbook.adopted
+                  ? { label: "未知", tone: "outline" as const }
+                  : { label: "未采用", tone: "outline" as const }
+                : input.playbookDiff.isLoading || input.playbookDiff.isFetching
+                  ? { label: "检查中", tone: "warning" as const }
+                  : input.playbookDiff.error || input.playbookAuthoring?.error
+                    ? { label: "状态不可用", tone: "danger" as const }
+                    : playbookPending === undefined
+                      ? { label: "未知", tone: "outline" as const }
+                      : playbookPending > 0
+                        ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
+                        : playbookMirrorPending === undefined
+                          ? input.playbookAuthoring?.isLoading
+                            ? { label: "检查中", tone: "warning" as const }
+                            : { label: "未知", tone: "outline" as const }
+                          : playbookMirrorPending > 0
+                            ? {
+                                label: `镜像待处理 ${playbookMirrorPending}`,
+                                tone: "warning" as const,
+                              }
+                            : data.playbook.adopted
+                              ? { label: "一致", tone: "success" as const }
+                              : { label: "未采用", tone: "outline" as const };
+  return {
+    playbookMirrorPending,
+    playbookPullable,
+    playbookStatus,
+    libraryValue: `${count(input.playbookSource?.total ?? data?.playbook.lexical?.count)} 个对象`,
+    libraryMeta: `当前 commit ${
+      data?.playbook.current?.commit ? shortSha(data.playbook.current.commit) : "—"
+    } · 最近检查 ${formatDateTime(data?.playbook.lastCheckAt)}`,
+    remoteValue:
+      input.playbookAuthoring?.data?.drift.state !== "unknown" &&
+      input.playbookAuthoring?.data?.drift.candidateCommit
+        ? shortSha(input.playbookAuthoring.data.drift.candidateCommit)
+        : "—",
+    remoteMeta: `最近检查 ${formatDateTime(
+      input.playbookAuthoring?.data?.drift.checkedAt ?? data?.playbook.lastCheckAt
+    )}`,
+    counts: [
+      { label: "待拉取", value: count(playbookCounts?.["to-pull"]), tone: "warn" as const },
+      { label: "待推送", value: count(playbookToPush), tone: "warn" as const },
+      { label: "镜像待处理", value: count(playbookMirrorPending), tone: "warn" as const },
+      { label: "需合并", value: count(playbookConflict), tone: "danger" as const },
+      { label: "远端新增", value: count(playbookCounts?.["remote-new"]) },
+      { label: "远端删除", value: count(playbookCounts?.["remote-deleted"]) },
+      { label: "一致", value: count(playbookCounts?.synced) },
+    ],
+  };
+}
+
 export function SyncSourceCard({
   testId,
   title,
@@ -628,10 +733,10 @@ export function SyncSourceCard({
             <Badge tone={statusTone}>{statusLabel}</Badge>
           </div>
           <CardDescription className="break-all font-mono text-xs">
-            {repository
-              ? `${repository} @ ${refName ?? "-"}`
-              : configured === false
-                ? (unconfiguredLabel ?? "内容仓库未配置")
+            {configured === false
+              ? (unconfiguredLabel ?? "内容仓库未配置")
+              : repository
+                ? `${repository} @ ${refName ?? "-"}`
                 : "仓库信息不可用"}
           </CardDescription>
         </div>
@@ -704,6 +809,10 @@ export function ContentSyncPage() {
   const [edition, setEdition] = useState<"current" | "previous">("current");
   const [notice, setNotice] = useState<string | null>(null);
   const [checkErrorOwner, setCheckErrorOwner] = useState<"blog" | "playbook" | "all" | null>(null);
+  const [checkFailures, setCheckFailures] = useState<{
+    blog: string | null;
+    playbook: string | null;
+  }>({ blog: null, playbook: null });
   const statusQuery = useQuery({
     queryKey: ["content-sync", source, edition],
     queryFn: () => adminApi.getContentSyncStatus({ source, edition }),
@@ -758,19 +867,27 @@ export function ContentSyncPage() {
     mutationFn: () => adminApi.checkContentRepo(),
     onSuccess: (result) => {
       setCheckErrorOwner("blog");
+      setCheckFailures((previous) => ({ ...previous, blog: null }));
       queryClient.setQueryData(["content-repo", "check"], result);
       refresh();
     },
-    onError: () => setCheckErrorOwner("blog"),
+    onError: (error) => {
+      setCheckErrorOwner("blog");
+      setCheckFailures((previous) => ({ ...previous, blog: getErrorMessage(error) }));
+    },
   });
   const checkPlaybook = useMutation({
     mutationFn: () => adminApi.triggerPlaybookSync(),
     onSuccess: (result) => {
       setCheckErrorOwner("playbook");
+      setCheckFailures((previous) => ({ ...previous, playbook: null }));
       setNotice(result.queued ? "执念检查任务已开始，结果会写入任务历史。" : "执念远端检查完成。");
       refresh();
     },
-    onError: () => setCheckErrorOwner("playbook"),
+    onError: (error) => {
+      setCheckErrorOwner("playbook");
+      setCheckFailures((previous) => ({ ...previous, playbook: getErrorMessage(error) }));
+    },
   });
   const playbookCheckDisabled =
     checkPlaybook.isPending ||
@@ -799,26 +916,40 @@ export function ContentSyncPage() {
       setCheckErrorOwner("all");
       const messages: string[] = [];
       let repoChecked = false;
+      let blogFailure: string | null = null;
+      let playbookFailure: string | null = null;
       if (repo.ok) {
         queryClient.setQueryData(["content-repo", "check"], repo.value);
         if (repo.value.status === "checked") repoChecked = true;
         else if (repo.value.status === "unconfigured") messages.push("文章与闪念内容仓库未配置。");
-        else messages.push(`文章与闪念检查失败：${repo.value.message ?? repo.value.status}`);
+        else {
+          blogFailure = repo.value.message ?? repo.value.status;
+          messages.push(`文章与闪念检查失败：${blogFailure}`);
+        }
       } else {
-        messages.push(`文章与闪念检查失败：${getErrorMessage(repo.error)}`);
+        blogFailure = getErrorMessage(repo.error);
+        messages.push(`文章与闪念检查失败：${blogFailure}`);
       }
       if (!("skipped" in playbook)) {
         if (playbook.ok)
           messages.push(playbook.value.queued ? "执念检查任务已开始。" : "执念远端检查完成。");
-        else messages.push(`执念检查失败：${getErrorMessage(playbook.error)}`);
+        else {
+          playbookFailure = getErrorMessage(playbook.error);
+          messages.push(`执念检查失败：${playbookFailure}`);
+        }
       } else {
         messages.push("执念检查已跳过（未配置、已禁用或已有在途检查）。");
         if (repoChecked) messages.push("文章与闪念远端检查完成。");
       }
+      setCheckFailures({ blog: blogFailure, playbook: playbookFailure });
       setNotice(messages.join("；") || null);
       refresh();
     },
-    onError: () => setCheckErrorOwner("all"),
+    onError: (error) => {
+      setCheckErrorOwner("all");
+      const message = getErrorMessage(error);
+      setCheckFailures({ blog: message, playbook: message });
+    },
   });
   const checkAllDisabled =
     checkAll.isPending ||
@@ -974,29 +1105,35 @@ export function ContentSyncPage() {
 
   const blogSource = data?.sources.find((item) => item.name === "local");
   const playbookSource = data?.sources.find((item) => item.name === "playbook");
-  const playbookCounts =
-    playbookDiff.data && !playbookDiff.error ? playbookDiff.data.counts : undefined;
-  const playbookMirrorPending = playbookAuthoring.data?.mirrorRetryable;
-  const playbookPullable = playbookCounts
-    ? (playbookCounts["to-pull"] ?? 0) +
-      (playbookCounts["remote-new"] ?? 0) +
-      (playbookCounts["remote-deleted"] ?? 0)
-    : undefined;
-  const playbookConflict = playbookCounts?.["merge-conflict"];
-  const playbookToPush = playbookCounts?.["to-push"];
-  const playbookPending = playbookCounts
-    ? (playbookCounts["to-pull"] ?? 0) +
-      (playbookCounts["to-push"] ?? 0) +
-      (playbookCounts["remote-new"] ?? 0) +
-      (playbookCounts["remote-deleted"] ?? 0) +
-      (playbookCounts["merge-conflict"] ?? 0)
-    : undefined;
+  const playbookView = derivePlaybookSourceCardView({
+    data,
+    statusError: statusQuery.error,
+    playbookEnabled,
+    playbookAuthoring,
+    playbookDiff,
+    checkError: checkPlaybook.error,
+    checkFailure: checkFailures.playbook,
+    playbookSource,
+  });
+  const {
+    playbookMirrorPending,
+    playbookPullable,
+    playbookStatus,
+    libraryValue: playbookLibraryValue,
+    libraryMeta: playbookLibraryMeta,
+    remoteValue: playbookRemoteValue,
+    remoteMeta: playbookRemoteMeta,
+    counts: playbookCardCounts,
+  } = playbookView;
 
   const blogStatus = repoStatus.error
     ? { label: "状态不可用", tone: "danger" as const }
     : repoStatus.data?.configured === false || repoCheck.data?.status === "unconfigured"
       ? { label: "未配置", tone: "outline" as const }
-      : repoCheck.data?.status === "failed" || repoCheck.error
+      : repoCheck.data?.status === "failed" ||
+          repoCheck.error ||
+          checkBlog.error ||
+          checkFailures.blog
         ? { label: "检查失败", tone: "danger" as const }
         : repoCheck.isLoading || repoCheck.isFetching
           ? { label: "检查中", tone: "warning" as const }
@@ -1005,36 +1142,6 @@ export function ContentSyncPage() {
             : repoPending > 0
               ? { label: `待处理 ${repoPending}`, tone: "warning" as const }
               : { label: "一致", tone: "success" as const };
-
-  const playbookStatus = !data
-    ? statusQuery.error
-      ? { label: "状态不可用", tone: "danger" as const }
-      : { label: "检查中", tone: "warning" as const }
-    : playbookEnabled === false || data.playbook.state === "unconfigured"
-      ? { label: "未配置", tone: "outline" as const }
-      : data.playbook.state === "checking"
-        ? { label: "检查中", tone: "warning" as const }
-        : data.playbook.state === "failed" || data.playbook.state === "invalid"
-          ? { label: "失败", tone: "danger" as const }
-          : data.playbook.state === "stale"
-            ? { label: "有远端更新", tone: "warning" as const }
-            : data.playbook.state === "unavailable"
-              ? data.playbook.adopted
-                ? { label: "未知", tone: "outline" as const }
-                : { label: "未采用", tone: "outline" as const }
-              : playbookDiff.isLoading || playbookDiff.isFetching
-                ? { label: "检查中", tone: "warning" as const }
-                : playbookDiff.error || playbookAuthoring.error
-                  ? { label: "状态不可用", tone: "danger" as const }
-                  : playbookPending === undefined
-                    ? { label: "未知", tone: "outline" as const }
-                    : playbookPending > 0
-                      ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
-                      : (playbookMirrorPending ?? 0) > 0
-                        ? { label: `镜像待处理 ${playbookMirrorPending}`, tone: "warning" as const }
-                        : data.playbook.adopted
-                          ? { label: "一致", tone: "success" as const }
-                          : { label: "未采用", tone: "outline" as const };
 
   return (
     <div className="space-y-6">
@@ -1107,6 +1214,12 @@ export function ContentSyncPage() {
             {getErrorMessage(error)}
           </Alert>
         ))}
+      {checkErrorOwner === "all" && checkFailures.blog ? (
+        <Alert tone="danger">文章与闪念检查失败：{checkFailures.blog}</Alert>
+      ) : null}
+      {checkErrorOwner === "all" && checkFailures.playbook ? (
+        <Alert tone="danger">执念检查失败：{checkFailures.playbook}</Alert>
+      ) : null}
       {checkPlaybook.data?.queued && (
         <div data-testid="content-sync-queued">
           <Alert>检查任务已加入持久队列；当前状态会随任务进度刷新，页面无需等待请求完成。</Alert>
@@ -1257,25 +1370,12 @@ export function ContentSyncPage() {
             </Button>
           }
           libraryLabel="内容库（权威）"
-          libraryValue={`${count(playbookSource?.total ?? data?.playbook.lexical?.count)} 个对象`}
-          libraryMeta={`当前 commit ${data?.playbook.current?.commit ? shortSha(data.playbook.current.commit) : "—"} · 最近检查 ${formatDateTime(data?.playbook.lastCheckAt)}`}
+          libraryValue={playbookLibraryValue}
+          libraryMeta={playbookLibraryMeta}
           remoteLabel="Git 远端"
-          remoteValue={
-            playbookAuthoring.data?.drift.state !== "unknown" &&
-            playbookAuthoring.data?.drift.candidateCommit
-              ? shortSha(playbookAuthoring.data.drift.candidateCommit)
-              : "—"
-          }
-          remoteMeta={`最近检查 ${formatDateTime(playbookAuthoring.data?.drift.checkedAt ?? data?.playbook.lastCheckAt)}`}
-          counts={[
-            { label: "待拉取", value: count(playbookCounts?.["to-pull"]), tone: "warn" },
-            { label: "待推送", value: count(playbookToPush), tone: "warn" },
-            { label: "镜像待处理", value: count(playbookMirrorPending), tone: "warn" },
-            { label: "需合并", value: count(playbookConflict), tone: "danger" },
-            { label: "远端新增", value: count(playbookCounts?.["remote-new"]) },
-            { label: "远端删除", value: count(playbookCounts?.["remote-deleted"]) },
-            { label: "一致", value: count(playbookCounts?.synced) },
-          ]}
+          remoteValue={playbookRemoteValue}
+          remoteMeta={playbookRemoteMeta}
+          counts={playbookCardCounts}
           actions={
             <>
               <Button

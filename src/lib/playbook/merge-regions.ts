@@ -21,6 +21,41 @@ function normalizeText(text: string | null | undefined) {
   return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
 }
 
+interface RawTextMap {
+  raw: string;
+  normalized: string;
+  /** Maps each normalized boundary index to its raw offset. */
+  offsets: number[];
+}
+
+/** Normalize line endings while keeping a map back to the original raw string. */
+function mapText(text: string | null | undefined): RawTextMap {
+  const raw = text ?? "";
+  let normalized = "";
+  const offsets = [0];
+  let index = raw.startsWith("\uFEFF") ? 1 : 0;
+  while (index < raw.length) {
+    const char = raw[index];
+    if (char === "\r") {
+      normalized += "\n";
+      index += raw[index + 1] === "\n" ? 2 : 1;
+    } else {
+      normalized += char;
+      index += 1;
+    }
+    offsets.push(index);
+  }
+  return { raw, normalized, offsets };
+}
+
+function sliceRawText(map: RawTextMap, start: number, end: number) {
+  const safeStart = Math.max(0, Math.min(start, map.normalized.length));
+  const safeEnd = Math.max(safeStart, Math.min(end, map.normalized.length));
+  const rawStart = map.offsets[safeStart] ?? 0;
+  const rawEnd = map.offsets[safeEnd] ?? map.raw.length;
+  return map.raw.slice(rawStart, rawEnd);
+}
+
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
@@ -116,8 +151,29 @@ function jsonFieldLineIndex(text: string, field: string) {
   const normalized = normalizeText(text);
   const lines = normalized.split("\n");
   const pattern = new RegExp(`^\\s*"${escapeRegExp(field)}"\\s*:`, "u");
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
   for (let index = 0; index < lines.length; index += 1) {
-    if (pattern.test(lines[index] ?? "")) return index;
+    const line = lines[index] ?? "";
+    if (depth === 1 && pattern.test(line)) return index;
+    for (const char of line) {
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') {
+        inString = true;
+        continue;
+      }
+      if (char === "{" || char === "[") depth += 1;
+      else if (char === "}" || char === "]") depth = Math.max(0, depth - 1);
+    }
+    // Valid JSON strings never span lines; reset so malformed input cannot leak state.
+    inString = false;
+    escaped = false;
   }
   return null;
 }
@@ -304,19 +360,21 @@ function conflictSpan(input: {
   const offset = frontmatterLineCount(normalized);
   const valueLines = conflictValueLines(conflict[side]);
   const value = valueLines.join("\n");
+  const lineCount =
+    side === "local"
+      ? conflict.localLineCount
+      : side === "remote"
+        ? conflict.remoteLineCount
+        : conflict.baseLineCount;
   if (line === null) {
     const index = Math.max(offset, lines.length);
     return { start: index, end: index };
   }
   const start = Math.max(offset, Math.min(offset + line - 1, lines.length));
-  if (value === "") return { start, end: start };
-  const count = valueLines.length;
+  if (value === "" && (lineCount ?? 0) === 0) return { start, end: start };
+  const count = lineCount ?? valueLines.length;
+  if (count === 0) return { start, end: start };
   return { start, end: Math.min(lines.length, start + count) };
-}
-
-function sliceLines(lines: string[], span: LineSpan | null) {
-  if (!span) return "";
-  return lines.slice(span.start, span.end).join("\n");
 }
 
 function lineStarts(lines: string[]) {
@@ -343,6 +401,21 @@ function lineStartOffset(text: string, starts: number[], index: number) {
   return starts[index] ?? text.length;
 }
 
+function rawLineSeparator(map: RawTextMap, lines: string[], starts: number[], lineIndex: number) {
+  if (lineIndex < 0 || lineIndex >= lines.length - 1) return "";
+  const end = lineEndOffset(map.normalized, lines, starts, lineIndex);
+  const nextStart = lineStartOffset(map.normalized, starts, lineIndex + 1);
+  return sliceRawText(map, end, nextStart);
+}
+
+function sliceRawLines(map: RawTextMap, lines: string[], starts: number[], span: LineSpan | null) {
+  if (!span) return "";
+  const start = lineStartOffset(map.normalized, starts, span.start);
+  const end =
+    span.end > span.start ? lineEndOffset(map.normalized, lines, starts, span.end - 1) : start;
+  return sliceRawText(map, start, end);
+}
+
 /**
  * Build the same three-way region shape used by the content repository diff
  * surface, keeping Playbook conflict ids attached to each conflict region.
@@ -353,24 +426,29 @@ export function buildPlaybookMergeRegions(input: {
   baseText: string | null;
   conflicts: PlaybookMergeConflict[];
 }): PlaybookMergeRegion[] {
-  const localText = normalizeText(input.localText);
-  const remoteText = normalizeText(input.remoteText);
-  const baseText = normalizeText(input.baseText);
   const fileConflicts = input.conflicts.filter((conflict) => conflict.target === "file");
   if (fileConflicts.length > 0) {
     return fileConflicts.map((conflict) => ({
       kind: "conflict" as const,
       conflictId: conflict.id,
-      base: normalizeText(input.baseText ?? conflict.base),
-      local: normalizeText(input.localText ?? conflict.local),
-      remote: normalizeText(input.remoteText ?? conflict.remote),
+      base: input.baseText ?? conflict.base ?? "",
+      local: input.localText ?? conflict.local ?? "",
+      remote: input.remoteText ?? conflict.remote ?? "",
     }));
   }
 
+  const localMap = mapText(input.localText);
+  const remoteMap = mapText(input.remoteText);
+  const baseMap = mapText(input.baseText);
+  const localText = localMap.normalized;
+  const remoteText = remoteMap.normalized;
+  const baseText = baseMap.normalized;
   const localLines = localText.split("\n");
   const remoteLines = remoteText.split("\n");
   const baseLines = baseText.split("\n");
   const localStarts = lineStarts(localLines);
+  const remoteStarts = lineStarts(remoteLines);
+  const baseStarts = lineStarts(baseLines);
   const localDeletedAnchor = (conflict: PlaybookMergeConflict) => {
     if (conflict.target !== "frontmatter" || conflict.localLine !== null) return null;
     if (conflict.path.endsWith(".json")) {
@@ -426,32 +504,91 @@ export function buildPlaybookMergeRegions(input: {
     const safeStart = Math.max(cursor, Math.min(conflictStart, localText.length));
     const safeEnd = Math.max(safeStart, Math.min(conflictEnd, localText.length));
     if (safeStart > cursor) {
-      regions.push({ kind: "stable", text: localText.slice(cursor, safeStart) });
+      regions.push({ kind: "stable", text: sliceRawText(localMap, cursor, safeStart) });
     }
-    let localValue = localText.slice(safeStart, safeEnd);
-    let remoteValue = sliceLines(remoteLines, entry.remote);
+    let localValue = sliceRawText(localMap, safeStart, safeEnd);
+    let remoteValue = sliceRawLines(remoteMap, remoteLines, remoteStarts, entry.remote);
+    let baseValue = sliceRawLines(baseMap, baseLines, baseStarts, entry.base);
     let nextCursor = safeEnd;
-    if (
-      localValue === "" &&
-      remoteValue !== "" &&
-      entry.remote &&
-      entry.remote.end < remoteLines.length
-    ) {
-      remoteValue = `${remoteValue}\n`;
-    }
-    if (
-      remoteValue === "" &&
-      localValue !== "" &&
-      nextCursor < localText.length &&
-      localText[nextCursor] === "\n"
-    ) {
-      localValue = `${localValue}\n`;
-      nextCursor += 1;
+    const localLineCount = entry.conflict.localLineCount;
+    const remoteLineCount = entry.conflict.remoteLineCount;
+    const localHasLine = localLineCount === undefined ? localValue !== "" : localLineCount > 0;
+    const remoteHasLine = remoteLineCount === undefined ? remoteValue !== "" : remoteLineCount > 0;
+    const localBlank = localHasLine && localValue === "";
+    const remoteBlank = remoteHasLine && remoteValue === "";
+    if (localBlank || remoteBlank) {
+      const appendSeparator = (
+        map: RawTextMap,
+        lines: string[],
+        starts: number[],
+        span: LineSpan | null,
+        value: string,
+        hasLine: boolean
+      ) => {
+        if (!span || !hasLine || value.endsWith("\n")) return value;
+        const separator = rawLineSeparator(map, lines, starts, span.end - 1);
+        return separator ? `${value}${separator}` : value;
+      };
+      localValue = appendSeparator(
+        localMap,
+        localLines,
+        localStarts,
+        localSpan,
+        localValue,
+        localHasLine
+      );
+      remoteValue = appendSeparator(
+        remoteMap,
+        remoteLines,
+        remoteStarts,
+        entry.remote,
+        remoteValue,
+        remoteHasLine
+      );
+      baseValue = appendSeparator(
+        baseMap,
+        baseLines,
+        baseStarts,
+        entry.base,
+        baseValue,
+        Boolean(entry.base && entry.base.end > entry.base.start)
+      );
+      if (
+        localHasLine &&
+        localSpan.end > localSpan.start &&
+        localSpan.end - 1 < localLines.length - 1
+      ) {
+        nextCursor = Math.min(localText.length, safeEnd + 1);
+      }
+    } else {
+      if (
+        localValue === "" &&
+        remoteValue !== "" &&
+        entry.remote &&
+        entry.remote.end < remoteLines.length
+      ) {
+        const separator = rawLineSeparator(
+          remoteMap,
+          remoteLines,
+          remoteStarts,
+          entry.remote.end - 1
+        );
+        remoteValue = `${remoteValue}${separator || "\n"}`;
+      }
+      if (
+        remoteValue === "" &&
+        localValue !== "" &&
+        nextCursor < localText.length &&
+        localText[nextCursor] === "\n"
+      ) {
+        localValue = `${localValue}${sliceRawText(localMap, nextCursor, nextCursor + 1)}`;
+        nextCursor += 1;
+      }
     }
     regions.push({
       kind: "conflict",
       conflictId: entry.conflict.id,
-      base: sliceLines(baseLines, entry.base),
+      base: baseValue,
       local: localValue,
       remote: remoteValue,
       ...(entry.json ? { field: entry.conflict.field, format: "json" as const } : {}),
@@ -459,9 +596,43 @@ export function buildPlaybookMergeRegions(input: {
     cursor = Math.max(cursor, nextCursor);
   }
   if (cursor < localText.length) {
-    regions.push({ kind: "stable", text: localText.slice(cursor) });
+    regions.push({ kind: "stable", text: sliceRawText(localMap, cursor, localText.length) });
   }
   return regions;
+}
+
+/**
+ * Keep a JSON field insertion valid for its local container context: a field
+ * that is no longer last needs a separator comma, while a last field must not
+ * leave one before the closing brace.
+ */
+export function adjustPlaybookJsonInsert(input: {
+  text: string;
+  from: number;
+  to: number;
+  value: string;
+  region: PlaybookMergeRegion;
+}): string {
+  if (input.region.kind !== "conflict" || input.region.format !== "json") return input.value;
+  const before = input.text.slice(0, input.from);
+  const after = input.text.slice(input.to);
+  const afterTrim = after.replace(/^\s+/u, "");
+  const hasFollowing =
+    afterTrim.length > 0 && !afterTrim.startsWith("}") && !afterTrim.startsWith("]");
+  let insert = input.value.replace(/,(\s*)$/u, "$1");
+  if (hasFollowing) insert = insert.replace(/(\s*)$/u, ",$1");
+  if (input.from === input.to && !hasFollowing && afterTrim.startsWith("}")) {
+    const beforeTrim = before.replace(/\s+$/u, "");
+    if (
+      beforeTrim.length > 0 &&
+      !beforeTrim.endsWith("{") &&
+      !beforeTrim.endsWith("[") &&
+      !beforeTrim.endsWith(",")
+    ) {
+      insert = `,${insert}`;
+    }
+  }
+  return insert;
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {

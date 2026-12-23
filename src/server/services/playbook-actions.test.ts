@@ -1718,6 +1718,79 @@ describe("adopted Playbook version reads", () => {
     );
   });
 
+  test("diffs and pulls remote-only generated artifact changes", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(topicReport, bytesOf(JSON.stringify({ tags: ["remote-artifact"] })));
+    source.adopt(moved, commitB, treeB);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+
+    const diff = await service.diff();
+    const item = diff.items.find((entry) => entry.key === "topic:delivery");
+    expect(item?.state).toBe("to-pull");
+    expect(item?.files.some((file) => file.path === topicReport)).toBe(true);
+
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("merged");
+    const artifact = new PlaybookSnapshotStore()
+      .getCurrent()
+      ?.sourceSnapshot?.artifacts.find((entry) => entry.path === topicReport);
+    expect(artifact?.text ?? new TextDecoder().decode(artifact?.bytes)).toContain(
+      "remote-artifact"
+    );
+  });
+
+  test("pulls remote artifact changes when local source changed but remote source matches baseline", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: null,
+    });
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error(current.error.message);
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      body: "# Topic: 可靠交付\n\n本地正文。\n",
+    });
+    const published = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(published.status).toBe("published");
+
+    const moved = new Map(
+      Object.entries(fixtureFiles()).map(([path, content]) => [path, bytesOf(content)])
+    );
+    moved.set(topicReport, bytesOf(JSON.stringify({ tags: ["remote-artifact"] })));
+    source.adopt(moved, commitB, treeB);
+
+    const diff = await service.diff();
+    expect(diff.items.find((entry) => entry.key === "topic:delivery")?.state).toBe("to-pull");
+    const pulled = await service.pull({ actor });
+    expect(pulled.status).toBe("merged");
+    const artifact = new PlaybookSnapshotStore()
+      .getCurrent()
+      ?.sourceSnapshot?.artifacts.find((entry) => entry.path === topicReport);
+    expect(artifact?.text ?? new TextDecoder().decode(artifact?.bytes)).toContain(
+      "remote-artifact"
+    );
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error(topic.error.message);
+    expect(topic.value.source?.body).toContain("本地正文");
+  });
+
   test("diffs remote changes without writing to the content library", async () => {
     const source = new SourceHarness(fixtureFiles());
     await adoptSource(source);
@@ -1912,8 +1985,10 @@ describe("adopted Playbook version reads", () => {
     expect(item?.state).toBe("merge-conflict");
     expect(item?.conflicts[0]?.id).toBe("topic:delivery|baseline");
     expect(
-      item?.files[0]?.regions.some(
-        (region) => region.kind === "conflict" && region.conflictId === item.conflicts[0]?.id
+      item?.files.some((file) =>
+        file.regions.some(
+          (region) => region.kind === "conflict" && region.conflictId === item.conflicts[0]?.id
+        )
       )
     ).toBe(true);
   });

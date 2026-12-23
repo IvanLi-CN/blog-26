@@ -11,6 +11,7 @@ import {
 } from "@codemirror/view";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { adjustPlaybookJsonInsert } from "@/lib/playbook/merge-regions";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Badge, Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
@@ -19,7 +20,14 @@ import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 export type MergeRegion =
   | { kind: "stable"; text: string }
-  | { kind: "conflict"; base: string; local: string; remote: string };
+  | {
+      kind: "conflict";
+      base: string;
+      local: string;
+      remote: string;
+      field?: string | null;
+      format?: "json";
+    };
 
 type Side = "local" | "base" | "remote";
 export type MergeSide = Side;
@@ -65,18 +73,27 @@ class RowSpacer extends WidgetType {
   }
 }
 
-const setDecision = StateEffect.define<{ index: number; side: Side }>();
+interface Decision {
+  side: Side;
+  /** Exact text inserted into the result pane, including synthetic line breaks. */
+  insert?: string;
+}
+
+const setDecision = StateEffect.define<{ index: number; side: Side; insert?: string }>();
 const clearDecision = StateEffect.define<number>();
 
 /** Decisions live in editor state so undo reverts the decision with its text. */
-const decisionsField = StateField.define<Map<number, Side>>({
+const decisionsField = StateField.define<Map<number, Decision>>({
   create: () => new Map(),
   update(value, transaction) {
     let next = value;
     for (const effect of transaction.effects) {
       if (effect.is(setDecision)) {
         next = new Map(next);
-        next.set(effect.value.index, effect.value.side);
+        next.set(effect.value.index, {
+          side: effect.value.side,
+          insert: effect.value.insert,
+        });
       } else if (effect.is(clearDecision)) {
         next = new Map(next);
         next.delete(effect.value);
@@ -88,14 +105,22 @@ const decisionsField = StateField.define<Map<number, Side>>({
 
 const decisionHistory = invertedEffects.of((transaction) => {
   const effects: StateEffect<unknown>[] = [];
+  const previous = transaction.startState.field(decisionsField);
   for (const effect of transaction.effects) {
-    if (!effect.is(setDecision)) continue;
-    const previous = transaction.startState.field(decisionsField).get(effect.value.index);
-    effects.push(
-      previous
-        ? setDecision.of({ index: effect.value.index, side: previous })
-        : clearDecision.of(effect.value.index)
-    );
+    if (effect.is(setDecision)) {
+      const prior = previous.get(effect.value.index);
+      effects.push(
+        prior
+          ? setDecision.of({ index: effect.value.index, side: prior.side, insert: prior.insert })
+          : clearDecision.of(effect.value.index)
+      );
+    } else if (effect.is(clearDecision)) {
+      const prior = previous.get(effect.value);
+      if (prior)
+        effects.push(
+          setDecision.of({ index: effect.value, side: prior.side, insert: prior.insert })
+        );
+    }
   }
   return effects;
 });
@@ -109,12 +134,23 @@ interface Span {
 /** Preserve the line break that follows a zero-width insertion into line text. */
 function insertForSpan(text: string, span: Span, value: string) {
   if (!value || span.to > span.from) return value;
-  if (value.endsWith("\n") || span.from >= text.length || text[span.from] === "\n") return value;
-  return `${value}\n`;
+  const atLineStart = span.from === 0 || text[span.from - 1] === "\n";
+  const next = span.from < text.length ? text[span.from] : undefined;
+  let insert = value;
+  if (!atLineStart) {
+    if (insert.endsWith("\n") && next === "\n") insert = insert.slice(0, -1);
+    insert = `\n${insert}`;
+  }
+  if (!insert.endsWith("\n") && next !== undefined && next !== "\n") insert = `${insert}\n`;
+  return insert;
 }
 
-function paneText(region: Extract<MergeRegion, { kind: "conflict" }>, pane: Pane, decision?: Side) {
-  if (pane === "result") return decision ? region[decision] : region.local;
+function paneText(
+  region: Extract<MergeRegion, { kind: "conflict" }>,
+  pane: Pane,
+  decision?: Decision
+) {
+  if (pane === "result") return decision ? region[decision.side] : region.local;
   return region[pane];
 }
 
@@ -122,7 +158,7 @@ function conflictSpans(
   text: string,
   regions: MergeRegion[],
   pane: Pane,
-  decisions: Map<number, Side>
+  decisions: Map<number, Decision>
 ): Span[] {
   const spans: Span[] = [];
   let cursor = 0;
@@ -132,17 +168,51 @@ function conflictSpans(
       if (found !== -1) cursor = found + region.text.length;
       return;
     }
-    const value = paneText(region, pane, decisions.get(index));
+    const decision = decisions.get(index);
+    const rawValue = paneText(region, pane, decision);
+    let value = pane === "result" && decision?.insert !== undefined ? decision.insert : rawValue;
+    let from = value ? text.indexOf(value, cursor) : -1;
+    if (from === -1 && value && pane === "result" && decision?.insert !== undefined) {
+      const fallback = rawValue;
+      const fallbackFrom = fallback ? text.indexOf(fallback, cursor) : -1;
+      if (fallbackFrom !== -1) {
+        value = fallback;
+        from = fallbackFrom;
+      }
+    }
     if (!value) {
       spans.push({ index, from: cursor, to: cursor });
       return;
     }
-    const from = text.indexOf(value, cursor);
     if (from === -1) return;
     cursor = from + value.length;
     spans.push({ index, from, to: cursor });
   });
   return spans;
+}
+
+function conflictReplacement(
+  text: string,
+  span: Span,
+  region: Extract<MergeRegion, { kind: "conflict" }>,
+  side: Side
+) {
+  const without = text.slice(0, span.from) + text.slice(span.to);
+  let value = region[side];
+  if (region.format === "json") {
+    value = adjustPlaybookJsonInsert({
+      text,
+      from: span.from,
+      to: span.to,
+      value,
+      region,
+    });
+  }
+  const zeroWidth = region.local === "" || region.remote === "";
+  const insert = zeroWidth
+    ? insertForSpan(without, { index: span.index, from: span.from, to: span.from }, value)
+    : value;
+  return { from: span.from, to: span.to, insert };
 }
 
 function ordinalsOf(regions: MergeRegion[]) {
@@ -368,10 +438,18 @@ export function ContentThreeWayMerge({
       const span = conflictSpans(text, regions, "result", result.state.field(decisionsField)).find(
         (candidate) => candidate.index === index
       );
-      const insert = span ? insertForSpan(text, span, region[side]) : undefined;
+      if (!span) {
+        result.dispatch({
+          effects: setDecision.of({ index, side }),
+          annotations: mergeControlAnnotation.of(true),
+        });
+        setActive(index);
+        return;
+      }
+      const replacement = conflictReplacement(text, span, region, side);
       result.dispatch({
-        changes: span ? { from: span.from, to: span.to, insert } : undefined,
-        effects: setDecision.of({ index, side }),
+        changes: replacement,
+        effects: setDecision.of({ index, side, insert: replacement.insert }),
         annotations: mergeControlAnnotation.of(true),
       });
       setActive(index);
@@ -386,14 +464,12 @@ export function ContentThreeWayMerge({
     const text = result.state.doc.toString();
     const spans = conflictSpans(text, regions, "result", decisions);
     const grouped = new Map<string, { from: number; to: number; insert: string }>();
+    const replacements = new Map<number, string>();
     for (const span of spans) {
       const region = regions[span.index];
       if (region?.kind !== "conflict") continue;
-      const change = {
-        from: span.from,
-        to: span.to,
-        insert: insertForSpan(text, span, region[side]),
-      };
+      const change = conflictReplacement(text, span, region, side);
+      replacements.set(span.index, change.insert);
       const key = `${change.from}:${change.to}`;
       const existing = grouped.get(key);
       if (existing) existing.insert += change.insert;
@@ -402,7 +478,14 @@ export function ContentThreeWayMerge({
     const changes = [...grouped.values()].sort(
       (left, right) => left.from - right.from || left.to - right.to
     );
-    const effects = conflictIndexes.map((index) => setDecision.of({ index, side }));
+    const effects = conflictIndexes.map((index) => {
+      const insert = replacements.get(index);
+      return setDecision.of({
+        index,
+        side,
+        ...(insert !== undefined ? { insert } : {}),
+      });
+    });
     result.dispatch({
       changes,
       effects,

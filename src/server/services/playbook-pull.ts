@@ -173,6 +173,12 @@ function objectArtifactFiles(object: PlaybookSourceObject) {
   return files;
 }
 
+function objectFilesWithArtifacts(object: PlaybookSourceObject) {
+  const files = objectFiles(object);
+  addObjectArtifacts(files, object);
+  return files;
+}
+
 function addObjectArtifacts(target: Map<string, Uint8Array>, object: PlaybookSourceObject) {
   for (const artifact of object.generatedArtifacts)
     target.set(artifact.file.path, artifact.file.bytes);
@@ -384,7 +390,15 @@ export async function pullPlaybookContent(input: {
       continue;
     }
     if (remoteObject.sourceHash === baseline.sourceHash) {
-      preserveBaselineKeys.add(key);
+      const localArtifacts = objectArtifactFiles(localObject);
+      const remoteArtifacts = objectArtifactFiles(remoteObject);
+      if (!sameFiles(localArtifacts, remoteArtifacts)) {
+        removeObjectArtifacts(target, localObject);
+        addObjectArtifacts(target, remoteObject);
+        changes += 1;
+      } else {
+        preserveBaselineKeys.add(key);
+      }
       continue;
     }
 
@@ -489,8 +503,8 @@ export function diffPlaybookContent(input: {
     const baseline = baselines.get(key);
 
     if (!localObject && remoteObject) {
-      const remoteFiles = objectFiles(remoteObject);
-      const baseFiles = baseline ? objectFiles(baseline) : null;
+      const remoteFiles = objectFilesWithArtifacts(remoteObject);
+      const baseFiles = baseline ? objectFilesWithArtifacts(baseline) : null;
       if (baseline && baseline.sourceHash === remoteObject.sourceHash) {
         items.push({
           key,
@@ -566,8 +580,8 @@ export function diffPlaybookContent(input: {
       continue;
     }
     if (localObject && !remoteObject) {
-      const localFiles = objectFiles(localObject);
-      const baseFiles = baseline ? objectFiles(baseline) : null;
+      const localFiles = objectFilesWithArtifacts(localObject);
+      const baseFiles = baseline ? objectFilesWithArtifacts(baseline) : null;
       if (!baseline) {
         items.push({
           key,
@@ -644,23 +658,41 @@ export function diffPlaybookContent(input: {
     }
     if (!localObject || !remoteObject) continue;
     if (localObject.sourceHash === remoteObject.sourceHash) {
+      const localFiles = objectFilesWithArtifacts(localObject);
+      const remoteFiles = objectFilesWithArtifacts(remoteObject);
+      const baseFiles = baseline ? objectFilesWithArtifacts(baseline) : null;
+      const artifactChanged = !sameFiles(
+        objectArtifactFiles(localObject),
+        objectArtifactFiles(remoteObject)
+      );
       items.push({
         key,
         kind: localObject.kind,
         slug: localObject.slug,
         path: localObject.path,
-        state: "synced",
+        state: artifactChanged ? "to-pull" : "synced",
         localHash: localObject.sourceHash,
         baselineHash: baseline?.sourceHash ?? null,
         remoteHash: remoteObject.sourceHash,
         conflicts: [],
-        files: [],
+        files: artifactChanged
+          ? diffFileTexts(
+              [],
+              localFiles,
+              remoteFiles,
+              baseFiles,
+              changedPaths(localFiles, remoteFiles, baseFiles)
+            )
+          : [],
       });
       continue;
     }
-    const localFiles = objectFiles(localObject);
-    const remoteFiles = objectFiles(remoteObject);
-    const baseFiles = baseline ? objectFiles(baseline) : null;
+    const localSourceFiles = objectFiles(localObject);
+    const remoteSourceFiles = objectFiles(remoteObject);
+    const baseSourceFiles = baseline ? objectFiles(baseline) : null;
+    const localFiles = objectFilesWithArtifacts(localObject);
+    const remoteFiles = objectFilesWithArtifacts(remoteObject);
+    const baseFiles = baseline ? objectFilesWithArtifacts(baseline) : null;
     if (!baseline) {
       const conflicts: PlaybookMergeConflict[] = [
         {
@@ -701,12 +733,16 @@ export function diffPlaybookContent(input: {
       continue;
     }
     if (remoteObject.sourceHash === baseline.sourceHash) {
+      const artifactChanged = !sameFiles(
+        objectArtifactFiles(localObject),
+        objectArtifactFiles(remoteObject)
+      );
       items.push({
         key,
         kind: localObject.kind,
         slug: localObject.slug,
         path: localObject.path,
-        state: "to-push",
+        state: artifactChanged ? "to-pull" : "to-push",
         localHash: localObject.sourceHash,
         baselineHash: baseline.sourceHash,
         remoteHash: remoteObject.sourceHash,
@@ -726,17 +762,30 @@ export function diffPlaybookContent(input: {
       identity: { key, kind: localObject.kind, slug: localObject.slug },
       documentPath: localObject.path,
       recordPath: localObject.kind === "project" ? localObject.record.path : null,
-      base: baseFiles ?? new Map(),
-      local: localFiles,
-      remote: remoteFiles,
+      base: baseSourceFiles ?? new Map(),
+      local: localSourceFiles,
+      remote: remoteSourceFiles,
     });
-    const cleanAndNoop = merged.conflicts.length === 0 && sameFiles(merged.files, localFiles);
+    const mergedSourceNoop =
+      merged.conflicts.length === 0 && sameFiles(merged.files, localSourceFiles);
+    const artifactChanged = !sameFiles(
+      objectArtifactFiles(localObject),
+      objectArtifactFiles(remoteObject)
+    );
+    const cleanAndNoop = mergedSourceNoop && !artifactChanged;
     items.push({
       key,
       kind: localObject.kind,
       slug: localObject.slug,
       path: localObject.path,
-      state: merged.conflicts.length > 0 ? "merge-conflict" : cleanAndNoop ? "to-push" : "to-pull",
+      state:
+        merged.conflicts.length > 0
+          ? "merge-conflict"
+          : artifactChanged
+            ? "to-pull"
+            : cleanAndNoop
+              ? "to-push"
+              : "to-pull",
       localHash: localObject.sourceHash,
       baselineHash: baseline.sourceHash,
       remoteHash: remoteObject.sourceHash,

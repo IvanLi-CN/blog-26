@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { PlaybookMergeConflict } from "./merge";
-import { buildPlaybookMergeRegions, derivePlaybookResolutions } from "./merge-regions";
+import {
+  adjustPlaybookJsonInsert,
+  buildPlaybookMergeRegions,
+  derivePlaybookResolutions,
+} from "./merge-regions";
 
 function conflict(overrides: Partial<PlaybookMergeConflict>): PlaybookMergeConflict {
   return {
@@ -582,5 +586,269 @@ describe("playbook merge regions", () => {
     });
     expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("keeps raw CRLF and BOM text in regions for editor matching", () => {
+    const prefix = "\uFEFF";
+    const baseText = `${prefix}---\r\n---\r\nA\r\nB\r\nC\r\n`;
+    const localText = `${prefix}---\r\n---\r\nA\r\nC\r\n`;
+    const remoteText = `${prefix}---\r\n---\r\nA\r\nX\r\nC\r\n`;
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "",
+      remote: "X",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 1,
+      localLineCount: 0,
+      remoteLineCount: 1,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    const render = (side: "local" | "remote") =>
+      regions.map((region) => (region.kind === "stable" ? region.text : region[side])).join("");
+    expect(render("local")).toBe(localText);
+    expect(render("remote")).toBe(remoteText);
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "",
+      remote: "X\r\n",
+    });
+  });
+
+  test("distinguishes blank body conflict lines from deletion", () => {
+    const baseText = "---\n---\nA\nB\nC\n";
+    const localText = "---\n---\nA\n\nC\n";
+    const remoteText = "---\n---\nA\nX\nC\n";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "",
+      remote: "X",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 1,
+      localLineCount: 1,
+      remoteLineCount: 1,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "\n",
+      remote: "X\n",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+
+    const deletion = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "",
+      remote: "",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 1,
+      localLineCount: 1,
+      remoteLineCount: 0,
+    });
+    const deletedRemoteText = "---\n---\nA\nC\n";
+    const deletionRegions = buildPlaybookMergeRegions({
+      localText,
+      remoteText: deletedRemoteText,
+      baseText,
+      conflicts: [deletion],
+    });
+    expect(deletionRegions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "\n",
+      remote: "",
+    });
+    expect(derivePlaybookResolutions(deletionRegions, localText).get(deletion.id)).toBe("local");
+    expect(derivePlaybookResolutions(deletionRegions, deletedRemoteText).get(deletion.id)).toBe(
+      "remote"
+    );
+  });
+
+  test("adjusts JSON field commas for replacement and insertion", () => {
+    const jsonPath = "skills/style-playbook/references/data/projects/demo.json";
+    const make = (value: Record<string, unknown>) => `${JSON.stringify(value, null, 2)}\n`;
+    const baseText = make({ slug: "demo", description: "Base" });
+    const localLast = make({ slug: "demo", description: "Local" });
+    const remoteNonLast = make({
+      slug: "demo",
+      description: "Remote",
+      source: "https://example.com/demo",
+    });
+    const lastConflict = conflict({
+      id: "project:demo|description",
+      path: jsonPath,
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "Base",
+      local: "Local",
+      remote: "Remote",
+      baseLine: jsonFieldLine(baseText, "description"),
+      localLine: jsonFieldLine(localLast, "description"),
+      remoteLine: jsonFieldLine(remoteNonLast, "description"),
+    });
+    const lastRegions = buildPlaybookMergeRegions({
+      localText: localLast,
+      remoteText: remoteNonLast,
+      baseText,
+      conflicts: [lastConflict],
+    });
+    const lastRegion = lastRegions.find(
+      (region) => region.kind === "conflict" && region.conflictId === lastConflict.id
+    );
+    if (lastRegion?.kind !== "conflict") throw new Error("last JSON region missing");
+    const lastFrom = localLast.indexOf(lastRegion.local);
+    const adjustedLast = adjustPlaybookJsonInsert({
+      text: localLast,
+      from: lastFrom,
+      to: lastFrom + lastRegion.local.length,
+      value: lastRegion.remote,
+      region: lastRegion,
+    });
+    expect(
+      JSON.parse(
+        localLast.slice(0, lastFrom) +
+          adjustedLast +
+          localLast.slice(lastFrom + lastRegion.local.length)
+      )
+    ).toMatchObject({ description: "Remote" });
+
+    const localNonLast = make({
+      slug: "demo",
+      description: "Local",
+      source: "https://example.com/demo",
+    });
+    const remoteLast = make({ slug: "demo", description: "Remote" });
+    const baseNonLast = make({
+      slug: "demo",
+      description: "Base",
+      source: "https://example.com/demo",
+    });
+    const nonLastConflict = conflict({
+      ...lastConflict,
+      baseLine: jsonFieldLine(baseNonLast, "description"),
+      localLine: jsonFieldLine(localNonLast, "description"),
+      remoteLine: jsonFieldLine(remoteLast, "description"),
+    });
+    const nonLastRegions = buildPlaybookMergeRegions({
+      localText: localNonLast,
+      remoteText: remoteLast,
+      baseText: baseNonLast,
+      conflicts: [nonLastConflict],
+    });
+    const nonLastRegion = nonLastRegions.find(
+      (region) => region.kind === "conflict" && region.conflictId === nonLastConflict.id
+    );
+    if (nonLastRegion?.kind !== "conflict") throw new Error("non-last JSON region missing");
+    const nonLastFrom = localNonLast.indexOf(nonLastRegion.local);
+    const adjustedNonLast = adjustPlaybookJsonInsert({
+      text: localNonLast,
+      from: nonLastFrom,
+      to: nonLastFrom + nonLastRegion.local.length,
+      value: nonLastRegion.remote,
+      region: nonLastRegion,
+    });
+    expect(
+      JSON.parse(
+        localNonLast.slice(0, nonLastFrom) +
+          adjustedNonLast +
+          localNonLast.slice(nonLastFrom + nonLastRegion.local.length)
+      )
+    ).toMatchObject({ description: "Remote" });
+
+    const insertLocal = make({ slug: "demo", project: "Demo" });
+    const insertRemote = make({ slug: "demo", project: "Demo", description: "Remote" });
+    const insertConflict = conflict({
+      ...lastConflict,
+      base: null,
+      local: null,
+      remote: "Remote",
+      baseLine: null,
+      localLine: null,
+      remoteLine: jsonFieldLine(insertRemote, "description"),
+    });
+    const insertRegions = buildPlaybookMergeRegions({
+      localText: insertLocal,
+      remoteText: insertRemote,
+      baseText: insertLocal,
+      conflicts: [insertConflict],
+    });
+    const insertRegion = insertRegions.find(
+      (region) => region.kind === "conflict" && region.conflictId === insertConflict.id
+    );
+    if (insertRegion?.kind !== "conflict") throw new Error("insert JSON region missing");
+    const closingLine = insertLocal.lastIndexOf("\n}") + 1;
+    const adjustedInsert = adjustPlaybookJsonInsert({
+      text: insertLocal,
+      from: closingLine,
+      to: closingLine,
+      value: insertRegion.remote,
+      region: insertRegion,
+    });
+    expect(
+      JSON.parse(
+        insertLocal.slice(0, closingLine) + adjustedInsert + insertLocal.slice(closingLine)
+      )
+    ).toMatchObject({ description: "Remote", project: "Demo" });
+  });
+
+  test("anchors deleted JSON fields only at top-level properties", () => {
+    const jsonPath = "skills/style-playbook/references/data/projects/demo.json";
+    const make = (value: Record<string, unknown>) => `${JSON.stringify(value, null, 2)}\n`;
+    const baseText = make({
+      slug: "demo",
+      description: "Base",
+      source: "https://example.com/demo",
+    });
+    const localText = make({
+      slug: "demo",
+      extra: { source: "nested" },
+      source: "https://example.com/demo",
+    });
+    const remoteText = make({
+      slug: "demo",
+      description: "Remote",
+      source: "https://example.com/demo",
+    });
+    const item = conflict({
+      id: "project:demo|description",
+      path: jsonPath,
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "Base",
+      local: null,
+      remote: "Remote",
+      baseLine: jsonFieldLine(baseText, "description"),
+      localLine: null,
+      remoteLine: jsonFieldLine(remoteText, "description"),
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    const rendered = regions
+      .map((region) => (region.kind === "stable" ? region.text : region.remote))
+      .join("");
+    const parsed = JSON.parse(rendered) as Record<string, unknown>;
+    expect(parsed.description).toBe("Remote");
+    expect(parsed.extra).toEqual({ source: "nested" });
   });
 });

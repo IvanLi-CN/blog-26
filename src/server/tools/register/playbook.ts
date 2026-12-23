@@ -90,7 +90,7 @@ const pullInput = z.object({
     .optional(),
 });
 const rollbackInput = z.object({ reason: reasonField });
-const diffInput = z.object({});
+const diffInput = z.object({}).strict();
 const mirrorRetryInput = z.object({
   batchId: z.string().min(1).max(200).optional(),
   limit: z.number().int().min(1).max(20).optional(),

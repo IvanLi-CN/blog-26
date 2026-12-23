@@ -1,6 +1,7 @@
-import { getChunks, MergeView } from "@codemirror/merge";
+import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
+import { getChunks, Chunk as MergeChunk, MergeView } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
-import { RangeSet, StateEffect } from "@codemirror/state";
+import { RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, highlightActiveLine, keymap } from "@codemirror/view";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
@@ -10,6 +11,40 @@ import { mergeControlAnnotation, readOnlyMergeExtensions } from "~/editor/merge-
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
+
+const chooseLocalChunk = StateEffect.define<string>();
+const unchooseLocalChunk = StateEffect.define<string>();
+
+const localChoicesField = StateField.define<Set<string>>({
+  create: () => new Set(),
+  update(value, transaction) {
+    let next = value;
+    for (const effect of transaction.effects) {
+      if (effect.is(chooseLocalChunk)) {
+        if (next.has(effect.value)) continue;
+        next = new Set(next);
+        next.add(effect.value);
+      } else if (effect.is(unchooseLocalChunk)) {
+        if (!next.has(effect.value)) continue;
+        next = new Set(next);
+        next.delete(effect.value);
+      }
+    }
+    return next;
+  },
+});
+
+const localChoicesHistory = invertedEffects.of((transaction) => {
+  const effects: StateEffect<unknown>[] = [];
+  const previous = transaction.startState.field(localChoicesField);
+  for (const effect of transaction.effects) {
+    if (effect.is(chooseLocalChunk) && !previous.has(effect.value))
+      effects.push(unchooseLocalChunk.of(effect.value));
+    else if (effect.is(unchooseLocalChunk) && previous.has(effect.value))
+      effects.push(chooseLocalChunk.of(effect.value));
+  }
+  return effects;
+});
 
 function chunkKey(remote: string, local: string) {
   return `${remote}\u0000${local}`;
@@ -104,13 +139,11 @@ export function ContentSplitMerge({
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const trackRef = useRef<() => void>(() => undefined);
-  const chosenLocal = useRef<Set<string>>(new Set());
   const [chunks, setChunks] = useState({ count: 0, index: 0 });
 
   useEffect(() => {
     const parent = host.current;
     if (!parent) return undefined;
-    chosenLocal.current = new Set();
     const openChunks = () => (view.current ? (getChunks(view.current.b.state)?.chunks ?? []) : []);
     const keyFor = (chunk: Chunk) => {
       const merge = view.current;
@@ -145,10 +178,10 @@ export function ContentSplitMerge({
         RangeSet.of(
           openChunks().map((chunk) =>
             new ChunkAction(
-              chosenLocal.current.has(keyFor(chunk)),
+              pane.state.field(localChoicesField).has(keyFor(chunk)),
               () => {
-                chosenLocal.current.add(keyFor(chunk));
-                refresh();
+                const key = keyFor(chunk);
+                if (key) view.current?.b.dispatch({ effects: chooseLocalChunk.of(key) });
                 trackRef.current();
               },
               () => adoptChunk(chunk)
@@ -187,7 +220,8 @@ export function ContentSplitMerge({
         doc: remoteText,
         extensions: [
           highlightActiveLine(),
-          keymap.of(searchKeymap),
+          history(),
+          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           search({ top: true }),
           contentLanguageExtension(),
           ...(readOnly ? readOnlyMergeExtensions() : []),
@@ -197,7 +231,10 @@ export function ContentSplitMerge({
         doc: localText,
         extensions: [
           highlightActiveLine(),
-          keymap.of(searchKeymap),
+          localChoicesField,
+          localChoicesHistory,
+          history(),
+          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           search({ top: true }),
           contentLanguageExtension(),
           ...(readOnly ? readOnlyMergeExtensions() : []),
@@ -212,7 +249,8 @@ export function ContentSplitMerge({
       getText: () => next.b.state.doc.toString(),
       pending: () => {
         const list = openChunks();
-        const unresolved = list.filter((chunk) => !chosenLocal.current.has(keyFor(chunk))).length;
+        const chosen = next.b.state.field(localChoicesField);
+        const unresolved = list.filter((chunk) => !chosen.has(keyFor(chunk))).length;
         return { unresolved, total: list.length };
       },
     });
@@ -244,25 +282,27 @@ export function ContentSplitMerge({
 
   function replaceLocal(text: string, markLocal = false) {
     const editor = view.current?.b;
-    if (!editor) return;
-    editor.dispatch({
-      changes: { from: 0, to: editor.state.doc.length, insert: text },
-      annotations: mergeControlAnnotation.of(true),
-    });
-    if (markLocal) {
-      for (const chunk of getChunks(editor.state)?.chunks ?? []) {
-        const merge = view.current;
-        if (!merge) continue;
-        chosenLocal.current.add(
-          chunkKey(
-            merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
-            editor.state.sliceDoc(chunk.fromB, chunk.toB)
-          )
-        );
-      }
-      view.current?.a.dispatch({});
-      view.current?.b.dispatch({});
+    const merge = view.current;
+    if (!editor || !merge) return;
+    const changes = { from: 0, to: editor.state.doc.length, insert: text };
+    if (!markLocal) {
+      editor.dispatch({ changes, annotations: mergeControlAnnotation.of(true) });
+      return;
     }
+    const nextState = editor.state.update({
+      changes,
+      annotations: mergeControlAnnotation.of(true),
+    }).state;
+    const chunks = MergeChunk.build(merge.a.state.doc, nextState.doc, { scanLimit: 500 });
+    const effects = chunks.map((chunk) =>
+      chooseLocalChunk.of(
+        chunkKey(
+          merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
+          nextState.sliceDoc(chunk.fromB, chunk.toB)
+        )
+      )
+    );
+    editor.dispatch({ changes, effects, annotations: mergeControlAnnotation.of(true) });
   }
 
   function jump(direction: 1 | -1) {

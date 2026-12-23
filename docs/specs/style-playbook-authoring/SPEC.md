@@ -62,6 +62,7 @@
 | `move` | 改名/移动对象及其资源 |
 | `list_resources` / `read_resource` / `write_resource` / `delete_resource` | 枚举与读写资源文件 |
 | `publish` | 校验并以一个发布批次在内容库中发布一个或多个对象 |
+| `withdraw` | 丢弃未发布的草稿，保留已发布对象与审计历史 |
 | `pull` | 从内容仓库拉取变更，按对象三方合并并返回裁决项 |
 | `diff` | 只读比较内容库、同步基线与内容仓库远端，返回逐对象差异状态与冲突项 |
 | `rollback` | 以 previous 投影代内容生成新 revision 与新一代 |

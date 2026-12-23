@@ -684,6 +684,26 @@ const DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
   "一个用于演示的项目实践快照，并记录批次 ID。"
 );
 
+// Keep the demo object detail consistent with the conflict surface shown before any pull.
+const demoAlphaObject = demoObjects.find(
+  (entry) => entry.kind === "project" && entry.slug === "alpha"
+);
+if (demoAlphaObject) demoAlphaObject.sourceText = DEMO_ALPHA_LOCAL;
+
+function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
+  if (object.slug !== "testing" && object.slug !== "alpha") return;
+  const remote = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
+  const remoteHash = `demo-remote-${object.slug}`;
+  const synced = object.sourceText === remote;
+  demoPullStates.set(object.key, {
+    localText: object.sourceText,
+    localHash: synced ? remoteHash : `demo-published-${object.slug}`,
+    baselineHash: remoteHash,
+    remoteHash,
+    state: synced ? "synced" : "to-push",
+  });
+}
+
 function demoAlphaConflict(object: DemoPlaybookObject) {
   return {
     id: `${object.key}|${object.path}|body||${DEMO_ALPHA_LINE_NUMBER}`,
@@ -937,6 +957,7 @@ export function handleDemoPlaybookRequest(
       if (operation === "delete") {
         const index = demoObjects.indexOf(object);
         if (index >= 0) demoObjects.splice(index, 1);
+        demoPullStates.delete(object.key);
         results.push({
           key: object.key,
           kind: object.kind,
@@ -955,6 +976,7 @@ export function handleDemoPlaybookRequest(
         object.sourceText = object.draftText;
         object.draftText = null;
       }
+      syncDemoPullStateAfterPublish(object);
       if (object.draft) {
         object.draft = { ...object.draft, status: "pushed", commit: "demo-commit-0003" };
       }
@@ -1064,11 +1086,11 @@ export function handleDemoPlaybookRequest(
           files: [
             {
               path: object.path,
-              local: DEMO_TESTING_BASE,
+              local: object.sourceText,
               remote: DEMO_TESTING_REMOTE,
               base: DEMO_TESTING_BASE,
               regions: buildPlaybookMergeRegions({
-                localText: DEMO_TESTING_BASE,
+                localText: object.sourceText,
                 remoteText: DEMO_TESTING_REMOTE,
                 baseText: DEMO_TESTING_BASE,
                 conflicts: [],
@@ -1123,11 +1145,11 @@ export function handleDemoPlaybookRequest(
           files: [
             {
               path: object.path,
-              local: DEMO_ALPHA_LOCAL,
+              local: object.sourceText,
               remote: DEMO_ALPHA_REMOTE,
               base: DEMO_ALPHA_BASE,
               regions: buildPlaybookMergeRegions({
-                localText: DEMO_ALPHA_LOCAL,
+                localText: object.sourceText,
                 remoteText: DEMO_ALPHA_REMOTE,
                 baseText: DEMO_ALPHA_BASE,
                 conflicts: [conflict],

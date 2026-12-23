@@ -1,5 +1,11 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { getChunks, goToNextChunk, goToPreviousChunk, unifiedMergeView } from "@codemirror/merge";
+import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
+import {
+  getChunks,
+  goToNextChunk,
+  goToPreviousChunk,
+  Chunk as MergeChunk,
+  unifiedMergeView,
+} from "@codemirror/merge";
 import { EditorState, StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, WidgetType } from "@codemirror/view";
 import type { ReactNode } from "react";
@@ -12,18 +18,37 @@ import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
 
 const chooseLocal = StateEffect.define<string>();
+const unchooseLocal = StateEffect.define<string>();
 
 const localChoices = StateField.define<Set<string>>({
   create: () => new Set(),
   update(value, transaction) {
     let next = value;
     for (const effect of transaction.effects) {
-      if (!effect.is(chooseLocal)) continue;
-      next = new Set(next);
-      next.add(effect.value);
+      if (effect.is(chooseLocal)) {
+        if (next.has(effect.value)) continue;
+        next = new Set(next);
+        next.add(effect.value);
+      } else if (effect.is(unchooseLocal)) {
+        if (!next.has(effect.value)) continue;
+        next = new Set(next);
+        next.delete(effect.value);
+      }
     }
     return next;
   },
+});
+
+const localChoicesHistory = invertedEffects.of((transaction) => {
+  const effects: StateEffect<unknown>[] = [];
+  const previous = transaction.startState.field(localChoices);
+  for (const effect of transaction.effects) {
+    if (effect.is(chooseLocal) && !previous.has(effect.value))
+      effects.push(unchooseLocal.of(effect.value));
+    else if (effect.is(unchooseLocal) && previous.has(effect.value))
+      effects.push(chooseLocal.of(effect.value));
+  }
+  return effects;
 });
 
 function chunkKey(remote: string, local: string) {
@@ -173,6 +198,7 @@ export function ContentMergeEditor({
         extensions: [
           lineNumbers(),
           localChoices,
+          localChoicesHistory,
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
@@ -219,23 +245,31 @@ export function ContentMergeEditor({
   function replaceWholeDocument(text: string, markLocal = false) {
     const editor = view.current;
     if (!editor) return;
-    editor.dispatch({
-      changes: { from: 0, to: editor.state.doc.length, insert: text },
+    const changes = { from: 0, to: editor.state.doc.length, insert: text };
+    if (!markLocal) {
+      editor.dispatch({
+        changes,
+        annotations: mergeControlAnnotation.of(true),
+      });
+      return;
+    }
+    const nextState = editor.state.update({
+      changes,
       annotations: mergeControlAnnotation.of(true),
-    });
-    if (!markLocal) return;
-    const chunks = getChunks(editor.state)?.chunks ?? [];
-    if (!chunks.length) return;
+    }).state;
     const remote = Text.of(remoteText.split("\n"));
-    editor.dispatch({
-      effects: chunks.map((chunk) =>
-        chooseLocal.of(
-          chunkKey(
-            remote.sliceString(chunk.fromA, chunk.toA),
-            editor.state.sliceDoc(chunk.fromB, chunk.toB)
-          )
+    const chunks = MergeChunk.build(remote, nextState.doc, { scanLimit: 500 });
+    const effects = chunks.map((chunk) =>
+      chooseLocal.of(
+        chunkKey(
+          remote.sliceString(chunk.fromA, chunk.toA),
+          nextState.sliceDoc(chunk.fromB, chunk.toB)
         )
-      ),
+      )
+    );
+    editor.dispatch({
+      changes,
+      effects,
       annotations: mergeControlAnnotation.of(true),
     });
   }

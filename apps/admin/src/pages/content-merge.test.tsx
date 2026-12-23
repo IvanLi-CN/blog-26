@@ -122,6 +122,8 @@ describe("ContentRepoDiffView modes", () => {
         />
       );
       fireEvent.click(getByText("整篇采用远端"));
+      expect(handle?.getText()).toBe("remote line");
+      expect(handle?.pending().unresolved).toBe(0);
       fireEvent.click(getByText("整篇回到内容库"));
       expect(handle?.getText()).toBe("local line");
       expect(handle?.pending().unresolved).toBe(0);
@@ -162,6 +164,85 @@ describe("ContentRepoDiffView modes", () => {
     expect(handle?.getText()).toBe("A\nX\nC\n");
   });
 
+  test("resolves line-joined zero-width conflicts without leaving synthetic newlines", () => {
+    for (const input of [
+      {
+        localText: "C\n",
+        remoteText: "X\nC\n",
+        baseText: "B\nC\n",
+        regions: [
+          { kind: "conflict" as const, base: "B", local: "", remote: "X" },
+          { kind: "stable" as const, text: "C\n" },
+        ],
+        expectedRemote: "X\nC\n",
+      },
+      {
+        localText: "A\nC\n",
+        remoteText: "A\nX\nC\n",
+        baseText: "A\nB\nC\n",
+        regions: [
+          { kind: "stable" as const, text: "A" },
+          { kind: "conflict" as const, base: "B", local: "", remote: "X" },
+          { kind: "stable" as const, text: "C\n" },
+        ],
+        expectedRemote: "A\nX\nC\n",
+      },
+    ]) {
+      let handle: ContentMergeHandle | null = null;
+      const { getByTitle, getByText, unmount } = render(
+        <ContentRepoDiffView
+          diff={diffPayload(input)}
+          mode="three"
+          onModeChange={noop}
+          onReady={(next) => {
+            handle = next;
+          }}
+          readOnly
+        />
+      );
+      fireEvent.click(getByTitle("采用远端"));
+      expect(handle?.getText()).toBe(input.expectedRemote);
+      fireEvent.click(getByText("整篇采用内容库"));
+      expect(handle?.getText()).toBe(input.localText);
+      unmount();
+    }
+  });
+
+  test("keeps JSON field conflicts valid when the local field is last", () => {
+    let handle: ContentMergeHandle | null = null;
+    const localText = '{\n  "slug": "demo",\n  "description": "Local"\n}\n';
+    const remoteText = '{\n  "slug": "demo",\n  "description": "Remote",\n  "source": "x"\n}\n';
+    const { getByTitle } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({
+          localText,
+          remoteText,
+          baseText: '{\n  "slug": "demo",\n  "description": "Base"\n}\n',
+          regions: [
+            { kind: "stable", text: '{\n  "slug": "demo",\n' },
+            {
+              kind: "conflict",
+              base: '  "description": "Base"',
+              local: '  "description": "Local"',
+              remote: '  "description": "Remote",',
+              field: "description",
+              format: "json",
+            },
+            { kind: "stable", text: "\n}\n" },
+          ],
+        })}
+        mode="three"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.click(getByTitle("采用远端"));
+    expect(JSON.parse(handle?.getText() ?? "")).toMatchObject({ description: "Remote" });
+  });
+
   test("keeps split-merge pending counts after pushing an earlier chunk", () => {
     let handle: ContentMergeHandle | null = null;
     const { getAllByText, unmount } = render(
@@ -186,6 +267,75 @@ describe("ContentRepoDiffView modes", () => {
     fireEvent.mouseDown(getAllByText("→")[0] as HTMLElement);
     expect(handle?.pending().unresolved).toBe(0);
     unmount();
+  });
+
+  test("undoes inline and split local choices and adoptions", async () => {
+    const flush = () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, 0);
+      return promise;
+    };
+    const undo = async (target: Element) => {
+      fireEvent.keyDown(target, { key: "z", code: "KeyZ", metaKey: true });
+      fireEvent.keyDown(target, { key: "z", code: "KeyZ", ctrlKey: true });
+      await flush();
+    };
+    let inlineHandle: ContentMergeHandle | null = null;
+    const inline = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText: "local line", remoteText: "remote line" })}
+        mode="inline"
+        onModeChange={noop}
+        onReady={(next) => {
+          inlineHandle = next;
+        }}
+        readOnly
+      />
+    );
+    const inlineContent = inline.getByTestId("content-merge-editor").querySelector(".cm-content");
+    if (!inlineContent) throw new Error("inline editor content missing");
+    expect(inlineHandle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(inline.getByText("采用内容库"));
+    expect(inlineHandle?.pending().unresolved).toBe(0);
+    await undo(inlineContent);
+    expect(inlineHandle?.pending().unresolved).toBe(1);
+    fireEvent.click(inline.getByText("整篇回到内容库"));
+    expect(inlineHandle?.pending().unresolved).toBe(0);
+    await undo(inlineContent);
+    expect(inlineHandle?.pending().unresolved).toBe(1);
+    inline.unmount();
+
+    let splitHandle: ContentMergeHandle | null = null;
+    const split = render(
+      <ContentRepoDiffView
+        diff={diffPayload({
+          localText: "local-one\nsame\nlocal-two\n",
+          remoteText: "remote-one-longer\nsame\nremote-two\n",
+        })}
+        mode="split"
+        onModeChange={noop}
+        onReady={(next) => {
+          splitHandle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(splitHandle?.pending().unresolved).toBe(2);
+    fireEvent.mouseDown(split.getAllByText("本")[0] as HTMLElement);
+    expect(splitHandle?.pending().unresolved).toBe(1);
+    const splitContent = split
+      .getByTestId("content-split-merge")
+      .querySelectorAll(".cm-content")[1];
+    if (!splitContent) throw new Error("split editor content missing");
+    await undo(splitContent);
+    expect(splitHandle?.pending().unresolved).toBe(2);
+    fireEvent.mouseDown(split.getAllByText("←")[0] as HTMLElement);
+    expect(splitHandle?.getText()).toBe("remote-one-longer\nsame\nlocal-two\n");
+    expect(splitHandle?.pending().unresolved).toBe(1);
+    await undo(splitContent);
+    expect(splitHandle?.getText()).toBe("local-one\nsame\nlocal-two\n");
+    expect(splitHandle?.pending().unresolved).toBe(2);
+    split.unmount();
   });
 });
 

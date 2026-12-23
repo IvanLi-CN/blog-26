@@ -32,6 +32,9 @@ export interface PlaybookMergeConflict {
   baseLine: number | null;
   remoteLine: number | null;
   localLine: number | null;
+  baseLineCount?: number;
+  remoteLineCount?: number;
+  localLineCount?: number;
 }
 
 export interface PlaybookMergeResolution {
@@ -300,6 +303,9 @@ function mergeDocument(input: {
       baseLine: region.baseStart,
       remoteLine: region.remoteStart,
       localLine: region.localStart,
+      baseLineCount: region.base.length,
+      remoteLineCount: region.remote.length,
+      localLineCount: region.local.length,
     });
   }
   conflicts.push(...bodyConflicts);

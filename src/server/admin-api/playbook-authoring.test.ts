@@ -155,18 +155,23 @@ describe("admin Playbook authoring API", () => {
       error: { code: "unavailable" },
     });
 
-    for (const pathname of ["/playbook/pull", "/playbook/rollback"]) {
+    for (const { pathname, method, status } of [
+      { pathname: "/playbook/pull", method: "POST", status: 503 },
+      { pathname: "/playbook/rollback", method: "POST", status: 503 },
+      { pathname: "/playbook/diff", method: "GET", status: 503 },
+      { pathname: "/playbook/mirror/retry", method: "POST", status: 503 },
+    ]) {
       const headers = new Headers({ "Remote-Email": ADMIN_EMAIL });
       const response = await handleAdminApiRequest(
         new Request(`http://localhost/api/admin${pathname}`, {
-          method: "POST",
+          method,
           headers,
-          body: "{}",
+          ...(method === "POST" ? { body: "{}" } : {}),
         }),
         pathname
       );
       expect(response.status).not.toBe(404);
-      expect(response.status).toBe(503);
+      expect(response.status).toBe(status);
     }
   });
 
@@ -688,5 +693,81 @@ describe("admin Playbook authoring API", () => {
       expect(response?.status).toBe(400);
       expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
     }
+  });
+
+  test("serves read-only Playbook diff and rejects unsupported methods", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const response = await authoringRequest(service, actor, "GET", "/playbook/diff");
+    expect(response?.status).toBe(200);
+    const body = (await response?.json()) as { status?: string; items?: unknown[] };
+    expect(body.status).toBe("ready");
+    expect(body.items?.length).toBeGreaterThan(0);
+
+    const post = await authoringRequest(service, actor, "POST", "/playbook/diff", {});
+    expect(post?.status).toBe(405);
+  });
+
+  test("returns unconfigured status for diff without source credentials", async () => {
+    const service = new PlaybookActionService({
+      config: { repository: "IvanLi-CN/style-playbook-skills", ref: "main", token: "read-token" },
+      sourceTransport: null,
+      writeTransport: null,
+    });
+    const response = await authoringRequest(
+      service,
+      { id: "admin-1", source: "admin" },
+      "GET",
+      "/playbook/diff"
+    );
+    expect(response?.status).toBe(503);
+    expect(await response?.json()).toMatchObject({ error: { code: "unconfigured" } });
+  });
+
+  test("streams progress before the Playbook diff result", async () => {
+    const { service, actor } = createPlaybookActionsHarness();
+    const response = await handlePlaybookAuthoringRequest(
+      new Request("http://localhost/api/admin/playbook/diff", {
+        headers: { accept: "text/event-stream" },
+      }),
+      "/playbook/diff",
+      actor,
+      { service }
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-type")).toContain("text/event-stream");
+    const body = await response?.text();
+    expect(body).toContain("event: progress");
+    expect(body).toContain("event: result");
+    expect(body).toContain('"status":"ready"');
+  });
+
+  test("retries a failed mirror batch through the HTTP route", async () => {
+    const { service, writer, actor } = createPlaybookActionsHarness();
+    const current = await readBody(
+      (await authoringRequest(
+        service,
+        actor,
+        "GET",
+        "/playbook/objects/topic/delivery"
+      )) as Response
+    );
+    await authoringRequest(service, actor, "PATCH", "/playbook/objects/topic/delivery", {
+      baseHash: current.baseHash,
+      body: "# Topic: 可靠交付\n\n镜像重试正文。\n",
+    });
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const published = await readBody(
+      (await authoringRequest(service, actor, "POST", "/playbook/publish", {
+        objects: [{ kind: "topic", slug: "delivery" }],
+      })) as Response
+    );
+    expect(published.status).toBe("published");
+    writer.failCreateCommit = null;
+
+    const retried = await authoringRequest(service, actor, "POST", "/playbook/mirror/retry", {
+      batchId: published.batchId,
+    });
+    expect(retried?.status).toBe(200);
+    expect(await retried?.json()).toMatchObject({ status: "mirrored", mirrored: 1 });
   });
 });
