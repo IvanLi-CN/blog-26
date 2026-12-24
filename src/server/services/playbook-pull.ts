@@ -665,12 +665,13 @@ export function diffPlaybookContent(input: {
         objectArtifactFiles(localObject),
         objectArtifactFiles(remoteObject)
       );
+      const baselineCurrent = baseline?.sourceHash === localObject.sourceHash;
       items.push({
         key,
         kind: localObject.kind,
         slug: localObject.slug,
         path: localObject.path,
-        state: artifactChanged ? "to-pull" : "synced",
+        state: artifactChanged || !baselineCurrent ? "to-pull" : "synced",
         localHash: localObject.sourceHash,
         baselineHash: baseline?.sourceHash ?? null,
         remoteHash: remoteObject.sourceHash,
@@ -681,7 +682,7 @@ export function diffPlaybookContent(input: {
               localFiles,
               remoteFiles,
               baseFiles,
-              changedPaths(localFiles, remoteFiles, baseFiles)
+              changedPaths(localFiles, remoteFiles, baseFiles ?? localFiles)
             )
           : [],
       });

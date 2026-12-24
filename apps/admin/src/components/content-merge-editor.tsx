@@ -184,7 +184,7 @@ export function ContentMergeEditor({
   useEffect(() => {
     const parent = host.current;
     if (!parent) return undefined;
-    const remote = Text.of(remoteText.split("\n"));
+    const remote = Text.of(remoteText.split(/\r?\n/u));
     const track = (editor: EditorView) => {
       const list = getChunks(editor.state)?.chunks ?? [];
       const head = editor.state.selection.main.head;
@@ -257,7 +257,7 @@ export function ContentMergeEditor({
       changes,
       annotations: mergeControlAnnotation.of(true),
     }).state;
-    const remote = Text.of(remoteText.split("\n"));
+    const remote = Text.of(remoteText.split(/\r?\n/u));
     const chunks = MergeChunk.build(remote, nextState.doc, { scanLimit: 500 });
     const effects = chunks.map((chunk) =>
       chooseLocal.of(

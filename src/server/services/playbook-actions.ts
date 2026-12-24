@@ -2442,6 +2442,47 @@ export class PlaybookActionService {
         actor: actor.id,
         taskId: input.taskId,
       });
+      const mirrorUpserts = new Map<string, Uint8Array>();
+      const mirrorDeletes = new Set<string>();
+      for (const prior of this.store.listMirrorPlans()) {
+        try {
+          const parsed = JSON.parse(prior.plan) as {
+            baseTree?: string;
+            baseCommit?: string;
+            upserts?: Array<{ path: string; data: string }>;
+            deletes?: string[];
+          };
+          if (
+            parsed.baseTree !== snapshot.tree ||
+            parsed.baseCommit !== snapshot.sourceRevision.commit
+          )
+            continue;
+          for (const upsert of parsed.upserts ?? []) {
+            if (typeof upsert.path !== "string" || typeof upsert.data !== "string") continue;
+            mirrorUpserts.set(upsert.path, Buffer.from(upsert.data, "base64"));
+            mirrorDeletes.delete(upsert.path);
+          }
+          for (const path of parsed.deletes ?? []) {
+            if (typeof path !== "string") continue;
+            mirrorUpserts.delete(path);
+            mirrorDeletes.add(path);
+          }
+        } catch {
+          // Ignore malformed stale plans; provenance validation handles them on retry.
+        }
+      }
+      for (const upsert of plan.upserts) {
+        mirrorUpserts.set(upsert.path, upsert.bytes);
+        mirrorDeletes.delete(upsert.path);
+      }
+      for (const path of plan.deletes) {
+        mirrorUpserts.delete(path);
+        mirrorDeletes.add(path);
+      }
+      const mirrorUpsertList = [...mirrorUpserts.entries()]
+        .map(([path, bytes]) => ({ path, bytes }))
+        .sort((left, right) => (left.path < right.path ? -1 : 1));
+      const mirrorDeleteList = [...mirrorDeletes].sort();
       this.store.saveMirrorPlan(
         batchId,
         JSON.stringify({
@@ -2450,11 +2491,11 @@ export class PlaybookActionService {
           message,
           contentHash: publishedContentHash,
           sourceContentHash,
-          upserts: plan.upserts.map((upsert) => ({
+          upserts: mirrorUpsertList.map((upsert) => ({
             path: upsert.path,
             data: Buffer.from(upsert.bytes).toString("base64"),
           })),
-          deletes: plan.deletes,
+          deletes: mirrorDeleteList,
         })
       );
       const mirror = async () => {
@@ -2462,14 +2503,14 @@ export class PlaybookActionService {
           ? await writeTransport.resolveHead()
           : { commit: snapshot.sourceRevision.commit, tree: snapshot.tree };
         const blobShas = new Map<string, string>();
-        for (const upsert of plan.upserts)
+        for (const upsert of mirrorUpsertList)
           blobShas.set(upsert.path, await writeTransport.createBlob(upsert.bytes));
         const entries: ContentRepoTreeEntry[] = [
-          ...plan.upserts.map((upsert) => ({
+          ...mirrorUpsertList.map((upsert) => ({
             path: upsert.path,
             sha: blobShas.get(upsert.path) ?? "",
           })),
-          ...plan.deletes.map((path) => ({ path, sha: null })),
+          ...mirrorDeleteList.map((path) => ({ path, sha: null })),
         ];
         const tree = await writeTransport.createTree(head.tree, entries);
         const next = await writeTransport.createCommit({

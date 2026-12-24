@@ -91,11 +91,13 @@ const pullInput = z.object({
 });
 const rollbackInput = z.object({ reason: reasonField });
 const diffInput = z.object({}).strict();
-const mirrorRetryInput = z.object({
-  batchId: z.string().min(1).max(200).optional(),
-  limit: z.number().int().min(1).max(20).optional(),
-  reason: reasonField,
-});
+const mirrorRetryInput = z
+  .object({
+    batchId: z.string().min(1).max(200).optional(),
+    limit: z.number().int().min(1).max(20).optional(),
+    reason: reasonField,
+  })
+  .strict();
 
 const ERROR_CODES: Record<PlaybookActionError["code"], ToolErrorCode> = {
   validation: "VALIDATION",

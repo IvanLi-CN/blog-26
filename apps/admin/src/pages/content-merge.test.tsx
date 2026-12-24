@@ -131,6 +131,29 @@ describe("ContentRepoDiffView modes", () => {
     }
   });
 
+  test("restores inline local chunks for CRLF documents", () => {
+    let handle: ContentMergeHandle | null = null;
+    const { getByText } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({
+          localText: "A\r\nC\r\n",
+          remoteText: "A\r\nX\r\nC\r\n",
+          baseText: "A\r\nB\r\nC\r\n",
+        })}
+        mode="inline"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.click(getByText("整篇回到内容库"));
+    expect(handle?.pending().unresolved).toBe(0);
+    expect(handle?.getText()).toBe("A\nC\n");
+  });
+
   test("resolves an empty-side conflict in three-way mode", () => {
     let handle: ContentMergeHandle | null = null;
     const { getByTitle, getByText } = render(
@@ -267,6 +290,47 @@ describe("ContentRepoDiffView modes", () => {
     fireEvent.mouseDown(getAllByText("→")[0] as HTMLElement);
     expect(handle?.pending().unresolved).toBe(0);
     unmount();
+  });
+
+  test("tracks identical split-merge chunks independently", () => {
+    const localText = "same\nlocal-one\nsame\nlocal-one\n";
+    const remoteText = "same\nremote-one\nsame\nremote-one\n";
+    let handle: ContentMergeHandle | null = null;
+    const { getAllByText, unmount } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText, remoteText })}
+        mode="split"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(handle?.pending()).toEqual({ unresolved: 2, total: 2 });
+    fireEvent.mouseDown(getAllByText("本")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(getAllByText("本")[1] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(0);
+    unmount();
+
+    const second = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText, remoteText })}
+        mode="split"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.mouseDown(second.getAllByText("本")[1] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(second.getAllByText("←")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(0);
+    expect(handle?.getText()).toBe("same\nremote-one\nsame\nlocal-one\n");
+    second.unmount();
   });
 
   test("undoes inline and split local choices and adoptions", async () => {

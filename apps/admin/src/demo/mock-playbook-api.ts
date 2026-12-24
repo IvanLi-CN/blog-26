@@ -462,6 +462,39 @@ const demoObjects: DemoPlaybookObject[] = [
   }),
 ];
 
+interface DemoInitialObject {
+  key: string;
+  kind: PlaybookObjectKind;
+  slug: string;
+  path: string;
+  sourceText: string;
+  baseHash: string;
+  baseCommit: string;
+}
+
+interface DemoDeletedObject extends DemoInitialObject {
+  remoteText: string;
+  baseText: string;
+  remoteHash: string;
+}
+
+function demoInitialSnapshot(object: DemoPlaybookObject): DemoInitialObject {
+  return {
+    key: object.key,
+    kind: object.kind,
+    slug: object.slug,
+    path: object.path,
+    sourceText: object.sourceText,
+    baseHash: object.baseHash,
+    baseCommit: object.baseCommit,
+  };
+}
+
+const demoInitialObjects = new Map(
+  demoObjects.map((object) => [object.key, demoInitialSnapshot(object)])
+);
+const demoDeletedObjects = new Map<string, DemoDeletedObject>();
+
 const demoBatches: PlaybookStatusResult["batches"] = [
   {
     batch: {
@@ -692,14 +725,15 @@ if (demoAlphaObject) demoAlphaObject.sourceText = DEMO_ALPHA_LOCAL;
 
 function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
   if (object.slug !== "testing" && object.slug !== "alpha") return;
+  const existing = demoPullStates.get(object.key);
+  if (!existing) return;
   const remote = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
-  const remoteHash = `demo-remote-${object.slug}`;
   const synced = object.sourceText === remote;
   demoPullStates.set(object.key, {
     localText: object.sourceText,
-    localHash: synced ? remoteHash : `demo-published-${object.slug}`,
-    baselineHash: remoteHash,
-    remoteHash,
+    localHash: synced ? existing.remoteHash : `demo-published-${object.slug}`,
+    baselineHash: existing.baselineHash,
+    remoteHash: existing.remoteHash,
     state: synced ? "synced" : "to-push",
   });
 }
@@ -922,6 +956,9 @@ export function handleDemoPlaybookRequest(
       record,
       draft: true,
     });
+    if (!demoInitialObjects.has(object.key))
+      demoInitialObjects.set(object.key, demoInitialSnapshot(object));
+    demoDeletedObjects.delete(object.key);
     object.draft = draftView(object, "create");
     demoObjects.unshift(object);
     return json(toSummary(object));
@@ -955,6 +992,24 @@ export function handleDemoPlaybookRequest(
       if (!object) continue;
       const operation = object.draft?.operation ?? "update";
       if (operation === "delete") {
+        const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+        const special = object.slug === "testing" || object.slug === "alpha";
+        demoDeletedObjects.set(object.key, {
+          ...initial,
+          remoteText:
+            object.slug === "testing"
+              ? DEMO_TESTING_REMOTE
+              : object.slug === "alpha"
+                ? DEMO_ALPHA_REMOTE
+                : initial.sourceText,
+          baseText:
+            object.slug === "testing"
+              ? DEMO_TESTING_BASE
+              : object.slug === "alpha"
+                ? DEMO_ALPHA_BASE
+                : initial.sourceText,
+          remoteHash: special ? `demo-remote-${object.slug}` : initial.baseHash,
+        });
         const index = demoObjects.indexOf(object);
         if (index >= 0) demoObjects.splice(index, 1);
         demoPullStates.delete(object.key);
@@ -1040,7 +1095,7 @@ export function handleDemoPlaybookRequest(
   }
 
   if (path === "/api/admin/playbook/diff" && method === "GET") {
-    const items = demoObjects.map((object) => {
+    const liveItems = demoObjects.map((object) => {
       if (object.slug === "testing") {
         const state = demoPullStates.get(object.key);
         if (state) {
@@ -1158,6 +1213,36 @@ export function handleDemoPlaybookRequest(
           ],
         };
       }
+      const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+      const changed =
+        object.sourceText !== initial.sourceText || object.baseHash !== initial.baseHash;
+      if (changed) {
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "to-push" as const,
+          localHash: `demo-local-${object.slug}`,
+          baselineHash: initial.baseHash,
+          remoteHash: initial.baseHash,
+          conflicts: [],
+          files: [
+            {
+              path: object.path,
+              local: object.sourceText,
+              remote: initial.sourceText,
+              base: initial.sourceText,
+              regions: buildPlaybookMergeRegions({
+                localText: object.sourceText,
+                remoteText: initial.sourceText,
+                baseText: initial.sourceText,
+                conflicts: [],
+              }),
+            },
+          ],
+        };
+      }
       return {
         key: object.key,
         kind: object.kind,
@@ -1171,6 +1256,34 @@ export function handleDemoPlaybookRequest(
         files: [],
       };
     });
+    const deletedItems = [...demoDeletedObjects.values()]
+      .filter((entry) => !demoObjects.some((object) => object.key === entry.key))
+      .map((entry) => ({
+        key: entry.key,
+        kind: entry.kind,
+        slug: entry.slug,
+        path: entry.path,
+        state: "to-push" as const,
+        localHash: null,
+        baselineHash: entry.baseHash,
+        remoteHash: entry.remoteHash,
+        conflicts: [],
+        files: [
+          {
+            path: entry.path,
+            local: null,
+            remote: entry.remoteText,
+            base: entry.baseText,
+            regions: buildPlaybookMergeRegions({
+              localText: null,
+              remoteText: entry.remoteText,
+              baseText: entry.baseText,
+              conflicts: [],
+            }),
+          },
+        ],
+      }));
+    const items = [...liveItems, ...deletedItems];
     const counts = {
       synced: 0,
       "to-push": 0,
@@ -1423,15 +1536,52 @@ export function handleDemoPlaybookRequest(
         );
       limit = body.limit;
     }
-    const candidates = demoBatches
-      .filter(
-        (entry) =>
-          entry.batch.status === "published" &&
-          (entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending") &&
-          (!batchId || entry.batch.id === batchId)
-      )
-      .sort((left, right) => left.batch.createdAt - right.batch.createdAt)
-      .slice(0, limit);
+    let candidates: typeof demoBatches;
+    if (batchId) {
+      const entry = demoBatches.find((candidate) => candidate.batch.id === batchId);
+      const errorCode = !entry
+        ? "not-found"
+        : entry.batch.status !== "published" ||
+            (entry.batch.mirrorStatus !== "pending" && entry.batch.mirrorStatus !== "failed")
+          ? "validation"
+          : null;
+      if (errorCode) {
+        const message =
+          errorCode === "not-found"
+            ? `No mirror plan for batch ${batchId}`
+            : `Mirror retry requires a pending or failed batch: ${batchId}`;
+        const failedAt = Date.now();
+        demoAudits.unshift({
+          id: `demo-audit-mirror-${batchId}-${failedAt}`,
+          batchId,
+          actor: "demo-admin",
+          source: "admin",
+          action: "mirror_retry",
+          kind: null,
+          slug: null,
+          result: "failed",
+          baseHash: null,
+          commit: null,
+          errorCode,
+          error: message,
+          reason: null,
+          startedAt: failedAt,
+          finishedAt: failedAt,
+          durationMs: 0,
+        });
+        return json({ error: { code: errorCode, message } }, errorCode === "not-found" ? 404 : 400);
+      }
+      candidates = entry ? [entry] : [];
+    } else {
+      candidates = demoBatches
+        .filter(
+          (entry) =>
+            entry.batch.status === "published" &&
+            (entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending")
+        )
+        .sort((left, right) => left.batch.createdAt - right.batch.createdAt)
+        .slice(0, limit);
+    }
     for (const candidate of candidates) {
       candidate.batch.mirrorStatus = "mirrored";
       candidate.batch.mirrorCommit = "demo-commit-0004";

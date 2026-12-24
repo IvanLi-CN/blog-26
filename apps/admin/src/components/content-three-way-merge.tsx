@@ -208,10 +208,10 @@ function conflictReplacement(
       region,
     });
   }
-  const zeroWidth = region.local === "" || region.remote === "";
-  const insert = zeroWidth
-    ? insertForSpan(without, { index: span.index, from: span.from, to: span.from }, value)
-    : value;
+  const insert =
+    span.to === span.from
+      ? insertForSpan(without, { index: span.index, from: span.from, to: span.from }, value)
+      : value;
   return { from: span.from, to: span.to, insert };
 }
 

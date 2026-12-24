@@ -660,18 +660,20 @@ describe("admin Playbook authoring API", () => {
 
   test("rejects malformed mirror retry request bodies", async () => {
     const { service, actor } = createPlaybookActionsHarness();
-    const response = await handlePlaybookAuthoringRequest(
-      new Request("http://localhost/api/admin/playbook/mirror/retry", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{",
-      }),
-      "/playbook/mirror/retry",
-      actor,
-      { service }
-    );
-    expect(response?.status).toBe(400);
-    expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
+    for (const body of ["{", "[]", "null", '"x"']) {
+      const response = await handlePlaybookAuthoringRequest(
+        new Request("http://localhost/api/admin/playbook/mirror/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+        }),
+        "/playbook/mirror/retry",
+        actor,
+        { service }
+      );
+      expect(response?.status).toBe(400);
+      expect(await response?.json()).toMatchObject({ error: { code: "validation" } });
+    }
   });
 
   test("rejects invalid mirror retry scopes instead of retrying all batches", async () => {
@@ -738,6 +740,7 @@ describe("admin Playbook authoring API", () => {
     const body = await response?.text();
     expect(body).toContain("event: progress");
     expect(body).toContain("event: result");
+    expect(body.indexOf("event: progress")).toBeLessThan(body.indexOf("event: result"));
     expect(body).toContain('"status":"ready"');
   });
 

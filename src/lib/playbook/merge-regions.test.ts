@@ -588,7 +588,7 @@ describe("playbook merge regions", () => {
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
   });
 
-  test("keeps raw CRLF and BOM text in regions for editor matching", () => {
+  test("normalizes CRLF and BOM text in regions for editor matching", () => {
     const prefix = "\uFEFF";
     const baseText = `${prefix}---\r\n---\r\nA\r\nB\r\nC\r\n`;
     const localText = `${prefix}---\r\n---\r\nA\r\nC\r\n`;
@@ -613,12 +613,15 @@ describe("playbook merge regions", () => {
     });
     const render = (side: "local" | "remote") =>
       regions.map((region) => (region.kind === "stable" ? region.text : region[side])).join("");
-    expect(render("local")).toBe(localText);
-    expect(render("remote")).toBe(remoteText);
+    const normalized = (text: string) => text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+    expect(render("local")).toBe(normalized(localText));
+    expect(render("remote")).toBe(normalized(remoteText));
     expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
       local: "",
-      remote: "X\r\n",
+      remote: "X\n",
     });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
   });
 
   test("distinguishes blank body conflict lines from deletion", () => {
@@ -850,5 +853,126 @@ describe("playbook merge regions", () => {
     const parsed = JSON.parse(rendered) as Record<string, unknown>;
     expect(parsed.description).toBe("Remote");
     expect(parsed.extra).toEqual({ source: "nested" });
+  });
+
+  test("anchors deleted frontmatter fields at top-level keys only", () => {
+    const baseText = "---\ntitle: Base\ncover: BaseCover\ntags:\n  - a\n---\nBody\n";
+    const localText = "---\ntitle: Local\nmeta:\n  tags: nested\ntags:\n  - a\n---\nBody\n";
+    const remoteText = "---\ntitle: Remote\ncover: RemoteCover\ntags:\n  - a\n---\nBody\n";
+    const item = conflict({
+      id: "topic:demo|frontmatter|cover",
+      target: "frontmatter",
+      field: "cover",
+      section: null,
+      base: "BaseCover",
+      local: null,
+      remote: "RemoteCover",
+      baseLine: 3,
+      localLine: null,
+      remoteLine: 3,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    const rendered = regions
+      .map((region) => (region.kind === "stable" ? region.text : region.remote))
+      .join("");
+    expect(rendered).toContain("meta:\n  tags: nested\ncover: RemoteCover\ntags:\n  - a");
+  });
+
+  test("anchors deleted BOM JSON fields before the next surviving field", () => {
+    const prefix = "\uFEFF";
+    const make = (value: Record<string, unknown>) => `${prefix}${JSON.stringify(value, null, 2)}\n`;
+    const baseText = make({
+      slug: "demo",
+      description: "Base",
+      source: "https://example.com/demo",
+    });
+    const localText = make({ slug: "demo", source: "https://example.com/demo" });
+    const remoteText = make({
+      slug: "demo",
+      description: "Remote",
+      source: "https://example.com/demo",
+    });
+    const item = conflict({
+      id: "project:demo|description",
+      path: "skills/style-playbook/references/data/projects/demo.json",
+      target: "frontmatter",
+      field: "description",
+      section: null,
+      base: "Base",
+      local: null,
+      remote: "Remote",
+      baseLine: 3,
+      localLine: null,
+      remoteLine: 3,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    const rendered = regions
+      .map((region) => (region.kind === "stable" ? region.text : region.remote))
+      .join("");
+    expect(rendered.indexOf('"description"')).toBeLessThan(rendered.indexOf('"source"'));
+    expect(JSON.parse(rendered)).toMatchObject({
+      description: "Remote",
+      source: "https://example.com/demo",
+    });
+  });
+
+  test("does not add a comma when a JSON conflict deletes a field", () => {
+    const region = {
+      kind: "conflict" as const,
+      conflictId: "project:demo|description",
+      base: '  "description": "Base",',
+      local: '  "description": "Local",',
+      remote: "",
+      field: "description",
+      format: "json" as const,
+    };
+    expect(
+      adjustPlaybookJsonInsert({
+        text: '{\n  "description": "Local",\n  "source": "x"\n}\n',
+        from: 4,
+        to: 4,
+        value: "",
+        region,
+      })
+    ).toBe("");
+  });
+
+  test("does not default hybrid conflict text to local", () => {
+    const baseText = "---\n---\nA\nB\nC\n";
+    const localText = "---\n---\nA\nL\nC\n";
+    const remoteText = "---\n---\nA\nR\nC\n";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "L",
+      remote: "R",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 1,
+      localLineCount: 1,
+      remoteLineCount: 1,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+    expect(
+      derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID\nC\n").get(item.id)
+    ).toBeUndefined();
   });
 });

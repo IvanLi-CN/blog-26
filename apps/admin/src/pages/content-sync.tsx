@@ -588,7 +588,6 @@ export function derivePlaybookSourceCardView(input: {
     isFetching: boolean;
     error: unknown;
   };
-  checkError?: unknown;
   checkFailure?: string | null;
   playbookSource?: UnifiedContentSyncStatus["sources"][number];
 }) {
@@ -614,13 +613,19 @@ export function derivePlaybookSourceCardView(input: {
       (playbookCounts["remote-deleted"] ?? 0) +
       (playbookCounts["merge-conflict"] ?? 0)
     : undefined;
+  const playbookConfigured =
+    input.playbookEnabled === false || data?.playbook.state === "unconfigured"
+      ? false
+      : data || input.playbookAuthoring?.data
+        ? true
+        : undefined;
   const playbookStatus = !data
     ? input.statusError
       ? { label: "状态不可用", tone: "danger" as const }
       : { label: "检查中", tone: "warning" as const }
     : input.playbookEnabled === false || data.playbook.state === "unconfigured"
       ? { label: "未配置", tone: "outline" as const }
-      : input.checkError || input.checkFailure
+      : input.checkFailure
         ? { label: "检查失败", tone: "danger" as const }
         : data.playbook.state === "checking"
           ? { label: "检查中", tone: "warning" as const }
@@ -653,6 +658,7 @@ export function derivePlaybookSourceCardView(input: {
                               ? { label: "一致", tone: "success" as const }
                               : { label: "未采用", tone: "outline" as const };
   return {
+    configured: playbookConfigured,
     playbookMirrorPending,
     playbookPullable,
     playbookStatus,
@@ -808,7 +814,6 @@ export function ContentSyncPage() {
   const [source, setSource] = useState<"all" | "blog" | "playbook">("all");
   const [edition, setEdition] = useState<"current" | "previous">("current");
   const [notice, setNotice] = useState<string | null>(null);
-  const [checkErrorOwner, setCheckErrorOwner] = useState<"blog" | "playbook" | "all" | null>(null);
   const [checkFailures, setCheckFailures] = useState<{
     blog: string | null;
     playbook: string | null;
@@ -866,26 +871,22 @@ export function ContentSyncPage() {
   const checkBlog = useMutation({
     mutationFn: () => adminApi.checkContentRepo(),
     onSuccess: (result) => {
-      setCheckErrorOwner("blog");
       setCheckFailures((previous) => ({ ...previous, blog: null }));
       queryClient.setQueryData(["content-repo", "check"], result);
       refresh();
     },
     onError: (error) => {
-      setCheckErrorOwner("blog");
       setCheckFailures((previous) => ({ ...previous, blog: getErrorMessage(error) }));
     },
   });
   const checkPlaybook = useMutation({
     mutationFn: () => adminApi.triggerPlaybookSync(),
     onSuccess: (result) => {
-      setCheckErrorOwner("playbook");
       setCheckFailures((previous) => ({ ...previous, playbook: null }));
       setNotice(result.queued ? "执念检查任务已开始，结果会写入任务历史。" : "执念远端检查完成。");
       refresh();
     },
     onError: (error) => {
-      setCheckErrorOwner("playbook");
       setCheckFailures((previous) => ({ ...previous, playbook: getErrorMessage(error) }));
     },
   });
@@ -913,7 +914,6 @@ export function ContentSyncPage() {
       return { repo, playbook };
     },
     onSuccess: async ({ repo, playbook }) => {
-      setCheckErrorOwner("all");
       const messages: string[] = [];
       let repoChecked = false;
       let blogFailure: string | null = null;
@@ -946,7 +946,6 @@ export function ContentSyncPage() {
       refresh();
     },
     onError: (error) => {
-      setCheckErrorOwner("all");
       const message = getErrorMessage(error);
       setCheckFailures({ blog: message, playbook: message });
     },
@@ -1111,11 +1110,11 @@ export function ContentSyncPage() {
     playbookEnabled,
     playbookAuthoring,
     playbookDiff,
-    checkError: checkPlaybook.error,
     checkFailure: checkFailures.playbook,
     playbookSource,
   });
   const {
+    configured: playbookConfigured,
     playbookMirrorPending,
     playbookPullable,
     playbookStatus,
@@ -1130,10 +1129,7 @@ export function ContentSyncPage() {
     ? { label: "状态不可用", tone: "danger" as const }
     : repoStatus.data?.configured === false || repoCheck.data?.status === "unconfigured"
       ? { label: "未配置", tone: "outline" as const }
-      : repoCheck.data?.status === "failed" ||
-          repoCheck.error ||
-          checkBlog.error ||
-          checkFailures.blog
+      : repoCheck.data?.status === "failed" || repoCheck.error || checkFailures.blog
         ? { label: "检查失败", tone: "danger" as const }
         : repoCheck.isLoading || repoCheck.isFetching
           ? { label: "检查中", tone: "warning" as const }
@@ -1191,12 +1187,6 @@ export function ContentSyncPage() {
         <Alert tone="warning">最近日志读取失败：{getErrorMessage(logsQuery.error)}</Alert>
       ) : null}
       {[
-        { key: "check-blog", error: checkErrorOwner === "blog" ? checkBlog.error : null },
-        {
-          key: "check-playbook",
-          error: checkErrorOwner === "playbook" ? checkPlaybook.error : null,
-        },
-        { key: "check-all", error: checkErrorOwner === "all" ? checkAll.error : null },
         {
           key: "repo",
           error: pushConfirmOpen && repoAction.variables === "push" ? null : repoAction.error,
@@ -1214,10 +1204,10 @@ export function ContentSyncPage() {
             {getErrorMessage(error)}
           </Alert>
         ))}
-      {checkErrorOwner === "all" && checkFailures.blog ? (
+      {checkFailures.blog ? (
         <Alert tone="danger">文章与闪念检查失败：{checkFailures.blog}</Alert>
       ) : null}
-      {checkErrorOwner === "all" && checkFailures.playbook ? (
+      {checkFailures.playbook ? (
         <Alert tone="danger">执念检查失败：{checkFailures.playbook}</Alert>
       ) : null}
       {checkPlaybook.data?.queued && (
@@ -1350,13 +1340,7 @@ export function ContentSyncPage() {
           }
           refName={data?.playbook.ref ?? playbookAuthoring.data?.adopted?.ref ?? null}
           unconfiguredLabel="执念源库未配置"
-          configured={
-            playbookEnabled === false || data?.playbook.state === "unconfigured"
-              ? false
-              : data || playbookAuthoring.data
-                ? true
-                : undefined
-          }
+          configured={playbookConfigured}
           headerAction={
             <Button
               size="sm"

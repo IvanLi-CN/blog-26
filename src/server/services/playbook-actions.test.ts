@@ -1032,6 +1032,48 @@ describe("playbook action service", () => {
     );
   });
 
+  test("coalesces pending mirror plans so retry mirrors all published objects", async () => {
+    const { service, writer } = createHarness();
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n第一批待镜像正文。\n",
+    });
+    const first = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(first.status).toBe("published");
+
+    const project = await service.get({ kind: "project", slug: "blog-platform" });
+    if (!project.ok) throw new Error("project missing");
+    await service.update({
+      actor,
+      kind: "project",
+      slug: "blog-platform",
+      baseHash: project.value.baseHash,
+      body: "# Blog Platform\n\n第二批待镜像正文。\n",
+    });
+    const second = await service.publish({
+      actor,
+      objects: [{ kind: "project", slug: "blog-platform" }],
+    });
+    expect(second.status).toBe("published");
+
+    writer.failCreateCommit = null;
+    const retried = await service.retryMirrors();
+    expect(retried.mirrored).toBe(1);
+    expect(bytesAt(writer.files, topicPath)).toContain("第一批待镜像正文");
+    expect(bytesAt(writer.files, projectPath)).toContain("第二批待镜像正文");
+    const status = await service.status({ batchId: second.batchId });
+    expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
+  });
+
   test("clears a stale mirror plan when newer provenance advanced", async () => {
     const { service, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });

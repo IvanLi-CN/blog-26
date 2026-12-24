@@ -889,10 +889,7 @@ export function ContentMergePage({
     [check.data]
   );
   const rows = useMemo(() => {
-    const sourceItems =
-      source === "playbook"
-        ? (check.data?.items ?? (check.data?.status === "checked" ? (snapshot ?? []) : []))
-        : (snapshot ?? []);
+    const sourceItems = snapshot ?? (source === "playbook" ? (check.data?.items ?? []) : []);
     const base = buildFileRows(sourceItems).map((row) =>
       source === "playbook" && !row.media ? { ...row, label: "执念" as const } : row
     );

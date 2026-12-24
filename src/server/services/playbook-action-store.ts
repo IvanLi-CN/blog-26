@@ -361,6 +361,21 @@ export class PlaybookActionStore {
       .filter((row): row is { id: string; plan: string } => row.plan !== null);
   }
 
+  listMirrorPlans(): Array<{ id: string; plan: string }> {
+    return db
+      .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })
+      .from(playbookPublishBatches)
+      .where(
+        and(
+          inArray(playbookPublishBatches.mirrorStatus, ["pending", "failed"]),
+          sql`${playbookPublishBatches.mirrorPlan} is not null`
+        )
+      )
+      .orderBy(playbookPublishBatches.createdAt)
+      .all()
+      .filter((row): row is { id: string; plan: string } => row.plan !== null);
+  }
+
   countMirrorRetryCandidates(): number {
     const row = db
       .select({ count: sql<number>`count(*)` })

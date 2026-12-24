@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import type {
   ContentTaskItem,
   ContentTaskSummary,
@@ -8,7 +10,12 @@ import type {
   PlaybookStatusResult,
   UnifiedContentSyncStatus,
 } from "@/lib/admin-api-client";
-import { ContentTaskProgressCard } from "~/components/content-task-progress";
+import { adminApi } from "@/lib/admin-api-client";
+import {
+  ContentTaskProgressCard,
+  contentTaskReasonLabel,
+  useContentRepoTaskMonitor,
+} from "~/components/content-task-progress";
 import {
   ContentSyncActions,
   derivePlaybookSourceCardView,
@@ -641,6 +648,7 @@ describe("SyncSourceCard", () => {
     expect(getByTestId("source-card").textContent).toContain("仓库未配置");
     expect(getByTestId("source-card").textContent).toContain("当前基线 —");
     expect(getByTestId("source-card").textContent).not.toContain("@ null");
+    expect(getByTestId("source-card").textContent).not.toMatch(/(^|\D)0(\D|$)/u);
     expect(queryByText("0")).toBeNull();
   });
 
@@ -753,8 +761,43 @@ describe("derivePlaybookSourceCardView", () => {
     expect(view.libraryMeta).toContain("当前 commit —");
     expect(view.libraryMeta).not.toContain("0");
     expect(view.remoteValue).toBe("—");
+    expect(view.counts.map((entry) => entry.label)).toEqual([
+      "待拉取",
+      "待推送",
+      "镜像待处理",
+      "需合并",
+      "远端新增",
+      "远端删除",
+      "一致",
+    ]);
     expect(view.counts.every((entry) => entry.value === "—")).toBe(true);
     expect(view.playbookStatus.label).toBe("未知");
+  });
+
+  test("marks an unconfigured Playbook source before rendering stale metadata", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [],
+        playbook: {
+          adopted: true,
+          state: "unconfigured",
+          repository: "IvanLi-CN/style-playbook-skills",
+          ref: "main",
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookAuthoring: { isLoading: false, error: null },
+      playbookDiff: {
+        data: { counts: {} } as unknown as PlaybookDiffResult,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+    });
+    expect(view.configured).toBe(false);
+    expect(view.playbookStatus).toEqual({ label: "未配置", tone: "outline" });
   });
 
   test("surfaces a failed check instead of keeping a stale consistent status", () => {
@@ -788,5 +831,33 @@ describe("derivePlaybookSourceCardView", () => {
       checkFailure: "network down",
     });
     expect(view.playbookStatus).toEqual({ label: "检查失败", tone: "danger" });
+  });
+});
+
+describe("content task progress labels and polling gate", () => {
+  test("labels missing library content with the content-library term", () => {
+    expect(contentTaskReasonLabel("missing-local-content")).toBe("缺少内容库内容");
+  });
+
+  test("skips task polling while the monitor is disabled", async () => {
+    const spy = spyOn(adminApi, "getContentSyncTasks").mockResolvedValue({
+      items: [],
+      total: 0,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useContentRepoTaskMonitor({ enabled }),
+      { wrapper, initialProps: { enabled: false } }
+    );
+    await act(async () => {
+      await delay(0);
+    });
+    expect(spy).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    spy.mockRestore();
   });
 });

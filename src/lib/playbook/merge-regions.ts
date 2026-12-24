@@ -21,41 +21,6 @@ function normalizeText(text: string | null | undefined) {
   return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
 }
 
-interface RawTextMap {
-  raw: string;
-  normalized: string;
-  /** Maps each normalized boundary index to its raw offset. */
-  offsets: number[];
-}
-
-/** Normalize line endings while keeping a map back to the original raw string. */
-function mapText(text: string | null | undefined): RawTextMap {
-  const raw = text ?? "";
-  let normalized = "";
-  const offsets = [0];
-  let index = raw.startsWith("\uFEFF") ? 1 : 0;
-  while (index < raw.length) {
-    const char = raw[index];
-    if (char === "\r") {
-      normalized += "\n";
-      index += raw[index + 1] === "\n" ? 2 : 1;
-    } else {
-      normalized += char;
-      index += 1;
-    }
-    offsets.push(index);
-  }
-  return { raw, normalized, offsets };
-}
-
-function sliceRawText(map: RawTextMap, start: number, end: number) {
-  const safeStart = Math.max(0, Math.min(start, map.normalized.length));
-  const safeEnd = Math.max(safeStart, Math.min(end, map.normalized.length));
-  const rawStart = map.offsets[safeStart] ?? 0;
-  const rawEnd = map.offsets[safeEnd] ?? map.raw.length;
-  return map.raw.slice(rawStart, rawEnd);
-}
-
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
@@ -98,7 +63,7 @@ function frontmatterFieldLineIndex(text: string, field: string) {
   const lines = normalized.split("\n");
   const count = frontmatterLineCount(normalized);
   if (count === 0) return null;
-  const pattern = new RegExp(`^\\s*${escapeRegExp(field)}\\s*:`, "u");
+  const pattern = new RegExp(`^${escapeRegExp(field)}\\s*:`, "u");
   for (let index = 1; index < count - 1; index += 1) {
     if (pattern.test(lines[index] ?? "")) return index;
   }
@@ -138,7 +103,7 @@ function jsonClosingLine(text: string) {
 
 function jsonFieldOrder(text: string) {
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = JSON.parse(normalizeText(text));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
       return Object.keys(parsed as Record<string, unknown>);
   } catch {
@@ -401,19 +366,9 @@ function lineStartOffset(text: string, starts: number[], index: number) {
   return starts[index] ?? text.length;
 }
 
-function rawLineSeparator(map: RawTextMap, lines: string[], starts: number[], lineIndex: number) {
-  if (lineIndex < 0 || lineIndex >= lines.length - 1) return "";
-  const end = lineEndOffset(map.normalized, lines, starts, lineIndex);
-  const nextStart = lineStartOffset(map.normalized, starts, lineIndex + 1);
-  return sliceRawText(map, end, nextStart);
-}
-
-function sliceRawLines(map: RawTextMap, lines: string[], starts: number[], span: LineSpan | null) {
+function sliceLines(lines: string[], span: LineSpan | null) {
   if (!span) return "";
-  const start = lineStartOffset(map.normalized, starts, span.start);
-  const end =
-    span.end > span.start ? lineEndOffset(map.normalized, lines, starts, span.end - 1) : start;
-  return sliceRawText(map, start, end);
+  return lines.slice(span.start, span.end).join("\n");
 }
 
 /**
@@ -431,24 +386,19 @@ export function buildPlaybookMergeRegions(input: {
     return fileConflicts.map((conflict) => ({
       kind: "conflict" as const,
       conflictId: conflict.id,
-      base: input.baseText ?? conflict.base ?? "",
-      local: input.localText ?? conflict.local ?? "",
-      remote: input.remoteText ?? conflict.remote ?? "",
+      base: normalizeText(input.baseText ?? conflict.base),
+      local: normalizeText(input.localText ?? conflict.local),
+      remote: normalizeText(input.remoteText ?? conflict.remote),
     }));
   }
 
-  const localMap = mapText(input.localText);
-  const remoteMap = mapText(input.remoteText);
-  const baseMap = mapText(input.baseText);
-  const localText = localMap.normalized;
-  const remoteText = remoteMap.normalized;
-  const baseText = baseMap.normalized;
+  const localText = normalizeText(input.localText);
+  const remoteText = normalizeText(input.remoteText);
+  const baseText = normalizeText(input.baseText);
   const localLines = localText.split("\n");
   const remoteLines = remoteText.split("\n");
   const baseLines = baseText.split("\n");
   const localStarts = lineStarts(localLines);
-  const remoteStarts = lineStarts(remoteLines);
-  const baseStarts = lineStarts(baseLines);
   const localDeletedAnchor = (conflict: PlaybookMergeConflict) => {
     if (conflict.target !== "frontmatter" || conflict.localLine !== null) return null;
     if (conflict.path.endsWith(".json")) {
@@ -504,11 +454,11 @@ export function buildPlaybookMergeRegions(input: {
     const safeStart = Math.max(cursor, Math.min(conflictStart, localText.length));
     const safeEnd = Math.max(safeStart, Math.min(conflictEnd, localText.length));
     if (safeStart > cursor) {
-      regions.push({ kind: "stable", text: sliceRawText(localMap, cursor, safeStart) });
+      regions.push({ kind: "stable", text: localText.slice(cursor, safeStart) });
     }
-    let localValue = sliceRawText(localMap, safeStart, safeEnd);
-    let remoteValue = sliceRawLines(remoteMap, remoteLines, remoteStarts, entry.remote);
-    let baseValue = sliceRawLines(baseMap, baseLines, baseStarts, entry.base);
+    let localValue = localText.slice(safeStart, safeEnd);
+    let remoteValue = sliceLines(remoteLines, entry.remote);
+    let baseValue = sliceLines(baseLines, entry.base);
     let nextCursor = safeEnd;
     const localLineCount = entry.conflict.localLineCount;
     const remoteLineCount = entry.conflict.remoteLineCount;
@@ -517,39 +467,11 @@ export function buildPlaybookMergeRegions(input: {
     const localBlank = localHasLine && localValue === "";
     const remoteBlank = remoteHasLine && remoteValue === "";
     if (localBlank || remoteBlank) {
-      const appendSeparator = (
-        map: RawTextMap,
-        lines: string[],
-        starts: number[],
-        span: LineSpan | null,
-        value: string,
-        hasLine: boolean
-      ) => {
-        if (!span || !hasLine || value.endsWith("\n")) return value;
-        const separator = rawLineSeparator(map, lines, starts, span.end - 1);
-        return separator ? `${value}${separator}` : value;
-      };
-      localValue = appendSeparator(
-        localMap,
-        localLines,
-        localStarts,
-        localSpan,
-        localValue,
-        localHasLine
-      );
-      remoteValue = appendSeparator(
-        remoteMap,
-        remoteLines,
-        remoteStarts,
-        entry.remote,
-        remoteValue,
-        remoteHasLine
-      );
-      baseValue = appendSeparator(
-        baseMap,
-        baseLines,
-        baseStarts,
-        entry.base,
+      const appendLineBreak = (value: string, hasLine: boolean) =>
+        hasLine && !value.endsWith("\n") ? `${value}\n` : value;
+      localValue = appendLineBreak(localValue, localHasLine);
+      remoteValue = appendLineBreak(remoteValue, remoteHasLine);
+      baseValue = appendLineBreak(
         baseValue,
         Boolean(entry.base && entry.base.end > entry.base.start)
       );
@@ -567,13 +489,8 @@ export function buildPlaybookMergeRegions(input: {
         entry.remote &&
         entry.remote.end < remoteLines.length
       ) {
-        const separator = rawLineSeparator(
-          remoteMap,
-          remoteLines,
-          remoteStarts,
-          entry.remote.end - 1
-        );
-        remoteValue = `${remoteValue}${separator || "\n"}`;
+        remoteValue = `${remoteValue}\n`;
+        if (baseValue) baseValue = `${baseValue}\n`;
       }
       if (
         remoteValue === "" &&
@@ -581,7 +498,8 @@ export function buildPlaybookMergeRegions(input: {
         nextCursor < localText.length &&
         localText[nextCursor] === "\n"
       ) {
-        localValue = `${localValue}${sliceRawText(localMap, nextCursor, nextCursor + 1)}`;
+        localValue = `${localValue}\n`;
+        if (baseValue) baseValue = `${baseValue}\n`;
         nextCursor += 1;
       }
     }
@@ -596,7 +514,7 @@ export function buildPlaybookMergeRegions(input: {
     cursor = Math.max(cursor, nextCursor);
   }
   if (cursor < localText.length) {
-    regions.push({ kind: "stable", text: sliceRawText(localMap, cursor, localText.length) });
+    regions.push({ kind: "stable", text: localText.slice(cursor) });
   }
   return regions;
 }
@@ -614,6 +532,7 @@ export function adjustPlaybookJsonInsert(input: {
   region: PlaybookMergeRegion;
 }): string {
   if (input.region.kind !== "conflict" || input.region.format !== "json") return input.value;
+  if (!input.value.trim()) return input.value;
   const before = input.text.slice(0, input.from);
   const after = input.text.slice(input.to);
   const afterTrim = after.replace(/^\s+/u, "");
@@ -637,7 +556,7 @@ export function adjustPlaybookJsonInsert(input: {
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
   try {
-    const value: unknown = JSON.parse(text);
+    const value: unknown = JSON.parse(normalizeText(text));
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
@@ -647,7 +566,7 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 }
 
 function parseJsonPropertyValue(text: string, field: string) {
-  const trimmed = text.trim().replace(/,$/u, "");
+  const trimmed = normalizeText(text).trim().replace(/,$/u, "");
   if (!trimmed) return { found: false as const, value: undefined };
   try {
     const parsed = JSON.parse(`{${trimmed}}`) as Record<string, unknown>;
@@ -728,13 +647,17 @@ function deriveTextResolutions(
     }
     const local = normalizeText(region.local);
     const remote = normalizeText(region.remote);
-    let choice: PlaybookMergeChoice = "local";
+    let choice: PlaybookMergeChoice | null = null;
     let end = cursor;
     const localAt = text.startsWith(local, cursor);
     const remoteAt = text.startsWith(remote, cursor);
     if (local === remote) {
-      choice = "local";
-      end = localAt ? cursor + local.length : cursor;
+      if (local.length === 0) {
+        if (followingStableMatches(regions, index, text, cursor)) choice = "local";
+      } else if (localAt) {
+        choice = "local";
+        end = cursor + local.length;
+      }
     } else if (local.length === 0) {
       const remoteMatch = matchValueAt(text, remote, cursor, previousConflictConsumed);
       if (
@@ -743,6 +666,8 @@ function deriveTextResolutions(
       ) {
         choice = "remote";
         end = remoteMatch + remote.length;
+      } else if (followingStableMatches(regions, index, text, cursor)) {
+        choice = "local";
       }
     } else if (remote.length === 0) {
       const localMatch = matchValueAt(text, local, cursor, previousConflictConsumed);
@@ -752,39 +677,59 @@ function deriveTextResolutions(
       ) {
         choice = "local";
         end = localMatch + local.length;
-      } else {
+      } else if (followingStableMatches(regions, index, text, cursor)) {
         choice = "remote";
         end = cursor;
       }
     } else if (localAt && remoteAt) {
-      if (remote.length > local.length) {
+      const localEnd = cursor + local.length;
+      const remoteEnd = cursor + remote.length;
+      const localFollows = followingStableMatches(regions, index, text, localEnd);
+      const remoteFollows = followingStableMatches(regions, index, text, remoteEnd);
+      if (remoteFollows && (!localFollows || remote.length > local.length)) {
         choice = "remote";
-        end = cursor + remote.length;
-      } else {
+        end = remoteEnd;
+      } else if (localFollows) {
         choice = "local";
-        end = cursor + local.length;
+        end = localEnd;
       }
     } else if (localAt) {
-      choice = "local";
-      end = cursor + local.length;
+      const localEnd = cursor + local.length;
+      if (followingStableMatches(regions, index, text, localEnd)) {
+        choice = "local";
+        end = localEnd;
+      }
     } else if (remoteAt) {
-      choice = "remote";
-      end = cursor + remote.length;
+      const remoteEnd = cursor + remote.length;
+      if (followingStableMatches(regions, index, text, remoteEnd)) {
+        choice = "remote";
+        end = remoteEnd;
+      }
     } else {
       const localIndex = text.indexOf(local, cursor);
       const remoteIndex = text.indexOf(remote, cursor);
+      const localEnd = localIndex === -1 ? -1 : localIndex + local.length;
+      const remoteEnd = remoteIndex === -1 ? -1 : remoteIndex + remote.length;
+      const localFollows =
+        localEnd !== -1 && followingStableMatches(regions, index, text, localEnd);
+      const remoteFollows =
+        remoteEnd !== -1 && followingStableMatches(regions, index, text, remoteEnd);
       if (
-        localIndex !== -1 &&
-        (remoteIndex === -1 ||
+        localFollows &&
+        (!remoteFollows ||
           localIndex < remoteIndex ||
           (localIndex === remoteIndex && local.length >= remote.length))
       ) {
         choice = "local";
-        end = localIndex + local.length;
-      } else if (remoteIndex !== -1) {
+        end = localEnd;
+      } else if (remoteFollows) {
         choice = "remote";
-        end = remoteIndex + remote.length;
+        end = remoteEnd;
       }
+    }
+    if (choice === null) {
+      previousConflictConsumed = false;
+      continue;
     }
     choices.set(region.conflictId, choice);
     previousConflictConsumed = end > cursor;
