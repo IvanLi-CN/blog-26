@@ -120,27 +120,43 @@ export const TOOL_COMMAND_LABELS: Record<string, { label: string; description: s
     description: "更新正文或元数据，保留生命周期。",
   },
   "playbook.create_draft": {
-    label: "创建 Playbook 草稿",
-    description: "新建 Playbook 对象草稿，批量发布前不公开。",
+    label: "创建执念草稿",
+    description: "新建执念对象草稿，批量发布前不公开。",
+  },
+  "playbook.diff": {
+    label: "检查执念差异",
+    description: "只读比较内容库、同步基线与源库，返回逐对象差异与冲突项。",
   },
   "playbook.get": {
-    label: "读取 Playbook 对象",
+    label: "读取执念对象",
     description: "读取对象、源文件、草稿和资源；非管理员只读公开投影。",
   },
   "playbook.list": {
-    label: "Playbook 列表",
+    label: "执念列表",
     description: "列出主题、项目和策略；非管理员只读公开目录。",
   },
+  "playbook.mirror_retry": {
+    label: "重试执念镜像",
+    description: "显式重试待处理或失败的镜像批次，不改变已发布 revision。",
+  },
   "playbook.publish_batch": {
-    label: "发布 Playbook 批次",
+    label: "发布执念批次",
     description: "按既有快照、冲突和审计语义发布草稿。",
   },
+  "playbook.pull": {
+    label: "拉取执念内容",
+    description: "从配置的源库拉取变更，按对象三方合并并返回裁决项。",
+  },
+  "playbook.rollback": {
+    label: "回滚执念",
+    description: "以 previous 投影代内容生成新的 revision 与投影代。",
+  },
   "playbook.update_draft": {
-    label: "更新 Playbook 草稿",
+    label: "更新执念草稿",
     description: "更新草稿，可校验基础 hash 或 commit。",
   },
   "playbook.withdraw": {
-    label: "撤回 Playbook 草稿",
+    label: "撤回执念草稿",
     description: "丢弃未发布草稿，保留已发布对象和审计历史。",
   },
   "post.archive": {
@@ -209,7 +225,7 @@ export const TOOL_COMMAND_LABELS: Record<string, { label: string; description: s
   },
   "search.query": {
     label: "搜索内容",
-    description: "在已授权文章、闪念和 Playbook 中搜索，支持关键词、RAG 模式。",
+    description: "在已授权文章、闪念和执念中搜索，支持关键词、RAG 模式。",
   },
   "tag.list": {
     label: "标签列表",

@@ -197,6 +197,7 @@ function status(overrides: Partial<PlaybookStatusResult> = {}): PlaybookStatusRe
         durationMs: 20,
       },
     ],
+    mirrorRetryable: 0,
     sourceError: null,
     adopted: {
       provider: "github",
@@ -357,7 +358,7 @@ describe("PlaybookWorkspace", () => {
       const { getAllByText, getByRole } = renderWithQuery(
         <PlaybookWorkspace {...workspaceProps({ objects: [], tabs: [], activeTabId: null })} />
       );
-      expect(getAllByText("还没有可用的 Playbook 对象").length).toBeGreaterThan(0);
+      expect(getAllByText("还没有可用的执念对象").length).toBeGreaterThan(0);
       expect(getByRole("button", { name: "面板" })).toBeTruthy();
     } finally {
       console.error = consoleError;
@@ -374,7 +375,7 @@ describe("PlaybookWorkspace", () => {
         drift: { state: "unknown", candidateCommit: null, checkedAt: null, message: null },
       };
       const { getByText } = render(<PlaybookStatusPanel status={payload} />);
-      expect(getByText(/尚未采用任何 Playbook 版本/)).toBeTruthy();
+      expect(getByText(/尚未采用任何执念版本/)).toBeTruthy();
     } finally {
       console.error = consoleError;
     }
@@ -654,7 +655,7 @@ describe("PlaybookBatchPanel and status", () => {
 
   test("does not claim a missing adopted version before status loads", () => {
     const { queryByText } = render(<PlaybookStatusPanel status={null} />);
-    expect(queryByText(/尚未采用任何 Playbook 版本/)).toBeNull();
+    expect(queryByText(/尚未采用任何执念版本/)).toBeNull();
   });
 
   test("translates the unconfigured source error", () => {
@@ -663,7 +664,7 @@ describe("PlaybookBatchPanel and status", () => {
         status={status({ sourceError: "STYLE_PLAYBOOK_GITHUB_TOKEN is not configured" })}
       />
     );
-    expect(getByText(/尚未配置 Style Playbook 源库凭据/)).toBeTruthy();
+    expect(getByText(/尚未配置执念源库凭据/)).toBeTruthy();
     expect(queryByText("STYLE_PLAYBOOK_GITHUB_TOKEN is not configured")).toBeNull();
   });
 });

@@ -49,14 +49,22 @@ import type {
 } from "@/lib/project-status";
 import type {
   PlaybookActionError,
+  PlaybookMirrorRetryResult,
   PlaybookObjectDetail,
   PlaybookObjectRef,
   PlaybookObjectSummary,
   PlaybookPreviewView,
   PlaybookPublishResult,
+  PlaybookPullActionResult,
   PlaybookResourceView,
   PlaybookStatusResult,
 } from "@/server/services/playbook-actions";
+import type {
+  PlaybookDiffFileText,
+  PlaybookDiffItem,
+  PlaybookDiffResult,
+  PlaybookDiffState,
+} from "@/server/services/playbook-pull";
 
 export type { PlaybookSourceProgress };
 
@@ -109,15 +117,21 @@ export interface AdminSiteFeatureSettings {
 
 export type {
   PlaybookActionError,
+  PlaybookDiffFileText,
+  PlaybookDiffItem,
+  PlaybookDiffResult,
+  PlaybookDiffState,
   PlaybookMergeChoice,
   PlaybookMergeConflict,
   PlaybookMergeResolution,
+  PlaybookMirrorRetryResult,
   PlaybookObjectDetail,
   PlaybookObjectKind,
   PlaybookObjectRef,
   PlaybookObjectSummary,
   PlaybookPreviewView,
   PlaybookPublishResult,
+  PlaybookPullActionResult,
   PlaybookResourceView,
   PlaybookStatusResult,
 };
@@ -929,6 +943,7 @@ export interface ContentRepoCheckPayload {
   commit?: string;
   items?: ContentRepoSyncItem[];
   counts?: Record<string, number>;
+  playbookDiff?: PlaybookDiffResult;
   message?: string;
 }
 
@@ -950,9 +965,17 @@ export interface ContentRepoDiffPayload {
   mergedText?: string | null;
   conflictingFields?: string[];
   bodyConflicts?: number;
+  fileConflicts?: number;
   regions?: (
     | { kind: "stable"; text: string }
-    | { kind: "conflict"; base: string; local: string; remote: string }
+    | {
+        kind: "conflict";
+        base: string;
+        local: string;
+        remote: string;
+        field?: string | null;
+        format?: "json";
+      }
   )[];
   message?: string;
 }
@@ -1230,6 +1253,32 @@ export const adminApi = {
   ) =>
     adminPlaybookRequest<PlaybookPublishResult>(
       "/api/admin/playbook/publish",
+      { method: "POST", body: JSON.stringify(input) },
+      onProgress
+    ),
+  pullPlaybook: (
+    input: {
+      objects?: Array<{
+        kind: PlaybookObjectKind;
+        slug: string;
+        resolutions?: PlaybookMergeResolution[];
+      }>;
+    } = {},
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookPullActionResult>(
+      "/api/admin/playbook/pull",
+      { method: "POST", body: JSON.stringify(input) },
+      onProgress
+    ),
+  getPlaybookDiff: (onProgress?: (progress: PlaybookSourceProgress) => void) =>
+    adminPlaybookRequest<PlaybookDiffResult>("/api/admin/playbook/diff", undefined, onProgress),
+  retryPlaybookMirror: (
+    input: { batchId?: string; limit?: number } = {},
+    onProgress?: (progress: PlaybookSourceProgress) => void
+  ) =>
+    adminPlaybookRequest<PlaybookMirrorRetryResult>(
+      "/api/admin/playbook/mirror/retry",
       { method: "POST", body: JSON.stringify(input) },
       onProgress
     ),

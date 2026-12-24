@@ -1,15 +1,30 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import type { ContentTaskItem, ContentTaskSummary } from "@/lib/admin-api-client";
-import { ContentTaskProgressCard } from "~/components/content-task-progress";
+import type { ReactNode } from "react";
+import type {
+  ContentTaskItem,
+  ContentTaskSummary,
+  PlaybookDiffResult,
+  PlaybookStatusResult,
+  UnifiedContentSyncStatus,
+} from "@/lib/admin-api-client";
+import { adminApi } from "@/lib/admin-api-client";
+import {
+  ContentTaskProgressCard,
+  contentTaskReasonLabel,
+  useContentRepoTaskMonitor,
+} from "~/components/content-task-progress";
 import {
   ContentSyncActions,
+  derivePlaybookSourceCardView,
   PlaybookStatusDetails,
   PlaybookSyncStatusDetails,
   RagCoverageGrid,
   readSeenFailureTaskId,
   rememberFailureTaskId,
+  SyncSourceCard,
   shouldOpenContentTaskPanel,
   shouldRememberFailureTask,
   useActionCooldown,
@@ -157,7 +172,7 @@ describe("Playbook sync controls", () => {
         onCancel={() => undefined}
       />
     );
-    fireEvent.click(getByRole("button", { name: /刷新 Playbook/ }));
+    fireEvent.click(getByRole("button", { name: /检查执念远端/ }));
     expect(refreshed).toBe(true);
     rerender(
       <ContentSyncActions
@@ -172,7 +187,7 @@ describe("Playbook sync controls", () => {
         onCancel={() => undefined}
       />
     );
-    expect(getByRole("button", { name: /刷新 Playbook/ }).hasAttribute("disabled")).toBe(true);
+    expect(getByRole("button", { name: /检查执念远端/ }).hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -575,5 +590,274 @@ describe("content task panel lifecycle", () => {
         seenFailureTaskId: null,
       })
     ).toBe(false);
+  });
+});
+
+describe("SyncSourceCard", () => {
+  test("renders source identity, counts and actions", () => {
+    const { getByTestId, getByText } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="待处理 1"
+        statusTone="warning"
+        repository="IvanLi-CN/style-playbook-skills"
+        refName="main"
+        libraryLabel="内容库（权威）"
+        libraryValue="42 个对象"
+        libraryMeta="当前 commit 9a8b7c6"
+        remoteLabel="Git 远端"
+        remoteValue="f4e5d6a"
+        remoteMeta="最近检查 12-21 10:12"
+        counts={[{ label: "待拉取", value: 1, tone: "warn" }]}
+        actions={<button type="button">拉取远端（1）</button>}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain(
+      "IvanLi-CN/style-playbook-skills @ main"
+    );
+    expect(getByText("42 个对象")).toBeTruthy();
+    expect(getByText("待拉取")).toBeTruthy();
+    expect(getByText("拉取远端（1）")).toBeTruthy();
+  });
+
+  test("shows unknown counts and unconfigured repositories without implying zero or current", () => {
+    const { getByTestId, queryByText } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="文章与闪念"
+        category="文章 · 闪念 · 附件"
+        statusLabel="状态不可用"
+        statusTone="outline"
+        repository={null}
+        refName={null}
+        configured={false}
+        libraryLabel="内容库（权威）"
+        libraryValue="42 条"
+        libraryMeta="当前基线 —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="尚未检查远端"
+        counts={[
+          { label: "一致", value: "—" },
+          { label: "待拉取", value: "—" },
+        ]}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain("仓库未配置");
+    expect(getByTestId("source-card").textContent).toContain("当前基线 —");
+    expect(getByTestId("source-card").textContent).not.toContain("@ null");
+    expect(getByTestId("source-card").textContent).not.toMatch(/(^|\D)0(\D|$)/u);
+    expect(queryByText("0")).toBeNull();
+  });
+
+  test("uses a source-specific unconfigured label", () => {
+    const { getByTestId } = render(
+      <SyncSourceCard
+        testId="playbook-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="未配置"
+        statusTone="outline"
+        repository={null}
+        refName={null}
+        configured={false}
+        unconfiguredLabel="执念源库未配置"
+        libraryLabel="内容库（权威）"
+        libraryValue="—"
+        libraryMeta="当前基线 —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="尚未检查远端"
+        counts={[]}
+        actions={null}
+      />
+    );
+    expect(getByTestId("playbook-card").textContent).toContain("执念源库未配置");
+  });
+
+  test("formats a missing ref without leaking null", () => {
+    const { getByTestId } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="未知"
+        statusTone="outline"
+        repository="IvanLi-CN/style-playbook-skills"
+        refName={null}
+        libraryLabel="内容库（权威）"
+        libraryValue="— 个对象"
+        libraryMeta="当前 commit —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="最近检查 -"
+        counts={[]}
+        actions={null}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain("IvanLi-CN/style-playbook-skills @ -");
+  });
+
+  test("prefers the unconfigured label over stale repository metadata", () => {
+    const { getByTestId, queryByText } = render(
+      <SyncSourceCard
+        testId="source-card"
+        title="执念"
+        category="Topic · 项目实践 · Policy"
+        statusLabel="未配置"
+        statusTone="outline"
+        repository="IvanLi-CN/style-playbook-skills"
+        refName="main"
+        configured={false}
+        unconfiguredLabel="执念源库未配置"
+        libraryLabel="内容库（权威）"
+        libraryValue="— 个对象"
+        libraryMeta="当前 commit —"
+        remoteLabel="Git 远端"
+        remoteValue="—"
+        remoteMeta="最近检查 -"
+        counts={[]}
+        actions={null}
+      />
+    );
+    expect(getByTestId("source-card").textContent).toContain("执念源库未配置");
+    expect(queryByText(/style-playbook-skills @ main/u)).toBeNull();
+  });
+});
+
+describe("derivePlaybookSourceCardView", () => {
+  test("keeps missing page data unknown instead of zero or a current commit", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [],
+        playbook: {
+          adopted: true,
+          state: "current",
+          repository: null,
+          ref: null,
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookAuthoring: {
+        data: {
+          mirrorRetryable: undefined,
+          drift: { state: "unknown", candidateCommit: null, checkedAt: null },
+        } as unknown as PlaybookStatusResult,
+        isLoading: false,
+        error: null,
+      },
+      playbookDiff: {
+        data: { counts: {} } as unknown as PlaybookDiffResult,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+    });
+    expect(view.libraryValue).toBe("— 个对象");
+    expect(view.libraryMeta).toContain("当前 commit —");
+    expect(view.libraryMeta).not.toContain("0");
+    expect(view.remoteValue).toBe("—");
+    expect(view.counts.map((entry) => entry.label)).toEqual([
+      "待拉取",
+      "待推送",
+      "镜像待处理",
+      "需合并",
+      "远端新增",
+      "远端删除",
+      "一致",
+    ]);
+    expect(view.counts.every((entry) => entry.value === "—")).toBe(true);
+    expect(view.playbookStatus.label).toBe("未知");
+  });
+
+  test("marks an unconfigured Playbook source before rendering stale metadata", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [],
+        playbook: {
+          adopted: true,
+          state: "unconfigured",
+          repository: "IvanLi-CN/style-playbook-skills",
+          ref: "main",
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookAuthoring: { isLoading: false, error: null },
+      playbookDiff: {
+        data: { counts: {} } as unknown as PlaybookDiffResult,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+    });
+    expect(view.configured).toBe(false);
+    expect(view.playbookStatus).toEqual({ label: "未配置", tone: "outline" });
+  });
+
+  test("surfaces a failed check instead of keeping a stale consistent status", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [],
+        playbook: {
+          adopted: true,
+          state: "current",
+          repository: null,
+          ref: null,
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookAuthoring: {
+        data: {
+          mirrorRetryable: 0,
+          drift: { state: "none", candidateCommit: null, checkedAt: null },
+        } as unknown as PlaybookStatusResult,
+        isLoading: false,
+        error: null,
+      },
+      playbookDiff: {
+        data: { counts: { synced: 1 } } as unknown as PlaybookDiffResult,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+      checkFailure: "network down",
+    });
+    expect(view.playbookStatus).toEqual({ label: "检查失败", tone: "danger" });
+  });
+});
+
+describe("content task progress labels and polling gate", () => {
+  test("labels missing library content with the content-library term", () => {
+    expect(contentTaskReasonLabel("missing-local-content")).toBe("缺少内容库内容");
+  });
+
+  test("skips task polling while the monitor is disabled", async () => {
+    const spy = spyOn(adminApi, "getContentSyncTasks").mockResolvedValue({
+      items: [],
+      total: 0,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useContentRepoTaskMonitor({ enabled }),
+      { wrapper, initialProps: { enabled: false } }
+    );
+    await act(async () => {
+      await delay(0);
+    });
+    expect(spy).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    spy.mockRestore();
   });
 });

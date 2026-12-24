@@ -42,17 +42,17 @@ const SCOPE_OPTIONS: Array<{
   {
     value: "content.read_public",
     label: "读取公开内容",
-    description: "公开内容、标签、媒体与 Playbook 公开投影",
+    description: "公开内容、标签、媒体与执念公开投影",
   },
   {
     value: "content.read_private",
     label: "读取非公开内容",
-    description: "草稿、未发布与已归档内容，含 Playbook 非公开投影；需要读取公开内容作为前置",
+    description: "草稿、未发布与已归档内容，含执念非公开投影；需要读取公开内容作为前置",
   },
   {
     value: "content.write",
     label: "创建与修改草稿",
-    description: "文章、项目、Memo 与 Playbook 草稿；需要读取非公开内容作为前置",
+    description: "文章、项目、Memo 与执念草稿；需要读取非公开内容作为前置",
   },
   {
     value: "content.publish",
@@ -62,7 +62,7 @@ const SCOPE_OPTIONS: Array<{
   {
     value: "content.history",
     label: "读取修订历史",
-    description: "读取修订历史正文，含草稿、已归档内容与 Playbook 对象；需要读取非公开内容作为前置",
+    description: "读取修订历史正文，含草稿、已归档内容与执念对象；需要读取非公开内容作为前置",
   },
   { value: "comment.create", label: "创建评论", description: "创建调用者本人的评论" },
   { value: "comment.moderate", label: "审核评论", description: "编辑、审核与归档评论" },

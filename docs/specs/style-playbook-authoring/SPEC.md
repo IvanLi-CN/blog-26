@@ -62,8 +62,11 @@
 | `move` | 改名/移动对象及其资源 |
 | `list_resources` / `read_resource` / `write_resource` / `delete_resource` | 枚举与读写资源文件 |
 | `publish` | 校验并以一个发布批次在内容库中发布一个或多个对象 |
+| `withdraw` | 丢弃未发布的草稿，保留已发布对象与审计历史 |
 | `pull` | 从内容仓库拉取变更，按对象三方合并并返回裁决项 |
+| `diff` | 只读比较内容库、同步基线与内容仓库远端，返回逐对象差异状态与冲突项 |
 | `rollback` | 以 previous 投影代内容生成新 revision 与新一代 |
+| `mirror_retry` | 显式重试待处理或失败的镜像批次；不改变已发布 revision |
 | `status` | 查询草稿、发布、镜像、拉取、投影代与冲突状态 |
 
 ### Configuration and boundaries
@@ -119,7 +122,7 @@
 
 ### REQ-PBA-005 — 统一 action service
 
-- 系统 MUST 为 Topic、项目实践、Policy Skill 提供 `list/get/create/update/delete/move`，为资源提供 `list_resources/read_resource/write_resource/delete_resource`，并提供 `publish`、`pull`、`rollback` 与 `status`。
+- 系统 MUST 为 Topic、项目实践、Policy Skill 提供 `list/get/create/update/delete/move`，为资源提供 `list_resources/read_resource/write_resource/delete_resource`，并提供 `publish`、`withdraw`、`pull`、`diff`、`rollback`、`mirror_retry` 与 `status`。
 - 管理端 UI 与 MCP MUST 使用同一 action service、同一校验、同一草稿、同一基线与同一发布事务；MUST NOT 出现只对某一个入口生效的旁路。
 - 每个对象的写操作 MUST 通过各自的对象 revision 与编辑基线做乐观并发；任一不匹配时 MUST 返回冲突，不得静默覆盖。
 - 一次 `publish` MUST 产出一个发布批次与一次 revision；对象集合、快照指纹或公开投影指纹变化时 MUST 生成新投影代，均未变化时 MUST NOT 生成；批次内任一对象失败 MUST 整批不发布。
@@ -197,19 +200,20 @@
 - 对象级与集合级校验 MUST 使用同一验证器；失败 MUST NOT 发布、MUST NOT 切换投影代，并 MUST 返回具体文件与原因。
 - 公开投影 MUST 通过 strict schema；隐私检查失败 MUST fail closed。
 - 镜像失败与发布失败 MUST 分开报告：批次镜像状态 MUST 标记为 `failed`，revision 与公开内容 MUST 保持有效；对象发布状态不因镜像失败回退。
+- 镜像失败或待处理批次 MUST 可由管理员显式重试；重试 MUST 以当前 ref head 为基，结果只更新批次镜像状态与 provenance，不改变已发布 revision。
 - 内容仓库读取中断 MUST 只影响漂移检查与拉取状态；MUST NOT 影响内容库、发布或公开读取。
 
 ### REQ-PBA-014 — MCP 契约
 
-- MCP MUST 暴露与 action surface 对应的工具：`playbook_list`、`playbook_get`、`playbook_create`、`playbook_update`、`playbook_delete`、`playbook_move`、`playbook_list_resources`、`playbook_read_resource`、`playbook_write_resource`、`playbook_delete_resource`、`playbook_publish`、`playbook_pull`、`playbook_rollback`、`playbook_status`。
+- MCP MUST 暴露与 action surface 对应的工具：`playbook.list`、`playbook.get`、`playbook.create_draft`、`playbook.update_draft`、`playbook.delete`、`playbook.move`、`playbook.list_resources`、`playbook.read_resource`、`playbook.write_resource`、`playbook.delete_resource`、`playbook.publish_batch`、`playbook.withdraw`、`playbook.pull`、`playbook.diff`、`playbook.rollback`、`playbook.mirror_retry`、`playbook.status`。
 - MCP MUST 复用管理端认证与管理员 scope；MUST NOT 提供独立的写入路径或绕过校验。
-- 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook_publish` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
-- 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook_pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
-- `playbook_pull` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
+- 工具输入 MUST 使用 `kind + slug`、每个对象的 `baseHash`/`baseRevision`、结构化字段和 `source` 原文；`playbook.publish_batch` MUST 接受一个 `objects` 数组，单对象发布是该数组长度为 1 的特例。
+- 工具输出 MUST 包含批次 ID、revision、每个对象身份、状态、base、镜像状态、指纹和可操作错误；`playbook.pull` MUST 返回逐对象合并结果与冲突项；冲突与校验失败 MUST 可区分。
+- `playbook.pull` 的每个对象条目 MUST 接受可选的 `resolutions`（`conflictId` + `local|remote`），使 MCP 与管理员 REST 一样能显式裁决拉取冲突。
 
 ### REQ-PBA-015 — 审计与状态
 
-- 系统 MUST 持久记录每个 action：批次 ID、revision、actor、来源（admin/MCP）、对象、动作、base 指纹/revision、结果、错误、开始/结束时间。
+- 系统 MUST 持久记录每个 action：批次 ID、revision、actor、来源（admin/MCP）、对象、动作、base 指纹/revision、结果、错误、开始/结束时间；镜像重试 MUST 记录 actor、批次、结果、错误与时间。
 - 批次 MUST 持久记录整体状态、产出的 revision、镜像状态与逐对象状态；任一对象失败时不得出现部分发布，但审计仍保留每个对象的校验或冲突结果。
 - 对象状态 MUST 至少覆盖：`draft`、`published`、`conflict`、`deleted`；批次 MUST 额外记录 `mirror-pending`、`mirrored`、`mirror-failed`。
 - 内容仓库漂移与镜像状态 MUST 分开记录：漂移表示远端有可拉取变更，镜像状态表示最近一次推送结果。
@@ -243,7 +247,7 @@
 ### REQ-PBA-019 — 管理端工作区
 
 - 管理端 MUST 提供统一的 `/admin/playbook` 工作区：对象树（Topic / 项目 / Policy）、编辑器、元数据与资源面板、diff/冲突面板、草稿与发布状态。
-- `/api/admin/playbook` MUST 只保留 `objects`、`publish`、`pull`、`rollback`、`status`；MUST NOT 维护第二套独立只读入口。
+- `/api/admin/playbook` MUST 只保留 `objects`、`publish`、`pull`、`diff`、`rollback`、`status`、`mirror/retry`；MUST NOT 维护第二套独立只读入口。`diff` 为只读对象级差异，`mirror/retry` 为显式镜像重试，二者与其他 action 共用同一 action service、校验与审计边界。
 - 对象树 MUST 同时展示公开与私有对象，并标记可见范围；对象、详情、预览与只读资源 MUST 来自当前投影代，MUST NOT 在请求内读取内容仓库。
 - 草稿预览 MUST 由当前对象与草稿即时派生，只对管理员可见，MUST NOT 进入投影代。
 - 没有投影代或对象不存在时 MUST 返回明确的 `unavailable`；MUST NOT 回退内容仓库、返回空目录或用旧投影代冒充成功。`status` MUST 保持 HTTP 200，以 `adopted: null` 与 `drift.state: "unknown"` 表示尚未发布；`adopted` MUST 作为兼容别名等同当前投影代与 revision。
@@ -251,6 +255,7 @@
 - 编辑器 MUST 默认 WYSIWYG，并保留 Source 与对照；不满足 WYSIWYG 子集的文档 MUST 强制 Source 并说明原因。frontmatter MUST 独立编辑；保存 MUST 只替换变更的顶层块，无法保证未修改区域时 MUST 拒绝保存并引导切换到 Source。
 - 内联图片与附件上传 MUST 经适配器写入该对象的资源，MUST NOT 写入文章文件通道。
 - 工作区 MUST 支持选择多个对象组成一个发布批次；发布、镜像失败、冲突与拉取裁决状态 MUST 可操作，并链接到批次、revision、base 与对象身份。
+- 内容库与内容仓库之间的同步 MUST 统一在 `/admin/content-sync` 展示，并以下一级页面 `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）展示冲突详情与合并；来源由路径参数确定，页面不得提供来源 tab 切换。执念的拉取、冲突裁决与镜像重试 MUST 在该管理端界面可用，发布草稿仍由 `/admin/playbook` 完成；冲突解决界面 MUST 与文章与闪念完全一致，复用同一个 `ContentMergePage` 布局与行内/双栏/三路差异对比组件，不得另建独立合并页面、第二套 diff 编辑器或字段表。执念冲突裁决只提供 `local` / `remote` 两侧，基线通过共用折叠项只读查看；对象级操作 MUST 只作用于所选对象，未选对象保持原内容与基线。界面显示名称 MUST 使用「执念」，技术标识与仓库/路径继续使用 `playbook` / `style-playbook`。
 - 工作区的编辑壳、标签、未保存保护与保存流水线由 [管理端共享文档工作区](../admin-document-workspace/SPEC.md) 拥有。
 
 ### REQ-PBA-020 — 流式进度
@@ -345,7 +350,7 @@
 
 ### VER-PBA-014
 
-- Method: 对每个 MCP 工具执行成功、校验失败、冲突、未授权样例，以及单对象和多对象 `playbook_publish`。
+- Method: 对每个 MCP 工具执行成功、校验失败、冲突、未授权样例，以及单对象和多对象 `playbook.publish_batch`。
 - covers: `REQ-PBA-014`
 - Pass condition: 工具语义与管理端一致；资源可枚举；管理员 scope 生效；输出包含 revision 与镜像状态；无绕路。
 

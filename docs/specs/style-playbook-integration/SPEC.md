@@ -28,11 +28,12 @@
 | `/playbook/policies/` | 公开 Policy Skill 索引 |
 | `/playbook/policies/<slug>/` | Policy Skill 指令、公开资源与安装指南 |
 | `/search` | 文章、Memo 和 Playbook 的统一搜索入口 |
-| `/admin/content-sync` | 管理员查看本地内容与 Playbook 的发布状态、进度、数量及同步记录 |
+| `/admin/content-sync` | 管理员统一查看文章与闪念、执念两个内容来源的同步状态、操作、进度、数量及记录 |
+| `/admin/content-sync/:source/merge` | 内容同步的下一级差异与合并页面；`:source` 为 `blog` 或 `playbook`，页面不提供来源 tab 切换 |
 | `/api/admin/playbook/objects` | 管理员读取当前投影代的公开与私有对象、草稿、资源与发布状态 |
-| `/api/admin/playbook/{publish,pull,rollback,status}` | 管理员批次发布、拉取合并、回滚与对象/批次状态查询 |
+| `/api/admin/playbook/{publish,pull,diff,rollback,status,mirror/retry}` | 管理员批次发布、拉取合并、只读差异、回滚、状态查询与镜像重试 |
 
-动态公共面只消费 [内容库与投影主题](../style-playbook-authoring/SPEC.md) 生成的当前投影代公开投影；管理员读模型使用同代管理员投影，并统一通过 `/api/admin/playbook/objects`、`/api/admin/playbook/publish`、`/api/admin/playbook/pull`、`/api/admin/playbook/rollback` 与 `/api/admin/playbook/status` 访问，不再提供合并运行时缓存的旧 `/api/admin/playbook` 浏览入口。本主题不定义内容库读取、公开导出或内容仓库镜像。原 `/api/admin/playbook/supplement` 接收端与运行时补充包 overlay 已随管理员读模型迁移一并移除；静态站构建仍可按自身发布合同读取上游补充包。
+动态公共面只消费 [内容库与投影主题](../style-playbook-authoring/SPEC.md) 生成的当前投影代公开投影；管理员读模型使用同代管理员投影，并统一通过 `/api/admin/playbook/objects`、`/api/admin/playbook/publish`、`/api/admin/playbook/pull`、`/api/admin/playbook/diff`、`/api/admin/playbook/rollback`、`/api/admin/playbook/status` 与 `/api/admin/playbook/mirror/retry` 访问，不再提供合并运行时缓存的旧 `/api/admin/playbook` 浏览入口。本主题不定义内容库读取、公开导出或内容仓库镜像。原 `/api/admin/playbook/supplement` 接收端与运行时补充包 overlay 已随管理员读模型迁移一并移除；静态站构建仍可按自身发布合同读取上游补充包。
 
 ```mermaid
 flowchart LR
@@ -162,7 +163,7 @@ Playbook页面、目录、详情、搜索数据和当前指针必须来自同一
 
 ### REQ-PBI-018 — 统一内容同步视图与数量
 
-内容同步管理必须同时列出本地内容来源和独立的 Playbook 来源，所有状态、控制、来源身份、失败详情和历史仅对管理员开放。Playbook 行必须呈现当前投影代、词法索引条目、语义投影模型与 ready/pending/failed 数量、最近错误、内容仓库/ref、current/previous 投影代、镜像 commit 和内容指纹。不得把静态站发布身份或内容仓库远端状态误称为内容库已经发布。
+内容同步管理必须同时列出文章与闪念、执念两个内容来源，所有状态、控制、来源身份、失败详情和历史仅对管理员开放。界面使用「文章与闪念」与「执念」作为来源显示名称；「执念」对应技术标识 `playbook` 与仓库/路径中的 `style-playbook`，不改变既有协议、存储与仓库名称。附件不是内容来源、内容类型或独立统计项，只作为所属内容的附属资源随内容同步。执念行必须呈现当前投影代、词法索引条目、语义投影模型与 ready/pending/failed 数量、最近错误、内容仓库/ref、current/previous 投影代、镜像 commit 和内容指纹。不得把静态站发布身份或内容仓库远端状态误称为内容库已经发布。
 
 采用以下可辨认状态：`unconfigured`、`current`、`checking`、`stale`（内容仓库漂移）、`failed`、`invalid` 和 `unavailable`。内容可用性、在途任务、来源检查结果、候选状态与 RAG 覆盖是独立事实；未配置、检查中、失败或候选无效时已有 current 仍可读。未观察到来源状态时显示未知，不根据历史数据推断最新或在线。动态服务使用 [内容库与投影主题](../style-playbook-authoring/SPEC.md) 的实际配置；静态站发布开关不能被误作动态内容源状态。
 
@@ -179,6 +180,13 @@ Playbook 数量按当前投影代的公开投影中可独立阅读的 Topic、�
 各来源独立完成并报告结果；一个来源失败不能回滚另一个来源已经成功完成的合法操作。全量本地同步、取消、向量化和数据重置不能清空 Playbook；Playbook 检查不能修改文章/Memo。取消必须指向明确任务并在投影代切换前生效，切换已完成时返回已完成，不能以取消隐式恢复旧投影代。停用自动同步不删除当前投影代，实际网络禁用配置不得被手动按钮绕过。
 
 动态后台不得选择任意 Release、读取静态站指针、触发应用发布、修改静态发布开关或执行自动回滚。自动与手动检查只比较内容仓库远端修订与同步基线，不新增浏览器凭据；显式回滚必须通过受控配置或运维操作完成，普通同步本身不获得降级权限。
+
+### REQ-PBI-022 — 内容来源统一同步界面
+
+- `/admin/content-sync` MUST 以同构来源卡同时展示「文章与闪念」与「执念」：仓库/ref、内容库与远端身份、同步基线、统一状态计数（一致、待拉取、待推送、远端新增、远端删除、需合并、镜像待处理）、来源动作、在途任务与共享任务历史；加载、失败或未知状态 MUST 显示对应的可识别状态标签（检查中、检查失败、状态不可用、未知），MUST NOT 冒充零或一致。文章与闪念的推送/拉取/检查继续使用内容仓库能力；执念的检查、拉取、差异读取与镜像重试使用 `/api/admin/playbook/{diff,pull,mirror/retry}` 与既有检查调度。
+- 逐项差异与合并 MUST 是内容同步的下一级页面 `/admin/content-sync/:source/merge`，其中 `:source` 为路径参数 `blog` 或 `playbook`；`/admin/content-merge` MUST 作为兼容入口重定向到 `/admin/content-sync/blog/merge`；旧 `/admin/content-sync/merge?source=blog|playbook` MUST 重定向到对应路径，其他 source 值回退到 `blog`。来源由路径参数确定，页面 MUST NOT 提供来源 tab 切换。两个来源 MUST 使用同一个 `ContentMergePage` 布局与交互：应用壳文件树侧栏、批量工具栏、文件卡片、行内/双栏/三路差异编辑器与冲突裁决完全一致；执念只通过来源适配器提供对象级数据与拉取动作，对象级动作只作用于所选对象，多文件冲突逐文件展示且不得默认采用 local，不得另建独立合并页面、第二套 diff 编辑器或字段表。
+- 执念的发布草稿 MUST 继续在 `/admin/playbook` 完成；内容同步页只负责内容库与内容仓库之间的检查、拉取、镜像状态与镜像重试，MUST NOT 把草稿发布与远端镜像混为同一动作。执念镜像失败或待处理批次 MUST 可从管理端显式重试。
+- 文章与闪念的差异页 MUST 继续把附件作为所属内容的附属资源展示，不得把「附件」作为内容来源或独立内容类型呈现；UI 中 MUST NOT 使用「本地内容」称呼文章与闪念来源。
 
 ### REQ-PBI-020 — 同步记录、恢复与查询就绪
 
@@ -322,6 +330,12 @@ Playbook 的自动与手动尝试必须进入同一可持久读取的来源历�
 - Method: 使用现实项目 Web Demo 的正式路径，检查递归 JSON、空值和维护字段过滤、四类分组、未知键、重复 chip、长值及不同宽度；检查标签键盘操作、chip 开合、原始面板工具栏坐标、高亮、复制成功与失败、全屏及退出，以及无 JavaScript 原生展开。
 - covers: `REQ-PBI-021`
 - Pass condition: 1280、393、320px 无页面横向溢出，折叠 chip 始终单行且 `+N` 紧邻可见项目，展开不丢值；工具栏开合各控件坐标不变且与代码区同为左右 12px 内缩；原始数据折叠无卡片边框，全屏占满视口，关闭后焦点和滚动恢复，明暗主题沿用共享 Nature 样式。
+
+### VER-PBI-022 — 统一内容来源同步界面
+
+- Method: 在 `/admin/content-sync` 检查文章与闪念、执念两个同构来源卡，分别触发检查、拉取、镜像重试并观察未知/加载/失败状态；进入 `/admin/content-sync/blog/merge` 与 `/admin/content-sync/playbook/merge`，检查旧入口重定向、来源固定且无 tab、单文件/多文件冲突、对象级操作范围与附件展示。
+- covers: `REQ-PBI-022`
+- Pass condition: 两个来源卡始终存在且状态计数不把未知冒充零或一致；来源由路径参数确定，旧入口保留 query 重定向；执念冲突详情复用同一套行内/双栏/三路组件，多文件冲突逐文件展示且不默认采用 local；对象级拉取/合并/接受/删除只影响所选对象；附件只作为所属内容的附属资源出现，界面统一使用「执念」而不使用「本地内容」或「Style Playbook」。
 
 ## Related ADRs
 

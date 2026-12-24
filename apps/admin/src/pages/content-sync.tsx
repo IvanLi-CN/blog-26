@@ -4,10 +4,10 @@ import {
   BookOpen,
   ChevronDown,
   Download,
-  GitMerge,
   PauseCircle,
   PlayCircle,
   RefreshCcw,
+  RotateCcw,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -16,6 +16,8 @@ import {
   adminApi,
   type ContentTaskSummary,
   type PlaybookContentSyncStatus,
+  type PlaybookDiffResult,
+  type PlaybookStatusResult,
   type PlaybookSyncState,
   type UnifiedContentSyncStatus,
   type VectorizationStats,
@@ -276,7 +278,7 @@ export function PlaybookSyncStatusDetails({
       <div className="flex flex-col gap-4 border-b border-border/50 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">Playbook 同步状态</span>
+            <span className="font-medium">执念同步状态</span>
             <Badge tone={playbookStateTone(state)}>{PLAYBOOK_STATE_LABELS[state]}</Badge>
             <Badge tone={playbook.adopted ? "success" : "outline"}>
               {playbook.adopted ? "内容已采用" : "内容未采用"}
@@ -523,11 +525,11 @@ export function ContentSyncActions({
     <>
       <Button variant="outline" onClick={onSync} disabled={busy}>
         {syncing ? <Spinner /> : <PlayCircle className="size-4" />}
-        触发同步
+        同步文章与闪念
       </Button>
       <Button variant="outline" onClick={onPlaybookSync} disabled={busy}>
         {playbookSyncing ? <Spinner /> : <BookOpen className="size-4" />}
-        刷新 Playbook
+        检查执念远端
       </Button>
       <Button variant="secondary" onClick={onVectorize} disabled={busy}>
         {vectorizing ? <Spinner /> : <Sparkles className="size-4" />}
@@ -573,10 +575,249 @@ export function RagCoverageGrid({
   );
 }
 
+type SyncBadgeTone = "default" | "muted" | "success" | "warning" | "danger" | "outline";
+
+export function derivePlaybookSourceCardView(input: {
+  data?: UnifiedContentSyncStatus;
+  statusError?: unknown;
+  playbookEnabled?: boolean;
+  playbookAuthoring?: { data?: PlaybookStatusResult; isLoading: boolean; error: unknown };
+  playbookDiff: {
+    data?: PlaybookDiffResult;
+    isLoading: boolean;
+    isFetching: boolean;
+    error: unknown;
+  };
+  checkFailure?: string | null;
+  playbookSource?: UnifiedContentSyncStatus["sources"][number];
+}) {
+  const data = input.data;
+  const count = (value?: number | null) =>
+    value === undefined || value === null ? "—" : formatCount(value);
+  const playbookCounts =
+    input.playbookDiff.data && !input.playbookDiff.error
+      ? input.playbookDiff.data.counts
+      : undefined;
+  const playbookMirrorPending = input.playbookAuthoring?.data?.mirrorRetryable;
+  const playbookPullable = playbookCounts
+    ? (playbookCounts["to-pull"] ?? 0) +
+      (playbookCounts["remote-new"] ?? 0) +
+      (playbookCounts["remote-deleted"] ?? 0)
+    : undefined;
+  const playbookConflict = playbookCounts?.["merge-conflict"];
+  const playbookToPush = playbookCounts?.["to-push"];
+  const playbookPending = playbookCounts
+    ? (playbookCounts["to-pull"] ?? 0) +
+      (playbookCounts["to-push"] ?? 0) +
+      (playbookCounts["remote-new"] ?? 0) +
+      (playbookCounts["remote-deleted"] ?? 0) +
+      (playbookCounts["merge-conflict"] ?? 0)
+    : undefined;
+  const playbookConfigured =
+    input.playbookEnabled === false || data?.playbook.state === "unconfigured"
+      ? false
+      : data || input.playbookAuthoring?.data
+        ? true
+        : undefined;
+  const playbookStatus = !data
+    ? input.statusError
+      ? { label: "状态不可用", tone: "danger" as const }
+      : { label: "检查中", tone: "warning" as const }
+    : input.playbookEnabled === false || data.playbook.state === "unconfigured"
+      ? { label: "未配置", tone: "outline" as const }
+      : input.checkFailure
+        ? { label: "检查失败", tone: "danger" as const }
+        : data.playbook.state === "checking"
+          ? { label: "检查中", tone: "warning" as const }
+          : data.playbook.state === "failed" || data.playbook.state === "invalid"
+            ? { label: "失败", tone: "danger" as const }
+            : data.playbook.state === "stale"
+              ? { label: "有远端更新", tone: "warning" as const }
+              : data.playbook.state === "unavailable"
+                ? data.playbook.adopted
+                  ? { label: "未知", tone: "outline" as const }
+                  : { label: "未采用", tone: "outline" as const }
+                : input.playbookDiff.isLoading || input.playbookDiff.isFetching
+                  ? { label: "检查中", tone: "warning" as const }
+                  : input.playbookDiff.error || input.playbookAuthoring?.error
+                    ? { label: "状态不可用", tone: "danger" as const }
+                    : playbookPending === undefined
+                      ? { label: "未知", tone: "outline" as const }
+                      : playbookPending > 0
+                        ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
+                        : playbookMirrorPending === undefined
+                          ? input.playbookAuthoring?.isLoading
+                            ? { label: "检查中", tone: "warning" as const }
+                            : { label: "未知", tone: "outline" as const }
+                          : playbookMirrorPending > 0
+                            ? {
+                                label: `镜像待处理 ${playbookMirrorPending}`,
+                                tone: "warning" as const,
+                              }
+                            : data.playbook.adopted
+                              ? { label: "一致", tone: "success" as const }
+                              : { label: "未采用", tone: "outline" as const };
+  return {
+    configured: playbookConfigured,
+    playbookMirrorPending,
+    playbookPullable,
+    playbookStatus,
+    libraryValue: `${count(input.playbookSource?.total ?? data?.playbook.lexical?.count)} 个对象`,
+    libraryMeta: `当前 commit ${
+      data?.playbook.current?.commit ? shortSha(data.playbook.current.commit) : "—"
+    } · 最近检查 ${formatDateTime(data?.playbook.lastCheckAt)}`,
+    remoteValue:
+      input.playbookAuthoring?.data?.drift.state !== "unknown" &&
+      input.playbookAuthoring?.data?.drift.candidateCommit
+        ? shortSha(input.playbookAuthoring.data.drift.candidateCommit)
+        : "—",
+    remoteMeta: `最近检查 ${formatDateTime(
+      input.playbookAuthoring?.data?.drift.checkedAt ?? data?.playbook.lastCheckAt
+    )}`,
+    counts: [
+      { label: "待拉取", value: count(playbookCounts?.["to-pull"]), tone: "warn" as const },
+      { label: "待推送", value: count(playbookToPush), tone: "warn" as const },
+      { label: "镜像待处理", value: count(playbookMirrorPending), tone: "warn" as const },
+      { label: "需合并", value: count(playbookConflict), tone: "danger" as const },
+      { label: "远端新增", value: count(playbookCounts?.["remote-new"]) },
+      { label: "远端删除", value: count(playbookCounts?.["remote-deleted"]) },
+      { label: "一致", value: count(playbookCounts?.synced) },
+    ],
+  };
+}
+
+export function SyncSourceCard({
+  testId,
+  title,
+  category,
+  statusLabel,
+  statusTone,
+  repository,
+  refName,
+  configured,
+  unconfiguredLabel,
+  headerAction,
+  libraryLabel,
+  libraryValue,
+  libraryMeta,
+  remoteLabel,
+  remoteValue,
+  remoteMeta,
+  counts,
+  actions,
+  note,
+  children,
+}: {
+  testId: string;
+  title: string;
+  category: string;
+  statusLabel: string;
+  statusTone: SyncBadgeTone;
+  repository: string | null;
+  refName: string | null;
+  configured?: boolean;
+  unconfiguredLabel?: string;
+  headerAction?: ReactNode;
+  libraryLabel: string;
+  libraryValue: string;
+  libraryMeta: string;
+  remoteLabel: string;
+  remoteValue: string;
+  remoteMeta: string;
+  counts: Array<{ label: string; value: number | string; tone?: "warn" | "danger" }>;
+  actions: ReactNode;
+  note?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <Card data-testid={testId}>
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle className="text-base">{title}</CardTitle>
+            <Badge tone="outline">{category}</Badge>
+            <Badge tone={statusTone}>{statusLabel}</Badge>
+          </div>
+          <CardDescription className="break-all font-mono text-xs">
+            {configured === false
+              ? (unconfiguredLabel ?? "内容仓库未配置")
+              : repository
+                ? `${repository} @ ${refName ?? "-"}`
+                : "仓库信息不可用"}
+          </CardDescription>
+        </div>
+        {headerAction}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid items-center gap-3 rounded-2xl bg-muted/46 p-3 sm:grid-cols-[1fr_auto_1fr]">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs text-muted-foreground">{libraryLabel}</p>
+            <p className="text-base font-semibold">{libraryValue}</p>
+            <p className="break-words text-xs text-muted-foreground">{libraryMeta}</p>
+          </div>
+          <div className="flex items-center gap-1 text-center text-xs text-muted-foreground sm:flex-col">
+            <span aria-hidden="true">⇄</span>
+            <span>基线</span>
+          </div>
+          <div className="min-w-0 space-y-1 sm:text-right">
+            <p className="text-xs text-muted-foreground">{remoteLabel}</p>
+            <p className="text-base font-semibold">{remoteValue}</p>
+            <p className="break-words text-xs text-muted-foreground">{remoteMeta}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {counts.map((entry) => (
+            <span
+              key={entry.label}
+              className={`inline-flex items-center gap-1 rounded-full bg-muted/62 px-2.5 py-1 text-xs text-muted-foreground ${
+                entry.tone === "danger"
+                  ? "text-destructive"
+                  : entry.tone === "warn"
+                    ? "text-warning"
+                    : ""
+              }`}
+            >
+              {entry.label} <strong className="tabular-nums text-foreground">{entry.value}</strong>
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MetricCard({
+  title,
+  value,
+  description,
+}: {
+  title: string;
+  value: string;
+  description: string;
+}) {
+  return (
+    <Card>
+      <CardContent className="space-y-2 p-5">
+        <div className="text-sm text-muted-foreground">{title}</div>
+        <div className="text-3xl font-semibold">{value}</div>
+        <div className="text-sm text-muted-foreground">{description}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ContentSyncPage() {
   const queryClient = useQueryClient();
   const [source, setSource] = useState<"all" | "blog" | "playbook">("all");
   const [edition, setEdition] = useState<"current" | "previous">("current");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [checkFailures, setCheckFailures] = useState<{
+    blog: string | null;
+    playbook: string | null;
+  }>({ blog: null, playbook: null });
   const statusQuery = useQuery({
     queryKey: ["content-sync", source, edition],
     queryFn: () => adminApi.getContentSyncStatus({ source, edition }),
@@ -586,13 +827,137 @@ export function ContentSyncPage() {
     queryKey: ["content-sync", "logs"],
     queryFn: () => adminApi.getContentSyncLogs({ limit: 20 }),
   });
+  const repoStatus = useQuery({
+    queryKey: ["content-repo", "status"],
+    queryFn: adminApi.getContentRepoStatus,
+  });
+  const repoCheck = useQuery({
+    queryKey: ["content-repo", "check"],
+    queryFn: adminApi.checkContentRepo,
+  });
+  const playbookAuthoring = useQuery({
+    queryKey: ["playbook", "authoring-status"],
+    queryFn: () => adminApi.getPlaybookAuthoringStatus({ limit: 20 }),
+    retry: false,
+    refetchInterval: 5000,
+  });
+  const playbookDiff = useQuery({
+    queryKey: ["playbook", "diff"],
+    queryFn: () => adminApi.getPlaybookDiff(),
+    enabled:
+      Boolean(statusQuery.data) &&
+      statusQuery.data?.playbook.state !== "unconfigured" &&
+      statusQuery.data?.sources.find((item) => item.name === "playbook")?.enabled !== false,
+    retry: false,
+  });
+  const data = statusQuery.data;
+  const active = data?.tasks.items.filter((task) => task.finishedAt === null) ?? [];
+  const playbookEnabled = data?.sources.find((item) => item.name === "playbook")?.enabled;
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["content-sync"] });
+    void queryClient.invalidateQueries({ queryKey: ["content-repo", "status"] });
+    void queryClient.invalidateQueries({ queryKey: ["content-repo", "tasks"] });
+    void queryClient.invalidateQueries({ queryKey: ["content-repo", "task-progress"] });
+    void queryClient.invalidateQueries({ queryKey: ["playbook"] });
   };
-  const sync = useMutation({
-    mutationFn: (target: "local" | "playbook") => adminApi.triggerContentSync({ source: target }),
-    onSuccess: refresh,
+  const refreshRepo = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["content-repo", "status"] }),
+      queryClient.invalidateQueries({ queryKey: ["content-repo", "check"] }),
+      queryClient.invalidateQueries({ queryKey: ["content-repo", "tasks"] }),
+      queryClient.invalidateQueries({ queryKey: ["content-repo", "task-progress"] }),
+    ]);
+  };
+  const checkBlog = useMutation({
+    mutationFn: () => adminApi.checkContentRepo(),
+    onSuccess: (result) => {
+      setCheckFailures((previous) => ({ ...previous, blog: null }));
+      queryClient.setQueryData(["content-repo", "check"], result);
+      refresh();
+    },
+    onError: (error) => {
+      setCheckFailures((previous) => ({ ...previous, blog: getErrorMessage(error) }));
+    },
   });
+  const checkPlaybook = useMutation({
+    mutationFn: () => adminApi.triggerPlaybookSync(),
+    onSuccess: (result) => {
+      setCheckFailures((previous) => ({ ...previous, playbook: null }));
+      setNotice(result.queued ? "执念检查任务已开始，结果会写入任务历史。" : "执念远端检查完成。");
+      refresh();
+    },
+    onError: (error) => {
+      setCheckFailures((previous) => ({ ...previous, playbook: getErrorMessage(error) }));
+    },
+  });
+  const playbookCheckDisabled =
+    checkPlaybook.isPending ||
+    statusQuery.isLoading ||
+    Boolean(statusQuery.error) ||
+    !data ||
+    data.playbook.state === "unconfigured" ||
+    playbookEnabled === false ||
+    active.some((task) => task.kind === "sync" && task.source === "playbook");
+  const checkAll = useMutation({
+    mutationFn: async () => {
+      const repoPromise = adminApi.checkContentRepo().then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error })
+      );
+      const playbookPromise = playbookCheckDisabled
+        ? Promise.resolve({ skipped: true as const })
+        : adminApi.triggerPlaybookSync().then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error })
+          );
+      const [repo, playbook] = await Promise.all([repoPromise, playbookPromise]);
+      return { repo, playbook };
+    },
+    onSuccess: async ({ repo, playbook }) => {
+      const messages: string[] = [];
+      let repoChecked = false;
+      let blogFailure: string | null = null;
+      let playbookFailure: string | null = null;
+      if (repo.ok) {
+        queryClient.setQueryData(["content-repo", "check"], repo.value);
+        if (repo.value.status === "checked") repoChecked = true;
+        else if (repo.value.status === "unconfigured") messages.push("文章与闪念内容仓库未配置。");
+        else {
+          blogFailure = repo.value.message ?? repo.value.status;
+          messages.push(`文章与闪念检查失败：${blogFailure}`);
+        }
+      } else {
+        blogFailure = getErrorMessage(repo.error);
+        messages.push(`文章与闪念检查失败：${blogFailure}`);
+      }
+      if (!("skipped" in playbook)) {
+        if (playbook.ok)
+          messages.push(playbook.value.queued ? "执念检查任务已开始。" : "执念远端检查完成。");
+        else {
+          playbookFailure = getErrorMessage(playbook.error);
+          messages.push(`执念检查失败：${playbookFailure}`);
+        }
+      } else {
+        messages.push("执念检查已跳过（未配置、已禁用或已有在途检查）。");
+        if (repoChecked) messages.push("文章与闪念远端检查完成。");
+      }
+      setCheckFailures({ blog: blogFailure, playbook: playbookFailure });
+      setNotice(messages.join("；") || null);
+      refresh();
+    },
+    onError: (error) => {
+      const message = getErrorMessage(error);
+      setCheckFailures({ blog: message, playbook: message });
+    },
+  });
+  const checkAllDisabled =
+    checkAll.isPending ||
+    checkBlog.isPending ||
+    checkPlaybook.isPending ||
+    repoCheck.isFetching ||
+    statusQuery.isLoading ||
+    Boolean(statusQuery.error) ||
+    !data;
   const index = useMutation({
     mutationFn: (mode: "repair" | "rebuild") => adminApi.triggerRagIndex(source, mode),
     onSuccess: refresh,
@@ -606,11 +971,10 @@ export function ContentSyncPage() {
   );
   const [taskPanelOpen, setTaskPanelOpen] = useState(true);
   const taskLifecycle = useRef<{ id: string; status: string } | null>(null);
+  const playbookTerminalTask = useRef<string | null>(null);
   const [pushConfirmOpen, setPushConfirmOpen] = useState(false);
-  const [historyFilter, setHistoryFilter] = useState<"all" | "content-repo" | "sync">("all");
-  const refreshRepo = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["content-repo"] });
-  };
+  const [historyFilter, setHistoryFilter] = useState<"all" | "blog" | "playbook">("all");
+
   const repoAction = useMutation({
     mutationFn: (operation: "push" | "pull" | "merge") =>
       operation === "push"
@@ -637,9 +1001,41 @@ export function ContentSyncPage() {
       await refreshRepo();
     },
   });
-  // A running task opens the panel; a finished one folds unless it is a failure
-  // the browser has not shown yet. Manual collapse survives polling within the
-  // same task id, so only a task id or status change moves the panel here.
+  const pullPlaybook = useMutation({
+    mutationFn: () => adminApi.pullPlaybook({ objects: [] }),
+    onSuccess: async (result) => {
+      setNotice(
+        result.status === "merged"
+          ? `执念拉取完成${result.revision ? `（revision ${result.revision}）` : ""}${
+              result.conflicts.length ? `；仍有 ${result.conflicts.length} 个对象存在冲突` : ""
+            }。`
+          : result.status === "conflict"
+            ? `仍有 ${result.conflicts.length} 个对象存在冲突，请打开差异与合并裁决。`
+            : result.status === "unchanged"
+              ? "执念远端与内容库一致，没有可拉取变更。"
+              : (result.error?.message ?? "执念拉取失败")
+      );
+      refresh();
+    },
+    onError: (error) => setNotice(getErrorMessage(error)),
+  });
+  const retryMirror = useMutation({
+    mutationFn: () => adminApi.retryPlaybookMirror({ limit: 20 }),
+    onSuccess: async (result) => {
+      setNotice(
+        result.status === "busy"
+          ? "镜像重试正在执行中，请稍后刷新。"
+          : result.status === "unchanged"
+            ? "没有待重试的镜像批次。"
+            : result.status === "mirrored"
+              ? `已重试镜像 ${result.mirrored} 个批次。`
+              : `镜像重试失败：${result.results.find((entry) => entry.error)?.error ?? result.message ?? "请查看批次状态"}`
+      );
+      refresh();
+    },
+    onError: (error) => setNotice(getErrorMessage(error)),
+  });
+
   useEffect(() => {
     if (!focusTask) return;
     const previous = taskLifecycle.current;
@@ -656,42 +1052,40 @@ export function ContentSyncPage() {
     );
   }, [focusTask, restartCooldown]);
 
-  const data = statusQuery.data;
-  const repoStatus = useQuery({
-    queryKey: ["content-repo", "status"],
-    queryFn: adminApi.getContentRepoStatus,
-  });
   const repoConfigured = repoStatus.data?.configured === true;
-  // Only a panel that is actually on screen counts as showing the failure:
-  // the card, and with it the panel, disappears when the status query fails.
   useFailureMemory({
     taskId: focusTask?.id ?? null,
     status: focusTask?.status ?? null,
     panelOpen: taskPanelOpen,
     configured: repoConfigured,
   });
-  const repoCheck = useQuery({
-    queryKey: ["content-repo", "check"],
-    queryFn: adminApi.checkContentRepo,
-  });
-  const repoCounts = repoCheck.data?.counts ?? {};
+  const repoCounts = repoCheck.data?.status === "checked" ? repoCheck.data.counts : undefined;
   const focusResult = repo.progress ? readTaskResult(repo.progress.result) : null;
-  const focusCommit = focusResult?.commit ?? focusResult?.commits?.at(-1) ?? null;
+  const focusCommit =
+    focusResult?.commit ??
+    (focusResult?.commits && focusResult.commits.length > 0
+      ? focusResult.commits[focusResult.commits.length - 1]
+      : null);
   const focusCommitUrl = focusCommit
     ? githubCommitUrl(repoStatus.data?.repository, focusCommit)
     : null;
-  const repoPending =
-    (repoCounts["merge-conflict"] ?? 0) +
-    (repoCounts["to-pull"] ?? 0) +
-    (repoCounts["to-push"] ?? 0) +
-    (repoCounts["remote-new"] ?? 0) +
-    (repoCounts["remote-deleted"] ?? 0);
-  const active = data?.tasks.items.filter((task) => task.finishedAt === null) ?? [];
+  const repoPending = repoCounts
+    ? (repoCounts["merge-conflict"] ?? 0) +
+      (repoCounts["to-pull"] ?? 0) +
+      (repoCounts["to-push"] ?? 0) +
+      (repoCounts["remote-new"] ?? 0) +
+      (repoCounts["remote-deleted"] ?? 0)
+    : undefined;
   const latestPlaybookSync = data?.tasks.items.find(
     (task) => task.kind === "sync" && task.source === "playbook"
   );
-  // The status payload pages tasks without a source filter, so content-repo
-  // tasks are merged in from their own summary query before filtering here.
+  useEffect(() => {
+    if (!latestPlaybookSync || latestPlaybookSync.finishedAt === null) return;
+    const key = `${latestPlaybookSync.id}:${latestPlaybookSync.status}`;
+    if (playbookTerminalTask.current === key) return;
+    playbookTerminalTask.current = key;
+    void queryClient.invalidateQueries({ queryKey: ["playbook", "diff"] });
+  }, [latestPlaybookSync, queryClient]);
   const allHistoryTasks = [
     ...(data?.tasks.items ?? []),
     ...repo.tasks.filter(
@@ -701,17 +1095,55 @@ export function ContentSyncPage() {
   const historyTasks = allHistoryTasks.filter((task) =>
     historyFilter === "all"
       ? true
-      : historyFilter === "content-repo"
-        ? task.source === "content-repo"
-        : task.source !== "content-repo"
+      : historyFilter === "playbook"
+        ? task.source === "playbook"
+        : task.source !== "playbook"
   );
   const count = (value?: number | null) =>
     value === undefined || value === null ? "—" : formatCount(value);
+
+  const blogSource = data?.sources.find((item) => item.name === "local");
+  const playbookSource = data?.sources.find((item) => item.name === "playbook");
+  const playbookView = derivePlaybookSourceCardView({
+    data,
+    statusError: statusQuery.error,
+    playbookEnabled,
+    playbookAuthoring,
+    playbookDiff,
+    checkFailure: checkFailures.playbook,
+    playbookSource,
+  });
+  const {
+    configured: playbookConfigured,
+    playbookMirrorPending,
+    playbookPullable,
+    playbookStatus,
+    libraryValue: playbookLibraryValue,
+    libraryMeta: playbookLibraryMeta,
+    remoteValue: playbookRemoteValue,
+    remoteMeta: playbookRemoteMeta,
+    counts: playbookCardCounts,
+  } = playbookView;
+
+  const blogStatus = repoStatus.error
+    ? { label: "状态不可用", tone: "danger" as const }
+    : repoStatus.data?.configured === false || repoCheck.data?.status === "unconfigured"
+      ? { label: "未配置", tone: "outline" as const }
+      : repoCheck.data?.status === "failed" || repoCheck.error || checkFailures.blog
+        ? { label: "检查失败", tone: "danger" as const }
+        : repoCheck.isLoading || repoCheck.isFetching
+          ? { label: "检查中", tone: "warning" as const }
+          : repoCheck.data?.status !== "checked" || repoPending === undefined
+            ? { label: "未知", tone: "outline" as const }
+            : repoPending > 0
+              ? { label: `待处理 ${repoPending}`, tone: "warning" as const }
+              : { label: "一致", tone: "success" as const };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="内容同步"
-        description="内容同步面：内容源提供内容，内容仓库是数据库的对等副本；两者角色不同。"
+        description="文章与闪念、执念两个内容来源共用同一套同步语法：内容库是权威，Git 仓库是对等副本。检查远端、拉取、推送与任务记录在这一页完成；逐项差异与合并进入下一级页面。"
         actions={
           <>
             <Button variant="outline" onClick={refresh}>
@@ -720,259 +1152,51 @@ export function ContentSyncPage() {
             </Button>
             <Button
               variant="outline"
-              disabled={
-                sync.isPending ||
-                active.some((task) => task.kind === "sync" && task.source === "local")
-              }
-              onClick={() => sync.mutate("local")}
+              onClick={() => checkAll.mutate()}
+              disabled={checkAllDisabled}
+              data-testid="content-sync-check-all"
             >
-              <PlayCircle className="size-4" />
-              同步本地内容
-            </Button>
-            <Button
-              variant="outline"
-              disabled={
-                sync.isPending ||
-                active.some((task) => task.kind === "sync" && task.source === "playbook") ||
-                data?.sources.find((item) => item.name === "playbook")?.enabled === false
-              }
-              onClick={() => sync.mutate("playbook")}
-            >
-              <BookOpen className="size-4" />
-              刷新 Playbook
+              {checkAll.isPending ? <Spinner /> : <PlayCircle className="size-4" />}
+              全部检查远端
             </Button>
           </>
         }
       />
-      <section className="space-y-1" data-testid="content-sync-surfaces">
-        <h2 className="text-sm font-semibold text-foreground">内容同步面</h2>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          内容源（本地内容、Style
-          Playbook）提供可被数据库采用的内容。内容仓库不是内容源，而是数据库的对等副本：它承载双向差异与同步任务，不参与访客阅读、搜索或快照构建。
-        </p>
-      </section>
-      {repoStatus.data?.configured ? (
-        <Card data-testid="content-repo-quick-actions">
-          <CardHeader>
-            <CardTitle>内容仓库（对等副本）</CardTitle>
-            <CardDescription>
-              数据库的对等副本，不是内容源 · {repoStatus.data.repository ?? "-"} ·{" "}
-              {repoStatus.data.ref ?? "-"} · 共 {repoPending} 个文件需要处理
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  ["merge-conflict", "需要合并"],
-                  ["to-pull", "待拉取"],
-                  ["to-push", "待推送"],
-                  ["remote-new", "远端新增"],
-                  ["remote-deleted", "远端删除"],
-                ] as const
-              ).map(([state, label]) =>
-                (repoCounts[state] ?? 0) > 0 ? (
-                  <Badge key={state} tone={state === "merge-conflict" ? "danger" : "warning"}>
-                    {label} {repoCounts[state]}
-                  </Badge>
-                ) : null
-              )}
-              {repoPending === 0 ? (
-                <span className="text-sm text-muted-foreground">已一致</span>
-              ) : null}
-              <span className="flex-1" />
-              <Button asChild variant="outline" size="sm">
-                <Link to="/content-merge">打开差异与合并</Link>
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <RepoActionSlot
-                operation="push"
-                task={runningTask}
-                cancelling={cancelRepo.isPending}
-                coolingDown={coolingDown}
-                onCancel={cancelRepo.mutate}
-              >
-                <Button
-                  size="sm"
-                  disabled={
-                    repo.busy ||
-                    repoAction.isPending ||
-                    coolingDown ||
-                    (repoCounts["to-push"] ?? 0) === 0
-                  }
-                  onClick={() => {
-                    repoAction.reset();
-                    setPushConfirmOpen(true);
-                  }}
-                  data-testid="content-repo-push-all"
-                >
-                  <Upload className="size-4" />
-                  推送全部（{repoCounts["to-push"] ?? 0}）
-                </Button>
-              </RepoActionSlot>
-              <RepoActionSlot
-                operation="pull"
-                task={runningTask}
-                cancelling={cancelRepo.isPending}
-                coolingDown={coolingDown}
-                onCancel={cancelRepo.mutate}
-              >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    repo.busy ||
-                    repoAction.isPending ||
-                    coolingDown ||
-                    (repoCounts["to-pull"] ?? 0) === 0
-                  }
-                  onClick={() => repoAction.mutate("pull")}
-                  data-testid="content-repo-pull-all"
-                >
-                  <Download className="size-4" />
-                  拉取全部（{repoCounts["to-pull"] ?? 0}）
-                </Button>
-              </RepoActionSlot>
-              <RepoActionSlot
-                operation="merge"
-                task={runningTask}
-                cancelling={cancelRepo.isPending}
-                coolingDown={coolingDown}
-                onCancel={cancelRepo.mutate}
-              >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    repo.busy ||
-                    repoAction.isPending ||
-                    coolingDown ||
-                    (repoCounts["merge-conflict"] ?? 0) === 0
-                  }
-                  onClick={() => repoAction.mutate("merge")}
-                  data-testid="content-repo-merge-all"
-                >
-                  <GitMerge className="size-4" />
-                  合并全部（{repoCounts["merge-conflict"] ?? 0}）
-                </Button>
-              </RepoActionSlot>
-              {focusTask ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-expanded={taskPanelOpen}
-                  onClick={() => setTaskPanelOpen((current) => !current)}
-                  data-testid="content-task-panel-toggle"
-                >
-                  <ChevronDown
-                    className={`size-4 transition-transform ${taskPanelOpen ? "" : "-rotate-90"}`}
-                  />
-                  {taskPanelOpen ? "收起任务" : "查看任务"}
-                </Button>
-              ) : null}
-              {repo.busy ? (
-                <span className="text-xs text-muted-foreground">
-                  内容仓库任务在途：同类操作需要等待其结束或取消。
-                </span>
-              ) : null}
-              {!focusTask ? null : (
-                <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Badge tone={contentTaskStatusTone(focusTask.status)}>
-                    {contentTaskStatusLabel(focusTask.status)}
-                  </Badge>
-                  {!taskPanelOpen && focusTask.status === "success" && focusCommit ? (
-                    <>
-                      <span>提交</span>
-                      {focusCommitUrl ? (
-                        <a
-                          className="font-mono underline decoration-primary/40 underline-offset-2 hover:text-primary"
-                          href={focusCommitUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          data-testid="content-task-panel-commit"
-                        >
-                          {shortSha(focusCommit)}
-                        </a>
-                      ) : (
-                        <code className="font-mono">{shortSha(focusCommit)}</code>
-                      )}
-                    </>
-                  ) : null}
-                  {!taskPanelOpen &&
-                  (focusTask.status === "failed" || focusTask.status === "interrupted") ? (
-                    <span>展开查看失败原因</span>
-                  ) : null}
-                </span>
-              )}
-            </div>
-            {repoAction.data && repoAction.data.status !== "started" ? (
-              <Alert tone="warning">
-                {repoAction.data.status === "busy"
-                  ? "已有内容仓库任务在途，已附着到在途任务或等待其结束。"
-                  : (repoAction.data.message ?? `未开始：${repoAction.data.status}`)}
-              </Alert>
-            ) : null}
-            {repoAction.error && !(pushConfirmOpen && repoAction.variables === "push") ? (
-              <Alert tone="danger">{getErrorMessage(repoAction.error)}</Alert>
-            ) : null}
-            {(cancelRepo.error || retryRepo.error) && (
-              <Alert tone="danger">{getErrorMessage(cancelRepo.error ?? retryRepo.error)}</Alert>
-            )}
-            {repo.progress && taskPanelOpen ? (
-              <ContentTaskProgressCard
-                embedded
-                key={repo.progress.task.id}
-                progress={repo.progress}
-                repository={repoStatus.data?.repository ?? null}
-                retrying={retryRepo.isPending}
-                onRetry={(taskId) => retryRepo.mutate(taskId)}
-              />
-            ) : null}
-            {!repo.progress && repo.tasksLoading ? (
-              <Alert>
-                <Spinner /> 读取内容仓库任务…
-              </Alert>
-            ) : null}
-            {!repo.progress && !repo.tasksLoading && repo.total === 0 ? (
-              <div data-testid="content-task-empty">
-                <Alert>
-                  尚无内容仓库任务。推送、拉取与自动合并会创建持久任务；检查是只读的，不创建任务。
-                </Alert>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-      <ConfirmDialog
-        open={pushConfirmOpen}
-        onOpenChange={setPushConfirmOpen}
-        title="推送全部内容"
-        description={`将按仓库路径稳定顺序分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；每个包含实际待推送内容的批次形成一个提交，提交数取决于待推送项落在哪些批次。当前有 ${repoCounts["to-push"] ?? 0} 项待推送。远端 ref 更新后不可回滚。`}
-        error={repoAction.error ? getErrorMessage(repoAction.error) : undefined}
-        confirmLabel="开始推送"
-        confirmPending={repoAction.isPending}
-        confirmPendingLabel="开始中"
-        onConfirm={async () => {
-          await repoAction.mutateAsync("push");
-        }}
-      />
-      {repo.progressError ? (
-        <Alert tone="danger">{getErrorMessage(repo.progressError)}</Alert>
-      ) : null}
+
+      {notice ? <Alert tone="default">{notice}</Alert> : null}
       {statusQuery.isLoading ? (
         <Alert>
           <Spinner /> 读取内容与索引状态…
         </Alert>
-      ) : statusQuery.error ? (
+      ) : null}
+      {statusQuery.error ? (
         <Alert tone="danger">
           状态读取失败：{getErrorMessage(statusQuery.error)}。数值不可得，请重试刷新。
         </Alert>
       ) : null}
+      {repoStatus.error ? (
+        <Alert tone="danger">内容仓库状态读取失败：{getErrorMessage(repoStatus.error)}</Alert>
+      ) : null}
+      {repoCheck.data?.status === "failed" ? (
+        <Alert tone="danger">{repoCheck.data.message ?? "检查内容仓库失败"}</Alert>
+      ) : null}
+      {playbookAuthoring.error ? (
+        <Alert tone="warning">执念状态暂不可用：{getErrorMessage(playbookAuthoring.error)}</Alert>
+      ) : null}
+      {logsQuery.error ? (
+        <Alert tone="warning">最近日志读取失败：{getErrorMessage(logsQuery.error)}</Alert>
+      ) : null}
       {[
-        { key: "sync", error: sync.error },
+        {
+          key: "repo",
+          error: pushConfirmOpen && repoAction.variables === "push" ? null : repoAction.error,
+        },
+        { key: "pull-playbook", error: pullPlaybook.error },
+        { key: "retry-mirror", error: retryMirror.error },
         { key: "index", error: index.error },
         { key: "cancel", error: cancel.error },
+        { key: "cancel-repo", error: cancelRepo.error },
+        { key: "retry-repo", error: retryRepo.error },
       ]
         .filter((item) => item.error)
         .map(({ key, error }) => (
@@ -980,9 +1204,15 @@ export function ContentSyncPage() {
             {getErrorMessage(error)}
           </Alert>
         ))}
-      {sync.data?.queued && (
+      {checkFailures.blog ? (
+        <Alert tone="danger">文章与闪念检查失败：{checkFailures.blog}</Alert>
+      ) : null}
+      {checkFailures.playbook ? (
+        <Alert tone="danger">执念检查失败：{checkFailures.playbook}</Alert>
+      ) : null}
+      {checkPlaybook.data?.queued && (
         <div data-testid="content-sync-queued">
-          <Alert>同步任务已加入持久队列；当前状态会随任务进度刷新，页面无需等待请求完成。</Alert>
+          <Alert>检查任务已加入持久队列；当前状态会随任务进度刷新，页面无需等待请求完成。</Alert>
         </div>
       )}
       {index.data?.results
@@ -993,248 +1223,340 @@ export function ContentSyncPage() {
           </Alert>
         ))}
       {data && !active.length ? <Alert>当前没有活跃任务；刷新只读取状态。</Alert> : null}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          title="已注册源"
-          value={count(data?.summary.registeredSources)}
-          description="local 与 Playbook"
+      {playbookDiff.error ? (
+        <Alert tone="warning">执念远端差异暂不可用：{getErrorMessage(playbookDiff.error)}</Alert>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <SyncSourceCard
+          testId="content-repo-quick-actions"
+          title="文章与闪念"
+          category="文章 · 闪念 · 剪藏"
+          statusLabel={blogStatus.label}
+          statusTone={blogStatus.tone}
+          repository={repoStatus.data?.repository ?? null}
+          refName={repoStatus.data?.ref ?? null}
+          configured={repoStatus.data?.configured}
+          headerAction={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => checkBlog.mutate()}
+              disabled={checkBlog.isPending || checkAll.isPending || repoCheck.isFetching}
+              data-testid="blog-check-remote"
+            >
+              {checkBlog.isPending ? <Spinner /> : <RefreshCcw className="size-4" />}
+              检查远端
+            </Button>
+          }
+          libraryLabel="内容库（权威）"
+          libraryValue={`${count(blogSource?.total)} 项`}
+          libraryMeta={`基线 ${count(repoStatus.data?.baselines)} 条 · 最近检查 ${formatDateTime(repoCheck.dataUpdatedAt)}`}
+          remoteLabel="Git 远端"
+          remoteValue={
+            repoCheck.data?.status === "checked" && repoCheck.data.commit
+              ? shortSha(repoCheck.data.commit)
+              : "—"
+          }
+          remoteMeta={`最近检查 ${formatDateTime(repoCheck.dataUpdatedAt)}`}
+          counts={[
+            { label: "待拉取", value: count(repoCounts?.["to-pull"]), tone: "warn" },
+            { label: "待推送", value: count(repoCounts?.["to-push"]), tone: "warn" },
+            { label: "需合并", value: count(repoCounts?.["merge-conflict"]), tone: "danger" },
+            { label: "远端新增", value: count(repoCounts?.["remote-new"]) },
+            { label: "远端删除", value: count(repoCounts?.["remote-deleted"]) },
+            { label: "一致", value: count(repoCounts?.synced) },
+          ]}
+          actions={
+            <>
+              <RepoActionSlot
+                operation="pull"
+                task={runningTask}
+                cancelling={cancelRepo.isPending}
+                coolingDown={coolingDown}
+                onCancel={cancelRepo.mutate}
+              >
+                <Button
+                  size="sm"
+                  disabled={
+                    repo.busy ||
+                    repoAction.isPending ||
+                    coolingDown ||
+                    !repoCounts ||
+                    (repoCounts["to-pull"] ?? 0) === 0
+                  }
+                  onClick={() => repoAction.mutate("pull")}
+                  data-testid="content-repo-pull-all"
+                >
+                  <Download className="size-4" />
+                  拉取（{count(repoCounts?.["to-pull"])}）
+                </Button>
+              </RepoActionSlot>
+              <RepoActionSlot
+                operation="push"
+                task={runningTask}
+                cancelling={cancelRepo.isPending}
+                coolingDown={coolingDown}
+                onCancel={cancelRepo.mutate}
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    repo.busy ||
+                    repoAction.isPending ||
+                    coolingDown ||
+                    !repoCounts ||
+                    (repoCounts["to-push"] ?? 0) === 0
+                  }
+                  onClick={() => {
+                    repoAction.reset();
+                    setPushConfirmOpen(true);
+                  }}
+                  data-testid="content-repo-push-all"
+                >
+                  <Upload className="size-4" />
+                  推送全部（{count(repoCounts?.["to-push"])}）
+                </Button>
+              </RepoActionSlot>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/content-sync/$source/merge" params={{ source: "blog" }}>
+                  打开差异与合并 →
+                </Link>
+              </Button>
+            </>
+          }
+          note={`推送按路径分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；远端 ref 更新后不可回滚。`}
         />
-        <MetricCard
-          title="启用源"
-          value={count(data?.summary.enabledSources)}
-          description="实际同步配置；停用保留缓存"
-        />
-        <MetricCard
-          title="总内容量"
-          value={count(data?.summary.total)}
-          description="当前采用的唯一内容，含本地 project"
-        />
-        <MetricCard
-          title="累计同步"
-          value={count(data?.summary.totalSyncs)}
-          description={
-            data?.summary.trackingSince
-              ? `自 ${formatDateTime(data.summary.trackingSince)} 记录；此前未知`
-              : "累计记录起点未知"
+
+        <SyncSourceCard
+          testId="playbook-sync-card"
+          title="执念"
+          category="Topic · 项目实践 · Policy"
+          statusLabel={playbookStatus.label}
+          statusTone={playbookStatus.tone}
+          repository={
+            data?.playbook.repository ?? playbookAuthoring.data?.adopted?.repository ?? null
+          }
+          refName={data?.playbook.ref ?? playbookAuthoring.data?.adopted?.ref ?? null}
+          unconfiguredLabel="执念源库未配置"
+          configured={playbookConfigured}
+          headerAction={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => checkPlaybook.mutate()}
+              disabled={playbookCheckDisabled || checkAll.isPending}
+              data-testid="playbook-check-remote"
+            >
+              {checkPlaybook.isPending ? <Spinner /> : <RefreshCcw className="size-4" />}
+              检查远端
+            </Button>
+          }
+          libraryLabel="内容库（权威）"
+          libraryValue={playbookLibraryValue}
+          libraryMeta={playbookLibraryMeta}
+          remoteLabel="Git 远端"
+          remoteValue={playbookRemoteValue}
+          remoteMeta={playbookRemoteMeta}
+          counts={playbookCardCounts}
+          actions={
+            <>
+              <Button
+                size="sm"
+                disabled={
+                  pullPlaybook.isPending ||
+                  playbookSource?.enabled === false ||
+                  data?.playbook.state === "unconfigured" ||
+                  !playbookPullable
+                }
+                onClick={() => pullPlaybook.mutate()}
+                data-testid="playbook-pull-all"
+              >
+                {pullPlaybook.isPending ? <Spinner /> : <Download className="size-4" />}
+                拉取远端（{count(playbookPullable)}）
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  retryMirror.isPending ||
+                  !playbookMirrorPending ||
+                  playbookSource?.enabled === false
+                }
+                onClick={() => retryMirror.mutate()}
+                data-testid="playbook-mirror-retry"
+              >
+                {retryMirror.isPending ? <Spinner /> : <RotateCcw className="size-4" />}
+                重试镜像（{count(playbookMirrorPending)}）
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/content-sync/$source/merge" params={{ source: "playbook" }}>
+                  打开差异与合并 →
+                </Link>
+              </Button>
+            </>
+          }
+          note={
+            <>
+              发布草稿仍由 <strong>执念工作区</strong>
+              完成；此处只处理内容库与远端的镜像、拉取与冲突。
+            </>
           }
         />
       </div>
-      <div className="grid items-start gap-6 xl:grid-cols-2">
-        <Card data-testid="content-sources">
-          <CardHeader>
-            <CardTitle>内容源</CardTitle>
+
+      <ConfirmDialog
+        open={pushConfirmOpen}
+        onOpenChange={setPushConfirmOpen}
+        title="推送全部内容"
+        description={`将按仓库路径稳定顺序分块，每批最多 ${CONTENT_REPO_MAX_BATCH_CONTENTS} 项；每个包含实际待推送内容的批次形成一个提交，提交数取决于待推送项落在哪些批次。当前有 ${count(repoCounts?.["to-push"])} 项待推送。远端 ref 更新后不可回滚。`}
+        error={repoAction.error ? getErrorMessage(repoAction.error) : undefined}
+        confirmLabel="开始推送"
+        confirmPending={repoAction.isPending}
+        confirmPendingLabel="开始中"
+        onConfirm={async () => {
+          await repoAction.mutateAsync("push");
+        }}
+      />
+
+      <Card aria-label="在途任务">
+        <CardHeader className="flex-row items-start justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle className="text-base">在途任务</CardTitle>
             <CardDescription>
-              内容源提供内容，数据库采用后供阅读与搜索；内容仓库不在这一列。收录数量与 RAG
-              总量不同，章节、资源和上一版不重复收录。
+              同一来源同时最多一个同步任务；重复点击会附着到在途任务，不会新建。
             </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {data?.sources.map((item) => {
-              const ragSource = data.rag.bySource.find(
-                (row) => row.source === (item.name === "local" ? "blog" : "playbook")
-              );
-              return (
-                <div key={item.name} className="min-w-0 space-y-3 rounded-2xl bg-muted/46 p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-medium">{item.name}</span>
-                    <Badge tone={item.enabled ? "success" : "outline"}>
-                      {item.enabled ? "同步启用" : "同步停用"}
-                    </Badge>
-                  </div>
-                  <div className="text-sm">
-                    已收录 {count(item.total)} 项
-                    {item.name === "playbook"
-                      ? ` · ${data.playbook.adopted ? "内容已采用 · 词法就绪" : "未采用"}`
-                      : ""}
-                  </div>
-                  {ragSource && source !== "all" && source === ragSource.source && (
-                    <p className="text-sm text-muted-foreground">
-                      本次 RAG 范围：{count(ragSource.contents.indexed)}/
-                      {count(ragSource.contents.total)} 项完整索引
-                    </p>
-                  )}
-                  {item.name === "playbook" ? (
-                    <PlaybookSyncStatusDetails
-                      playbook={data.playbook}
-                      task={latestPlaybookSync}
-                      rag={data.rag}
-                    />
-                  ) : (
-                    <Disclosure className="text-sm text-muted-foreground" summary="身份与最近记录">
-                      <dl className="mt-3 space-y-2">
-                        <div>
-                          <dt>最近检查</dt>
-                          <dd>{formatDateTime(item.lastCheckAt)}</dd>
-                        </div>
-                        <div>
-                          <dt>最近成功同步</dt>
-                          <dd>{formatDateTime(item.lastSuccessAt)}</dd>
-                        </div>
-                      </dl>
-                    </Disclosure>
-                  )}
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>RAG 索引覆盖</CardTitle>
-            <CardDescription>
-              主卡按唯一公开内容；全部预期分块有效才算已索引。本地 project 不计入。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <fieldset aria-label="RAG 范围" className="flex flex-wrap gap-2">
-                {(
-                  [
-                    ["all", "全部"],
-                    ["blog", "博客"],
-                    ["playbook", "Playbook"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    size="sm"
-                    variant={source === value ? "default" : "outline"}
-                    className="rounded-full!"
-                    aria-pressed={source === value}
-                    onClick={() => {
-                      setSource(value);
-                      setEdition("current");
-                    }}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </fieldset>
-              {source === "playbook" && (
-                <label
-                  htmlFor="content-sync-playbook-edition"
-                  className="flex items-center gap-2 text-sm"
-                >
-                  版本
-                  <Select
-                    id="content-sync-playbook-edition"
-                    aria-label="Playbook 版本"
-                    value={edition}
-                    onValueChange={(value) => setEdition(value as typeof edition)}
-                  >
-                    <option value="current">当前版</option>
-                    <option value="previous">上一版详情</option>
-                  </Select>
-                </label>
-              )}
-            </div>
-            {data?.rag.reason && (
-              <Alert tone="warning">
-                {data.rag.reason === "embedding-unconfigured"
-                  ? "Embedding 未配置；覆盖状态不可得。"
-                  : data.rag.reason === "snapshot-unavailable"
-                    ? "所选 Playbook 快照不可用。"
-                    : "RAG 覆盖状态暂不可用，请稍后刷新。"}
-              </Alert>
-            )}
-            {data?.rag.incompleteSources.length ? (
-              <div data-testid="rag-incomplete">
-                <Alert tone="warning">
-                  RAG 覆盖不足：{data.rag.incompleteSources.join("、")} 尚未完成可用索引。
-                </Alert>
-              </div>
-            ) : null}
-            {data && (
-              <>
-                <RagCoverageGrid
-                  stats={data.rag.contents}
-                  available={data.rag.available && !data.rag.missingSources.length}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {focusTask ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={taskPanelOpen}
+                onClick={() => setTaskPanelOpen((current) => !current)}
+                data-testid="content-task-panel-toggle"
+              >
+                <ChevronDown
+                  className={`size-4 transition-transform ${taskPanelOpen ? "" : "-rotate-90"}`}
                 />
-                <Disclosure summary="分块与投影详情" className="text-sm">
-                  <div className="mt-4 space-y-3">
-                    <RagCoverageGrid
-                      stats={data.rag.chunks}
-                      available={data.rag.available && !data.rag.missingSources.length}
-                    />
-                    <dl className="space-y-2 text-muted-foreground">
-                      <div>
-                        <dt>模型</dt>
-                        <dd className="break-all">{data.rag.identity.model || "未配置"}</dd>
-                      </div>
-                      <div>
-                        <dt>配置指纹</dt>
-                        <dd className="break-all font-mono text-xs">
-                          {data.rag.identity.fingerprint}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>最近索引</dt>
-                        <dd>{formatDateTime(data.rag.lastIndexedAt)}</dd>
-                      </div>
-                      <div>
-                        <dt>绑定 edition</dt>
-                        <dd className="break-all font-mono text-xs">
-                          {data.rag.identity.playbook?.edition ?? "不适用"}
-                        </dd>
-                      </div>
-                    </dl>
-                    {data.rag.details
-                      .filter((row) => row.error)
-                      .map((row) => (
-                        <p key={row.id} className="break-words text-destructive">
-                          {row.slug}：{row.error}
-                        </p>
-                      ))}
-                  </div>
-                </Disclosure>
-              </>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={index.isPending || !data?.rag.available || edition === "previous"}
-                onClick={() => index.mutate("repair")}
-              >
-                <Sparkles className="size-4" />
-                补建缺失 / 过时 / 失败
+                {taskPanelOpen ? "收起任务" : "查看任务"}
               </Button>
+            ) : null}
+            {repo.busy ? (
+              <span className="text-xs text-muted-foreground">
+                内容仓库任务在途：同类操作需要等待其结束或取消。
+              </span>
+            ) : null}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {latestPlaybookSync && isContentTaskActive(latestPlaybookSync) ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted/46 p-3 text-sm">
+              <Badge tone="default">执念 · 内容同步</Badge>
+              <Badge tone={contentTaskStatusTone(latestPlaybookSync.status)}>
+                {contentTaskStatusLabel(latestPlaybookSync.status)}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                {contentTaskPhaseLabel(latestPlaybookSync.phase)} · {latestPlaybookSync.processed}/
+                {latestPlaybookSync.total}
+              </span>
+              <span className="flex-1" />
               <Button
-                variant="outline"
-                disabled={index.isPending || !data?.rag.available || edition === "previous"}
-                onClick={() => index.mutate("rebuild")}
+                size="sm"
+                variant="destructive"
+                disabled={cancel.isPending || latestPlaybookSync.cancelRequested}
+                onClick={() => cancel.mutate(latestPlaybookSync.id)}
+                data-testid="playbook-task-cancel"
               >
-                重建所选来源全部分块
+                <PauseCircle className="size-4" />
+                {latestPlaybookSync.cancelRequested ? "取消中" : "取消此任务"}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              内容采用无需等待索引完成；补建保留有效分块。任务取消保留已成功部分。
-            </p>
-            {data && (
-              <p className="text-xs text-muted-foreground">
-                搜索策略状态：
-                {data.policy.rag.available ? "RAG 可用" : (data.policy.rag.reason ?? "未知")}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          ) : null}
+          {repo.progress && taskPanelOpen ? (
+            <ContentTaskProgressCard
+              embedded
+              key={repo.progress.task.id}
+              progress={repo.progress}
+              repository={repoStatus.data?.repository ?? null}
+              cancelling={cancelRepo.isPending}
+              retrying={retryRepo.isPending}
+              onCancel={(taskId) => cancelRepo.mutate(taskId)}
+              onRetry={(taskId) => retryRepo.mutate(taskId)}
+            />
+          ) : null}
+          {!focusTask && !repo.progress && repo.tasksLoading ? (
+            <Alert>
+              <Spinner /> 读取内容仓库任务…
+            </Alert>
+          ) : null}
+          {!repo.progress && !repo.tasksLoading && repo.total === 0 ? (
+            <div data-testid="content-task-empty">
+              <Alert>
+                尚无内容仓库任务。推送、拉取与自动合并会创建持久任务；检查是只读的，不创建任务。
+              </Alert>
+            </div>
+          ) : null}
+          {!focusTask ? null : (
+            <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge tone={contentTaskStatusTone(focusTask.status)}>
+                {contentTaskStatusLabel(focusTask.status)}
+              </Badge>
+              {!taskPanelOpen && focusTask.status === "success" && focusCommit ? (
+                <>
+                  <span>提交</span>
+                  {focusCommitUrl ? (
+                    <a
+                      className="font-mono underline decoration-primary/40 underline-offset-2 hover:text-primary"
+                      href={focusCommitUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      data-testid="content-task-panel-commit"
+                    >
+                      {shortSha(focusCommit)}
+                    </a>
+                  ) : (
+                    <code className="font-mono">{shortSha(focusCommit)}</code>
+                  )}
+                </>
+              ) : null}
+              {!taskPanelOpen &&
+              (focusTask.status === "failed" || focusTask.status === "interrupted") ? (
+                <span>展开查看失败原因</span>
+              ) : null}
+            </span>
+          )}
+          {repoAction.data && repoAction.data.status !== "started" ? (
+            <Alert tone="warning">
+              {repoAction.data.status === "busy"
+                ? "已有内容仓库任务在途，已附着到在途任务或等待其结束。"
+                : (repoAction.data.message ?? `未开始：${repoAction.data.status}`)}
+            </Alert>
+          ) : null}
+          {repo.progressError ? (
+            <Alert tone="danger">{getErrorMessage(repo.progressError)}</Alert>
+          ) : null}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>任务与历史</CardTitle>
           <CardDescription>
-            持久来源任务；内容仓库的推送、拉取与自动合并按操作类型区分，RAG 准备单独记录。
+            两个来源共用持久任务、取消/重试、计数与日志；不再分成“来源任务”和“内容仓库任务”两套列表。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <fieldset
-            className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
+            className="flex flex-wrap items-center gap-1.5 border-0 p-0"
             aria-label="任务筛选"
           >
             {(
               [
                 ["all", "全部"],
-                ["content-repo", "内容仓库"],
-                ["sync", "内容源"],
+                ["blog", "文章与闪念"],
+                ["playbook", "执念"],
               ] as const
             ).map(([value, label]) => (
               <Button
@@ -1257,6 +1579,14 @@ export function ContentSyncPage() {
               (task.operation === "push" || task.operation === "pull" || task.operation === "merge")
                 ? task.operation
                 : null;
+            const taskLabel =
+              task.source === "playbook"
+                ? `执念 · ${task.kind === "rag" ? "RAG 索引" : "内容同步"}`
+                : repoTask
+                  ? `文章与闪念${historyOperation ? ` · ${contentTaskOperationLabel(historyOperation)}` : ""}`
+                  : task.source === "local"
+                    ? `文章与闪念 · ${task.kind === "rag" ? "RAG 索引" : "内容同步"}`
+                    : task.source;
             return (
               <div
                 key={task.id}
@@ -1268,13 +1598,7 @@ export function ContentSyncPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-medium">
-                      {repoTask
-                        ? historyOperation
-                          ? `内容仓库 · ${contentTaskOperationLabel(historyOperation)}`
-                          : "内容仓库"
-                        : `${task.source} · ${task.kind === "rag" ? "RAG 索引" : "内容同步"}`}
-                    </span>
+                    <span className="font-medium">{taskLabel}</span>
                     <Badge tone={contentTaskStatusTone(task.status)}>
                       {contentTaskStatusLabel(task.status)}
                     </Badge>
@@ -1319,6 +1643,195 @@ export function ContentSyncPage() {
           )}
         </CardContent>
       </Card>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          title="已注册源"
+          value={count(data?.summary.registeredSources)}
+          description="文章与闪念、执念"
+        />
+        <MetricCard
+          title="启用源"
+          value={count(data?.summary.enabledSources)}
+          description="实际同步配置；停用保留缓存"
+        />
+        <MetricCard
+          title="总内容量"
+          value={count(data?.summary.total)}
+          description="当前采用的唯一内容"
+        />
+        <MetricCard
+          title="累计同步"
+          value={count(data?.summary.totalSyncs)}
+          description={
+            data?.summary.trackingSince
+              ? `自 ${formatDateTime(data.summary.trackingSince)} 记录；此前未知`
+              : "累计记录起点未知"
+          }
+        />
+      </div>
+
+      <Card data-testid="playbook-sync-details">
+        <CardHeader>
+          <CardTitle>执念同步详情</CardTitle>
+          <CardDescription>
+            内容库采用版本、来源身份、快照与语义投影；与远端仓库检查分开呈现。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {data?.sources.find((item) => item.name === "playbook")?.enabled === false ? (
+            <Badge tone="outline">同步停用</Badge>
+          ) : null}
+          {data ? (
+            <PlaybookSyncStatusDetails
+              playbook={data.playbook}
+              task={latestPlaybookSync}
+              rag={data.rag}
+            />
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>RAG 索引覆盖</CardTitle>
+          <CardDescription>
+            主卡按唯一公开内容；全部预期分块有效才算已索引。项目不计入。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <fieldset aria-label="RAG 范围" className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["all", "全部"],
+                  ["blog", "文章与闪念"],
+                  ["playbook", "执念"],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={source === value ? "default" : "outline"}
+                  className="rounded-full!"
+                  aria-pressed={source === value}
+                  onClick={() => {
+                    setSource(value);
+                    setEdition("current");
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </fieldset>
+            {source === "playbook" && (
+              <label
+                htmlFor="content-sync-playbook-edition"
+                className="flex items-center gap-2 text-sm"
+              >
+                版本
+                <Select
+                  id="content-sync-playbook-edition"
+                  aria-label="执念版本"
+                  value={edition}
+                  onValueChange={(value) => setEdition(value as typeof edition)}
+                >
+                  <option value="current">当前版</option>
+                  <option value="previous">上一版详情</option>
+                </Select>
+              </label>
+            )}
+          </div>
+          {data?.rag.reason && (
+            <Alert tone="warning">
+              {data.rag.reason === "embedding-unconfigured"
+                ? "Embedding 未配置；覆盖状态不可得。"
+                : data.rag.reason === "snapshot-unavailable"
+                  ? "所选执念快照不可用。"
+                  : "RAG 覆盖状态暂不可用，请稍后刷新。"}
+            </Alert>
+          )}
+          {data?.rag.incompleteSources.length ? (
+            <div data-testid="rag-incomplete">
+              <Alert tone="warning">
+                RAG 覆盖不足：{data.rag.incompleteSources.join("、")} 尚未完成可用索引。
+              </Alert>
+            </div>
+          ) : null}
+          {data && (
+            <>
+              <RagCoverageGrid
+                stats={data.rag.contents}
+                available={data.rag.available && !data.rag.missingSources.length}
+              />
+              <Disclosure summary="分块与投影详情" className="text-sm">
+                <div className="mt-4 space-y-3">
+                  <RagCoverageGrid
+                    stats={data.rag.chunks}
+                    available={data.rag.available && !data.rag.missingSources.length}
+                  />
+                  <dl className="space-y-2 text-muted-foreground">
+                    <div>
+                      <dt>模型</dt>
+                      <dd className="break-all">{data.rag.identity.model || "未配置"}</dd>
+                    </div>
+                    <div>
+                      <dt>配置指纹</dt>
+                      <dd className="break-all font-mono text-xs">
+                        {data.rag.identity.fingerprint}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>最近索引</dt>
+                      <dd>{formatDateTime(data.rag.lastIndexedAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>绑定 edition</dt>
+                      <dd className="break-all font-mono text-xs">
+                        {data.rag.identity.playbook?.edition ?? "不适用"}
+                      </dd>
+                    </div>
+                  </dl>
+                  {data.rag.details
+                    .filter((row) => row.error)
+                    .map((row) => (
+                      <p key={row.id} className="break-words text-destructive">
+                        {row.slug}：{row.error}
+                      </p>
+                    ))}
+                </div>
+              </Disclosure>
+            </>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={index.isPending || !data?.rag.available || edition === "previous"}
+              onClick={() => index.mutate("repair")}
+            >
+              <Sparkles className="size-4" />
+              补建缺失 / 过时 / 失败
+            </Button>
+            <Button
+              variant="outline"
+              disabled={index.isPending || !data?.rag.available || edition === "previous"}
+              onClick={() => index.mutate("rebuild")}
+            >
+              重建所选来源全部分块
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            内容采用无需等待索引完成；补建保留有效分块。任务取消保留已成功部分。
+          </p>
+          {data && (
+            <p className="text-xs text-muted-foreground">
+              搜索策略状态：
+              {data.policy.rag.available ? "RAG 可用" : (data.policy.rag.reason ?? "未知")}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>按类型统计</CardTitle>
@@ -1335,6 +1848,7 @@ export function ContentSyncPage() {
           </dl>
         </CardContent>
       </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>最近日志</CardTitle>
@@ -1358,7 +1872,13 @@ export function ContentSyncPage() {
                 {logsQuery.data?.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell>{formatDateTime(log.createdAt)}</TableCell>
-                    <TableCell>{log.sourceName}</TableCell>
+                    <TableCell>
+                      {log.sourceName === "local"
+                        ? "文章与闪念"
+                        : log.sourceName === "playbook"
+                          ? "执念"
+                          : log.sourceName}
+                    </TableCell>
                     <TableCell>{log.operation}</TableCell>
                     <TableCell>{log.status}</TableCell>
                     <TableCell>{log.message}</TableCell>
@@ -1395,25 +1915,5 @@ export function VectorizationStatsGrid({ stats }: { stats: VectorizationStats })
         </div>
       ))}
     </dl>
-  );
-}
-
-function MetricCard({
-  title,
-  value,
-  description,
-}: {
-  title: string;
-  value: string;
-  description: string;
-}) {
-  return (
-    <Card>
-      <CardContent className="space-y-2 p-5">
-        <div className="text-sm text-muted-foreground">{title}</div>
-        <div className="text-3xl font-semibold">{value}</div>
-        <div className="text-sm text-muted-foreground">{description}</div>
-      </CardContent>
-    </Card>
   );
 }

@@ -71,7 +71,7 @@ export const CONTENT_TASK_ITEM_LABELS: Record<ContentTaskItemStatus, string> = {
 
 const REASON_LABELS: Record<string, string> = {
   "attachment-changed": "附件已变化",
-  "missing-local-content": "缺少本地内容",
+  "missing-local-content": "缺少内容库内容",
   "missing-baseline": "缺少同步基线",
   "missing-remote-state": "远端状态不可用",
   "baseline-document-unavailable": "基线正文不可用",
@@ -145,7 +145,13 @@ const CONTENT_TASK_IDLE_POLL_MS = 5000;
  * Both stop while the tab is hidden so a background page drives no polling loop.
  * The full content status query stays on its own slower interval (see the page).
  */
-export function useContentRepoTaskMonitor({ limit = 6 }: { limit?: number } = {}) {
+export function useContentRepoTaskMonitor({
+  limit = 6,
+  enabled = true,
+}: {
+  limit?: number;
+  enabled?: boolean;
+} = {}) {
   const [hidden, setHidden] = useState(
     () => typeof document !== "undefined" && document.visibilityState === "hidden"
   );
@@ -159,6 +165,7 @@ export function useContentRepoTaskMonitor({ limit = 6 }: { limit?: number } = {}
   const tasksQuery = useQuery({
     queryKey: ["content-repo", "tasks", limit],
     queryFn: () => adminApi.getContentSyncTasks({ source: "content-repo", limit }),
+    enabled,
     refetchInterval: (query) => {
       if (hidden) return false;
       const items = query.state.data?.items ?? [];
@@ -180,7 +187,7 @@ export function useContentRepoTaskMonitor({ limit = 6 }: { limit?: number } = {}
   const progressQuery = useQuery({
     queryKey: ["content-repo", "task-progress", focusId],
     queryFn: () => adminApi.getContentTaskProgress(focusId as string),
-    enabled: Boolean(focusId),
+    enabled: enabled && Boolean(focusId),
     refetchInterval: (query) => {
       if (hidden) return false;
       const task = query.state.data?.task;

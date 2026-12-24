@@ -1,16 +1,25 @@
 import { dump as dumpYaml } from "js-yaml";
 import type {
+  PlaybookDiffResult,
+  PlaybookMirrorRetryResult,
   PlaybookObjectDetail,
   PlaybookObjectKind,
   PlaybookObjectSummary,
   PlaybookPreviewView,
   PlaybookPublishResult,
+  PlaybookPullActionResult,
   PlaybookResourceView,
   PlaybookStatusResult,
 } from "@/lib/admin-api-client";
 import { parseFrontmatterDocument } from "@/lib/frontmatter-document";
+import { buildPlaybookMergeRegions } from "@/lib/playbook/merge-regions";
+import { recordWebDemoMutation } from "@/lib/web-demo-runtime";
 
 type PlaybookDraftView = NonNullable<PlaybookObjectSummary["draft"]>;
+
+function isDemoPlaybookKind(value: unknown): value is PlaybookObjectKind {
+  return value === "topic" || value === "project" || value === "policy";
+}
 
 type DemoPlaybookObject = {
   key: string;
@@ -453,7 +462,40 @@ const demoObjects: DemoPlaybookObject[] = [
   }),
 ];
 
-const demoBatches = [
+interface DemoInitialObject {
+  key: string;
+  kind: PlaybookObjectKind;
+  slug: string;
+  path: string;
+  sourceText: string;
+  baseHash: string;
+  baseCommit: string;
+}
+
+interface DemoDeletedObject extends DemoInitialObject {
+  remoteText: string;
+  baseText: string;
+  remoteHash: string;
+}
+
+function demoInitialSnapshot(object: DemoPlaybookObject): DemoInitialObject {
+  return {
+    key: object.key,
+    kind: object.kind,
+    slug: object.slug,
+    path: object.path,
+    sourceText: object.sourceText,
+    baseHash: object.baseHash,
+    baseCommit: object.baseCommit,
+  };
+}
+
+const demoInitialObjects = new Map(
+  demoObjects.map((object) => [object.key, demoInitialSnapshot(object)])
+);
+const demoDeletedObjects = new Map<string, DemoDeletedObject>();
+
+const demoBatches: PlaybookStatusResult["batches"] = [
   {
     batch: {
       id: "demo-batch-0001",
@@ -530,14 +572,14 @@ const demoBatches = [
       id: "demo-batch-0002",
       actor: "demo-admin",
       source: "admin",
-      status: "failed" as const,
-      commit: null,
+      status: "published" as const,
+      commit: "demo-commit-0002",
       revision: 2,
       mirrorStatus: "failed" as const,
       mirrorCommit: null,
       mirrorError: "远端提交被拒绝",
-      errorCode: "upstream_failed",
-      error: "远端提交被拒绝",
+      errorCode: null,
+      error: null,
       createdAt: now - 259_200_000,
       completedAt: now - 259_190_000,
       durationMs: 10_000,
@@ -549,13 +591,13 @@ const demoBatches = [
         kind: "project",
         slug: "ledger",
         action: "update",
-        status: "failed",
+        status: "pushed",
         baseHash: "demo-base-ledger",
         baseCommit: "demo-commit-0001",
-        commit: null,
-        hash: null,
-        errorCode: "upstream_failed",
-        error: "远端提交被拒绝",
+        commit: "demo-commit-0002",
+        hash: "demo-hash-ledger",
+        errorCode: null,
+        error: null,
         path: "skills/style-playbook/references/projects/ledger.md",
         startedAt: now - 259_200_000,
         finishedAt: now - 259_195_000,
@@ -618,7 +660,104 @@ const demoBatches = [
   },
 ] satisfies PlaybookStatusResult["batches"];
 
-const demoAudits = [
+function nextDemoRevision() {
+  return Math.max(0, ...demoBatches.map((entry) => entry.batch.revision ?? 0)) + 1;
+}
+
+const demoAdopted: NonNullable<PlaybookStatusResult["adopted"]> = {
+  provider: "github",
+  repository: "IvanLi-CN/style-playbook-skills",
+  ref: "main",
+  commit: "demo-commit-0001",
+  contentHash: "demo-content-hash",
+  adoptedAt: now,
+  checkedAt: now,
+};
+
+const demoDrift: PlaybookStatusResult["drift"] = {
+  state: "none",
+  candidateCommit: "demo-commit-0001",
+  checkedAt: now,
+  message: null,
+};
+
+interface DemoPullState {
+  localText: string;
+  localHash: string;
+  baselineHash: string;
+  remoteHash: string;
+  state: "synced" | "to-push";
+}
+
+const demoPullStates = new Map<string, DemoPullState>();
+
+function demoObjectSource(kind: PlaybookObjectKind, slug: string) {
+  const object = demoObjects.find((entry) => entry.kind === kind && entry.slug === slug);
+  if (!object) throw new Error(`Demo Playbook object is missing: ${kind}:${slug}`);
+  return object.sourceText;
+}
+
+const DEMO_TESTING_BASE = demoObjectSource("topic", "testing");
+const DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace(
+  "## Practices\n",
+  "## Practices\n\n- 远端补充：每次变更运行相关测试。\n"
+);
+const DEMO_ALPHA_BASE = demoObjectSource("project", "alpha");
+const DEMO_ALPHA_LINE = "一个用于演示的项目实践快照。";
+const DEMO_ALPHA_LINES = DEMO_ALPHA_BASE.split("\n");
+const DEMO_ALPHA_LINE_NUMBER =
+  DEMO_ALPHA_LINES.indexOf(DEMO_ALPHA_LINE) -
+  DEMO_ALPHA_LINES.findIndex((line, index) => index > 0 && line === "---");
+const DEMO_ALPHA_LOCAL = DEMO_ALPHA_BASE.replace(
+  DEMO_ALPHA_LINE,
+  "一个用于演示的项目实践快照，镜像失败不阻塞阅读。"
+);
+const DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
+  DEMO_ALPHA_LINE,
+  "一个用于演示的项目实践快照，并记录批次 ID。"
+);
+
+// Keep the demo object detail consistent with the conflict surface shown before any pull.
+const demoAlphaObject = demoObjects.find(
+  (entry) => entry.kind === "project" && entry.slug === "alpha"
+);
+if (demoAlphaObject) demoAlphaObject.sourceText = DEMO_ALPHA_LOCAL;
+
+function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
+  if (object.slug !== "testing" && object.slug !== "alpha") return;
+  const existing = demoPullStates.get(object.key);
+  if (!existing) return;
+  const remote = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
+  const synced = object.sourceText === remote;
+  demoPullStates.set(object.key, {
+    localText: object.sourceText,
+    localHash: synced ? existing.remoteHash : `demo-published-${object.slug}`,
+    baselineHash: existing.baselineHash,
+    remoteHash: existing.remoteHash,
+    state: synced ? "synced" : "to-push",
+  });
+}
+
+function demoAlphaConflict(object: DemoPlaybookObject) {
+  return {
+    id: `${object.key}|${object.path}|body||${DEMO_ALPHA_LINE_NUMBER}`,
+    key: object.key,
+    kind: object.kind,
+    slug: object.slug,
+    path: object.path,
+    target: "body" as const,
+    field: null,
+    section: "Alpha",
+    base: DEMO_ALPHA_LINE,
+    remote: "一个用于演示的项目实践快照，并记录批次 ID。",
+    local: "一个用于演示的项目实践快照，镜像失败不阻塞阅读。",
+    baseLine: DEMO_ALPHA_LINE_NUMBER,
+    remoteLine: DEMO_ALPHA_LINE_NUMBER,
+    localLine: DEMO_ALPHA_LINE_NUMBER,
+  };
+}
+
+const demoAudits: PlaybookStatusResult["audits"] = [
   {
     id: "demo-audit-0001",
     batchId: "demo-batch-0001",
@@ -632,6 +771,7 @@ const demoAudits = [
     commit: "demo-commit-0002",
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 86_400_000,
     finishedAt: now - 86_390_000,
     durationMs: 10_000,
@@ -644,11 +784,12 @@ const demoAudits = [
     action: "publish",
     kind: "project",
     slug: "ledger",
-    result: "failed",
+    result: "success",
     baseHash: "demo-base-ledger",
-    commit: null,
-    errorCode: "upstream_failed",
-    error: "远端提交被拒绝",
+    commit: "demo-commit-0002",
+    errorCode: null,
+    error: null,
+    reason: null,
     startedAt: now - 259_200_000,
     finishedAt: now - 259_190_000,
     durationMs: 10_000,
@@ -666,6 +807,7 @@ const demoAudits = [
     commit: "demo-commit-0001",
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 604_800_000,
     finishedAt: now - 604_790_000,
     durationMs: 10_000,
@@ -683,11 +825,12 @@ const demoAudits = [
     commit: null,
     errorCode: null,
     error: null,
+    reason: null,
     startedAt: now - 3_600_000,
     finishedAt: now - 3_598_000,
     durationMs: 2_000,
   },
-] satisfies PlaybookStatusResult["audits"];
+];
 
 function toSummary(object: DemoPlaybookObject): PlaybookObjectSummary {
   return {
@@ -813,6 +956,9 @@ export function handleDemoPlaybookRequest(
       record,
       draft: true,
     });
+    if (!demoInitialObjects.has(object.key))
+      demoInitialObjects.set(object.key, demoInitialSnapshot(object));
+    demoDeletedObjects.delete(object.key);
     object.draft = draftView(object, "create");
     demoObjects.unshift(object);
     return json(toSummary(object));
@@ -826,22 +972,14 @@ export function handleDemoPlaybookRequest(
       drafts,
       batches: demoBatches,
       audits: demoAudits,
+      mirrorRetryable: demoBatches.filter(
+        (entry) =>
+          entry.batch.status === "published" &&
+          (entry.batch.mirrorStatus === "pending" || entry.batch.mirrorStatus === "failed")
+      ).length,
       sourceError: null,
-      adopted: {
-        provider: "github",
-        repository: "IvanLi-CN/style-playbook-skills",
-        ref: "main",
-        commit: "demo-commit-0001",
-        contentHash: "demo-content-hash",
-        adoptedAt: now,
-        checkedAt: now,
-      },
-      drift: {
-        state: "none" as const,
-        candidateCommit: "demo-commit-0001",
-        checkedAt: now,
-        message: null,
-      },
+      adopted: demoAdopted,
+      drift: demoDrift,
     } satisfies PlaybookStatusResult);
   }
 
@@ -854,8 +992,27 @@ export function handleDemoPlaybookRequest(
       if (!object) continue;
       const operation = object.draft?.operation ?? "update";
       if (operation === "delete") {
+        const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+        const special = object.slug === "testing" || object.slug === "alpha";
+        demoDeletedObjects.set(object.key, {
+          ...initial,
+          remoteText:
+            object.slug === "testing"
+              ? DEMO_TESTING_REMOTE
+              : object.slug === "alpha"
+                ? DEMO_ALPHA_REMOTE
+                : initial.sourceText,
+          baseText:
+            object.slug === "testing"
+              ? DEMO_TESTING_BASE
+              : object.slug === "alpha"
+                ? DEMO_ALPHA_BASE
+                : initial.sourceText,
+          remoteHash: special ? `demo-remote-${object.slug}` : initial.baseHash,
+        });
         const index = demoObjects.indexOf(object);
         if (index >= 0) demoObjects.splice(index, 1);
+        demoPullStates.delete(object.key);
         results.push({
           key: object.key,
           kind: object.kind,
@@ -874,6 +1031,7 @@ export function handleDemoPlaybookRequest(
         object.sourceText = object.draftText;
         object.draftText = null;
       }
+      syncDemoPullStateAfterPublish(object);
       if (object.draft) {
         object.draft = { ...object.draft, status: "pushed", commit: "demo-commit-0003" };
       }
@@ -905,7 +1063,7 @@ export function handleDemoPlaybookRequest(
         source: "admin",
         status: "published",
         commit: result.commit ?? "demo-commit-0003",
-        revision: (demoBatches[0]?.batch.revision ?? 0) + 1,
+        revision: nextDemoRevision(),
         mirrorStatus: "pending" as const,
         mirrorCommit: null,
         mirrorError: null,
@@ -933,6 +1091,531 @@ export function handleDemoPlaybookRequest(
         finishedAt: now + 5_000,
       })),
     });
+    return json(result);
+  }
+
+  if (path === "/api/admin/playbook/diff" && method === "GET") {
+    const liveItems = demoObjects.map((object) => {
+      if (object.slug === "testing") {
+        const state = demoPullStates.get(object.key);
+        if (state) {
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: state.state,
+            localHash: state.localHash,
+            baselineHash: state.baselineHash,
+            remoteHash: state.remoteHash,
+            conflicts: [],
+            files:
+              state.state === "to-push"
+                ? [
+                    {
+                      path: object.path,
+                      local: state.localText,
+                      remote: DEMO_TESTING_REMOTE,
+                      base: DEMO_TESTING_REMOTE,
+                      regions: buildPlaybookMergeRegions({
+                        localText: state.localText,
+                        remoteText: DEMO_TESTING_REMOTE,
+                        baseText: DEMO_TESTING_REMOTE,
+                        conflicts: [],
+                      }),
+                    },
+                  ]
+                : [],
+          };
+        }
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "to-pull" as const,
+          localHash: object.baseHash,
+          baselineHash: object.baseHash,
+          remoteHash: `demo-remote-${object.slug}`,
+          conflicts: [],
+          files: [
+            {
+              path: object.path,
+              local: object.sourceText,
+              remote: DEMO_TESTING_REMOTE,
+              base: DEMO_TESTING_BASE,
+              regions: buildPlaybookMergeRegions({
+                localText: object.sourceText,
+                remoteText: DEMO_TESTING_REMOTE,
+                baseText: DEMO_TESTING_BASE,
+                conflicts: [],
+              }),
+            },
+          ],
+        };
+      }
+      if (object.slug === "alpha") {
+        const state = demoPullStates.get(object.key);
+        if (state) {
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: state.state,
+            localHash: state.localHash,
+            baselineHash: state.baselineHash,
+            remoteHash: state.remoteHash,
+            conflicts: [],
+            files:
+              state.state === "to-push"
+                ? [
+                    {
+                      path: object.path,
+                      local: state.localText,
+                      remote: DEMO_ALPHA_REMOTE,
+                      base: DEMO_ALPHA_REMOTE,
+                      regions: buildPlaybookMergeRegions({
+                        localText: state.localText,
+                        remoteText: DEMO_ALPHA_REMOTE,
+                        baseText: DEMO_ALPHA_REMOTE,
+                        conflicts: [],
+                      }),
+                    },
+                  ]
+                : [],
+          };
+        }
+        const conflict = demoAlphaConflict(object);
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "merge-conflict" as const,
+          localHash: object.baseHash,
+          baselineHash: object.baseHash,
+          remoteHash: `demo-remote-${object.slug}`,
+          conflicts: [conflict],
+          files: [
+            {
+              path: object.path,
+              local: object.sourceText,
+              remote: DEMO_ALPHA_REMOTE,
+              base: DEMO_ALPHA_BASE,
+              regions: buildPlaybookMergeRegions({
+                localText: object.sourceText,
+                remoteText: DEMO_ALPHA_REMOTE,
+                baseText: DEMO_ALPHA_BASE,
+                conflicts: [conflict],
+              }),
+            },
+          ],
+        };
+      }
+      const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+      const changed =
+        object.sourceText !== initial.sourceText || object.baseHash !== initial.baseHash;
+      if (changed) {
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "to-push" as const,
+          localHash: `demo-local-${object.slug}`,
+          baselineHash: initial.baseHash,
+          remoteHash: initial.baseHash,
+          conflicts: [],
+          files: [
+            {
+              path: object.path,
+              local: object.sourceText,
+              remote: initial.sourceText,
+              base: initial.sourceText,
+              regions: buildPlaybookMergeRegions({
+                localText: object.sourceText,
+                remoteText: initial.sourceText,
+                baseText: initial.sourceText,
+                conflicts: [],
+              }),
+            },
+          ],
+        };
+      }
+      return {
+        key: object.key,
+        kind: object.kind,
+        slug: object.slug,
+        path: object.path,
+        state: "synced" as const,
+        localHash: object.baseHash,
+        baselineHash: object.baseHash,
+        remoteHash: object.baseHash,
+        conflicts: [],
+        files: [],
+      };
+    });
+    const deletedItems = [...demoDeletedObjects.values()]
+      .filter((entry) => !demoObjects.some((object) => object.key === entry.key))
+      .map((entry) => ({
+        key: entry.key,
+        kind: entry.kind,
+        slug: entry.slug,
+        path: entry.path,
+        state: "to-push" as const,
+        localHash: null,
+        baselineHash: entry.baseHash,
+        remoteHash: entry.remoteHash,
+        conflicts: [],
+        files: [
+          {
+            path: entry.path,
+            local: null,
+            remote: entry.remoteText,
+            base: entry.baseText,
+            regions: buildPlaybookMergeRegions({
+              localText: null,
+              remoteText: entry.remoteText,
+              baseText: entry.baseText,
+              conflicts: [],
+            }),
+          },
+        ],
+      }));
+    const items = [...liveItems, ...deletedItems];
+    const counts = {
+      synced: 0,
+      "to-push": 0,
+      "to-pull": 0,
+      "remote-new": 0,
+      "remote-deleted": 0,
+      "merge-conflict": 0,
+    };
+    for (const item of items) counts[item.state] += 1;
+    return json({
+      status: "ready",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "demo-remote-commit",
+      localCommit: demoAdopted.commit,
+      items,
+      counts,
+    } satisfies PlaybookDiffResult);
+  }
+
+  if (path === "/api/admin/playbook/pull" && method === "POST") {
+    if (body.objects !== undefined && !Array.isArray(body.objects))
+      return json(
+        { error: { code: "validation", message: "Playbook pull objects must be an array" } },
+        400
+      );
+    const rawObjects = Array.isArray(body.objects) ? body.objects : [];
+    const requested: Array<{
+      kind: PlaybookObjectKind;
+      slug: string;
+      resolutions: Array<{ conflictId: string; choice: "local" | "remote" }>;
+    }> = [];
+    for (const entry of rawObjects) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry))
+        return json(
+          { error: { code: "validation", message: "Unknown Playbook pull object" } },
+          400
+        );
+      const record = entry as Record<string, unknown>;
+      if (
+        !isDemoPlaybookKind(record.kind) ||
+        typeof record.slug !== "string" ||
+        record.slug.length === 0
+      )
+        return json(
+          { error: { code: "validation", message: "Unknown Playbook pull object" } },
+          400
+        );
+      const resolutions: Array<{ conflictId: string; choice: "local" | "remote" }> = [];
+      if (record.resolutions !== undefined) {
+        if (!Array.isArray(record.resolutions))
+          return json(
+            {
+              error: {
+                code: "validation",
+                message: "Playbook pull resolutions must be an array",
+              },
+            },
+            400
+          );
+        for (const candidate of record.resolutions) {
+          if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate))
+            return json(
+              { error: { code: "validation", message: "Unknown Playbook pull resolution" } },
+              400
+            );
+          const value = candidate as Record<string, unknown>;
+          if (
+            typeof value.conflictId !== "string" ||
+            value.conflictId.length === 0 ||
+            (value.choice !== "local" && value.choice !== "remote")
+          )
+            return json(
+              { error: { code: "validation", message: "Unknown Playbook pull resolution" } },
+              400
+            );
+          resolutions.push({ conflictId: value.conflictId, choice: value.choice });
+        }
+      }
+      requested.push({ kind: record.kind, slug: record.slug, resolutions });
+    }
+    const selectedKeys =
+      requested.length > 0
+        ? new Set(requested.map((entry) => `${entry.kind}:${entry.slug}`))
+        : null;
+    let changed = false;
+    const localChoiceObjects: DemoPlaybookObject[] = [];
+    const conflicts: PlaybookPullActionResult["conflicts"] = [];
+    for (const object of demoObjects) {
+      if (object.slug !== "testing" && object.slug !== "alpha") continue;
+      if (selectedKeys && !selectedKeys.has(object.key)) continue;
+      if (demoPullStates.has(object.key)) continue;
+      if (object.slug === "testing") {
+        demoPullStates.set(object.key, {
+          localText: DEMO_TESTING_REMOTE,
+          localHash: "demo-remote-testing",
+          baselineHash: "demo-remote-testing",
+          remoteHash: "demo-remote-testing",
+          state: "synced",
+        });
+        object.sourceText = DEMO_TESTING_REMOTE;
+        object.baseHash = "demo-remote-testing";
+        object.baseCommit = "demo-remote-commit";
+        changed = true;
+        continue;
+      }
+      const conflict = demoAlphaConflict(object);
+      const entry = requested.find(
+        (candidate) => `${candidate.kind}:${candidate.slug}` === object.key
+      );
+      const resolution = entry?.resolutions?.find(
+        (candidate) => candidate.conflictId === conflict.id
+      );
+      if (resolution?.choice === "remote" || resolution?.choice === "local") {
+        if (resolution.choice === "remote") {
+          demoPullStates.set(object.key, {
+            localText: DEMO_ALPHA_REMOTE,
+            localHash: "demo-remote-alpha",
+            baselineHash: "demo-remote-alpha",
+            remoteHash: "demo-remote-alpha",
+            state: "synced",
+          });
+          object.sourceText = DEMO_ALPHA_REMOTE;
+          object.baseHash = "demo-remote-alpha";
+          object.baseCommit = "demo-remote-commit";
+          changed = true;
+        } else {
+          demoPullStates.set(object.key, {
+            localText: DEMO_ALPHA_LOCAL,
+            localHash: "demo-local-alpha",
+            baselineHash: "demo-remote-alpha",
+            remoteHash: "demo-remote-alpha",
+            state: "to-push",
+          });
+          object.sourceText = DEMO_ALPHA_LOCAL;
+          object.baseHash = "demo-local-alpha";
+          localChoiceObjects.push(object);
+        }
+      } else {
+        conflicts.push({ key: object.key, conflicts: [conflict] });
+      }
+    }
+    if (!changed && conflicts.length === 0) {
+      return json({
+        batchId: `demo-pull-${Date.now().toString(36)}`,
+        status: "unchanged",
+        conflicts: [],
+      } satisfies PlaybookPullActionResult);
+    }
+    const batchId = `demo-pull-${Date.now().toString(36)}`;
+    const finishedAt = Date.now();
+    if (changed) {
+      for (const object of localChoiceObjects) object.baseCommit = "demo-remote-commit";
+      demoAdopted.commit = "demo-remote-commit";
+      demoAdopted.contentHash = "demo-content-hash-pulled";
+      demoAdopted.adoptedAt = finishedAt;
+      demoAdopted.checkedAt = finishedAt;
+      demoDrift.state = "none";
+      demoDrift.candidateCommit = "demo-remote-commit";
+      demoDrift.checkedAt = finishedAt;
+      demoDrift.message = null;
+      recordWebDemoMutation("拉取执念远端", "三方合并并写入内容库（模拟）");
+    }
+    const revision = changed ? nextDemoRevision() : null;
+    demoBatches.unshift({
+      batch: {
+        id: batchId,
+        actor: "demo-admin",
+        source: "admin",
+        status: changed ? "published" : "conflict",
+        commit: changed ? demoAdopted.commit : null,
+        revision,
+        mirrorStatus: null,
+        mirrorCommit: null,
+        mirrorError: null,
+        errorCode: changed ? null : "base-conflict",
+        error: changed ? null : "Playbook pull has unresolved conflicts",
+        createdAt: finishedAt,
+        completedAt: finishedAt,
+        durationMs: 0,
+      },
+      items: [],
+    });
+    demoAudits.unshift({
+      id: `demo-audit-pull-${finishedAt}`,
+      batchId,
+      actor: "demo-admin",
+      source: "admin",
+      action: "pull",
+      kind: null,
+      slug: null,
+      result: changed ? "success" : "conflict",
+      baseHash: null,
+      commit: changed ? demoAdopted.commit : null,
+      errorCode: changed ? null : "base-conflict",
+      error: changed ? null : "Playbook pull has unresolved conflicts",
+      reason: null,
+      startedAt: finishedAt,
+      finishedAt,
+      durationMs: 0,
+    });
+    const result: PlaybookPullActionResult = {
+      batchId,
+      status: changed ? "merged" : "conflict",
+      ...(revision !== null ? { revision } : {}),
+      conflicts,
+      ...(changed
+        ? {}
+        : {
+            error: {
+              code: "base-conflict",
+              message: "Playbook pull has unresolved conflicts",
+              conflicts: conflicts.flatMap((entry) => entry.conflicts),
+            },
+          }),
+    };
+    return json(result);
+  }
+
+  if (path === "/api/admin/playbook/mirror/retry" && method === "POST") {
+    let batchId: string | undefined;
+    if (body.batchId !== undefined) {
+      if (
+        typeof body.batchId !== "string" ||
+        body.batchId.length === 0 ||
+        body.batchId.length > 200
+      )
+        return json(
+          {
+            error: {
+              code: "validation",
+              message: "batchId must be a non-empty string up to 200 characters",
+            },
+          },
+          400
+        );
+      batchId = body.batchId;
+    }
+    let limit = 3;
+    if (body.limit !== undefined) {
+      if (
+        typeof body.limit !== "number" ||
+        !Number.isInteger(body.limit) ||
+        body.limit < 1 ||
+        body.limit > 20
+      )
+        return json(
+          { error: { code: "validation", message: "limit must be an integer between 1 and 20" } },
+          400
+        );
+      limit = body.limit;
+    }
+    let candidates: typeof demoBatches;
+    if (batchId) {
+      const entry = demoBatches.find((candidate) => candidate.batch.id === batchId);
+      const errorCode = !entry
+        ? "not-found"
+        : entry.batch.status !== "published" ||
+            (entry.batch.mirrorStatus !== "pending" && entry.batch.mirrorStatus !== "failed")
+          ? "validation"
+          : null;
+      if (errorCode) {
+        const message =
+          errorCode === "not-found"
+            ? `No mirror plan for batch ${batchId}`
+            : `Mirror retry requires a pending or failed batch: ${batchId}`;
+        const failedAt = Date.now();
+        demoAudits.unshift({
+          id: `demo-audit-mirror-${batchId}-${failedAt}`,
+          batchId,
+          actor: "demo-admin",
+          source: "admin",
+          action: "mirror_retry",
+          kind: null,
+          slug: null,
+          result: "failed",
+          baseHash: null,
+          commit: null,
+          errorCode,
+          error: message,
+          reason: null,
+          startedAt: failedAt,
+          finishedAt: failedAt,
+          durationMs: 0,
+        });
+        return json({ error: { code: errorCode, message } }, errorCode === "not-found" ? 404 : 400);
+      }
+      candidates = entry ? [entry] : [];
+    } else {
+      candidates = demoBatches
+        .filter(
+          (entry) =>
+            entry.batch.status === "published" &&
+            (entry.batch.mirrorStatus === "failed" || entry.batch.mirrorStatus === "pending")
+        )
+        .sort((left, right) => left.batch.createdAt - right.batch.createdAt)
+        .slice(0, limit);
+    }
+    for (const candidate of candidates) {
+      candidate.batch.mirrorStatus = "mirrored";
+      candidate.batch.mirrorCommit = "demo-commit-0004";
+      candidate.batch.mirrorError = null;
+      const finishedAt = Date.now();
+      demoAudits.unshift({
+        id: `demo-audit-mirror-${candidate.batch.id}-${finishedAt}`,
+        batchId: candidate.batch.id,
+        actor: "demo-admin",
+        source: "admin",
+        action: "mirror_retry",
+        kind: null,
+        slug: null,
+        result: "mirrored",
+        baseHash: null,
+        commit: "demo-commit-0004",
+        errorCode: null,
+        error: null,
+        reason: null,
+        startedAt: finishedAt,
+        finishedAt,
+        durationMs: 0,
+      });
+    }
+    if (candidates.length > 0) recordWebDemoMutation("重试执念镜像", "重新推送镜像批次（模拟）");
+    const result: PlaybookMirrorRetryResult = {
+      status: candidates.length > 0 ? "mirrored" : "unchanged",
+      mirrored: candidates.length,
+      results: candidates.map((candidate) => ({
+        batchId: candidate.batch.id,
+        status: "mirrored" as const,
+        commit: "demo-commit-0004",
+      })),
+    };
     return json(result);
   }
 

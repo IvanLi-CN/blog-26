@@ -137,6 +137,8 @@ function matchesPlaybookRoute(pathname: string) {
     pathname === "/playbook/objects" ||
     pathname === "/playbook/publish" ||
     pathname === "/playbook/pull" ||
+    pathname === "/playbook/diff" ||
+    pathname === "/playbook/mirror/retry" ||
     pathname === "/playbook/rollback" ||
     pathname === "/playbook/status" ||
     OBJECT_PATH.test(pathname)
@@ -381,6 +383,69 @@ async function executePlaybookRoute(
     };
     try {
       return { status: 200, body: await service.status(input, control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
+  }
+
+  if (pathname === "/playbook/diff") {
+    if (request.method !== "GET") return methodNotSupported();
+    try {
+      return { status: 200, body: await service.diff(control) };
+    } catch (error) {
+      if (isPlaybookSourceAbort(error)) throw error;
+      return errorOf(toPlaybookActionError(error));
+    }
+  }
+
+  if (pathname === "/playbook/mirror/retry") {
+    if (request.method !== "POST") return methodNotSupported();
+    let body: Record<string, unknown> = {};
+    const raw = await request.text();
+    if (raw.trim() !== "") {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return invalidJsonResult();
+        }
+        body = parsed as Record<string, unknown>;
+      } catch {
+        return invalidJsonResult();
+      }
+    }
+    let batchId: string | undefined;
+    if (body.batchId !== undefined) {
+      if (
+        typeof body.batchId !== "string" ||
+        body.batchId.length === 0 ||
+        body.batchId.length > 200
+      )
+        return errorOf({
+          code: "validation",
+          message: "batchId must be a non-empty string up to 200 characters",
+        });
+      batchId = body.batchId;
+    }
+    let limit: number | undefined;
+    if (body.limit !== undefined) {
+      if (
+        typeof body.limit !== "number" ||
+        !Number.isInteger(body.limit) ||
+        body.limit < 1 ||
+        body.limit > 20
+      )
+        return errorOf({
+          code: "validation",
+          message: "limit must be an integer between 1 and 20",
+        });
+      limit = body.limit;
+    }
+    try {
+      return {
+        status: 200,
+        body: await service.retryMirrors({ batchId, limit, actor }),
+      };
     } catch (error) {
       if (isPlaybookSourceAbort(error)) throw error;
       return errorOf(toPlaybookActionError(error));

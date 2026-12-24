@@ -94,6 +94,7 @@ export interface PlaybookAuditRecord {
   commit: string | null;
   errorCode: string | null;
   error: string | null;
+  reason: string | null;
   startedAt: number;
   finishedAt: number;
   durationMs: number;
@@ -337,6 +338,13 @@ export class PlaybookActionStore {
     );
   }
 
+  clearMirrorPlan(id: string): void {
+    db.update(playbookPublishBatches)
+      .set({ mirrorPlan: null })
+      .where(eq(playbookPublishBatches.id, id))
+      .run();
+  }
+
   listMirrorRetryCandidates(limit = 3): Array<{ id: string; plan: string }> {
     return db
       .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })
@@ -351,6 +359,35 @@ export class PlaybookActionStore {
       .limit(limit)
       .all()
       .filter((row): row is { id: string; plan: string } => row.plan !== null);
+  }
+
+  listMirrorPlans(): Array<{ id: string; plan: string }> {
+    return db
+      .select({ id: playbookPublishBatches.id, plan: playbookPublishBatches.mirrorPlan })
+      .from(playbookPublishBatches)
+      .where(
+        and(
+          inArray(playbookPublishBatches.mirrorStatus, ["pending", "failed"]),
+          sql`${playbookPublishBatches.mirrorPlan} is not null`
+        )
+      )
+      .orderBy(playbookPublishBatches.createdAt)
+      .all()
+      .filter((row): row is { id: string; plan: string } => row.plan !== null);
+  }
+
+  countMirrorRetryCandidates(): number {
+    const row = db
+      .select({ count: sql<number>`count(*)` })
+      .from(playbookPublishBatches)
+      .where(
+        and(
+          inArray(playbookPublishBatches.mirrorStatus, ["pending", "failed"]),
+          sql`${playbookPublishBatches.mirrorPlan} is not null`
+        )
+      )
+      .get();
+    return row?.count ?? 0;
   }
 
   saveItems(items: PlaybookBatchItemRecord[]): void {

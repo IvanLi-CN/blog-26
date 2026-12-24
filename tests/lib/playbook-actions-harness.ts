@@ -154,6 +154,7 @@ export class PlaybookWriterHarness implements PlaybookWriteTransport {
   readonly treeEntries: ContentRepoTreeEntry[][] = [];
   tree = treeA;
   commit = commitA;
+  failCreateCommit: Error | null = null;
 
   constructor(files: Record<string, string | Uint8Array>) {
     this.files = new Map(Object.entries(files).map(([path, content]) => [path, bytesOf(content)]));
@@ -183,6 +184,7 @@ export class PlaybookWriterHarness implements PlaybookWriteTransport {
   }
 
   async createCommit(input: { message: string; tree: string; parents: string[] }) {
+    if (this.failCreateCommit) throw this.failCreateCommit;
     this.messages.push(input.message);
     this.commit = createHash("sha1").update(`${input.message}\n${input.tree}`).digest("hex");
     return this.commit;

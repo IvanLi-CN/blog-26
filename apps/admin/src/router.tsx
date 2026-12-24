@@ -2,8 +2,8 @@ import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/
 import { AppShell } from "~/components/app-shell";
 import { AiUsagePage } from "~/pages/ai-usage";
 import { CommentsPage } from "~/pages/comments";
-import { ContentMergePage } from "~/pages/content-merge";
 import { ContentSyncPage } from "~/pages/content-sync";
+import { ContentSyncMergePage } from "~/pages/content-sync-merge";
 import { DashboardPage } from "~/pages/dashboard";
 import { EditorPage } from "~/pages/editor";
 import { GithubBindingPage } from "~/pages/github-binding";
@@ -83,12 +83,36 @@ const loginRoute = createRoute({
 const contentMergeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "content-merge",
-  component: ContentMergePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/content-sync/$source/merge", params: { source: "blog" }, search: true });
+  },
 });
 const contentSyncRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "content-sync",
   component: ContentSyncPage,
+});
+const contentSyncMergeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "content-sync/$source/merge",
+  component: ContentSyncMergePage,
+  beforeLoad: ({ params }) => {
+    if (params.source !== "blog" && params.source !== "playbook") {
+      throw redirect({
+        to: "/content-sync/$source/merge",
+        params: { source: "blog" },
+        search: true,
+      });
+    }
+  },
+});
+const contentSyncMergeLegacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "content-sync/merge",
+  beforeLoad: ({ search }) => {
+    const source = (search as { source?: unknown }).source === "playbook" ? "playbook" : "blog";
+    throw redirect({ to: "/content-sync/$source/merge", params: { source }, search: true });
+  },
 });
 const historyRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -204,6 +228,8 @@ export const routeTree = rootRoute.addChildren([
   loginRoute,
   contentMergeRoute,
   contentSyncRoute,
+  contentSyncMergeRoute,
+  contentSyncMergeLegacyRoute,
   historyRoute,
   historyRevisionRoute,
   playbookRoute,

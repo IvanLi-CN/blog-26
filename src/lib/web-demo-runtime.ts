@@ -722,7 +722,7 @@ const WEB_DEMO_SURFACES: WebDemoSurface[] = [
   },
   {
     id: "playbook",
-    label: "页面 · Playbook",
+    label: "页面 · 执念",
     path: { public: "/playbook", console: "/playbook" },
     description: "主题索引与固定版本主题详情。",
   },
@@ -1134,12 +1134,12 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
     return [
       {
         value: "playbook-topic",
-        label: "Playbook · 主题详情",
+        label: "执念 · 主题详情",
         description: "固定版本的主题正文和资源。",
       },
       {
         value: "playbook-index",
-        label: "Playbook · 主题索引",
+        label: "执念 · 主题索引",
         description: "主题目录、版本信息和检索入口。",
       },
     ];
@@ -1149,12 +1149,12 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
     return [
       {
         value: "playbook-index",
-        label: "Playbook · 主题索引",
+        label: "执念 · 主题索引",
         description: "主题目录、版本信息和检索入口。",
       },
       {
         value: "playbook-topic",
-        label: "Playbook · 主题详情",
+        label: "执念 · 主题详情",
         description: "固定版本的主题正文和资源。",
       },
     ];

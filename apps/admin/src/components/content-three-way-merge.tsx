@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -11,30 +11,41 @@ import {
 } from "@codemirror/view";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { adjustPlaybookJsonInsert } from "@/lib/playbook/merge-regions";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import { Badge, Button } from "~/components/ui";
 import { contentLanguageExtension } from "~/editor/merge-editor-language";
+import { mergeControlAnnotation, readOnlyMergeExtensions } from "~/editor/merge-editor-readonly";
 import { mergeEditorTheme } from "~/editor/merge-editor-theme";
 
 export type MergeRegion =
   | { kind: "stable"; text: string }
-  | { kind: "conflict"; base: string; local: string; remote: string };
+  | {
+      kind: "conflict";
+      base: string;
+      local: string;
+      remote: string;
+      field?: string | null;
+      format?: "json";
+    };
 
 type Side = "local" | "base" | "remote";
+export type MergeSide = Side;
 type Pane = "local" | "result" | "remote";
 
-const PANE_LABEL: Record<Pane, string> = { local: "本地", result: "合并结果", remote: "远端" };
+const PANE_LABEL: Record<Pane, string> = { local: "内容库", result: "合并结果", remote: "远端" };
 const PANE_HINT: Record<Pane, string> = {
-  local: "只读 · 你的版本",
+  local: "只读 · 内容库版本",
   result: "可编辑 · 保存这一栏",
   remote: "只读 · 仓库版本",
 };
-const SIDE_LABEL: Record<Side, string> = { local: "本地", base: "基线", remote: "远端" };
+const SIDE_LABEL: Record<Side, string> = { local: "内容库", base: "基线", remote: "远端" };
 const DECISION_LABEL: Record<Side, string> = {
-  local: "采用本地",
+  local: "采用内容库",
   base: "采用基线",
   remote: "采用远端",
 };
+const DEFAULT_DECISION_SIDES: readonly Side[] = ["local", "base", "remote"];
 
 /** Blank block used to keep the reference panes in step with the result pane. */
 class RowSpacer extends WidgetType {
@@ -62,18 +73,27 @@ class RowSpacer extends WidgetType {
   }
 }
 
-const setDecision = StateEffect.define<{ index: number; side: Side }>();
+interface Decision {
+  side: Side;
+  /** Exact text inserted into the result pane, including synthetic line breaks. */
+  insert?: string;
+}
+
+const setDecision = StateEffect.define<{ index: number; side: Side; insert?: string }>();
 const clearDecision = StateEffect.define<number>();
 
 /** Decisions live in editor state so undo reverts the decision with its text. */
-const decisionsField = StateField.define<Map<number, Side>>({
+const decisionsField = StateField.define<Map<number, Decision>>({
   create: () => new Map(),
   update(value, transaction) {
     let next = value;
     for (const effect of transaction.effects) {
       if (effect.is(setDecision)) {
         next = new Map(next);
-        next.set(effect.value.index, effect.value.side);
+        next.set(effect.value.index, {
+          side: effect.value.side,
+          insert: effect.value.insert,
+        });
       } else if (effect.is(clearDecision)) {
         next = new Map(next);
         next.delete(effect.value);
@@ -85,14 +105,22 @@ const decisionsField = StateField.define<Map<number, Side>>({
 
 const decisionHistory = invertedEffects.of((transaction) => {
   const effects: StateEffect<unknown>[] = [];
+  const previous = transaction.startState.field(decisionsField);
   for (const effect of transaction.effects) {
-    if (!effect.is(setDecision)) continue;
-    const previous = transaction.startState.field(decisionsField).get(effect.value.index);
-    effects.push(
-      previous
-        ? setDecision.of({ index: effect.value.index, side: previous })
-        : clearDecision.of(effect.value.index)
-    );
+    if (effect.is(setDecision)) {
+      const prior = previous.get(effect.value.index);
+      effects.push(
+        prior
+          ? setDecision.of({ index: effect.value.index, side: prior.side, insert: prior.insert })
+          : clearDecision.of(effect.value.index)
+      );
+    } else if (effect.is(clearDecision)) {
+      const prior = previous.get(effect.value);
+      if (prior)
+        effects.push(
+          setDecision.of({ index: effect.value, side: prior.side, insert: prior.insert })
+        );
+    }
   }
   return effects;
 });
@@ -103,8 +131,26 @@ interface Span {
   to: number;
 }
 
-function paneText(region: Extract<MergeRegion, { kind: "conflict" }>, pane: Pane, decision?: Side) {
-  if (pane === "result") return decision ? region[decision] : region.local;
+/** Preserve the line break that follows a zero-width insertion into line text. */
+function insertForSpan(text: string, span: Span, value: string) {
+  if (!value || span.to > span.from) return value;
+  const atLineStart = span.from === 0 || text[span.from - 1] === "\n";
+  const next = span.from < text.length ? text[span.from] : undefined;
+  let insert = value;
+  if (!atLineStart) {
+    if (insert.endsWith("\n") && next === "\n") insert = insert.slice(0, -1);
+    insert = `\n${insert}`;
+  }
+  if (!insert.endsWith("\n") && next !== undefined && next !== "\n") insert = `${insert}\n`;
+  return insert;
+}
+
+function paneText(
+  region: Extract<MergeRegion, { kind: "conflict" }>,
+  pane: Pane,
+  decision?: Decision
+) {
+  if (pane === "result") return decision ? region[decision.side] : region.local;
   return region[pane];
 }
 
@@ -112,7 +158,7 @@ function conflictSpans(
   text: string,
   regions: MergeRegion[],
   pane: Pane,
-  decisions: Map<number, Side>
+  decisions: Map<number, Decision>
 ): Span[] {
   const spans: Span[] = [];
   let cursor = 0;
@@ -122,14 +168,51 @@ function conflictSpans(
       if (found !== -1) cursor = found + region.text.length;
       return;
     }
-    const value = paneText(region, pane, decisions.get(index));
-    if (!value) return;
-    const from = text.indexOf(value, cursor);
+    const decision = decisions.get(index);
+    const rawValue = paneText(region, pane, decision);
+    let value = pane === "result" && decision?.insert !== undefined ? decision.insert : rawValue;
+    let from = value ? text.indexOf(value, cursor) : -1;
+    if (from === -1 && value && pane === "result" && decision?.insert !== undefined) {
+      const fallback = rawValue;
+      const fallbackFrom = fallback ? text.indexOf(fallback, cursor) : -1;
+      if (fallbackFrom !== -1) {
+        value = fallback;
+        from = fallbackFrom;
+      }
+    }
+    if (!value) {
+      spans.push({ index, from: cursor, to: cursor });
+      return;
+    }
     if (from === -1) return;
     cursor = from + value.length;
     spans.push({ index, from, to: cursor });
   });
   return spans;
+}
+
+function conflictReplacement(
+  text: string,
+  span: Span,
+  region: Extract<MergeRegion, { kind: "conflict" }>,
+  side: Side
+) {
+  const without = text.slice(0, span.from) + text.slice(span.to);
+  let value = region[side];
+  if (region.format === "json") {
+    value = adjustPlaybookJsonInsert({
+      text,
+      from: span.from,
+      to: span.to,
+      value,
+      region,
+    });
+  }
+  const insert =
+    span.to === span.from
+      ? insertForSpan(without, { index: span.index, from: span.from, to: span.from }, value)
+      : value;
+  return { from: span.from, to: span.to, insert };
 }
 
 function ordinalsOf(regions: MergeRegion[]) {
@@ -146,17 +229,19 @@ function ordinalsOf(regions: MergeRegion[]) {
 function ConflictActions({
   ordinal,
   decision,
+  sides,
   onDecide,
 }: {
   ordinal: number;
   decision: Side | null;
+  sides: readonly Side[];
   onDecide: (side: Side) => void;
 }) {
   return (
     <div className="inline-flex h-8 w-fit max-w-full items-center gap-2 rounded-lg border border-border bg-card px-2 shadow-sm">
       <span className="text-[11px] font-semibold text-foreground">冲突 {ordinal}</span>
       <Badge tone={decision ? "success" : "warning"}>{decision ? "已解决" : "未解决"}</Badge>
-      {(["local", "base", "remote"] as const).map((side) => (
+      {sides.map((side) => (
         <Button
           key={side}
           size="sm"
@@ -178,6 +263,7 @@ class ConflictPanel extends WidgetType {
     private readonly index: number,
     private readonly ordinal: number,
     private readonly decision: Side | null,
+    private readonly sides: readonly Side[],
     private readonly onDecide: (index: number, side: Side) => void
   ) {
     super();
@@ -188,7 +274,8 @@ class ConflictPanel extends WidgetType {
       other instanceof ConflictPanel &&
       other.index === this.index &&
       other.ordinal === this.ordinal &&
-      other.decision === this.decision
+      other.decision === this.decision &&
+      other.sides.join(",") === this.sides.join(",")
     );
   }
 
@@ -204,6 +291,7 @@ class ConflictPanel extends WidgetType {
       <ConflictActions
         ordinal={this.ordinal}
         decision={this.decision}
+        sides={this.sides}
         onDecide={(side) => this.onDecide(this.index, side)}
       />
     );
@@ -216,7 +304,11 @@ class ConflictPanel extends WidgetType {
   }
 }
 
-function decisionPanels(regions: MergeRegion[], onDecide: (index: number, side: Side) => void) {
+function decisionPanels(
+  regions: MergeRegion[],
+  onDecide: (index: number, side: Side) => void,
+  sides: readonly Side[]
+) {
   const ordinals = ordinalsOf(regions);
   return EditorView.decorations.compute(["doc", decisionsField], (state) => {
     const decisions = state.field(decisionsField);
@@ -230,6 +322,7 @@ function decisionPanels(regions: MergeRegion[], onDecide: (index: number, side: 
               span.index,
               ordinals.get(span.index) ?? span.index + 1,
               null,
+              sides,
               onDecide
             ),
             side: -1,
@@ -244,15 +337,12 @@ function decisionPanels(regions: MergeRegion[], onDecide: (index: number, side: 
 const conflictMarks = (regions: MergeRegion[], pane: Pane, panelHeight: number) =>
   EditorView.decorations.compute(["doc", decisionsField], (state) => {
     const decisions = state.field(decisionsField);
-    const decorations: Decoration[] = conflictSpans(
-      state.doc.toString(),
-      regions,
-      pane,
-      decisions
-    ).map((span) => Decoration.mark({ class: "cm-merge-conflict" }).range(span.from, span.to));
-    if (pane !== "result") {
-      for (const span of conflictSpans(state.doc.toString(), regions, pane, decisions)) {
-        if (decisions.has(span.index)) continue;
+    const decorations: Range<Decoration>[] = [];
+    for (const span of conflictSpans(state.doc.toString(), regions, pane, decisions)) {
+      if (span.to > span.from) {
+        decorations.push(Decoration.mark({ class: "cm-merge-conflict" }).range(span.from, span.to));
+      }
+      if (pane !== "result" && !decisions.has(span.index)) {
         decorations.push(
           Decoration.widget({
             widget: new RowSpacer(panelHeight),
@@ -275,6 +365,8 @@ export function ContentThreeWayMerge({
   localText,
   remoteText,
   panelHeight = 32,
+  sides = DEFAULT_DECISION_SIDES,
+  readOnly = false,
   onReady,
   trailing,
 }: {
@@ -282,6 +374,9 @@ export function ContentThreeWayMerge({
   localText: string;
   remoteText: string;
   panelHeight?: number;
+  /** Decision sides shown in each conflict panel. */
+  sides?: readonly Side[];
+  readOnly?: boolean;
   onReady?: (handle: ContentMergeHandle) => void;
   trailing?: ReactNode;
 }) {
@@ -305,6 +400,8 @@ export function ContentThreeWayMerge({
     () => regions.flatMap((region, index) => (region.kind === "conflict" ? [index] : [])),
     [regions]
   );
+  const sidesKey = sides.join(",");
+  const stableSides = useMemo(() => (sidesKey ? (sidesKey.split(",") as Side[]) : []), [sidesKey]);
 
   const readStatus = useCallback(
     (view: EditorView) => {
@@ -337,15 +434,23 @@ export function ContentThreeWayMerge({
       const result = editors.current.result;
       const region = regions[index];
       if (!result || !region || region.kind !== "conflict") return;
-      const span = conflictSpans(
-        result.state.doc.toString(),
-        regions,
-        "result",
-        result.state.field(decisionsField)
-      ).find((candidate) => candidate.index === index);
+      const text = result.state.doc.toString();
+      const span = conflictSpans(text, regions, "result", result.state.field(decisionsField)).find(
+        (candidate) => candidate.index === index
+      );
+      if (!span) {
+        result.dispatch({
+          effects: setDecision.of({ index, side }),
+          annotations: mergeControlAnnotation.of(true),
+        });
+        setActive(index);
+        return;
+      }
+      const replacement = conflictReplacement(text, span, region, side);
       result.dispatch({
-        changes: span ? { from: span.from, to: span.to, insert: region[side] } : undefined,
-        effects: setDecision.of({ index, side }),
+        changes: replacement,
+        effects: setDecision.of({ index, side, insert: replacement.insert }),
+        annotations: mergeControlAnnotation.of(true),
       });
       setActive(index);
     },
@@ -356,16 +461,35 @@ export function ContentThreeWayMerge({
     const result = editors.current.result;
     if (!result) return;
     const decisions = result.state.field(decisionsField);
-    const spans = conflictSpans(result.state.doc.toString(), regions, "result", decisions);
-    const changes = spans.flatMap((span) => {
+    const text = result.state.doc.toString();
+    const spans = conflictSpans(text, regions, "result", decisions);
+    const grouped = new Map<string, { from: number; to: number; insert: string }>();
+    const replacements = new Map<number, string>();
+    for (const span of spans) {
       const region = regions[span.index];
-      if (region.kind !== "conflict") return [];
-      return [{ from: span.from, to: span.to, insert: region[side] }];
+      if (region?.kind !== "conflict") continue;
+      const change = conflictReplacement(text, span, region, side);
+      replacements.set(span.index, change.insert);
+      const key = `${change.from}:${change.to}`;
+      const existing = grouped.get(key);
+      if (existing) existing.insert += change.insert;
+      else grouped.set(key, change);
+    }
+    const changes = [...grouped.values()].sort(
+      (left, right) => left.from - right.from || left.to - right.to
+    );
+    const effects = conflictIndexes.map((index) => {
+      const insert = replacements.get(index);
+      return setDecision.of({
+        index,
+        side,
+        ...(insert !== undefined ? { insert } : {}),
+      });
     });
-    const effects = conflictIndexes.map((index) => setDecision.of({ index, side }));
     result.dispatch({
-      changes: changes.sort((left, right) => left.from - right.from),
+      changes,
       effects,
+      annotations: mergeControlAnnotation.of(true),
     });
   }
 
@@ -401,6 +525,7 @@ export function ContentThreeWayMerge({
       const parent = hosts.current[pane];
       if (!parent) continue;
       const editable = pane === "result";
+      const canEdit = editable && !readOnly;
       const view = new EditorView({
         parent,
         state: EditorState.create({
@@ -416,9 +541,9 @@ export function ContentThreeWayMerge({
             search({ top: true }),
             contentLanguageExtension(),
             mergeEditorTheme,
-            ...(editable ? [decisionPanels(regions, decide)] : []),
+            ...(editable ? [decisionPanels(regions, decide, stableSides)] : []),
             conflictMarks(regions, pane, panelHeight),
-            ...(editable ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
+            ...(canEdit ? [] : readOnlyMergeExtensions()),
             EditorView.updateListener.of((update) => {
               if (update.docChanged || update.transactions.length) readStatus(update.view);
             }),
@@ -446,7 +571,17 @@ export function ContentThreeWayMerge({
       for (const view of created) view.destroy();
       editors.current = {};
     };
-  }, [conflictIndexes, panelHeight, regions, texts, decide, syncScroll, readStatus]);
+  }, [
+    conflictIndexes,
+    panelHeight,
+    regions,
+    stableSides,
+    readOnly,
+    texts,
+    decide,
+    syncScroll,
+    readStatus,
+  ]);
 
   const unresolvedCount = Math.max(0, status.total - status.solved);
   const position = (() => {
@@ -489,7 +624,7 @@ export function ContentThreeWayMerge({
           已解决 {status.solved}/{status.total}
         </Badge>
         <Button size="sm" variant="outline" onClick={() => decideAll("local")}>
-          整篇采用本地
+          整篇采用内容库
         </Button>
         <Button size="sm" variant="outline" onClick={() => decideAll("remote")}>
           整篇采用远端
@@ -506,7 +641,9 @@ export function ContentThreeWayMerge({
             <div key={pane} className="flex items-center gap-2 px-3 py-1.5">
               <span className="text-[11px] font-semibold text-foreground">{PANE_LABEL[pane]}</span>
               {pane === "result" ? <Badge tone="default">保存这一栏</Badge> : null}
-              <span className="ml-auto text-[10px] text-muted-foreground">{PANE_HINT[pane]}</span>
+              <span className="ml-auto text-[10px] text-muted-foreground">
+                {pane === "result" && readOnly ? "只读 · 冲突裁决后保存这一栏" : PANE_HINT[pane]}
+              </span>
             </div>
           ))}
         </div>
