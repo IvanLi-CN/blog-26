@@ -14,7 +14,7 @@ export const DOMAIN_LABELS = {
   memo: "Memo",
   playbook_topic: "执念主题",
   playbook_project: "执念项目实践",
-  playbook_policy: "执念规则",
+  playbook_policy: "执念策略",
 } satisfies Record<ContentRevisionDomain, string>;
 
 export const CHANGE_LABELS = {
