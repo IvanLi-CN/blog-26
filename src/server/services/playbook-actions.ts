@@ -2444,6 +2444,7 @@ export class PlaybookActionService {
       });
       const mirrorUpserts = new Map<string, Uint8Array>();
       const mirrorDeletes = new Set<string>();
+      const coalescedPlanIds: string[] = [];
       for (const prior of this.store.listMirrorPlans()) {
         try {
           const parsed = JSON.parse(prior.plan) as {
@@ -2457,6 +2458,7 @@ export class PlaybookActionService {
             parsed.baseCommit !== snapshot.sourceRevision.commit
           )
             continue;
+          coalescedPlanIds.push(prior.id);
           for (const upsert of parsed.upserts ?? []) {
             if (typeof upsert.path !== "string" || typeof upsert.data !== "string") continue;
             mirrorUpserts.set(upsert.path, Buffer.from(upsert.data, "base64"));
@@ -2498,6 +2500,7 @@ export class PlaybookActionService {
           deletes: mirrorDeleteList,
         })
       );
+      for (const priorId of coalescedPlanIds) this.store.clearMirrorPlan(priorId);
       const mirror = async () => {
         const head = writeTransport.resolveHead
           ? await writeTransport.resolveHead()

@@ -436,9 +436,15 @@ export function buildPlaybookMergeRegions(input: {
       };
     })
     .sort((left, right) => {
-      const leftStart = left.local?.start ?? 0;
-      const rightStart = right.local?.start ?? 0;
-      return leftStart - rightStart || left.order - right.order;
+      const leftStart = left.local?.start ?? Number.POSITIVE_INFINITY;
+      const rightStart = right.local?.start ?? Number.POSITIVE_INFINITY;
+      const leftWidth = left.local ? left.local.end - left.local.start : 0;
+      const rightWidth = right.local ? right.local.end - right.local.start : 0;
+      return (
+        leftStart - rightStart ||
+        (leftWidth === 0 ? 0 : 1) - (rightWidth === 0 ? 0 : 1) ||
+        left.order - right.order
+      );
     });
 
   const regions: PlaybookMergeRegion[] = [];
@@ -780,7 +786,12 @@ function followingStableMatches(
       continue;
     }
     if (text.startsWith(region.text, end)) return true;
-    return text[end] === "\n" && text.startsWith(region.text, end + 1);
+    if (text[end] === "\n" && text.startsWith(region.text, end + 1)) return true;
+    // A stable block from the local side may be absent when the active buffer
+    // already took the whole remote document. It cannot disambiguate the
+    // conflict in that case, so ignore it when the text is gone entirely.
+    if (!text.includes(region.text)) return true;
+    return false;
   }
   return true;
 }

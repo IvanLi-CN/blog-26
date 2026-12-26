@@ -698,7 +698,7 @@ function demoObjectSource(kind: PlaybookObjectKind, slug: string) {
 }
 
 const DEMO_TESTING_BASE = demoObjectSource("topic", "testing");
-const DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace(
+let DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace(
   "## Practices\n",
   "## Practices\n\n- 远端补充：每次变更运行相关测试。\n"
 );
@@ -712,7 +712,7 @@ const DEMO_ALPHA_LOCAL = DEMO_ALPHA_BASE.replace(
   DEMO_ALPHA_LINE,
   "一个用于演示的项目实践快照，镜像失败不阻塞阅读。"
 );
-const DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
+let DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
   DEMO_ALPHA_LINE,
   "一个用于演示的项目实践快照，并记录批次 ID。"
 );
@@ -736,6 +736,58 @@ function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
     remoteHash: existing.remoteHash,
     state: synced ? "synced" : "to-push",
   });
+}
+
+function demoDeletionSnapshot(object: DemoPlaybookObject): DemoDeletedObject {
+  const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+  if (object.slug !== "testing" && object.slug !== "alpha") {
+    return {
+      ...initial,
+      remoteText: initial.sourceText,
+      baseText: initial.sourceText,
+    };
+  }
+  const state = demoPullStates.get(object.key);
+  const remoteText = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
+  const initialBaseText = object.slug === "testing" ? DEMO_TESTING_BASE : DEMO_ALPHA_BASE;
+  const baselineHash = state?.baselineHash ?? initial.baseHash;
+  return {
+    ...initial,
+    remoteText,
+    baseText: state && state.baselineHash === state.remoteHash ? remoteText : initialBaseText,
+    baseHash: baselineHash,
+    baseCommit: state ? "demo-remote-commit" : initial.baseCommit,
+    remoteHash: state?.remoteHash ?? `demo-remote-${object.slug}`,
+  };
+}
+
+function applyDemoMirror(batch: (typeof demoBatches)[number]) {
+  for (const item of batch.items) {
+    if (item.action === "delete") {
+      demoDeletedObjects.delete(item.key);
+      demoInitialObjects.delete(item.key);
+      demoPullStates.delete(item.key);
+      continue;
+    }
+    const object = findObject(item.kind, item.slug);
+    if (!object) continue;
+    if (object.slug === "testing" || object.slug === "alpha") {
+      if (object.slug === "testing") DEMO_TESTING_REMOTE = object.sourceText;
+      else DEMO_ALPHA_REMOTE = object.sourceText;
+      const hash = `demo-mirrored-${object.slug}`;
+      demoPullStates.set(object.key, {
+        localText: object.sourceText,
+        localHash: hash,
+        baselineHash: hash,
+        remoteHash: hash,
+        state: "synced",
+      });
+      object.baseHash = hash;
+      object.baseCommit = "demo-commit-0004";
+      continue;
+    }
+    demoInitialObjects.set(object.key, demoInitialSnapshot(object));
+  }
 }
 
 function demoAlphaConflict(object: DemoPlaybookObject) {
@@ -956,8 +1008,6 @@ export function handleDemoPlaybookRequest(
       record,
       draft: true,
     });
-    if (!demoInitialObjects.has(object.key))
-      demoInitialObjects.set(object.key, demoInitialSnapshot(object));
     demoDeletedObjects.delete(object.key);
     object.draft = draftView(object, "create");
     demoObjects.unshift(object);
@@ -992,24 +1042,7 @@ export function handleDemoPlaybookRequest(
       if (!object) continue;
       const operation = object.draft?.operation ?? "update";
       if (operation === "delete") {
-        const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
-        const special = object.slug === "testing" || object.slug === "alpha";
-        demoDeletedObjects.set(object.key, {
-          ...initial,
-          remoteText:
-            object.slug === "testing"
-              ? DEMO_TESTING_REMOTE
-              : object.slug === "alpha"
-                ? DEMO_ALPHA_REMOTE
-                : initial.sourceText,
-          baseText:
-            object.slug === "testing"
-              ? DEMO_TESTING_BASE
-              : object.slug === "alpha"
-                ? DEMO_ALPHA_BASE
-                : initial.sourceText,
-          remoteHash: special ? `demo-remote-${object.slug}` : initial.baseHash,
-        });
+        demoDeletedObjects.set(object.key, demoDeletionSnapshot(object));
         const index = demoObjects.indexOf(object);
         if (index >= 0) demoObjects.splice(index, 1);
         demoPullStates.delete(object.key);
@@ -1213,7 +1246,34 @@ export function handleDemoPlaybookRequest(
           ],
         };
       }
-      const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
+      const initial = demoInitialObjects.get(object.key);
+      if (!initial) {
+        return {
+          key: object.key,
+          kind: object.kind,
+          slug: object.slug,
+          path: object.path,
+          state: "to-push" as const,
+          localHash: `demo-local-${object.slug}`,
+          baselineHash: null,
+          remoteHash: null,
+          conflicts: [],
+          files: [
+            {
+              path: object.path,
+              local: object.sourceText,
+              remote: null,
+              base: null,
+              regions: buildPlaybookMergeRegions({
+                localText: object.sourceText,
+                remoteText: null,
+                baseText: null,
+                conflicts: [],
+              }),
+            },
+          ],
+        };
+      }
       const changed =
         object.sourceText !== initial.sourceText || object.baseHash !== initial.baseHash;
       if (changed) {
@@ -1258,31 +1318,56 @@ export function handleDemoPlaybookRequest(
     });
     const deletedItems = [...demoDeletedObjects.values()]
       .filter((entry) => !demoObjects.some((object) => object.key === entry.key))
-      .map((entry) => ({
-        key: entry.key,
-        kind: entry.kind,
-        slug: entry.slug,
-        path: entry.path,
-        state: "to-push" as const,
-        localHash: null,
-        baselineHash: entry.baseHash,
-        remoteHash: entry.remoteHash,
-        conflicts: [],
-        files: [
-          {
-            path: entry.path,
-            local: null,
-            remote: entry.remoteText,
-            base: entry.baseText,
-            regions: buildPlaybookMergeRegions({
-              localText: null,
-              remoteText: entry.remoteText,
-              baseText: entry.baseText,
-              conflicts: [],
-            }),
-          },
-        ],
-      }));
+      .map((entry) => {
+        const remoteMatchesBaseline = entry.baseHash === entry.remoteHash;
+        const conflicts = remoteMatchesBaseline
+          ? []
+          : [
+              {
+                id: `${entry.key}|deleted`,
+                key: entry.key,
+                kind: entry.kind,
+                slug: entry.slug,
+                path: entry.path,
+                target: "file" as const,
+                field: null,
+                section: null,
+                base: entry.baseText,
+                remote: entry.remoteText,
+                local: null,
+                baseLine: null,
+                remoteLine: null,
+                localLine: null,
+              },
+            ];
+        return {
+          key: entry.key,
+          kind: entry.kind,
+          slug: entry.slug,
+          path: entry.path,
+          state: remoteMatchesBaseline ? ("to-push" as const) : ("merge-conflict" as const),
+          localHash: null,
+          baselineHash: entry.baseHash,
+          remoteHash: entry.remoteHash,
+          conflicts,
+          files: remoteMatchesBaseline
+            ? []
+            : [
+                {
+                  path: entry.path,
+                  local: null,
+                  remote: entry.remoteText,
+                  base: entry.baseText,
+                  regions: buildPlaybookMergeRegions({
+                    localText: null,
+                    remoteText: entry.remoteText,
+                    baseText: entry.baseText,
+                    conflicts,
+                  }),
+                },
+              ],
+        };
+      });
     const items = [...liveItems, ...deletedItems];
     const counts = {
       synced: 0,
@@ -1586,6 +1671,7 @@ export function handleDemoPlaybookRequest(
       candidate.batch.mirrorStatus = "mirrored";
       candidate.batch.mirrorCommit = "demo-commit-0004";
       candidate.batch.mirrorError = null;
+      applyDemoMirror(candidate);
       const finishedAt = Date.now();
       demoAudits.unshift({
         id: `demo-audit-mirror-${candidate.batch.id}-${finishedAt}`,

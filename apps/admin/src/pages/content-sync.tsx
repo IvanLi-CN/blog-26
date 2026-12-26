@@ -853,6 +853,13 @@ export function ContentSyncPage() {
   const data = statusQuery.data;
   const active = data?.tasks.items.filter((task) => task.finishedAt === null) ?? [];
   const playbookEnabled = data?.sources.find((item) => item.name === "playbook")?.enabled;
+  const repoCheckUpdatedAt = repoCheck.dataUpdatedAt;
+  useEffect(() => {
+    if (repoCheckUpdatedAt === 0 || repoCheck.data?.status !== "checked") return;
+    setCheckFailures((previous) =>
+      previous.blog === null ? previous : { ...previous, blog: null }
+    );
+  }, [repoCheck.data?.status, repoCheckUpdatedAt]);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["content-sync"] });
     void queryClient.invalidateQueries({ queryKey: ["content-repo", "status"] });
@@ -1177,7 +1184,9 @@ export function ContentSyncPage() {
       {repoStatus.error ? (
         <Alert tone="danger">内容仓库状态读取失败：{getErrorMessage(repoStatus.error)}</Alert>
       ) : null}
-      {repoCheck.data?.status === "failed" ? (
+      {repoCheck.error ? (
+        <Alert tone="danger">检查内容仓库失败：{getErrorMessage(repoCheck.error)}</Alert>
+      ) : repoCheck.data?.status === "failed" ? (
         <Alert tone="danger">{repoCheck.data.message ?? "检查内容仓库失败"}</Alert>
       ) : null}
       {playbookAuthoring.error ? (
@@ -1382,7 +1391,8 @@ export function ContentSyncPage() {
                 disabled={
                   retryMirror.isPending ||
                   !playbookMirrorPending ||
-                  playbookSource?.enabled === false
+                  playbookSource?.enabled === false ||
+                  data?.playbook.state === "unconfigured"
                 }
                 onClick={() => retryMirror.mutate()}
                 data-testid="playbook-mirror-retry"

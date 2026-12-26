@@ -104,6 +104,7 @@ beforeAll(async () => {
   process.env.DB_PATH = join(root, "db.sqlite");
   process.env.ADMIN_EMAIL = ADMIN_EMAIL;
   delete process.env.STYLE_PLAYBOOK_GITHUB_TOKEN;
+  delete process.env.STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN;
   const sqlite = new Database(process.env.DB_PATH);
   migrate(drizzle(sqlite), { migrationsFolder: "drizzle" });
   sqlite.close();
@@ -124,6 +125,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   delete process.env.STYLE_PLAYBOOK_GITHUB_TOKEN;
+  delete process.env.STYLE_PLAYBOOK_GITHUB_WRITE_TOKEN;
 });
 
 afterAll(() => {

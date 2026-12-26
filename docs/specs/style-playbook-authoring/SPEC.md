@@ -62,7 +62,7 @@
 | `move` | 改名/移动对象及其资源 |
 | `list_resources` / `read_resource` / `write_resource` / `delete_resource` | 枚举与读写资源文件 |
 | `publish` | 校验并以一个发布批次在内容库中发布一个或多个对象 |
-| `withdraw` | 丢弃未发布的草稿，保留已发布对象与审计历史 |
+| `withdraw` | 丢弃未发布的草稿，保留已发布对象与审计历史；仅经 MCP `playbook.withdraw` 暴露 |
 | `pull` | 从内容仓库拉取变更，按对象三方合并并返回裁决项 |
 | `diff` | 只读比较内容库、同步基线与内容仓库远端，返回逐对象差异状态与冲突项 |
 | `rollback` | 以 previous 投影代内容生成新 revision 与新一代 |
@@ -247,7 +247,7 @@
 ### REQ-PBA-019 — 管理端工作区
 
 - 管理端 MUST 提供统一的 `/admin/playbook` 工作区：对象树（Topic / 项目 / Policy）、编辑器、元数据与资源面板、diff/冲突面板、草稿与发布状态。
-- `/api/admin/playbook` MUST 只保留 `objects`、`publish`、`pull`、`diff`、`rollback`、`status`、`mirror/retry`；MUST NOT 维护第二套独立只读入口。`diff` 为只读对象级差异，`mirror/retry` 为显式镜像重试，二者与其他 action 共用同一 action service、校验与审计边界。
+- `/api/admin/playbook` MUST 只保留 `objects`、`publish`、`pull`、`diff`、`rollback`、`status`、`mirror/retry`；MUST NOT 维护第二套独立只读入口。`diff` 为只读对象级差异，`mirror/retry` 为显式镜像重试，二者与其他 action 共用同一 action service、校验与审计边界。`withdraw` 仅通过 MCP `playbook.withdraw` 暴露，管理端 API 不提供独立 HTTP 路由。
 - 对象树 MUST 同时展示公开与私有对象，并标记可见范围；对象、详情、预览与只读资源 MUST 来自当前投影代，MUST NOT 在请求内读取内容仓库。
 - 草稿预览 MUST 由当前对象与草稿即时派生，只对管理员可见，MUST NOT 进入投影代。
 - 没有投影代或对象不存在时 MUST 返回明确的 `unavailable`；MUST NOT 回退内容仓库、返回空目录或用旧投影代冒充成功。`status` MUST 保持 HTTP 200，以 `adopted: null` 与 `drift.state: "unknown"` 表示尚未发布；`adopted` MUST 作为兼容别名等同当前投影代与 revision。

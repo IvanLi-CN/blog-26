@@ -152,6 +152,7 @@ export class PlaybookWriterHarness implements PlaybookWriteTransport {
   readonly messages: string[] = [];
   readonly refUpdates: string[] = [];
   readonly treeEntries: ContentRepoTreeEntry[][] = [];
+  private readonly stagedTrees = new Map<string, Map<string, Uint8Array>>();
   tree = treeA;
   commit = commitA;
   failCreateCommit: Error | null = null;
@@ -168,23 +169,28 @@ export class PlaybookWriterHarness implements PlaybookWriteTransport {
 
   async createTree(_baseTree: string, entries: ContentRepoTreeEntry[]) {
     this.treeEntries.push(entries);
+    const nextFiles = new Map(this.files);
     for (const entry of entries) {
       if (entry.sha === null) {
-        this.files.delete(entry.path);
+        nextFiles.delete(entry.path);
         continue;
       }
       const bytes = this.blobs.get(entry.sha);
       if (!bytes) throw new Error(`Writer blob is missing: ${entry.sha}`);
-      this.files.set(entry.path, bytes);
+      nextFiles.set(entry.path, bytes);
     }
-    this.tree = createHash("sha1")
-      .update([...this.files.keys()].sort().join("\n"))
+    const tree = createHash("sha1")
+      .update([...nextFiles.keys()].sort().join("\n"))
       .digest("hex");
-    return this.tree;
+    this.stagedTrees.set(tree, nextFiles);
+    return tree;
   }
 
   async createCommit(input: { message: string; tree: string; parents: string[] }) {
     if (this.failCreateCommit) throw this.failCreateCommit;
+    const staged = this.stagedTrees.get(input.tree);
+    if (staged) this.files = staged;
+    this.tree = input.tree;
     this.messages.push(input.message);
     this.commit = createHash("sha1").update(`${input.message}\n${input.tree}`).digest("hex");
     return this.commit;

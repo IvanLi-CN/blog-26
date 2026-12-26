@@ -225,6 +225,8 @@ describe("ContentRepoDiffView modes", () => {
       );
       fireEvent.click(getByTitle("采用远端"));
       expect(handle?.getText()).toBe(input.expectedRemote);
+      fireEvent.click(getByText("整篇采用远端"));
+      expect(handle?.getText()).toBe(input.expectedRemote);
       fireEvent.click(getByText("整篇采用内容库"));
       expect(handle?.getText()).toBe(input.localText);
       unmount();
@@ -331,6 +333,30 @@ describe("ContentRepoDiffView modes", () => {
     expect(handle?.pending().unresolved).toBe(0);
     expect(handle?.getText()).toBe("same\nremote-one\nsame\nlocal-one\n");
     second.unmount();
+  });
+
+  test("tracks identical inline chunks independently", () => {
+    const localText = "same\nlocal-one\nsame\nlocal-one\n";
+    const remoteText = "same\nremote-one\nsame\nremote-one\n";
+    let handle: ContentMergeHandle | null = null;
+    const { getAllByText, unmount } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText, remoteText })}
+        mode="inline"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    expect(handle?.pending()).toEqual({ unresolved: 2, total: 2 });
+    fireEvent.mouseDown(getAllByText("采用内容库")[1] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(getAllByText("采用远端")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(0);
+    expect(handle?.getText()).toBe("same\nremote-one\nsame\nlocal-one\n");
+    unmount();
   });
 
   test("undoes inline and split local choices and adoptions", async () => {

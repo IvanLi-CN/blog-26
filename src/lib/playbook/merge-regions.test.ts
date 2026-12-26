@@ -975,4 +975,73 @@ describe("playbook merge regions", () => {
       derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID\nC\n").get(item.id)
     ).toBeUndefined();
   });
+
+  test("orders zero-width local deletions before same-line conflicts", () => {
+    const baseText = "---\ntitle: Base\ndescription: BaseDesc\n---\nBody\n";
+    const localText = "---\ndescription: LocalDesc\n---\nBody\n";
+    const remoteText = "---\ntitle: RemoteTitle\ndescription: RemoteDesc\n---\nBody\n";
+    const conflicts = [
+      conflict({
+        id: "topic:demo|frontmatter|description",
+        target: "frontmatter",
+        field: "description",
+        section: null,
+        base: "BaseDesc",
+        local: "LocalDesc",
+        remote: "RemoteDesc",
+        baseLine: 3,
+        remoteLine: 3,
+        localLine: 2,
+      }),
+      conflict({
+        id: "topic:demo|frontmatter|title",
+        target: "frontmatter",
+        field: "title",
+        section: null,
+        base: "Base",
+        local: null,
+        remote: "RemoteTitle",
+        baseLine: 2,
+        remoteLine: 2,
+        localLine: null,
+      }),
+    ];
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts,
+    });
+    const rendered = regions
+      .map((region) => (region.kind === "stable" ? region.text : region.remote))
+      .join("");
+    expect(rendered).toBe(remoteText);
+    expect(derivePlaybookResolutions(regions, rendered).get(conflicts[1].id)).toBe("remote");
+  });
+
+  test("resolves remote conflicts when the following stable block is local-only", () => {
+    const baseText = "A\nB\nC\n";
+    const localText = "A\nC_local\n";
+    const remoteText = "A\nX\nC\n";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "",
+      remote: "X",
+      baseLine: 2,
+      remoteLine: 2,
+      localLine: 2,
+      baseLineCount: 1,
+      remoteLineCount: 1,
+      localLineCount: 0,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
 });

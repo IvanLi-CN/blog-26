@@ -8,7 +8,7 @@ Administrator HTTP and tRPC routes share the same status snapshot. Reading statu
 | --- | --- |
 | `GET /api/admin/content-sync/status` | `source=all/blog/playbook`, existing modern search `type`, `edition=current/previous`; previous requires Playbook scope. Returns summary, sources, adopted edition, content and chunk coverage, tasks and independent search policy state. |
 | `POST /api/admin/content-sync/rag/trigger` | JSON `{source,mode:repair/rebuild}`; returns HTTP 202 with `taskIds` and per-source results, including controlled configuration or active-task conflicts. Repair skips valid current targets; rebuild processes every selected target. |
-| `GET /api/admin/content-sync/tasks` | `source=all/local/playbook`, `kind=sync/rag`, nonnegative offset and limit 1–100; stable descending start-time/ID order, items and total. |
+| `GET /api/admin/content-sync/tasks` | `source=all/local/playbook/content-repo`, `kind=sync/rag`, nonnegative offset and limit 1–100; stable descending start-time/ID order, items and total. |
 | `GET /api/admin/content-sync/tasks/:taskId` | One durable task identity, phase, target identity, total/processed/failed, cancellation and timestamps. |
 | `POST /api/admin/content-sync/tasks/:taskId/cancel` | Cancels that task. Already terminal tasks remain terminal; adopted content cannot be undone. |
 

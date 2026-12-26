@@ -643,6 +643,7 @@ describe("SyncSourceCard", () => {
           { label: "一致", value: "—" },
           { label: "待拉取", value: "—" },
         ]}
+        actions={null}
       />
     );
     expect(getByTestId("source-card").textContent).toContain("仓库未配置");

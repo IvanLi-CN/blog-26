@@ -19,6 +19,7 @@ type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
 
 const chooseLocal = StateEffect.define<string>();
 const unchooseLocal = StateEffect.define<string>();
+const replaceLocalChoices = StateEffect.define<ReadonlySet<string>>();
 
 const localChoices = StateField.define<Set<string>>({
   create: () => new Set(),
@@ -33,6 +34,8 @@ const localChoices = StateField.define<Set<string>>({
         if (!next.has(effect.value)) continue;
         next = new Set(next);
         next.delete(effect.value);
+      } else if (effect.is(replaceLocalChoices)) {
+        next = new Set(effect.value);
       }
     }
     return next;
@@ -47,6 +50,7 @@ const localChoicesHistory = invertedEffects.of((transaction) => {
       effects.push(unchooseLocal.of(effect.value));
     else if (effect.is(unchooseLocal) && previous.has(effect.value))
       effects.push(chooseLocal.of(effect.value));
+    else if (effect.is(replaceLocalChoices)) effects.push(replaceLocalChoices.of(previous));
   }
   return effects;
 });
@@ -55,9 +59,63 @@ function chunkKey(remote: string, local: string) {
   return `${remote}\u0000${local}`;
 }
 
+function keyedChunks(chunks: readonly Chunk[], remoteDoc: Text, localDoc: Text) {
+  const counts = new Map<string, number>();
+  return chunks.map((chunk) => {
+    const remoteSlice = remoteDoc.sliceString(chunk.fromA, chunk.toA);
+    const localSlice = localDoc.sliceString(chunk.fromB, chunk.toB);
+    const content = chunkKey(remoteSlice, localSlice);
+    const ordinal = counts.get(content) ?? 0;
+    counts.set(content, ordinal + 1);
+    return { chunk, content, key: `${content}\u0000${ordinal}`, remoteSlice, localSlice };
+  });
+}
+
+function adoptRemoteChunk(view: EditorView, remote: Text, chunk: Chunk) {
+  const oldKeyed = keyedChunks(getChunks(view.state)?.chunks ?? [], remote, view.state.doc);
+  const oldChosen = view.state.field(localChoices);
+  const changes = {
+    from: chunk.fromB,
+    to: chunk.toB,
+    insert: remote.sliceString(chunk.fromA, chunk.toA),
+  };
+  const nextState = view.state.update({
+    changes,
+    annotations: mergeControlAnnotation.of(true),
+  }).state;
+  const newKeyed = keyedChunks(
+    MergeChunk.build(remote, nextState.doc, { scanLimit: 500 }),
+    remote,
+    nextState.doc
+  );
+  const newChosen = new Set<string>();
+  const adoptedIndex = oldKeyed.findIndex(
+    (entry) => entry.chunk.fromB === chunk.fromB && entry.chunk.toB === chunk.toB
+  );
+  let nextIndex = 0;
+  for (let oldIndex = 0; oldIndex < oldKeyed.length; oldIndex += 1) {
+    if (oldIndex === adoptedIndex) continue;
+    const oldEntry = oldKeyed[oldIndex];
+    if (!oldEntry) continue;
+    while (nextIndex < newKeyed.length && newKeyed[nextIndex]?.content !== oldEntry.content)
+      nextIndex += 1;
+    const newEntry = newKeyed[nextIndex];
+    if (!newEntry) continue;
+    if (oldChosen.has(oldEntry.key)) newChosen.add(newEntry.key);
+    nextIndex += 1;
+  }
+  view.dispatch({
+    changes,
+    effects: replaceLocalChoices.of(newChosen),
+    annotations: mergeControlAnnotation.of(true),
+  });
+}
+
 class ChunkControls extends WidgetType {
   constructor(
     private readonly chunk: Chunk,
+    private readonly remote: Text,
+    private readonly key: string,
     private readonly remoteSlice: string,
     private readonly localSlice: string,
     private readonly chosenLocal: boolean
@@ -102,7 +160,7 @@ class ChunkControls extends WidgetType {
       const view = (event.currentTarget as HTMLElement).closest(".cm-editor") as HTMLElement | null;
       const target = view ? EditorView.findFromDOM(view) : null;
       target?.dispatch({
-        effects: chooseLocal.of(chunkKey(this.remoteSlice, this.localSlice)),
+        effects: chooseLocal.of(this.key),
       });
     });
     row.appendChild(keepLocal);
@@ -116,10 +174,7 @@ class ChunkControls extends WidgetType {
       event.stopPropagation();
       const view = (event.currentTarget as HTMLElement).closest(".cm-editor") as HTMLElement | null;
       const target = view ? EditorView.findFromDOM(view) : null;
-      target?.dispatch({
-        changes: { from: this.chunk.fromB, to: this.chunk.toB, insert: this.remoteSlice },
-        annotations: mergeControlAnnotation.of(true),
-      });
+      if (target) adoptRemoteChunk(target, this.remote, this.chunk);
     });
     row.appendChild(takeRemote);
     return row;
@@ -129,22 +184,15 @@ class ChunkControls extends WidgetType {
 function controlsLayer(remote: Text) {
   return EditorView.decorations.compute(["doc", localChoices], (state) => {
     const chosen = state.field(localChoices);
-    const chunks = getChunks(state)?.chunks ?? [];
+    const chunks = keyedChunks(getChunks(state)?.chunks ?? [], remote, state.doc);
     return Decoration.set(
-      chunks.map((chunk) => {
-        const remoteSlice = remote.sliceString(chunk.fromA, chunk.toA);
-        const localSlice = state.sliceDoc(chunk.fromB, chunk.toB);
-        return Decoration.widget({
-          widget: new ChunkControls(
-            chunk,
-            remoteSlice,
-            localSlice,
-            chosen.has(chunkKey(remoteSlice, localSlice))
-          ),
+      chunks.map(({ chunk, key, remoteSlice, localSlice }) =>
+        Decoration.widget({
+          widget: new ChunkControls(chunk, remote, key, remoteSlice, localSlice, chosen.has(key)),
           side: -1,
           block: true,
-        }).range(chunk.fromB);
-      }),
+        }).range(chunk.fromB)
+      ),
       true
     );
   });
@@ -221,17 +269,9 @@ export function ContentMergeEditor({
     onReadyRef.current?.({
       getText: () => next.state.doc.toString(),
       pending: () => {
-        const list = getChunks(next.state)?.chunks ?? [];
+        const list = keyedChunks(getChunks(next.state)?.chunks ?? [], remote, next.state.doc);
         const chosen = next.state.field(localChoices);
-        const unresolved = list.filter(
-          (chunk) =>
-            !chosen.has(
-              chunkKey(
-                remote.sliceString(chunk.fromA, chunk.toA),
-                next.state.sliceDoc(chunk.fromB, chunk.toB)
-              )
-            )
-        ).length;
+        const unresolved = list.filter((entry) => !chosen.has(entry.key)).length;
         return { unresolved, total: list.length };
       },
     });
@@ -258,18 +298,14 @@ export function ContentMergeEditor({
       annotations: mergeControlAnnotation.of(true),
     }).state;
     const remote = Text.of(remoteText.split(/\r?\n/u));
-    const chunks = MergeChunk.build(remote, nextState.doc, { scanLimit: 500 });
-    const effects = chunks.map((chunk) =>
-      chooseLocal.of(
-        chunkKey(
-          remote.sliceString(chunk.fromA, chunk.toA),
-          nextState.sliceDoc(chunk.fromB, chunk.toB)
-        )
-      )
+    const chunks = keyedChunks(
+      MergeChunk.build(remote, nextState.doc, { scanLimit: 500 }),
+      remote,
+      nextState.doc
     );
     editor.dispatch({
       changes,
-      effects,
+      effects: replaceLocalChoices.of(new Set(chunks.map((entry) => entry.key))),
       annotations: mergeControlAnnotation.of(true),
     });
   }
