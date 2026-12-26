@@ -177,6 +177,7 @@ function status(overrides: Partial<PlaybookStatusResult> = {}): PlaybookStatusRe
         commit: "commit-456",
         errorCode: null,
         error: null,
+        reason: null,
         startedAt: now,
         finishedAt: now,
         durationMs: 20,

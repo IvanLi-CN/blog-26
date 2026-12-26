@@ -801,6 +801,33 @@ describe("derivePlaybookSourceCardView", () => {
     expect(view.playbookStatus).toEqual({ label: "未配置", tone: "outline" });
   });
 
+  test("keeps a disabled Playbook source distinct from an unconfigured repository", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [{ name: "playbook", enabled: false }],
+        playbook: {
+          adopted: true,
+          state: "unavailable",
+          repository: "IvanLi-CN/style-playbook-skills",
+          ref: "main",
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookEnabled: false,
+      playbookAuthoring: { isLoading: false, error: null },
+      playbookDiff: {
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+    });
+    expect(view.configured).toBe(true);
+    expect(view.playbookStatus).toEqual({ label: "同步停用", tone: "outline" });
+  });
+
   test("surfaces a failed check instead of keeping a stale consistent status", () => {
     const view = derivePlaybookSourceCardView({
       data: {

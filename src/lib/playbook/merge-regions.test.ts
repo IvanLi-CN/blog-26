@@ -536,8 +536,7 @@ describe("playbook merge regions", () => {
     );
     expect(stackRegion).toMatchObject({ field: "stack", format: "json" });
     if (stackRegion?.kind !== "conflict") throw new Error("stack region missing");
-    expect(stackRegion.local).toContain('"framework": "Next"');
-    expect(stackRegion.local).not.toContain('"insights"');
+    expect(stackRegion.local).toBe('  "stack": {\n    "framework": "Next"\n  },');
     expect(derivePlaybookResolutions(regions, localText).get(stackConflict.id)).toBe("local");
     expect(derivePlaybookResolutions(regions, remoteText).get(stackConflict.id)).toBe("remote");
     expect(derivePlaybookResolutions(regions, remoteText).get(descriptionConflict.id)).toBe(
@@ -974,6 +973,7 @@ describe("playbook merge regions", () => {
     expect(
       derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID\nC\n").get(item.id)
     ).toBeUndefined();
+    expect(derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID").get(item.id)).toBeUndefined();
   });
 
   test("orders zero-width local deletions before same-line conflicts", () => {
@@ -1043,5 +1043,149 @@ describe("playbook merge regions", () => {
     });
     expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("resolves remote deletions after earlier local-only stable changes", () => {
+    for (const withFollowingLine of [false, true]) {
+      const baseText = withFollowingLine ? "---\n---\nA\nB\nC\nD\nE\n" : "---\n---\nA\nB\nC\nD\n";
+      const localText = withFollowingLine ? "---\n---\nA\nB\nC\nE\n" : "---\n---\nA\nB\nC\n";
+      const remoteText = withFollowingLine ? "---\n---\nX\nB\nC\nY\nE\n" : "---\n---\nX\nB\nC\nY\n";
+      const item = conflict({
+        id: "topic:demo|body|4",
+        base: "D",
+        local: "",
+        remote: "Y",
+        baseLine: 4,
+        localLine: 4,
+        remoteLine: 4,
+        baseLineCount: 1,
+        localLineCount: 0,
+        remoteLineCount: 1,
+      });
+      const regions = buildPlaybookMergeRegions({
+        localText,
+        remoteText,
+        baseText,
+        conflicts: [item],
+      });
+      expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+      expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+    }
+  });
+
+  test("resolves EOF deletion conflicts without a trailing newline", () => {
+    const baseText = "---\n---\na\nB";
+    const localText = "---\n---\na";
+    const remoteText = "---\n---\na\nR";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B",
+      local: "",
+      remote: "R",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 1,
+      localLineCount: 0,
+      remoteLineCount: 1,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      local: "",
+      remote: "R",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("avoids synthetic newlines for EOF blank-line conflicts", () => {
+    const baseText = "---\n---\nA";
+    const localText = "---\n---\nA\n";
+    const remoteText = "---\n---\nA\nX";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "",
+      local: "",
+      remote: "X",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 0,
+      localLineCount: 1,
+      remoteLineCount: 1,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      base: "",
+      local: "",
+      remote: "X",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("preserves multi-line body conflict regions and resolutions", () => {
+    const baseText = "---\n---\nA\nB1\n\nC\n";
+    const localText = "---\n---\nA\nL1\n\nC\n";
+    const remoteText = "---\n---\nA\nR1\nR2\nC\n";
+    const item = conflict({
+      id: "topic:demo|body|2",
+      base: "B1\n",
+      local: "L1\n",
+      remote: "R1\nR2",
+      baseLine: 2,
+      localLine: 2,
+      remoteLine: 2,
+      baseLineCount: 2,
+      localLineCount: 2,
+      remoteLineCount: 2,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    expect(regions.find((region) => region.kind === "conflict")).toMatchObject({
+      base: "B1\n",
+      local: "L1\n",
+      remote: "R1\nR2",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
+  test("adjusts JSON insertion before a following field", () => {
+    const text = '{\n  "slug": "demo",\n  "project": "Demo",\n  "source": "x"\n}\n';
+    const anchor = text.indexOf('  "source"');
+    const region = {
+      kind: "conflict" as const,
+      base: "",
+      local: "",
+      remote: '  "description": "Remote"',
+      field: "description",
+      format: "json" as const,
+    };
+    for (const value of ['  "description": "Remote"', '  "description": "Remote",\n']) {
+      const insert = adjustPlaybookJsonInsert({
+        text,
+        from: anchor,
+        to: anchor,
+        value,
+        region,
+      });
+      const rendered = text.slice(0, anchor) + insert + text.slice(anchor);
+      expect(JSON.parse(rendered)).toMatchObject({ description: "Remote", source: "x" });
+    }
   });
 });

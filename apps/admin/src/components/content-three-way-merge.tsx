@@ -199,16 +199,25 @@ function conflictReplacement(
 ) {
   const without = text.slice(0, span.from) + text.slice(span.to);
   let value = region[side];
+  const zeroWidthSide = region.local === "" || region.remote === "";
   if (region.format === "json") {
-    value = adjustPlaybookJsonInsert({
-      text,
-      from: span.from,
-      to: span.to,
-      value,
-      region,
-    });
+    value = zeroWidthSide
+      ? adjustPlaybookJsonInsert({
+          text: without,
+          from: span.from,
+          to: span.from,
+          value,
+          region,
+        })
+      : adjustPlaybookJsonInsert({
+          text,
+          from: span.from,
+          to: span.to,
+          value,
+          region,
+        });
   }
-  const zeroWidthConflict = region.local === "" || region.remote === "" || region.base === "";
+  const zeroWidthConflict = zeroWidthSide || region.base === "";
   const insert =
     span.to === span.from || zeroWidthConflict
       ? insertForSpan(without, { index: span.index, from: span.from, to: span.from }, value)
@@ -461,26 +470,30 @@ export function ContentThreeWayMerge({
   function decideAll(side: Side) {
     const result = editors.current.result;
     if (!result) return;
-    const decisions = result.state.field(decisionsField);
-    const text = result.state.doc.toString();
-    const spans = conflictSpans(text, regions, "result", decisions);
-    const grouped = new Map<string, { from: number; to: number; insert: string }>();
-    const replacements = new Map<number, string>();
-    for (const span of spans) {
-      const region = regions[span.index];
-      if (region?.kind !== "conflict") continue;
-      const change = conflictReplacement(text, span, region, side);
-      replacements.set(span.index, change.insert);
-      const key = `${change.from}:${change.to}`;
-      const existing = grouped.get(key);
-      if (existing) existing.insert += change.insert;
-      else grouped.set(key, change);
+    const initialText = result.state.doc.toString();
+    let workingText = initialText;
+    let workingDecisions = new Map(result.state.field(decisionsField));
+    for (const index of conflictIndexes) {
+      const region = regions[index];
+      if (!region || region.kind !== "conflict") continue;
+      const span = conflictSpans(workingText, regions, "result", workingDecisions).find(
+        (candidate) => candidate.index === index
+      );
+      if (!span) {
+        workingDecisions = new Map(workingDecisions);
+        workingDecisions.set(index, { side });
+        continue;
+      }
+      const replacement = conflictReplacement(workingText, span, region, side);
+      workingText =
+        workingText.slice(0, replacement.from) +
+        replacement.insert +
+        workingText.slice(replacement.to);
+      workingDecisions = new Map(workingDecisions);
+      workingDecisions.set(index, { side, insert: replacement.insert });
     }
-    const changes = [...grouped.values()].sort(
-      (left, right) => left.from - right.from || left.to - right.to
-    );
     const effects = conflictIndexes.map((index) => {
-      const insert = replacements.get(index);
+      const insert = workingDecisions.get(index)?.insert;
       return setDecision.of({
         index,
         side,
@@ -488,7 +501,7 @@ export function ContentThreeWayMerge({
       });
     });
     result.dispatch({
-      changes,
+      changes: { from: 0, to: initialText.length, insert: workingText },
       effects,
       annotations: mergeControlAnnotation.of(true),
     });

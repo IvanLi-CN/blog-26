@@ -71,7 +71,10 @@ import {
   type PlaybookStoredFile,
 } from "./playbook-action-store";
 import { publishPlaybookContent } from "./playbook-content-publish";
-import { buildPlaybookSourceSnapshotFromContent } from "./playbook-content-store";
+import {
+  buildPlaybookSourceSnapshotFromContent,
+  writePlaybookSyncBaselines,
+} from "./playbook-content-store";
 import { type PlaybookDrift, readPlaybookDrift } from "./playbook-drift";
 import {
   diffPlaybookContent,
@@ -1755,6 +1758,12 @@ export class PlaybookActionService {
   }
 
   /** Pushes a persisted mirror plan again after a failure. */
+  private syncMirrorBaselines() {
+    const current = getPlaybookSnapshotStore().getCurrent();
+    if (current?.sourceSnapshot)
+      writePlaybookSyncBaselines(current.sourceSnapshot, this.clock.now().getTime());
+  }
+
   async retryMirror(batchId: string): Promise<{
     status: "mirrored" | "failed";
     commit: string | null;
@@ -1852,6 +1861,7 @@ export class PlaybookActionService {
       }
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
       this.store.clearMirrorPlan(batchId);
+      this.syncMirrorBaselines();
       return { status: "mirrored", commit };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -2445,17 +2455,20 @@ export class PlaybookActionService {
       const mirrorUpserts = new Map<string, Uint8Array>();
       const mirrorDeletes = new Set<string>();
       const coalescedPlanIds: string[] = [];
+      const baseSourceContentHash = computePlaybookSourceSnapshotIdentity(snapshot).contentHash;
       for (const prior of this.store.listMirrorPlans()) {
         try {
           const parsed = JSON.parse(prior.plan) as {
             baseTree?: string;
             baseCommit?: string;
+            sourceContentHash?: string;
             upserts?: Array<{ path: string; data: string }>;
             deletes?: string[];
           };
           if (
             parsed.baseTree !== snapshot.tree ||
-            parsed.baseCommit !== snapshot.sourceRevision.commit
+            parsed.baseCommit !== snapshot.sourceRevision.commit ||
+            parsed.sourceContentHash !== baseSourceContentHash
           )
             continue;
           coalescedPlanIds.push(prior.id);
@@ -2547,6 +2560,7 @@ export class PlaybookActionService {
             }
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next.commit });
             this.store.clearMirrorPlan(batchId);
+            this.syncMirrorBaselines();
           })
           .catch((error) =>
             this.store.updateBatchMirror(batchId, {
@@ -2576,6 +2590,7 @@ export class PlaybookActionService {
           } else {
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
             this.store.clearMirrorPlan(batchId);
+            this.syncMirrorBaselines();
           }
         } catch (error) {
           this.store.updateBatchMirror(batchId, {

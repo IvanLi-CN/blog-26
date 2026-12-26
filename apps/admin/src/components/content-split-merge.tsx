@@ -240,14 +240,48 @@ export function ContentSplitMerge({
             new PushLocalAction(() => {
               const merge = view.current;
               if (!merge) return;
+              const oldRemoteDoc = merge.a.state.doc;
+              const oldLocalDoc = merge.b.state.doc;
+              const oldKeyed = keyedChunks(openChunks(), oldRemoteDoc, oldLocalDoc);
+              const oldChosen = merge.b.state.field(localChoicesField);
+              const changes = {
+                from: chunk.fromA,
+                to: chunk.toA,
+                insert: oldLocalDoc.sliceString(chunk.fromB, chunk.toB),
+              };
+              const nextRemoteState = merge.a.state.update({
+                changes,
+                annotations: mergeControlAnnotation.of(true),
+              }).state;
+              const newKeyed = keyedChunks(
+                MergeChunk.build(nextRemoteState.doc, oldLocalDoc, { scanLimit: 500 }),
+                nextRemoteState.doc,
+                oldLocalDoc
+              );
+              const pushedIndex = oldKeyed.findIndex(
+                (entry) => entry.chunk.fromA === chunk.fromA && entry.chunk.toA === chunk.toA
+              );
+              const newChosen = new Set<string>();
+              let nextIndex = 0;
+              for (let oldIndex = 0; oldIndex < oldKeyed.length; oldIndex += 1) {
+                if (oldIndex === pushedIndex) continue;
+                const oldEntry = oldKeyed[oldIndex];
+                if (!oldEntry) continue;
+                while (
+                  nextIndex < newKeyed.length &&
+                  newKeyed[nextIndex]?.content !== oldEntry.content
+                )
+                  nextIndex += 1;
+                const newEntry = newKeyed[nextIndex];
+                if (!newEntry) continue;
+                if (oldChosen.has(oldEntry.key)) newChosen.add(newEntry.key);
+                nextIndex += 1;
+              }
               merge.a.dispatch({
-                changes: {
-                  from: chunk.fromA,
-                  to: chunk.toA,
-                  insert: merge.b.state.sliceDoc(chunk.fromB, chunk.toB),
-                },
+                changes,
                 annotations: mergeControlAnnotation.of(true),
               });
+              merge.b.dispatch({ effects: replaceLocalChoices.of(newChosen) });
               refresh();
             }).range(pane.state.doc.lineAt(Math.min(chunk.fromA, pane.state.doc.length)).from)
           ),

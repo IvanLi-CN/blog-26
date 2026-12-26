@@ -9,6 +9,7 @@ import type {
   ContentRepoSyncItem,
   ContentTaskItem,
 } from "@/lib/admin-api-client";
+import { buildPlaybookMergeRegions } from "@/lib/playbook/merge-regions";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import {
   ContentRepoDiffView,
@@ -268,6 +269,71 @@ describe("ContentRepoDiffView modes", () => {
     expect(JSON.parse(handle?.getText() ?? "")).toMatchObject({ description: "Remote" });
   });
 
+  test("keeps deleted JSON sibling fields valid across whole-document decisions", () => {
+    let handle: ContentMergeHandle | null = null;
+    const baseText = '{\n  "a": 1,\n  "b": 2,\n  "c": 3\n}\n';
+    const localText = '{\n  "a": 1\n}\n';
+    const remoteText = '{\n  "a": 1,\n  "b": 20,\n  "c": 30\n}\n';
+    const conflicts = [
+      {
+        id: "project:demo|b",
+        key: "project:demo",
+        kind: "project" as const,
+        slug: "demo",
+        path: "skills/demo.json",
+        target: "frontmatter" as const,
+        field: "b",
+        section: null,
+        base: "2",
+        local: null,
+        remote: "20",
+        baseLine: 3,
+        localLine: null,
+        remoteLine: 3,
+      },
+      {
+        id: "project:demo|c",
+        key: "project:demo",
+        kind: "project" as const,
+        slug: "demo",
+        path: "skills/demo.json",
+        target: "frontmatter" as const,
+        field: "c",
+        section: null,
+        base: "3",
+        local: null,
+        remote: "30",
+        baseLine: 4,
+        localLine: null,
+        remoteLine: 4,
+      },
+    ];
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts,
+    });
+    const { getAllByTitle, getByText } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ baseText, localText, remoteText, regions })}
+        mode="three"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.click(getAllByTitle("采用远端")[0] as HTMLElement);
+    fireEvent.click(getByText("整篇采用远端"));
+    expect(JSON.parse(handle?.getText() ?? "")).toEqual({ a: 1, b: 20, c: 30 });
+    fireEvent.click(getByText("整篇采用远端"));
+    expect(JSON.parse(handle?.getText() ?? "")).toEqual({ a: 1, b: 20, c: 30 });
+    fireEvent.click(getByText("整篇采用内容库"));
+    expect(JSON.parse(handle?.getText() ?? "")).toEqual({ a: 1 });
+  });
+
   test("keeps split-merge pending counts after pushing an earlier chunk", () => {
     let handle: ContentMergeHandle | null = null;
     const { getAllByText, unmount } = render(
@@ -357,6 +423,24 @@ describe("ContentRepoDiffView modes", () => {
     expect(handle?.pending().unresolved).toBe(0);
     expect(handle?.getText()).toBe("same\nremote-one\nsame\nlocal-one\n");
     unmount();
+
+    const stale = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText, remoteText })}
+        mode="inline"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.mouseDown(stale.getAllByText("采用远端")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    fireEvent.mouseDown(stale.getAllByText("采用内容库")[0] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(0);
+    expect(handle?.getText()).toBe("same\nremote-one\nsame\nlocal-one\n");
+    stale.unmount();
   });
 
   test("undoes inline and split local choices and adoptions", async () => {

@@ -476,6 +476,11 @@ interface DemoDeletedObject extends DemoInitialObject {
   remoteText: string;
   baseText: string;
   remoteHash: string;
+  visibility: DemoPlaybookObject["visibility"];
+  draftText: string | null;
+  record: DemoPlaybookObject["record"];
+  resources: DemoPlaybookObject["resources"];
+  draft: DemoPlaybookObject["draft"];
 }
 
 function demoInitialSnapshot(object: DemoPlaybookObject): DemoInitialObject {
@@ -724,10 +729,10 @@ const demoAlphaObject = demoObjects.find(
 if (demoAlphaObject) demoAlphaObject.sourceText = DEMO_ALPHA_LOCAL;
 
 function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
-  if (object.slug !== "testing" && object.slug !== "alpha") return;
+  if (object.key !== "topic:testing" && object.key !== "project:alpha") return;
   const existing = demoPullStates.get(object.key);
   if (!existing) return;
-  const remote = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
+  const remote = object.key === "topic:testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
   const synced = object.sourceText === remote;
   demoPullStates.set(object.key, {
     localText: object.sourceText,
@@ -740,24 +745,36 @@ function syncDemoPullStateAfterPublish(object: DemoPlaybookObject) {
 
 function demoDeletionSnapshot(object: DemoPlaybookObject): DemoDeletedObject {
   const initial = demoInitialObjects.get(object.key) ?? demoInitialSnapshot(object);
-  if (object.slug !== "testing" && object.slug !== "alpha") {
+  const baseFields = {
+    visibility: object.visibility,
+    draftText: object.draftText,
+    record: object.record,
+    resources: object.resources,
+    draft: object.draft,
+  };
+  if (object.key !== "topic:testing" && object.key !== "project:alpha") {
     return {
       ...initial,
+      ...baseFields,
       remoteText: initial.sourceText,
       baseText: initial.sourceText,
+      remoteHash: initial.baseHash,
     };
   }
   const state = demoPullStates.get(object.key);
-  const remoteText = object.slug === "testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
-  const initialBaseText = object.slug === "testing" ? DEMO_TESTING_BASE : DEMO_ALPHA_BASE;
+  const remoteText = object.key === "topic:testing" ? DEMO_TESTING_REMOTE : DEMO_ALPHA_REMOTE;
+  const initialBaseText = object.key === "topic:testing" ? DEMO_TESTING_BASE : DEMO_ALPHA_BASE;
   const baselineHash = state?.baselineHash ?? initial.baseHash;
   return {
     ...initial,
+    ...baseFields,
     remoteText,
     baseText: state && state.baselineHash === state.remoteHash ? remoteText : initialBaseText,
     baseHash: baselineHash,
     baseCommit: state ? "demo-remote-commit" : initial.baseCommit,
-    remoteHash: state?.remoteHash ?? `demo-remote-${object.slug}`,
+    remoteHash:
+      state?.remoteHash ??
+      (object.key === "topic:testing" ? "demo-remote-testing" : "demo-remote-alpha"),
   };
 }
 
@@ -771,8 +788,8 @@ function applyDemoMirror(batch: (typeof demoBatches)[number]) {
     }
     const object = findObject(item.kind, item.slug);
     if (!object) continue;
-    if (object.slug === "testing" || object.slug === "alpha") {
-      if (object.slug === "testing") DEMO_TESTING_REMOTE = object.sourceText;
+    if (object.key === "topic:testing" || object.key === "project:alpha") {
+      if (object.key === "topic:testing") DEMO_TESTING_REMOTE = object.sourceText;
       else DEMO_ALPHA_REMOTE = object.sourceText;
       const hash = `demo-mirrored-${object.slug}`;
       demoPullStates.set(object.key, {
@@ -1129,7 +1146,7 @@ export function handleDemoPlaybookRequest(
 
   if (path === "/api/admin/playbook/diff" && method === "GET") {
     const liveItems = demoObjects.map((object) => {
-      if (object.slug === "testing") {
+      if (object.key === "topic:testing") {
         const state = demoPullStates.get(object.key);
         if (state) {
           return {
@@ -1187,7 +1204,7 @@ export function handleDemoPlaybookRequest(
           ],
         };
       }
-      if (object.slug === "alpha") {
+      if (object.key === "project:alpha") {
         const state = demoPullStates.get(object.key);
         if (state) {
           return {
@@ -1458,10 +1475,10 @@ export function handleDemoPlaybookRequest(
     const localChoiceObjects: DemoPlaybookObject[] = [];
     const conflicts: PlaybookPullActionResult["conflicts"] = [];
     for (const object of demoObjects) {
-      if (object.slug !== "testing" && object.slug !== "alpha") continue;
+      if (object.key !== "topic:testing" && object.key !== "project:alpha") continue;
       if (selectedKeys && !selectedKeys.has(object.key)) continue;
       if (demoPullStates.has(object.key)) continue;
-      if (object.slug === "testing") {
+      if (object.key === "topic:testing") {
         demoPullStates.set(object.key, {
           localText: DEMO_TESTING_REMOTE,
           localHash: "demo-remote-testing",
@@ -1509,6 +1526,81 @@ export function handleDemoPlaybookRequest(
         }
       } else {
         conflicts.push({ key: object.key, conflicts: [conflict] });
+      }
+    }
+    for (const [key, entry] of [...demoDeletedObjects.entries()]) {
+      if (selectedKeys && !selectedKeys.has(key)) continue;
+      if (entry.baseHash === entry.remoteHash) continue;
+      const conflict = {
+        id: `${key}|deleted`,
+        key: entry.key,
+        kind: entry.kind,
+        slug: entry.slug,
+        path: entry.path,
+        target: "file" as const,
+        field: null,
+        section: null,
+        base: entry.baseText,
+        remote: entry.remoteText,
+        local: null,
+        baseLine: null,
+        remoteLine: null,
+        localLine: null,
+      };
+      const request = requested.find((candidate) => `${candidate.kind}:${candidate.slug}` === key);
+      const resolution = request?.resolutions?.find(
+        (candidate) => candidate.conflictId === conflict.id
+      );
+      if (resolution?.choice === "remote") {
+        const restored: DemoPlaybookObject = {
+          key: entry.key,
+          kind: entry.kind,
+          slug: entry.slug,
+          path: entry.path,
+          visibility: entry.visibility,
+          baseHash: entry.remoteHash,
+          baseCommit: "demo-remote-commit",
+          sourceText: entry.remoteText,
+          draftText: entry.draftText,
+          record: entry.record,
+          resources: entry.resources,
+          draft: entry.draft,
+        };
+        demoObjects.push(restored);
+        demoDeletedObjects.delete(key);
+        demoInitialObjects.set(key, {
+          key: entry.key,
+          kind: entry.kind,
+          slug: entry.slug,
+          path: entry.path,
+          sourceText: entry.remoteText,
+          baseHash: entry.remoteHash,
+          baseCommit: "demo-remote-commit",
+        });
+        if (key === "topic:testing") {
+          demoPullStates.set(key, {
+            localText: DEMO_TESTING_REMOTE,
+            localHash: entry.remoteHash,
+            baselineHash: entry.remoteHash,
+            remoteHash: entry.remoteHash,
+            state: "synced",
+          });
+        } else if (key === "project:alpha") {
+          demoPullStates.set(key, {
+            localText: DEMO_ALPHA_REMOTE,
+            localHash: entry.remoteHash,
+            baselineHash: entry.remoteHash,
+            remoteHash: entry.remoteHash,
+            state: "synced",
+          });
+        }
+        changed = true;
+      } else if (resolution?.choice === "local") {
+        entry.baseHash = entry.remoteHash;
+        entry.baseText = entry.remoteText;
+        entry.baseCommit = "demo-remote-commit";
+      } else {
+        conflicts.push({ key, conflicts: [conflict] });
       }
     }
     if (!changed && conflicts.length === 0) {

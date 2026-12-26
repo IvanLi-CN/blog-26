@@ -115,7 +115,7 @@ function jsonFieldOrder(text: string) {
 function jsonFieldLineIndex(text: string, field: string) {
   const normalized = normalizeText(text);
   const lines = normalized.split("\n");
-  const pattern = new RegExp(`^\\s*"${escapeRegExp(field)}"\\s*:`, "u");
+  const pattern = new RegExp(`^\\s*,?\\s*"${escapeRegExp(field)}"\\s*:`, "u");
   let depth = 0;
   let inString = false;
   let escaped = false;
@@ -230,7 +230,7 @@ function jsonValueEnd(text: string, start: number) {
 function jsonFieldSpan(text: string, lines: string[], starts: number[], start: number): LineSpan {
   const lineStart = starts[start] ?? 0;
   const line = lines[start] ?? "";
-  const match = /^\s*"[^"]*"\s*:/u.exec(line);
+  const match = /^\s*,?\s*"[^"]*"\s*:/u.exec(line);
   const colon = match ? (match.index ?? 0) + match[0].length - 1 : -1;
   if (colon < 0) return { start, end: start + 1 };
   let index = lineStart + colon + 1;
@@ -473,19 +473,24 @@ export function buildPlaybookMergeRegions(input: {
     const localBlank = localHasLine && localValue === "";
     const remoteBlank = remoteHasLine && remoteValue === "";
     if (localBlank || remoteBlank) {
-      const appendLineBreak = (value: string, hasLine: boolean) =>
-        hasLine && !value.endsWith("\n") ? `${value}\n` : value;
-      localValue = appendLineBreak(localValue, localHasLine);
-      remoteValue = appendLineBreak(remoteValue, remoteHasLine);
+      const appendLineBreak = (
+        value: string,
+        hasLine: boolean,
+        span: LineSpan | null,
+        lines: string[]
+      ) =>
+        hasLine && span && span.end > span.start && span.end < lines.length && !value.endsWith("\n")
+          ? `${value}\n`
+          : value;
+      localValue = appendLineBreak(localValue, localHasLine, localSpan, localLines);
+      remoteValue = appendLineBreak(remoteValue, remoteHasLine, entry.remote, remoteLines);
       baseValue = appendLineBreak(
         baseValue,
-        Boolean(entry.base && entry.base.end > entry.base.start)
+        Boolean(entry.base && entry.base.end > entry.base.start),
+        entry.base,
+        baseLines
       );
-      if (
-        localHasLine &&
-        localSpan.end > localSpan.start &&
-        localSpan.end - 1 < localLines.length - 1
-      ) {
+      if (localHasLine && localSpan.end > localSpan.start && localSpan.end < localLines.length) {
         nextCursor = Math.min(localText.length, safeEnd + 1);
       }
     } else {
@@ -542,20 +547,29 @@ export function adjustPlaybookJsonInsert(input: {
   const before = input.text.slice(0, input.from);
   const after = input.text.slice(input.to);
   const afterTrim = after.replace(/^\s+/u, "");
+  const afterStartsWithComma = afterTrim.startsWith(",");
   const hasFollowing =
-    afterTrim.length > 0 && !afterTrim.startsWith("}") && !afterTrim.startsWith("]");
+    afterTrim.length > 0 &&
+    !afterTrim.startsWith("}") &&
+    !afterTrim.startsWith("]") &&
+    !afterStartsWithComma;
   let insert = input.value.replace(/,(\s*)$/u, "$1");
   if (hasFollowing) insert = insert.replace(/(\s*)$/u, ",$1");
-  if (input.from === input.to && !hasFollowing && afterTrim.startsWith("}")) {
-    const beforeTrim = before.replace(/\s+$/u, "");
-    if (
-      beforeTrim.length > 0 &&
-      !beforeTrim.endsWith("{") &&
-      !beforeTrim.endsWith("[") &&
-      !beforeTrim.endsWith(",")
-    ) {
-      insert = `,${insert}`;
-    }
+  const beforeTrim = before.replace(/\s+$/u, "");
+  const needsLeadingComma =
+    beforeTrim.length > 0 &&
+    !beforeTrim.endsWith("{") &&
+    !beforeTrim.endsWith("[") &&
+    !beforeTrim.endsWith(",");
+  if (input.from === input.to && !hasFollowing && needsLeadingComma) {
+    insert = `,${insert}`;
+  } else if (
+    input.from !== input.to &&
+    input.text.slice(input.from, input.to).trimStart().startsWith(",") &&
+    needsLeadingComma &&
+    !afterStartsWithComma
+  ) {
+    insert = `,${insert}`;
   }
   return insert;
 }
@@ -572,7 +586,7 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 }
 
 function parseJsonPropertyValue(text: string, field: string) {
-  const trimmed = normalizeText(text).trim().replace(/,$/u, "");
+  const trimmed = normalizeText(text).trim().replace(/^,\s*/u, "").replace(/,\s*$/u, "");
   if (!trimmed) return { found: false as const, value: undefined };
   try {
     const parsed = JSON.parse(`{${trimmed}}`) as Record<string, unknown>;
@@ -641,6 +655,7 @@ function deriveTextResolutions(
   const text = normalizeText(input);
   const choices = new Map<string, PlaybookMergeChoice>();
   let cursor = 0;
+  let aligned = false;
   let previousConflictConsumed = false;
   for (let index = 0; index < regions.length; index += 1) {
     const region = regions[index];
@@ -648,89 +663,83 @@ function deriveTextResolutions(
       previousConflictConsumed = false;
       if (!region.text) continue;
       const found = text.indexOf(region.text, cursor);
-      if (found !== -1) cursor = found + region.text.length;
+      if (found !== -1) {
+        cursor = found + region.text.length;
+        aligned = true;
+      } else {
+        aligned = false;
+      }
       continue;
     }
     const local = normalizeText(region.local);
     const remote = normalizeText(region.remote);
     let choice: PlaybookMergeChoice | null = null;
     let end = cursor;
-    const localAt = text.startsWith(local, cursor);
-    const remoteAt = text.startsWith(remote, cursor);
     if (local === remote) {
       if (local.length === 0) {
         if (followingStableMatches(regions, index, text, cursor)) choice = "local";
-      } else if (localAt) {
-        choice = "local";
-        end = cursor + local.length;
+      } else {
+        const position = matchedPosition(
+          regions,
+          index,
+          text,
+          local,
+          cursor,
+          aligned,
+          previousConflictConsumed
+        );
+        if (position !== -1) {
+          choice = "local";
+          end = position + local.length;
+        }
       }
     } else if (local.length === 0) {
-      const remoteMatch = matchValueAt(text, remote, cursor, previousConflictConsumed);
-      if (
-        remoteMatch !== -1 &&
-        followingStableMatches(regions, index, text, remoteMatch + remote.length)
-      ) {
+      const remoteMatch = matchedPosition(regions, index, text, remote, cursor, aligned, true);
+      if (remoteMatch !== -1) {
         choice = "remote";
         end = remoteMatch + remote.length;
       } else if (followingStableMatches(regions, index, text, cursor)) {
         choice = "local";
       }
     } else if (remote.length === 0) {
-      const localMatch = matchValueAt(text, local, cursor, previousConflictConsumed);
-      if (
-        localMatch !== -1 &&
-        followingStableMatches(regions, index, text, localMatch + local.length)
-      ) {
+      const localMatch = matchedPosition(regions, index, text, local, cursor, aligned, true);
+      if (localMatch !== -1) {
         choice = "local";
         end = localMatch + local.length;
       } else if (followingStableMatches(regions, index, text, cursor)) {
         choice = "remote";
         end = cursor;
       }
-    } else if (localAt && remoteAt) {
-      const localEnd = cursor + local.length;
-      const remoteEnd = cursor + remote.length;
-      const localFollows = followingStableMatches(regions, index, text, localEnd);
-      const remoteFollows = followingStableMatches(regions, index, text, remoteEnd);
-      if (remoteFollows && (!localFollows || remote.length > local.length)) {
-        choice = "remote";
-        end = remoteEnd;
-      } else if (localFollows) {
-        choice = "local";
-        end = localEnd;
-      }
-    } else if (localAt) {
-      const localEnd = cursor + local.length;
-      if (followingStableMatches(regions, index, text, localEnd)) {
-        choice = "local";
-        end = localEnd;
-      }
-    } else if (remoteAt) {
-      const remoteEnd = cursor + remote.length;
-      if (followingStableMatches(regions, index, text, remoteEnd)) {
-        choice = "remote";
-        end = remoteEnd;
-      }
     } else {
-      const localIndex = text.indexOf(local, cursor);
-      const remoteIndex = text.indexOf(remote, cursor);
-      const localEnd = localIndex === -1 ? -1 : localIndex + local.length;
-      const remoteEnd = remoteIndex === -1 ? -1 : remoteIndex + remote.length;
-      const localFollows =
-        localEnd !== -1 && followingStableMatches(regions, index, text, localEnd);
-      const remoteFollows =
-        remoteEnd !== -1 && followingStableMatches(regions, index, text, remoteEnd);
+      const localPosition = matchedPosition(
+        regions,
+        index,
+        text,
+        local,
+        cursor,
+        aligned,
+        previousConflictConsumed
+      );
+      const remotePosition = matchedPosition(
+        regions,
+        index,
+        text,
+        remote,
+        cursor,
+        aligned,
+        previousConflictConsumed
+      );
       if (
-        localFollows &&
-        (!remoteFollows ||
-          localIndex < remoteIndex ||
-          (localIndex === remoteIndex && local.length >= remote.length))
+        localPosition !== -1 &&
+        (remotePosition === -1 ||
+          localPosition < remotePosition ||
+          (localPosition === remotePosition && local.length >= remote.length))
       ) {
         choice = "local";
-        end = localEnd;
-      } else if (remoteFollows) {
+        end = localPosition + local.length;
+      } else if (remotePosition !== -1) {
         choice = "remote";
-        end = remoteEnd;
+        end = remotePosition + remote.length;
       }
     }
     if (choice === null) {
@@ -742,6 +751,48 @@ function deriveTextResolutions(
     if (end >= cursor) cursor = end;
   }
   return choices;
+}
+
+function lineStartAt(text: string, index: number) {
+  return index === 0 || text[index - 1] === "\n";
+}
+
+function findBoundaryValue(
+  regions: PlaybookMergeRegion[],
+  index: number,
+  text: string,
+  value: string,
+  cursor: number
+) {
+  if (!value) return -1;
+  let from = Math.max(0, cursor);
+  while (from <= text.length) {
+    const found = text.indexOf(value, from);
+    if (found === -1) return -1;
+    if (
+      lineStartAt(text, found) &&
+      followingStableMatches(regions, index, text, found + value.length)
+    )
+      return found;
+    from = found + 1;
+  }
+  return -1;
+}
+
+function matchedPosition(
+  regions: PlaybookMergeRegion[],
+  index: number,
+  text: string,
+  value: string,
+  cursor: number,
+  aligned: boolean,
+  allowNewlineSkip: boolean
+) {
+  if (!value) return cursor;
+  if (!aligned) return findBoundaryValue(regions, index, text, value, cursor);
+  const position = matchValueAt(text, value, cursor, allowNewlineSkip);
+  if (position === -1) return -1;
+  return followingStableMatches(regions, index, text, position + value.length) ? position : -1;
 }
 
 /**

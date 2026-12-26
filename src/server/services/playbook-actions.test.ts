@@ -45,6 +45,7 @@ import {
   playbookSyncBaselines,
 } from "@/lib/schema";
 import { getContentRevision } from "./content-revision-service";
+import { PlaybookActionStore } from "./playbook-action-store";
 import {
   PlaybookActionService,
   type PlaybookActor,
@@ -303,6 +304,45 @@ async function adoptSource(source: SourceHarness) {
     },
     { expectedCurrent: null }
   );
+  return loaded.snapshot;
+}
+
+function advanceCurrentProvenance(index: number) {
+  const store = new PlaybookSnapshotStore();
+  const current = store.getCurrent();
+  if (!current?.sourceSnapshot) throw new Error("Current snapshot is missing");
+  const updated = store.updateCurrentProvenance(
+    current.sourceRevision.commit,
+    current.contentHash,
+    current.sourceIdentity.contentHash,
+    current.sourceIdentity.tree ?? "",
+    String(index).repeat(40),
+    String(index + 4).repeat(40)
+  );
+  if (!updated) throw new Error("Current provenance could not be advanced");
+}
+
+async function adoptSourceFiles(
+  source: SourceHarness,
+  files: Record<string, string | Uint8Array>,
+  commit = commitA,
+  tree = treeA
+) {
+  const map = new Map(Object.entries(files).map(([path, content]) => [path, bytesOf(content)]));
+  source.adopt(map, commit, tree);
+  const loaded = await loadPlaybookSourceSnapshot(
+    { repository, ref, token: "read-token" },
+    { transport: source.transport, cache: createPlaybookSourceSnapshotCache() }
+  );
+  if (loaded.status !== "ready") throw new Error("Fixture snapshot could not be loaded");
+  const projection = projectPlaybookSourceSnapshot(loaded.snapshot);
+  new PlaybookSnapshotStore().adopt({
+    ...projection.public,
+    sourceRevision: loaded.snapshot.sourceRevision,
+    contentHash: computePlaybookContentHash(projection.public),
+    sourceSnapshot: loaded.snapshot,
+    admin: projection.admin,
+  });
   return loaded.snapshot;
 }
 
@@ -1009,7 +1049,7 @@ describe("playbook action service", () => {
   });
 
   test("retries failed mirror batches explicitly", async () => {
-    const { service, writer } = createHarness();
+    const { service, source, writer } = createHarness();
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error("topic missing");
     await service.update({
@@ -1030,6 +1070,15 @@ describe("playbook action service", () => {
     const retried = await service.retryMirrors();
     expect(retried.status).toBe("mirrored");
     expect(retried.mirrored).toBe(1);
+    const retriedCommit = retried.results[0]?.commit ?? null;
+    expect(retriedCommit).not.toBeNull();
+    expect(writer.refUpdates).toEqual([retriedCommit]);
+    expect(writer.commit).toBe(retriedCommit);
+    expect(writer.messages.at(-1)).toContain(`publish ${publish.batchId}`);
+    expect(bytesAt(writer.files, topicPath)).toContain("镜像重试正文");
+    source.adopt(writer.files, writer.commit, writer.tree);
+    const diff = await service.diff();
+    expect(diff.items.find((item) => item.key === "topic:delivery")?.state).toBe("synced");
     const status = await service.status({ batchId: publish.batchId });
     expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
     expect(status.audits.some((entry) => entry.action === "mirror_retry")).toBe(true);
@@ -1076,6 +1125,9 @@ describe("playbook action service", () => {
     const retried = await service.retryMirrors();
     expect(retried.mirrored).toBe(1);
     expect(retried.results.map((entry) => entry.batchId)).toEqual([second.batchId]);
+    expect(writer.refUpdates).toEqual([retried.results[0]?.commit]);
+    expect(writer.commit).toBe(retried.results[0]?.commit);
+    expect(writer.messages.at(-1)).toContain(`publish ${second.batchId}`);
     expect(writer.treeEntries.at(-1)?.map((entry) => entry.path)).toEqual(
       expect.arrayContaining([topicPath, projectPath])
     );
@@ -1085,12 +1137,20 @@ describe("playbook action service", () => {
     expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
   });
 
-  test("keeps the latest coalesced mirror plan within the retry candidate limit", async () => {
-    const { service, writer } = createHarness();
+  test("limits mirror retry candidates across multiple pending plans", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    const writer = new FakeWriter(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+      clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
+      generateId: () => `limit-${++sequence}`,
+    });
     writer.failCreateCommit = new Error("GitHub is unavailable");
     const versions = ["第一批", "第二批", "第三批", "第四批"];
-    let lastBatchId = "";
-    for (const version of versions) {
+    for (const [index, version] of versions.entries()) {
       const topic = await service.get({ kind: "topic", slug: "delivery" });
       if (!topic.ok) throw new Error("topic missing");
       await service.update({
@@ -1105,15 +1165,83 @@ describe("playbook action service", () => {
         objects: [{ kind: "topic", slug: "delivery" }],
       });
       expect(publish.status).toBe("published");
-      lastBatchId = publish.batchId;
+      advanceCurrentProvenance(index + 1);
     }
+
+    const store = new PlaybookActionStore();
+    expect(store.countMirrorRetryCandidates()).toBe(4);
+    writer.failCreateCommit = null;
+    const retried = await service.retryMirrors();
+    expect(retried.status).toBe("failed");
+    expect(retried.results).toHaveLength(3);
+    expect(store.countMirrorRetryCandidates()).toBe(1);
+    const limited = await service.retryMirrors({ limit: 1 });
+    expect(limited.results).toHaveLength(1);
+    expect(limited.results[0]?.status).toBe("failed");
+    expect(store.countMirrorRetryCandidates()).toBe(0);
+    expect(writer.refUpdates).toEqual([]);
+  });
+
+  test("does not coalesce mirror plans across a content lineage reset", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    const writer = new FakeWriter(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+      clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
+      generateId: () => `lineage-${++sequence}`,
+    });
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n第一代镜像正文。\n",
+    });
+    const first = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(first.status).toBe("published");
+
+    const resetFiles = fixtureFiles();
+    resetFiles[topicPath] = String(resetFiles[topicPath]).replace(
+      "可靠交付定义。",
+      "重置后的定义。"
+    );
+    await adoptSourceFiles(source, resetFiles);
+
+    const current = await service.get({ kind: "topic", slug: "delivery" });
+    if (!current.ok) throw new Error("topic missing after reset");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: current.value.baseHash,
+      body: "# Topic: 可靠交付\n\n第二代镜像正文。\n",
+    });
+    const second = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(second.status).toBe("published");
+    const store = new PlaybookActionStore();
+    expect(store.countMirrorRetryCandidates()).toBe(2);
 
     writer.failCreateCommit = null;
     const retried = await service.retryMirrors();
-    expect(retried.status).toBe("mirrored");
+    expect(retried.results).toHaveLength(2);
     expect(retried.mirrored).toBe(1);
-    expect(retried.results.map((entry) => entry.batchId)).toEqual([lastBatchId]);
-    expect(bytesAt(writer.files, topicPath)).toContain("第四批待镜像正文");
+    expect(retried.results.find((entry) => entry.status === "failed")?.errorCode).toBe(
+      "base-conflict"
+    );
+    expect(bytesAt(writer.files, topicPath)).toContain("第二代镜像正文");
+    expect(bytesAt(writer.files, topicPath)).not.toContain("第一代镜像正文");
   });
 
   test("clears a stale mirror plan when newer provenance advanced", async () => {
@@ -1134,32 +1262,20 @@ describe("playbook action service", () => {
     });
     expect(first.status).toBe("published");
     writer.failCreateCommit = null;
-
-    const current = await service.get({ kind: "topic", slug: "delivery" });
-    if (!current.ok) throw new Error("topic missing after first publish");
-    await service.update({
-      actor,
-      kind: "topic",
-      slug: "delivery",
-      baseHash: current.value.baseHash,
-      body: "# Topic: 可靠交付\n\n第二个发布成功正文。\n",
-    });
-    const second = await service.publish({
-      actor,
-      objects: [{ kind: "topic", slug: "delivery" }],
-    });
-    expect(second.status).toBe("published");
-    expect(second.commit).not.toBeNull();
+    advanceCurrentProvenance(1);
 
     const refUpdates = writer.refUpdates.length;
-    await expect(
-      service.retryMirrors({ batchId: first.batchId, reason: "retry stale" })
-    ).rejects.toThrow(/No mirror plan/u);
+    const retried = await service.retryMirrors({
+      batchId: first.batchId,
+      reason: "retry stale",
+    });
+    expect(retried.status).toBe("failed");
+    expect(retried.results[0]?.errorCode).toBe("base-conflict");
     expect(writer.refUpdates).toHaveLength(refUpdates);
     const status = await service.status({ batchId: first.batchId });
     expect(status.batches[0]?.batch.mirrorStatus).toBe("failed");
     const audit = status.audits.find((entry) => entry.action === "mirror_retry");
-    expect(audit?.errorCode).toBe("not-found");
+    expect(audit?.errorCode).toBe("base-conflict");
     expect(audit?.reason).toBe("retry stale");
     await expect(service.retryMirrors({ batchId: first.batchId })).rejects.toThrow(
       /No mirror plan/u
@@ -1194,28 +1310,35 @@ describe("playbook action service", () => {
       objects: [{ kind: "topic", slug: "internal" }],
     });
     expect(first.status).toBe("published");
+    const changed = privateFixtureFiles();
+    changed[`${PLAYBOOK_TOPIC_ROOT}internal/TOPIC.md`] = document(
+      {
+        slug: "internal",
+        token: "内部",
+        catalog_visibility: "private",
+        catalog_categories: ["工程"],
+        related_projects: [],
+        routing: [{ group: "engineering", match: ["internal"] }],
+      },
+      "# Topic: 内部\n\n远端私有改动。\n"
+    );
+    const before = new PlaybookSnapshotStore().getCurrent();
+    await adoptSourceFiles(source, changed);
+    const after = new PlaybookSnapshotStore().getCurrent();
+    expect(after?.contentHash).toBe(before?.contentHash);
+    expect(after?.sourceIdentity.contentHash).not.toBe(before?.sourceIdentity.contentHash);
 
-    const current = await service.get({ kind: "topic", slug: "internal" });
-    if (!current.ok) throw new Error("private topic missing after first publish");
-    await service.update({
-      actor,
-      kind: "topic",
-      slug: "internal",
-      baseHash: current.value.baseHash,
-      baseCommit: current.value.baseCommit,
-      body: "# Topic: 内部\n\n第二次私有改动。\n",
-    });
-    const second = await service.publish({
-      actor,
-      objects: [{ kind: "topic", slug: "internal" }],
-    });
-    expect(second.status).toBe("published");
+    const retried = await service.retryMirrors({ batchId: first.batchId });
+    expect(retried.status).toBe("failed");
+    expect(retried.results[0]?.errorCode).toBe("base-conflict");
     expect(writer.refUpdates).toHaveLength(0);
-
+    const status = await service.status({ batchId: first.batchId });
+    expect(status.batches[0]?.batch.mirrorStatus).toBe("failed");
+    const audit = status.audits.find((entry) => entry.action === "mirror_retry");
+    expect(audit?.errorCode).toBe("base-conflict");
     await expect(service.retryMirrors({ batchId: first.batchId })).rejects.toThrow(
       /No mirror plan/u
     );
-    expect(writer.refUpdates).toHaveLength(0);
   });
 
   test("treats drafts as private until publish leaves the base snapshot unchanged", async () => {

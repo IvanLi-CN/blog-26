@@ -614,7 +614,7 @@ export function derivePlaybookSourceCardView(input: {
       (playbookCounts["merge-conflict"] ?? 0)
     : undefined;
   const playbookConfigured =
-    input.playbookEnabled === false || data?.playbook.state === "unconfigured"
+    data?.playbook.state === "unconfigured"
       ? false
       : data || input.playbookAuthoring?.data
         ? true
@@ -623,40 +623,42 @@ export function derivePlaybookSourceCardView(input: {
     ? input.statusError
       ? { label: "状态不可用", tone: "danger" as const }
       : { label: "检查中", tone: "warning" as const }
-    : input.playbookEnabled === false || data.playbook.state === "unconfigured"
+    : data.playbook.state === "unconfigured"
       ? { label: "未配置", tone: "outline" as const }
-      : input.checkFailure
-        ? { label: "检查失败", tone: "danger" as const }
-        : data.playbook.state === "checking"
-          ? { label: "检查中", tone: "warning" as const }
-          : data.playbook.state === "failed" || data.playbook.state === "invalid"
-            ? { label: "失败", tone: "danger" as const }
-            : data.playbook.state === "stale"
-              ? { label: "有远端更新", tone: "warning" as const }
-              : data.playbook.state === "unavailable"
-                ? data.playbook.adopted
-                  ? { label: "未知", tone: "outline" as const }
-                  : { label: "未采用", tone: "outline" as const }
-                : input.playbookDiff.isLoading || input.playbookDiff.isFetching
-                  ? { label: "检查中", tone: "warning" as const }
-                  : input.playbookDiff.error || input.playbookAuthoring?.error
-                    ? { label: "状态不可用", tone: "danger" as const }
-                    : playbookPending === undefined
-                      ? { label: "未知", tone: "outline" as const }
-                      : playbookPending > 0
-                        ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
-                        : playbookMirrorPending === undefined
-                          ? input.playbookAuthoring?.isLoading
-                            ? { label: "检查中", tone: "warning" as const }
-                            : { label: "未知", tone: "outline" as const }
-                          : playbookMirrorPending > 0
-                            ? {
-                                label: `镜像待处理 ${playbookMirrorPending}`,
-                                tone: "warning" as const,
-                              }
-                            : data.playbook.adopted
-                              ? { label: "一致", tone: "success" as const }
-                              : { label: "未采用", tone: "outline" as const };
+      : input.playbookEnabled === false
+        ? { label: "同步停用", tone: "outline" as const }
+        : input.checkFailure
+          ? { label: "检查失败", tone: "danger" as const }
+          : data.playbook.state === "checking"
+            ? { label: "检查中", tone: "warning" as const }
+            : data.playbook.state === "failed" || data.playbook.state === "invalid"
+              ? { label: "失败", tone: "danger" as const }
+              : data.playbook.state === "stale"
+                ? { label: "有远端更新", tone: "warning" as const }
+                : data.playbook.state === "unavailable"
+                  ? data.playbook.adopted
+                    ? { label: "未知", tone: "outline" as const }
+                    : { label: "未采用", tone: "outline" as const }
+                  : input.playbookDiff.isLoading || input.playbookDiff.isFetching
+                    ? { label: "检查中", tone: "warning" as const }
+                    : input.playbookDiff.error || input.playbookAuthoring?.error
+                      ? { label: "状态不可用", tone: "danger" as const }
+                      : playbookPending === undefined
+                        ? { label: "未知", tone: "outline" as const }
+                        : playbookPending > 0
+                          ? { label: `待处理 ${playbookPending}`, tone: "warning" as const }
+                          : playbookMirrorPending === undefined
+                            ? input.playbookAuthoring?.isLoading
+                              ? { label: "检查中", tone: "warning" as const }
+                              : { label: "未知", tone: "outline" as const }
+                            : playbookMirrorPending > 0
+                              ? {
+                                  label: `镜像待处理 ${playbookMirrorPending}`,
+                                  tone: "warning" as const,
+                                }
+                              : data.playbook.adopted
+                                ? { label: "一致", tone: "success" as const }
+                                : { label: "未采用", tone: "outline" as const };
   return {
     configured: playbookConfigured,
     playbookMirrorPending,
@@ -978,7 +980,7 @@ export function ContentSyncPage() {
   );
   const [taskPanelOpen, setTaskPanelOpen] = useState(true);
   const taskLifecycle = useRef<{ id: string; status: string } | null>(null);
-  const playbookTerminalTask = useRef<string | null>(null);
+  const playbookTaskBaseline = useRef<{ id: string; status: string } | null | undefined>(undefined);
   const [pushConfirmOpen, setPushConfirmOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<"all" | "blog" | "playbook">("all");
 
@@ -1024,7 +1026,6 @@ export function ContentSyncPage() {
       );
       refresh();
     },
-    onError: (error) => setNotice(getErrorMessage(error)),
   });
   const retryMirror = useMutation({
     mutationFn: () => adminApi.retryPlaybookMirror({ limit: 20 }),
@@ -1040,7 +1041,6 @@ export function ContentSyncPage() {
       );
       refresh();
     },
-    onError: (error) => setNotice(getErrorMessage(error)),
   });
 
   useEffect(() => {
@@ -1087,12 +1087,20 @@ export function ContentSyncPage() {
     (task) => task.kind === "sync" && task.source === "playbook"
   );
   useEffect(() => {
+    if (!data) return;
+    const current = latestPlaybookSync
+      ? { id: latestPlaybookSync.id, status: latestPlaybookSync.status }
+      : null;
+    const previous = playbookTaskBaseline.current;
+    if (previous === undefined) {
+      playbookTaskBaseline.current = current;
+      return;
+    }
+    playbookTaskBaseline.current = current;
     if (!latestPlaybookSync || latestPlaybookSync.finishedAt === null) return;
-    const key = `${latestPlaybookSync.id}:${latestPlaybookSync.status}`;
-    if (playbookTerminalTask.current === key) return;
-    playbookTerminalTask.current = key;
+    if (previous && previous.id === current?.id && previous.status === current?.status) return;
     void queryClient.invalidateQueries({ queryKey: ["playbook", "diff"] });
-  }, [latestPlaybookSync, queryClient]);
+  }, [data, latestPlaybookSync, queryClient]);
   const allHistoryTasks = [
     ...(data?.tasks.items ?? []),
     ...repo.tasks.filter(

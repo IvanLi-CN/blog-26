@@ -6,7 +6,7 @@ import {
   Chunk as MergeChunk,
   unifiedMergeView,
 } from "@codemirror/merge";
-import { EditorState, StateEffect, StateField, Text } from "@codemirror/state";
+import { EditorState, StateEffect, StateField, Text, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, WidgetType } from "@codemirror/view";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -21,10 +21,19 @@ const chooseLocal = StateEffect.define<string>();
 const unchooseLocal = StateEffect.define<string>();
 const replaceLocalChoices = StateEffect.define<ReadonlySet<string>>();
 
+const remoteDocField = StateField.define<Text>({
+  create: () => Text.empty,
+  update: (value) => value,
+});
+
 const localChoices = StateField.define<Set<string>>({
   create: () => new Set(),
   update(value, transaction) {
     let next = value;
+    const hasExplicitChoices = transaction.effects.some((effect) => effect.is(replaceLocalChoices));
+    if (transaction.docChanged && !hasExplicitChoices) {
+      next = remapLocalChoices(value, transaction, transaction.startState.field(remoteDocField));
+    }
     for (const effect of transaction.effects) {
       if (effect.is(chooseLocal)) {
         if (next.has(effect.value)) continue;
@@ -69,6 +78,34 @@ function keyedChunks(chunks: readonly Chunk[], remoteDoc: Text, localDoc: Text) 
     counts.set(content, ordinal + 1);
     return { chunk, content, key: `${content}\u0000${ordinal}`, remoteSlice, localSlice };
   });
+}
+
+function remapLocalChoices(chosen: ReadonlySet<string>, transaction: Transaction, remote: Text) {
+  if (chosen.size === 0) return new Set<string>();
+  const oldChunks = keyedChunks(
+    getChunks(transaction.startState)?.chunks ?? [],
+    remote,
+    transaction.startState.doc
+  );
+  const newChunks = keyedChunks(
+    MergeChunk.build(remote, transaction.newDoc, { scanLimit: 500 }),
+    remote,
+    transaction.newDoc
+  );
+  const next = new Set<string>();
+  for (const entry of oldChunks) {
+    if (!chosen.has(entry.key)) continue;
+    const from = transaction.changes.mapPos(entry.chunk.fromB, 1);
+    const to = transaction.changes.mapPos(entry.chunk.toB, -1);
+    const match = newChunks.find(
+      (candidate) =>
+        candidate.chunk.fromB === from &&
+        candidate.chunk.toB === to &&
+        candidate.content === entry.content
+    );
+    if (match) next.add(match.key);
+  }
+  return next;
 }
 
 function adoptRemoteChunk(view: EditorView, remote: Text, chunk: Chunk) {
@@ -127,6 +164,7 @@ class ChunkControls extends WidgetType {
     return (
       other instanceof ChunkControls &&
       other.chunk.fromB === this.chunk.fromB &&
+      other.key === this.key &&
       other.remoteSlice === this.remoteSlice &&
       other.localSlice === this.localSlice &&
       other.chosenLocal === this.chosenLocal
@@ -245,6 +283,7 @@ export function ContentMergeEditor({
         doc: localText,
         extensions: [
           lineNumbers(),
+          remoteDocField.init(() => remote),
           localChoices,
           localChoicesHistory,
           history(),
