@@ -25,7 +25,7 @@
 | 内容仓库 | 私有 GitHub 仓库 `blog-contents`，默认分支 `main`；仅经 GitHub API 访问 |
 | 仓库布局 | `blog/<slug>.md`、`Memos/<file>.md`，附件为同级 `assets/<file>`；`README.md` 仅在缺失时写入 |
 | 服务器配置 | `CONTENT_REPO_REPOSITORY`、`CONTENT_REPO_REF`、`CONTENT_REPO_TOKEN` |
-| 管理端 | `/admin/content-merge`；内容列表的同步状态；内容同步页的仓库任务与历史 |
+| 管理端 | `/admin/content-sync/:source/merge`（`:source` 为 `blog` 或 `playbook`）；`/admin/content-merge` 作为兼容入口重定向到 `/admin/content-sync/blog/merge`；内容列表的同步状态；内容同步页的仓库任务与历史 |
 | 服务端接口 | 检查远端、执行拉取、执行推送、保存合并结果，仅管理员可用 |
 | 媒体读取 | 既有只读文件路由读取本地媒体存储中的文件；数据库只保存媒体身份与引用 |
 

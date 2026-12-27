@@ -76,6 +76,18 @@ describe("playbook tools", () => {
     expect(tool(tools, "playbook.publish_batch").approval).toBe("required");
     expect(tool(tools, "playbook.withdraw").approval).toBe("required");
     expect(tool(tools, "playbook.list").readOnly).toBe(true);
+    expect(tool(tools, "playbook.diff").readOnly).toBe(true);
+    expect(tool(tools, "playbook.mirror_retry").approval).toBe("required");
+  });
+
+  test("requires a reason for MCP mirror retry", async () => {
+    const harness = createPlaybookActionsHarness();
+    const tools = createPlaybookTools(harness.service);
+    const result = await tool(tools, "playbook.mirror_retry").execute(
+      { ...ctx, surface: "mcp" },
+      {}
+    );
+    expect(result).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
   });
 
   test("maps an unavailable read to an upstream failure", async () => {
