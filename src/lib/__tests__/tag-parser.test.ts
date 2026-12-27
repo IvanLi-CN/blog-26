@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { mergeAuthoredTags, parseContentTags, removeInlineTags } from "../tag-parser";
+import {
+  isInlineTagName,
+  mergeAuthoredTags,
+  parseContentTags,
+  removeInlineTags,
+} from "../tag-parser";
 
 describe("tag-parser", () => {
   it("should extract hierarchical tags with positions", () => {
@@ -116,6 +121,15 @@ describe("tag-parser", () => {
     const result = parseContentTags(content);
 
     expect(result.tags.map((tag) => tag.name)).toEqual(["笔记", "硬件/USB"]);
+  });
+
+  it("validates inline tag names with the same grammar as the parser", () => {
+    expect(isInlineTagName("Develop/Rust")).toBe(true);
+    expect(isInlineTagName("USB-C")).toBe(true);
+    expect(isInlineTagName("Develop/Package/crates.io")).toBe(false);
+    expect(isInlineTagName("USB-C PD + PPS")).toBe(false);
+    expect(isInlineTagName("2026")).toBe(false);
+    expect(isInlineTagName("#Legacy")).toBe(false);
   });
 
   it("should remove leading tag-only lines", () => {

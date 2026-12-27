@@ -110,6 +110,24 @@ describe("webDemoFetch", () => {
     expect(fetchCalls).toBe(0);
   });
 
+  it("serves shared tag suggestions to the demo admin without reaching the network", async () => {
+    installBrowser("?d_persona=admin&d_connection=online&d_delay=normal");
+    let fetchCalls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      fetchCalls += 1;
+      return new Response("unexpected");
+    });
+
+    const response = await webDemoFetch("/api/admin/tags/overview");
+    const payload = (await response.json()) as {
+      tagSummaries: Array<{ name: string }>;
+    };
+
+    expect(response.ok).toBe(true);
+    expect(payload.tagSummaries.map((tag) => tag.name)).toContain("TypeScript");
+    expect(fetchCalls).toBe(0);
+  });
+
   it("keeps assistant conversation creation and deletion on the public route contract", async () => {
     installBrowser("?d_persona=user&d_scene=assistant-ready&d_connection=online");
 

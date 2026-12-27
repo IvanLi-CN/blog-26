@@ -90,6 +90,9 @@ describe.serial("Administrator Memo pagination", () => {
         if (url.pathname === "/api/public/auth/me") {
           return Response.json({ isAdmin: true });
         }
+        if (url.pathname === "/api/admin/tags/overview") {
+          return Response.json({ tagSummaries: [] });
+        }
         const direction = url.searchParams.get("direction") ?? "older";
         requests.push(direction);
         if (direction === activeDirection) await activePageReleased;

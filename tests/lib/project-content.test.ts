@@ -225,6 +225,9 @@ describe("project content contracts", () => {
       oidrune: {
         repository: "https://github.com/IvanLi-CN/oidrune",
       },
+      "televy-backup": {
+        repository: "https://github.com/IvanLi-CN/televy-backup",
+      },
     } as const;
 
     for (const [slug, destinations] of Object.entries(expected)) {

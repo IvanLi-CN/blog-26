@@ -43,6 +43,7 @@ export interface QuickMemoEditorProps {
   showAdvancedOptions?: boolean;
   localSourceEnabled?: boolean;
   localMemoRootPath?: string;
+  tagSuggestions?: string[];
 }
 
 export function QuickMemoEditor({
@@ -53,6 +54,7 @@ export function QuickMemoEditor({
   className,
   localSourceEnabled = true,
   localMemoRootPath,
+  tagSuggestions,
 }: QuickMemoEditorProps) {
   const [content, setContent] = useState("");
   const [isPublic, setIsPublic] = useState(true);
@@ -306,6 +308,7 @@ export function QuickMemoEditor({
                   editorId="quick-memo-editor"
                   className="min-h-full"
                   blockHandleOffset={0}
+                  tagSuggestions={tagSuggestions}
                 />
               </div>
 

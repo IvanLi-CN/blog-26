@@ -23,17 +23,17 @@ test.describe("Project status Web Demo", () => {
       "文档",
       "开源仓库",
     ]);
-    await expect(matrix.locator("tbody > tr")).toHaveCount(17);
+    await expect(matrix.locator("tbody > tr")).toHaveCount(18);
     const categoryFilter = page.getByRole("combobox", { name: "筛选项目分类" });
     await categoryFilter.click();
-    await expect(page.getByRole("option", { name: "开发工具" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "网关" })).toBeVisible();
     await page.keyboard.press("Escape");
     await categoryFilter.click();
-    await page.getByRole("option", { name: "开发工具" }).click();
+    await page.getByRole("option", { name: "网关" }).click();
     await expect(matrix.locator("tbody > tr")).toHaveCount(3);
     await categoryFilter.click();
     await page.getByRole("option", { name: "全部项目分类" }).click();
-    await expect(matrix.locator("tbody > tr")).toHaveCount(17);
+    await expect(matrix.locator("tbody > tr")).toHaveCount(18);
     await expect(page.getByRole("heading", { name: "检查历史", exact: true })).toBeVisible();
     await expect(page.getByText("未知 / 陈旧", { exact: true })).toBeVisible();
     expect(

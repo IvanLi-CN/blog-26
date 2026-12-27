@@ -10,6 +10,13 @@ import { projectCatalog } from "@/lib/project-catalog";
 import { posts, tags } from "@/lib/schema";
 import { readEligibleContent } from "@/server/services/tag-content";
 import {
+  assignTagDescription,
+  getAllTagDescriptions,
+  listDormantTagEnhancements,
+  removeDormantTagEnhancement,
+  TagEnhancementConflictError,
+} from "@/server/services/tag-descriptions";
+import {
   readTagGroupsFromDB,
   validateTagGroupsConfig,
   writeTagGroupsToDB,
@@ -31,6 +38,7 @@ async function seedPost(
     publishDate: number;
     draft: boolean;
     public: boolean;
+    archivedAt: number | null;
     tags: string | null;
     contentHash: string;
     source: string;
@@ -52,6 +60,7 @@ async function seedPost(
     publishDate: overrides.publishDate ?? now,
     draft: overrides.draft ?? false,
     public: overrides.public ?? true,
+    archivedAt: overrides.archivedAt ?? null,
     tags: overrides.tags ?? null,
     author: "tester",
     image: null,
@@ -142,6 +151,7 @@ describe("tag-service", () => {
       throw new Error("Database has not been initialised");
     }
     await db.delete(posts);
+    await db.delete(tags);
   });
 
   it("aggregates tags with hierarchy and filters drafts/unpublished by default", async () => {
@@ -278,6 +288,145 @@ describe("tag-service", () => {
       if (originalRoot === undefined) delete process.env.LOCAL_CONTENT_BASE_PATH;
       else process.env.LOCAL_CONTENT_BASE_PATH = originalRoot;
     }
+  });
+
+  it("lists and manually removes dormant tag enhancements while protecting active tags", async () => {
+    await assignTagDescription("Dormant", "old description");
+    await assignTagDescription("Active", "keep description");
+
+    const known = ["Active"];
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual(["Dormant"]);
+    await expect(removeDormantTagEnhancement("Active", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    expect(await removeDormantTagEnhancement("Dormant", known)).toBe(true);
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
+  });
+
+  it("normalizes tag icon ids and protects case-insensitive icon fallback rows", async () => {
+    await assignTagIcon("#React", "tabler:cpu");
+    expect(await getAllTagIcons()).toEqual({ React: "tabler:cpu" });
+
+    await db.delete(tags);
+    await db.insert(tags).values([
+      {
+        id: "react",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "develop/react",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "vue",
+        icon: "tabler:cpu",
+        description: "",
+        postCount: 0,
+        memoCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    const known = ["Develop/React", "React", "Vue"];
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual([]);
+    await expect(removeDormantTagEnhancement("react", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    await expect(removeDormantTagEnhancement("develop/react", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+    await expect(removeDormantTagEnhancement("vue", known)).rejects.toBeInstanceOf(
+      TagEnhancementConflictError
+    );
+  });
+
+  it("keeps enhancements referenced only by archived content and normalizes dormant ids", async () => {
+    await seedPost({
+      slug: "archived-only",
+      tags: JSON.stringify(["ArchivedTag"]),
+      archivedAt: Date.now(),
+    });
+    await assignTagDescription("ArchivedTag", "keep archived description");
+    await db.insert(tags).values({
+      id: "#Legacy",
+      description: "legacy description",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const publicSummaries = await getTagSummaries();
+    expect(publicSummaries.map((tag) => tag.name)).not.toContain("ArchivedTag");
+    const adminSummaries = await getTagSummaries({
+      includeDrafts: true,
+      includeUnpublished: true,
+      includeArchived: true,
+    });
+    expect(adminSummaries.map((tag) => tag.name)).toContain("ArchivedTag");
+
+    const known = adminSummaries.map((tag) => tag.name);
+    expect((await listDormantTagEnhancements(known)).map((row) => row.id)).toEqual(["#Legacy"]);
+    expect(
+      (await listDormantTagEnhancements(["Legacy", "ArchivedTag"])).map((row) => row.id)
+    ).toEqual([]);
+    expect(await removeDormantTagEnhancement("Legacy", ["ArchivedTag"])).toBe(true);
+    expect((await listDormantTagEnhancements(["ArchivedTag"])).map((row) => row.id)).toEqual([]);
+    const descriptions = await getAllTagDescriptions();
+    expect(descriptions.ArchivedTag).toBe("keep archived description");
+    expect(descriptions.Legacy).toBeUndefined();
+  });
+
+  it("normalizes description keys and migrates legacy rows when assigning", async () => {
+    await db.insert(tags).values({
+      id: "#Legacy",
+      icon: "lucide:wrench",
+      categoryKey: "dev",
+      categoryTitle: "Dev",
+      description: "legacy description",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(await getAllTagDescriptions()).toEqual({ Legacy: "legacy description" });
+
+    await assignTagDescription("Legacy", "updated description");
+    const rows = await db.select().from(tags).orderBy(tags.id);
+    expect(rows.map((row) => row.id)).toEqual(["Legacy"]);
+    expect(rows[0]).toMatchObject({
+      description: "updated description",
+      icon: "lucide:wrench",
+      categoryKey: "dev",
+      categoryTitle: "Dev",
+    });
+  });
+
+  it("lists and removes empty-normalized legacy enhancement rows by exact id", async () => {
+    await expect(assignTagIcon("#", "lucide:wrench")).rejects.toThrow("Tag id must not be empty");
+    await db.insert(tags).values({
+      id: "###",
+      description: "legacy empty id",
+      postCount: 0,
+      memoCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect((await listDormantTagEnhancements([])).map((row) => row.id)).toEqual(["###"]);
+    expect(await removeDormantTagEnhancement("###", [])).toBe(true);
+    expect((await listDormantTagEnhancements([])).map((row) => row.id)).toEqual([]);
   });
 
   it("derives database memo excerpts from the body and preserves local stored code", async () => {

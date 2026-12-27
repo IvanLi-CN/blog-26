@@ -148,6 +148,8 @@ export interface ContentReadOptions {
   includeClippingArticles?: boolean;
   includeDrafts?: boolean;
   includeUnpublished?: boolean;
+  /** Administrator-only reads that need archived content for identity/cleanup checks. */
+  includeArchived?: boolean;
 }
 
 export async function readEligibleContent(options: ContentReadOptions = {}) {
@@ -156,16 +158,17 @@ export async function readEligibleContent(options: ContentReadOptions = {}) {
     ...(!options.includeDrafts ? [eq(posts.draft, false)] : []),
     ...(!options.includeUnpublished ? [eq(posts.public, true)] : []),
   ];
+  const archivedFilter = options.includeArchived ? [] : [isNull(posts.archivedAt)];
   const rawPosts = await db
     .select()
     .from(posts)
-    .where(and(eq(posts.type, "post"), isNull(posts.archivedAt), ...filters))
+    .where(and(eq(posts.type, "post"), ...archivedFilter, ...filters))
     .orderBy(desc(posts.publishDate), desc(posts.id));
 
   const rawMemos = await db
     .select()
     .from(posts)
-    .where(and(eq(posts.type, "memo"), isNull(posts.archivedAt), ...filters))
+    .where(and(eq(posts.type, "memo"), ...archivedFilter, ...filters))
     .orderBy(desc(posts.publishDate), desc(posts.id));
 
   const postList: PublicPostRecord[] = rawPosts

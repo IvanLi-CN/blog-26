@@ -105,12 +105,12 @@ export async function prepareWebDemoInputs() {
       `---\ntitle: ${JSON.stringify(document.title)}\nexcerpt: ${JSON.stringify(document.excerpt)}\npublic: true\npublishDate: 2026-01-01\n---\n\n${document.body}\n`
     );
   await run("sync deterministic local fixtures", ["run", "dev-sync:trigger"], env);
-  await run("generate public snapshot", ["run", "public:export"], env);
   await run(
     "generate Playbook fixture",
     ["tests/lib/playbook-fixture.ts", playbookBundleDir, "--web-demo"],
     env
   );
+  await run("generate public snapshot", ["run", "public:export"], env);
   await run("prepare Playbook edition", ["run", "playbook:prepare"], env);
   await run("generate public assets", ["run", "generate:public-pwa"], env);
   await run("generate project posters", ["run", "generate:project-posters"], env);

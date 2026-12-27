@@ -1,6 +1,6 @@
 # 项目海报与运行数据面板切换动效
 
-本文记录 `/projects` 开发工具分组中项目海报、项目运行数据面板与指标数值的动效设计。领域术语见 [GLOSSARY.md](../GLOSSARY.md)，现有视觉槽位与数据状态契约见 [Nature UI Spec](./specs/nature-front-ui/SPEC.md#project-visual-slot-geometry-and-density)。海报与面板切换、共享数值格式与滚轮控制器已接入产品；正式 Web Demo 浏览器回归与桌面、手机明暗主题的最终视觉验收已完成。
+本文记录 `/projects` 项目分组中项目海报、项目运行数据面板与指标数值的动效设计。领域术语见 [GLOSSARY.md](../GLOSSARY.md)，现有视觉槽位与数据状态契约见 [Nature UI Spec](./specs/nature-front-ui/SPEC.md#project-visual-slot-geometry-and-density)。海报与面板切换、共享数值格式与滚轮控制器已接入产品；正式 Web Demo 浏览器回归与桌面、手机明暗主题的最终视觉验收已完成。
 
 ## 已确认方向
 

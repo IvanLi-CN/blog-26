@@ -1,10 +1,10 @@
 export type ProjectDomain =
-  | "developer-tools"
-  | "productivity-tools"
+  | "gateways"
+  | "control-planes"
   | "web-products"
+  | "productivity-tools"
   | "hardware-product"
-  | "device-control"
-  | "operations-tools";
+  | "device-control";
 
 export type ProjectExternalLinkKind = "github" | "docs" | "demo" | "site";
 
@@ -142,22 +142,28 @@ export function getProjectStatusCatalogEntries(
 
 export const projectDomains: readonly ProjectDomainDefinition[] = [
   {
-    id: "developer-tools",
-    title: "开发工具",
-    framing: "面向开发者日常调试、检索与项目协作的工具。",
-    leadLabel: "Developer Tools",
+    id: "gateways",
+    title: "网关",
+    framing: "在请求路径上统一代理、转发与审计的服务入口。",
+    leadLabel: "Gateways",
   },
   {
-    id: "productivity-tools",
-    title: "效率工具",
-    framing: "把个人计算中的高频动作收束成轻量工具。",
-    leadLabel: "Productivity Tools",
+    id: "control-planes",
+    title: "控制面",
+    framing: "管理集群、容器与运行环境的控制面。",
+    leadLabel: "Control Planes",
   },
   {
     id: "web-products",
     title: "Web 产品",
     framing: "面向访客的在线服务和内容站点。",
     leadLabel: "Web Product",
+  },
+  {
+    id: "productivity-tools",
+    title: "效率工具",
+    framing: "把个人计算中的高频动作收束成轻量工具。",
+    leadLabel: "Productivity Tools",
   },
   {
     id: "hardware-product",
@@ -170,12 +176,6 @@ export const projectDomains: readonly ProjectDomainDefinition[] = [
     title: "设备控制",
     framing: "把设备能力整理成稳定、可操作的软件控制面。",
     leadLabel: "Control Plane",
-  },
-  {
-    id: "operations-tools",
-    title: "运维工具",
-    framing: "面向服务部署和日常维护的操作工具。",
-    leadLabel: "Operations Tools",
   },
 ] as const;
 
@@ -212,7 +212,7 @@ export const projectCatalog: ProjectCatalog = [
   {
     slug: "token-ne",
     title: "Token ne",
-    domain: "developer-tools",
+    domain: "gateways",
     summary: "AI 编程代理的 Token 用量与成本观测网关。",
     heroSummary:
       "面向自部署环境的 OpenAI 兼容网关，在请求路径上记录模型、输入/输出/缓存 Token、延迟与单次成本，把 Agent 会话的真实支出收束到可查询的观测面。",
@@ -252,7 +252,7 @@ export const projectCatalog: ProjectCatalog = [
   {
     slug: "tavily-hikari",
     title: "Tavily Hikari",
-    domain: "developer-tools",
+    domain: "gateways",
     summary: "Tavily 代理、Key 池与审计控制台。",
     description:
       "Tavily Hikari 是面向 Tavily 流量的 Rust + Axum 代理层，统一提供 MCP、HTTP API 与 tvly-hikari CLI 接入。控制面与数据面分开：Caddy 边缘把流量交给版本化 core 池，control 通过 Docker socket proxy 创建核心实例，并通过 Caddy admin Unix socket 加载加权路由，PostgreSQL 18 保存 Key、审计和配额。",
@@ -326,12 +326,12 @@ export const projectCatalog: ProjectCatalog = [
       "适合展示 Cloudflare 平台能力如何被收束成产品化交付。",
     ],
     relatedEntries: [],
-    order: 201,
+    order: 301,
   },
   {
     slug: "octo-rill",
     title: "OctoRill",
-    domain: "developer-tools",
+    domain: "web-products",
     summary: "关心项目的 Release 与活动工作区。",
     description:
       "OctoRill 面向需要持续关注一批项目的个人用户：把关心仓库的版本发布与活动状态、与“我”直接相关的获星与关注、按本地自然日生成的日报和 Inbox 入口收束到同一阅读路径。GitHub 仍是事实来源，评论、合并和通知处理回到 GitHub 完成。",
@@ -364,7 +364,7 @@ export const projectCatalog: ProjectCatalog = [
       "GitHub OAuth 主登录，Passkey 补充，LinuxDO 可选绑定。",
     ],
     relatedEntries: [],
-    order: 202,
+    order: 302,
   },
   {
     slug: "paste-preset",
@@ -397,7 +397,7 @@ export const projectCatalog: ProjectCatalog = [
       "入口就是在线站点，适合直接体验产品形态。",
     ],
     relatedEntries: [],
-    order: 202,
+    order: 402,
   },
   {
     slug: "spoti-bind",
@@ -420,7 +420,7 @@ export const projectCatalog: ProjectCatalog = [
       "只有目标就绪时才消费媒体键，异常时保留 macOS 原有行为。",
     ],
     relatedEntries: [],
-    order: 201,
+    order: 401,
   },
   {
     slug: "blog-26",
@@ -456,7 +456,7 @@ export const projectCatalog: ProjectCatalog = [
       "公开站、Console、Admin SPA 与 MCP 各自承担阅读、管理、运行和程序化访问。",
     ],
     relatedEntries: [],
-    order: 302,
+    order: 303,
   },
   {
     slug: "loadlynx",
@@ -498,7 +498,7 @@ export const projectCatalog: ProjectCatalog = [
       { type: "post", slug: "dian4-zi3-fu4-zai4-kai1-fa1-bi3-ji4" },
       { type: "post", slug: "dian4-zi3-fu4-zai4-rev3-kai1-fa1-bi3-ji4" },
     ],
-    order: 401,
+    order: 501,
   },
   {
     slug: "mains-aegis",
@@ -539,7 +539,7 @@ export const projectCatalog: ProjectCatalog = [
       { type: "post", slug: "ups-design-hardware" },
       { type: "memo", slug: "tps55288-she4-ji4-yao4-dian3" },
     ],
-    order: 402,
+    order: 502,
   },
   {
     slug: "isolappurr-usb-hub",
@@ -578,7 +578,7 @@ export const projectCatalog: ProjectCatalog = [
       { type: "post", slug: "usb-hub-for-electronic-lovers" },
       { type: "post", slug: "usb-hub-for-electronic-lovers-rev-2" },
     ],
-    order: 403,
+    order: 503,
   },
   {
     slug: "tuckmark",
@@ -612,7 +612,7 @@ export const projectCatalog: ProjectCatalog = [
       "公开入口已在线，方便直接理解产品方向。",
     ],
     relatedEntries: [],
-    order: 501,
+    order: 601,
   },
   {
     slug: "flux-purr",
@@ -648,7 +648,7 @@ export const projectCatalog: ProjectCatalog = [
       "重点是开发与控制面一致性，不是单次硬件原型。",
     ],
     relatedEntries: [],
-    order: 502,
+    order: 602,
   },
   {
     slug: "iso-usb-hub",
@@ -685,12 +685,12 @@ export const projectCatalog: ProjectCatalog = [
     relatedEntries: [
       { type: "post", slug: "build-a-2a2c-usb-hub-with-independent-power-supply-using-ch335f" },
     ],
-    order: 503,
+    order: 603,
   },
   {
     slug: "xp",
     title: "XP",
-    domain: "operations-tools",
+    domain: "control-planes",
     summary: "自托管 Xray 集群控制面。",
     description:
       "它体现的是运维工具的产品化思路：不是只有配置文件，而是把跨主机资源和节点状态收束到一个更可持续维护的界面或流程里。",
@@ -721,12 +721,12 @@ export const projectCatalog: ProjectCatalog = [
       "适合放在项目集里代表你的基础设施面工作。",
     ],
     relatedEntries: [{ type: "post", slug: "cloudflare-tunnel-for-intranet-penetration" }],
-    order: 601,
+    order: 201,
   },
   {
     slug: "dockrev",
     title: "Dockrev",
-    domain: "operations-tools",
+    domain: "control-planes",
     summary: "Docker / Compose 更新与运维工具。",
     description:
       "它关注的是“小而长期”的运维负担：部署了很多服务以后，如何用更低认知成本看清哪些东西该更新、该重启、该回滚。",
@@ -758,12 +758,12 @@ export const projectCatalog: ProjectCatalog = [
       "有公开文档入口，适合直接了解工具边界。",
     ],
     relatedEntries: [{ type: "post", slug: "upgrade-all-in-one-pve-8-to-9-and-pbs-3-to-4" }],
-    order: 602,
+    order: 203,
   },
   {
     slug: "oidrune",
     title: "Oidrune",
-    domain: "operations-tools",
+    domain: "gateways",
     summary: "基于 GitHub OIDC 的 Actions 通知网关。",
     description:
       "Oidrune 把 GitHub Actions 的工作流完成通知收束成一个无调用方密钥的网关：调用仓库只需复用固定版本的 workflow 并授予 id-token: write，网关负责身份校验、持久化接收、重试、死信和运营控制台。",
@@ -792,12 +792,12 @@ export const projectCatalog: ProjectCatalog = [
       "接收、自动重试、DLQ 与运营控制台围绕同一条通知链路组织。",
     ],
     relatedEntries: [],
-    order: 603,
+    order: 103,
   },
   {
     slug: "agent-vm",
     title: "Agent VM",
-    domain: "operations-tools",
+    domain: "control-planes",
     summary: "面向 Agent 会话的嵌套 Incus 容器环境。",
     heroSummary:
       "Agent VM 把一次性客户端、受保护控制服务、嵌套 Incus 工作环境和部署运维合同组合成一个可恢复的产品单元。",
@@ -829,6 +829,42 @@ export const projectCatalog: ProjectCatalog = [
       "蓝绿服务槽位、Deployd 和 rqlite 共同支撑可审计的维护与回滚。",
     ],
     relatedEntries: [],
-    order: 604,
+    order: 202,
+  },
+  {
+    slug: "televy-backup",
+    title: "TelevyBackup",
+    domain: "productivity-tools",
+    summary: "macOS 加密去重备份到 Telegram 的桌面工具。",
+    heroSummary:
+      "TelevyBackup 是面向 macOS 的加密去重备份工具：本地守护进程扫描目标目录，按块去重并加密后写入 Telegram，支持多目标、增量备份与跨设备恢复。",
+    description:
+      "TelevyBackup 是面向 macOS 的加密去重备份工具：本地守护进程扫描目标目录，按块去重并加密后写入 Telegram，支持多目标、增量备份、跨设备恢复与配置导入导出；CLI 与桌面端只通过本地 IPC 调用守护进程，密钥访问由守护进程独占。",
+    poster: {
+      eyebrow: "加密备份",
+      strapline: "去重、加密与跨设备恢复",
+      pattern: "stack",
+    },
+    links: createLinks("televy-backup"),
+    techTags: [
+      "Rust",
+      "Swift",
+      "macOS",
+      "Telegram",
+      "MTProto",
+      "SQLite",
+      "Keychain",
+      "Encryption",
+      "Deduplication",
+      "Daemon",
+    ],
+    featuredTags: ["Rust", "Swift"],
+    highlights: [
+      "把备份目标、加密密钥与 Telegram 存储收束到同一套本地配置和守护进程。",
+      "按块去重与增量索引控制远端存储占用，支持跨设备恢复与验证。",
+      "桌面端与 CLI 通过本地 IPC 使用守护进程，密钥只由守护进程访问 Keychain。",
+    ],
+    relatedEntries: [],
+    order: 403,
   },
 ] as const;

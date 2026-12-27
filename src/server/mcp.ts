@@ -20,7 +20,11 @@ async function buildConnectedServer<TTransport>(nextTransport: TTransport) {
   await initializeDB(false);
   const server = new McpServer(
     { name: "blog-mcp-http", version: "0.1.0" },
-    { capabilities: { tools: {} } }
+    {
+      capabilities: { tools: {} },
+      instructions:
+        "Playbook tags live in metadata only. Topic tags go in frontmatter.catalog_categories; project tags go in record.insights.tags. Never write a `- Tags:` line in the project body; the `## Taxonomy` section explains the rationale only. The shared tag set is read-only and derived from site content; tag suggestions must come from existing tags and must not invent new ones.",
+    }
   );
 
   registerMcpToolCatalog(server, principalFromMcpAuth(getMcpAuthContext()));

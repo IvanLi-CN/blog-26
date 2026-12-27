@@ -365,4 +365,44 @@ describe("tag suggestion scope", () => {
       ]);
     }
   });
+
+  test("ai.tag_suggest drops tags outside the shared set", async () => {
+    stubCompletion('{"tags":["tag-a","invented-tag"]}');
+    const knownTags = (async () => [{ name: "tag-a" }]) as unknown as NonNullable<
+      AiToolDependencies["knownTags"]
+    >;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-filter"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual(["tag-a"]);
+  });
+
+  test("ai.tag_suggest only accepts tags included in the prompt window", async () => {
+    stubCompletion('{"tags":["tag-399","tag-400"]}');
+    const knownTags = (async () =>
+      Array.from({ length: 401 }, (_, index) => ({
+        name: `tag-${index}`,
+      }))) as unknown as NonNullable<AiToolDependencies["knownTags"]>;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-window"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual(["tag-399"]);
+  });
+
+  test("ai.tag_suggest accepts an empty tag list", async () => {
+    stubCompletion('{"tags":[]}');
+    const knownTags = (async () => [{ name: "tag-a" }]) as unknown as NonNullable<
+      AiToolDependencies["knownTags"]
+    >;
+    const result = await aiTagSuggest(
+      context(admin, "command", "req-tags-empty"),
+      { text: "正文", limit: 5 },
+      { knownTags }
+    );
+    expect(result.tags).toEqual([]);
+  });
 });

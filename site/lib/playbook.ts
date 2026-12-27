@@ -41,16 +41,7 @@ export function parseStaticPlaybookEdition(raw: string): PlaybookEdition {
 }
 
 let staticEdition: Promise<PlaybookEdition | undefined> | undefined;
-export async function getPlaybookEdition() {
-  if (process.env.BLOG_BUILD_TARGET === "console") {
-    const [{ initializeDB }, { getPlaybookSnapshotStore }] = await Promise.all([
-      import("@/lib/db"),
-      import("@/server/services/playbook-snapshot-store"),
-    ]);
-    await initializeDB();
-    const snapshot = getPlaybookSnapshotStore().getCurrent();
-    return snapshot ? runtimeEdition(snapshot) : undefined;
-  }
+function loadStaticPlaybookEdition() {
   staticEdition ??= readFile(
     resolve(process.env.PLAYBOOK_SEED_PATH || "site/generated/playbook-edition.json"),
     "utf8"
@@ -61,6 +52,19 @@ export async function getPlaybookEdition() {
       throw error;
     });
   return staticEdition;
+}
+
+export async function getPlaybookEdition() {
+  if (process.env.BLOG_BUILD_TARGET === "console") {
+    const [{ initializeDB }, { getPlaybookSnapshotStore }] = await Promise.all([
+      import("@/lib/db"),
+      import("@/server/services/playbook-snapshot-store"),
+    ]);
+    await initializeDB();
+    const snapshot = getPlaybookSnapshotStore().getCurrent();
+    return snapshot ? runtimeEdition(snapshot) : loadStaticPlaybookEdition();
+  }
+  return loadStaticPlaybookEdition();
 }
 
 export async function getPlaybookEditionForIdentity(

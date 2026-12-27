@@ -308,7 +308,10 @@ function createContextualCompletionSource(suggestions: FrontmatterSuggestionSour
   return (context: CompletionContext) => {
     const info = getCompletionContextInfo(context.state, context.pos);
 
-    if (info.listItemMatch && info.parentField === "tags") {
+    if (
+      info.listItemMatch &&
+      (info.parentField === "tags" || info.parentField === "catalog_categories")
+    ) {
       const current = info.listItemMatch[2] ?? "";
       return {
         from: context.pos - current.length,
@@ -550,7 +553,7 @@ function shouldAutoOpenCompletion(state: EditorState, position: number) {
 
   if (
     info.listItemMatch &&
-    info.parentField === "tags" &&
+    (info.parentField === "tags" || info.parentField === "catalog_categories") &&
     info.listItemMatch[2].trim().length > 0
   ) {
     return true;

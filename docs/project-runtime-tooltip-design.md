@@ -1,6 +1,6 @@
 # 项目运行数据 Tooltip 设计
 
-本文记录 `/projects` 开发工具分组中 Token ne、Tavily Hikari、OctoRill 三个项目运行数据面板的逐格读取需求与推荐设计。匿名数据边界、按住巡视与松手关闭、滚动和巡视的优先关系已经确认；具体参数与兼容性通过实现验证收敛。
+本文记录 `/projects` 项目列表中 Token ne、Tavily Hikari、OctoRill 三个项目运行数据面板的逐格读取需求与推荐设计。匿名数据边界、按住巡视与松手关闭、滚动和巡视的优先关系已经确认；具体参数与兼容性通过实现验证收敛。
 
 长期交互契约以 [Nature UI Spec](./specs/nature-front-ui/SPEC.md#project-runtime-cell-tooltips) 为准，当前实现覆盖与待完成部分见 [IMPLEMENTATION.md](./specs/nature-front-ui/IMPLEMENTATION.md#runtime-cell-tooltip-and-touch-inspection)。本文保留参数建议与技术取舍，不另建主题 Spec；相关领域术语见 [GLOSSARY.md](../GLOSSARY.md)。
 

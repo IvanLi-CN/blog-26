@@ -1,5 +1,6 @@
 # History
 
+- 2026-12-21: The project catalog added TelevyBackup with its MDX/handwritten detail body and Chinese light/dark poster and social-preview assets, and regrouped 18 projects into six single-name groups ordered with runtime-panel groups first: 网关, 控制面, Web 产品, 效率工具, 硬件产品, 设备控制.
 - `9e6bb664` 将 Codex Vibe Monitor 项目替换为 Token ne，保留三项用量 Stat、趋势和 90 天活动图，切换项目标识、指标路径和来源配置。保留展示契约不等于合并两套服务的历史数据。
 - Memo title visibility now delegates to memo-title-semantics; titleless public entries retain their date, metadata, content, and detail route.
 - The mobile reading-surface contract replaces transparent primary reading rows and prose with a continuous, theme-aware surface while retaining the compact content-flow structure.

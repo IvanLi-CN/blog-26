@@ -42,7 +42,9 @@ export interface ParseTagsResult {
 // 匹配内联标签，支持层级结构（#parent/child/sub-child）。
 // 源码单独导出：需要按位置逐个匹配的调用方（如回填脚本的同义改写）不能共享带 /g 的
 // RegExp 状态，但必须与解析器同形。
-export const INLINE_TAG_SOURCE = "#([\\w\\u4e00-\\u9fff-]+(?:\\/[\\w\\u4e00-\\u9fff-]+)*)";
+const INLINE_TAG_NAME_SOURCE = "[\\w\\u4e00-\\u9fff-]+(?:\\/[\\w\\u4e00-\\u9fff-]+)*";
+export const INLINE_TAG_SOURCE = `#(${INLINE_TAG_NAME_SOURCE})`;
+const INLINE_TAG_NAME_PATTERN = new RegExp(`^${INLINE_TAG_NAME_SOURCE}$`, "u");
 
 const TAG_PATTERN = new RegExp(INLINE_TAG_SOURCE, "g");
 
@@ -181,6 +183,11 @@ function isTagStart(content: string, hashIndex: number): boolean {
 function isTagName(name: string): boolean {
   if (NUMERIC_TAG.test(name)) return false;
   return !(HEX_COLOR_TAG.test(name) && /\d/.test(name));
+}
+
+/** True when `name` can be written as a single inline `#tag` and parsed back unchanged. */
+export function isInlineTagName(name: string): boolean {
+  return INLINE_TAG_NAME_PATTERN.test(name) && isTagName(name);
 }
 
 /**

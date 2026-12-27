@@ -34,20 +34,25 @@ export default function ProjectPoster(props: Props) {
       panel: string;
     }
   > = {
-    "developer-tools": {
+    gateways: {
+      tone: "118, 156, 128",
+      glow: "122, 164, 191",
+      panel: "22, 32, 27",
+    },
+    "control-planes": {
       tone: "112, 168, 136",
       glow: "123, 173, 194",
       panel: "18, 34, 28",
-    },
-    "productivity-tools": {
-      tone: "102, 154, 170",
-      glow: "126, 188, 166",
-      panel: "22, 35, 40",
     },
     "web-products": {
       tone: "108, 146, 184",
       glow: "140, 196, 162",
       panel: "24, 36, 44",
+    },
+    "productivity-tools": {
+      tone: "102, 154, 170",
+      glow: "126, 188, 166",
+      panel: "22, 35, 40",
     },
     "hardware-product": {
       tone: "176, 128, 84",
@@ -58,11 +63,6 @@ export default function ProjectPoster(props: Props) {
       tone: "102, 140, 176",
       glow: "118, 182, 166",
       panel: "22, 31, 40",
-    },
-    "operations-tools": {
-      tone: "118, 156, 128",
-      glow: "122, 164, 191",
-      panel: "22, 32, 27",
     },
   };
   const poster = project.poster;

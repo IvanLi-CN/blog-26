@@ -1,6 +1,10 @@
 import type { TagSummary } from "@/types/tags";
 
-export type TagEntity = { type: "post" | "memo" | "project"; id: string; tags: string[] };
+/** A tag declaration source. `project` is the curated project wall; `topic` and
+ * `playbookProject` are Style Playbook content. */
+export type TagEntityType = "post" | "memo" | "project" | "topic" | "playbookProject";
+
+export type TagEntity = { type: TagEntityType; id: string; tags: string[] };
 
 export function normalizeTagPath(value: string): string {
   return value
@@ -51,8 +55,10 @@ export function matchesTag(path: string, tags: string[]): boolean {
  * 项目分类仍保留原生标签路由与项目分区，但不占索引条目：否则每新增一个项目，
  * 它的技术栈词就会成批堆进标签目录，把内容标签淹掉。
  */
-export function isIndexedTag(summary: Pick<TagSummary, "postCount" | "memoCount">): boolean {
-  return summary.postCount + summary.memoCount > 0;
+export function isIndexedTag(
+  summary: Pick<TagSummary, "postCount" | "memoCount" | "topicCount">
+): boolean {
+  return summary.postCount + summary.memoCount + summary.topicCount > 0;
 }
 
 /** Entity identity, not the number of matching descendant assignments, owns each count. */
@@ -75,6 +81,8 @@ export function buildTagDirectory(entities: Iterable<TagEntity>): TagSummary[] {
               postCount: 0,
               memoCount: 0,
               projectCount: 0,
+              topicCount: 0,
+              playbookProjectCount: 0,
             },
             identities: new Set(),
           };

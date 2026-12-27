@@ -1,8 +1,11 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 0062-shared-tag-collection.md
 ---
 
 # 公共标签索引只列出内容标签
+
+> 本决定关于「公共标签索引只列出内容标签」、项目分类不占索引与内联标签清理的边界继续有效；其中公开索引纳入条件（原 `postCount + memoCount > 0`）已由 [ADR 0062](./0062-shared-tag-collection.md) 扩展为包含公开 Topic 分类（`postCount + memoCount + topicCount > 0`）。
 
 线上 `/tags/` 显示 331 个标签，其中 101 个只由项目技术栈产生：仓库维护的项目目录 `techTags` 与文章、闪念一起进入统一标签目录，每新增一个项目就成批带入十余个只在项目页出现的分类（`Harness`、`OpenRaft`、`Gin` 等）。同时，内联标签解析在本次修复前仍把代码块内容、纯数字与十六进制色值当作标签（URL hash 片段更早已被跳过，判定重复并不丢失信息），而「内联 ∪ 存储」的合并规则让这些历史存储值无法自行消失。
 

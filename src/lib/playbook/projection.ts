@@ -435,23 +435,6 @@ function sectionMarkdown(document: ParsedDocument, title: string) {
   return document.sections.find((section) => section.title === title)?.normalized ?? "";
 }
 
-function parseTaxonomyTags(document: ParsedDocument) {
-  const forLine = (line: string) => {
-    const trimmed = line.trim();
-    const match = /^- Tags:\s*(.+)$/u.exec(trimmed);
-    if (!match) return null;
-    return (match[1] ?? "")
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean);
-  };
-  for (const line of sectionMarkdown(document, "Taxonomy").split("\n")) {
-    const tags = forLine(line);
-    if (tags) return tags;
-  }
-  return [];
-}
-
 function readStringArray(value: unknown, label: string) {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
     invalid(`${label} must be a list of strings`);
@@ -506,7 +489,13 @@ function readProjectRecordTags(record: Record<string, unknown>) {
   if (!insights || typeof insights !== "object" || Array.isArray(insights)) return [];
   const tags = (insights as Record<string, unknown>).tags;
   if (!Array.isArray(tags)) return [];
-  return tags.filter((tag): tag is string => typeof tag === "string");
+  const normalized: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const value = tag.trim();
+    if (value && !normalized.includes(value)) normalized.push(value);
+  }
+  return normalized;
 }
 
 function sanitizeJsonValue(value: unknown, privateSource: string | null): unknown {
@@ -647,8 +636,10 @@ function resolveProject(project: PlaybookSourceProject): ResolvedProject {
   );
   const source = readRecordString(record, "source");
   if (!source) invalid(`Project ${project.slug} has no source`);
-  const documentTags = parseTaxonomyTags(document);
-  const tags = documentTags.length > 0 ? documentTags : readProjectRecordTags(record);
+  // Project tags are metadata-only: the record's `insights.tags` is the single
+  // source. The body's `## Taxonomy` section explains the rationale but never
+  // declares tags, so it is not parsed here.
+  const tags = readProjectRecordTags(record);
   const description =
     firstParagraph(sectionMarkdown(document, "Purpose")) ??
     firstParagraph(sectionMarkdown(document, "Basics")) ??
@@ -887,15 +878,16 @@ function projectSource(project: ResolvedProject) {
 
 function publicProjectItem(
   project: ResolvedProject,
-  names: DisplayNames,
-  publicTopicSlugs: Set<string>
+  names: DisplayNames
 ): PlaybookPublicProjectListItem {
   return {
     slug: project.slug,
     name: names.display.get(project.slug) ?? project.rawName,
     description: project.description,
     source: projectSource(project),
-    tags: project.tags.filter((tag) => publicTopicSlugs.has(slugify(tag))),
+    // Project tags are shared metadata tags, not Topic tokens; public project
+    // records expose their declared tags as-is.
+    tags: project.tags,
     snapshot_exists: true,
     catalog_visibility: "public",
     source_visibility: project.sourceVisibility,
@@ -1102,10 +1094,7 @@ export function projectPlaybookSourceSnapshot(
     );
 
   const publicProjectItems = new Map(
-    publicProjects.map((project) => [
-      project.slug,
-      publicProjectItem(project, publicNames, publicTopicSlugs),
-    ])
+    publicProjects.map((project) => [project.slug, publicProjectItem(project, publicNames)])
   );
   const publicTopicItems = new Map(
     publicTopics.map((topic) => [

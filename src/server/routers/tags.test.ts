@@ -8,6 +8,7 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
 import { posts } from "@/lib/schema";
 import { appRouter } from "@/server/router";
+import { makePublicBundle } from "../../../tests/lib/playbook-fixture";
 
 const TEST_DB_PATH = path.join(process.cwd(), "tmp/tags-router-test.sqlite");
 const MIGRATIONS_PATH = path.join(process.cwd(), "drizzle");
@@ -250,5 +251,43 @@ describe("tagsRouter.timeline", () => {
     expect(projectOnly.items).toEqual([]);
     expect(projectOnly.projects.map((project) => project.title)).toEqual(["IsolaRail"]);
     expect(projectOnly.hasMore).toBe(false);
+  });
+
+  it("returns Playbook tag sections from a static bundle when no snapshot is adopted", async () => {
+    const bundleDir = fs.mkdtempSync(path.join(process.cwd(), "tmp/tags-playbook-bundle-"));
+    const bundle = makePublicBundle();
+    fs.writeFileSync(
+      path.join(bundleDir, "playbook-public-manifest.json"),
+      JSON.stringify(bundle.manifest)
+    );
+    fs.writeFileSync(path.join(bundleDir, bundle.manifest.bundle.name), bundle.archive);
+    const previous = process.env.PLAYBOOK_BUNDLE_DIR;
+    process.env.PLAYBOOK_BUNDLE_DIR = bundleDir;
+    try {
+      const caller = createCaller(false);
+      const topics = await caller.tags.timeline({ tagPath: "工程", limit: 50 });
+      expect(topics.topics).toEqual([
+        {
+          slug: "delivery",
+          title: "可靠交付",
+          description: expect.any(String),
+        },
+      ]);
+      expect(topics.playbookProjects).toEqual([]);
+
+      const projects = await caller.tags.timeline({ tagPath: "交付", limit: 50 });
+      expect(projects.topics).toEqual([]);
+      expect(projects.playbookProjects).toEqual([
+        {
+          slug: "sample-project",
+          name: "Sample Project",
+          description: expect.any(String),
+        },
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.PLAYBOOK_BUNDLE_DIR;
+      else process.env.PLAYBOOK_BUNDLE_DIR = previous;
+      fs.rmSync(bundleDir, { recursive: true, force: true });
+    }
   });
 });

@@ -10,13 +10,16 @@ import { editorViewCtx, parserCtx, serializerCtx } from "@milkdown/core";
 import { Crepe, CrepeFeature } from "@milkdown/crepe";
 import { Slice } from "@milkdown/prose/model";
 import { TextSelection } from "@milkdown/prose/state";
+import type { EditorView } from "@milkdown/prose/view";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { EditorChangeMeta } from "@/editor/editor-change";
 import { PROGRAMMATIC_EDITOR_CHANGE, USER_EDITOR_CHANGE } from "@/editor/editor-change";
 import { processInlineImagesCompat } from "@/lib/image-processing";
 import { rewriteApiFilesUrlsToRelative } from "@/lib/persisted-paths";
 import { toPublicAssetUrl } from "@/lib/public-runtime-url";
+import { isInlineTagName, isPartOfUrlHash } from "@/lib/tag-parser";
 import { isExternalUrl, resolveRelativePath } from "../../utils/path-resolver";
+import { isTagCompletionBlocked } from "./milkdown-tag-completion";
 
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
@@ -122,6 +125,234 @@ interface MilkdownEditorProps {
   frontmatterHandling?: FrontmatterHandlingMode;
   ariaLabel?: string;
   blockHandleOffset?: number;
+  /** Shared tag collection suggestions for inline `#tag` completion. */
+  tagSuggestions?: string[];
+}
+
+// Mirrors the inline tag grammar in tag-parser.ts so the popup only offers
+// tags that can survive a later save as `#tag`.
+const TAG_QUERY_BEFORE_CARET =
+  /(?:^|[^A-Za-z0-9_\-./+&%#])#((?:[\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]*)*)?)$/u;
+
+/**
+ * Inline `#tag` completion for memo bodies. The popup lives on `document.body`
+ * so it escapes editor scrollers and modal overflow; selection is replaced in
+ * the ProseMirror document so the saved markdown contains the chosen tag.
+ */
+function attachTagSuggestionPopup(
+  root: HTMLElement,
+  getView: () => EditorView | null,
+  getSuggestions: () => string[],
+  getEnabled: () => boolean
+) {
+  const popup = document.createElement("div");
+  popup.className = "milkdown-tag-suggestions";
+  popup.setAttribute("role", "listbox");
+  popup.setAttribute("aria-label", "标签建议");
+  popup.hidden = true;
+  document.body.appendChild(popup);
+
+  let items: string[] = [];
+  let activeIndex = 0;
+  let replaceRange: { from: number; to: number } | null = null;
+  let lastQuery = "";
+  let currentQuery = "";
+  let dismissedQuery: string | null = null;
+  let suppressUntil = 0;
+
+  const hide = () => {
+    popup.hidden = true;
+    popup.replaceChildren();
+    items = [];
+    activeIndex = 0;
+    replaceRange = null;
+    lastQuery = "";
+    currentQuery = "";
+  };
+
+  const insert = (tag: string) => {
+    const view = getView();
+    if (!view || view.composing || !getEnabled() || !replaceRange) return;
+    const text = `#${tag}`;
+    const tr = view.state.tr.insertText(text, replaceRange.from, replaceRange.to);
+    tr.setSelection(TextSelection.create(tr.doc, replaceRange.from + text.length));
+    view.dispatch(tr.scrollIntoView());
+    suppressUntil = Date.now() + 200;
+    hide();
+    root.querySelector<HTMLElement>(".ProseMirror")?.focus();
+  };
+
+  const render = () => {
+    popup.replaceChildren();
+    for (const [index, tag] of items.entries()) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "milkdown-tag-suggestions-item";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", index === activeIndex ? "true" : "false");
+      option.textContent = tag;
+      option.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        insert(tag);
+      });
+      popup.appendChild(option);
+    }
+    popup
+      .querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  };
+
+  const update = () => {
+    if (!getEnabled() || Date.now() < suppressUntil) {
+      hide();
+      return;
+    }
+    const view = getView();
+    if (view?.composing) {
+      hide();
+      return;
+    }
+    const selection = window.getSelection();
+    if (
+      !view ||
+      !selection ||
+      selection.rangeCount === 0 ||
+      !selection.isCollapsed ||
+      !root.contains(document.activeElement)
+    ) {
+      hide();
+      return;
+    }
+    const { from } = view.state.selection;
+    const $from = view.state.doc.resolve(from);
+    if (isTagCompletionBlocked($from)) {
+      hide();
+      return;
+    }
+    const textBefore = view.state.doc.textBetween($from.start(), from, "\n", "\uFFFC");
+    const match = TAG_QUERY_BEFORE_CARET.exec(textBefore);
+    if (!match) {
+      dismissedQuery = null;
+      hide();
+      return;
+    }
+    const matchFrom = from - (match[1]?.length ?? 0) - 1;
+    if (isPartOfUrlHash(textBefore, matchFrom - $from.start())) {
+      hide();
+      return;
+    }
+    const textAfter = view.state.doc.textBetween(from, $from.end(), "\n", "\uFFFC");
+    const trailing = /^[\w\u4e00-\u9fff/-]*/u.exec(textAfter)?.[0] ?? "";
+    const replaceTo = from + trailing.length;
+    const codeMark = Object.values(view.state.schema.marks).find((mark) => mark.spec.code === true);
+    if (codeMark && view.state.doc.rangeHasMark(matchFrom, replaceTo, codeMark)) {
+      hide();
+      return;
+    }
+    const query = (match[1] ?? "").toLowerCase();
+    if (dismissedQuery !== null && dismissedQuery !== query) dismissedQuery = null;
+    if (dismissedQuery === query) {
+      hide();
+      return;
+    }
+    currentQuery = query;
+    if (query !== lastQuery) {
+      lastQuery = query;
+      activeIndex = 0;
+    }
+    const filtered = getSuggestions()
+      .filter((tag) => isInlineTagName(tag) && tag.toLowerCase().includes(query))
+      .sort((left, right) => {
+        const leftStarts = left.toLowerCase().startsWith(query) ? 0 : 1;
+        const rightStarts = right.toLowerCase().startsWith(query) ? 0 : 1;
+        return leftStarts - rightStarts || left.localeCompare(right, "zh-Hans-CN");
+      })
+      .slice(0, 8);
+    if (filtered.length === 0) {
+      hide();
+      return;
+    }
+    items = filtered;
+    activeIndex = Math.min(activeIndex, items.length - 1);
+    replaceRange = { from: matchFrom, to: replaceTo };
+    render();
+    const coords = view.coordsAtPos(from);
+    popup.hidden = false;
+    popup.style.left = `${Math.max(8, Math.min(coords.left, window.innerWidth - 280))}px`;
+    popup.style.top = `${Math.min(coords.bottom + 4, window.innerHeight - 260)}px`;
+  };
+
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleUpdate = () => {
+    clearTimeout(updateTimer);
+    updateTimer = setTimeout(update, 0);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (popup.hidden || event.isComposing || event.keyCode === 229 || !getEnabled()) return;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      activeIndex = (activeIndex + 1) % items.length;
+      render();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      activeIndex = (activeIndex - 1 + items.length) % items.length;
+      render();
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      insert(items[activeIndex] ?? "");
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dismissedQuery = currentQuery;
+      hide();
+    }
+  };
+
+  const onSelectionChange = () => {
+    if (root.contains(document.activeElement)) scheduleUpdate();
+    else hide();
+  };
+
+  const onScroll = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && popup.contains(target)) return;
+    scheduleUpdate();
+  };
+
+  const onCompositionStart = () => hide();
+  const onCompositionEnd = () => scheduleUpdate();
+
+  root.addEventListener("input", scheduleUpdate, true);
+  root.addEventListener("keyup", scheduleUpdate, true);
+  root.addEventListener("keydown", onKeyDown, true);
+  root.addEventListener("compositionstart", onCompositionStart, true);
+  root.addEventListener("compositionend", onCompositionEnd, true);
+  root.addEventListener("focusout", scheduleUpdate, true);
+  document.addEventListener("selectionchange", onSelectionChange);
+  window.addEventListener("resize", scheduleUpdate);
+  window.addEventListener("scroll", onScroll, true);
+
+  return {
+    hide,
+    detach: () => {
+      clearTimeout(updateTimer);
+      root.removeEventListener("input", scheduleUpdate, true);
+      root.removeEventListener("keyup", scheduleUpdate, true);
+      root.removeEventListener("keydown", onKeyDown, true);
+      root.removeEventListener("compositionstart", onCompositionStart, true);
+      root.removeEventListener("compositionend", onCompositionEnd, true);
+      root.removeEventListener("focusout", scheduleUpdate, true);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("scroll", onScroll, true);
+      popup.remove();
+    },
+  };
 }
 
 // 转换图片路径用于编辑器显示
@@ -190,6 +421,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
       frontmatterHandling = "body-only",
       ariaLabel,
       blockHandleOffset,
+      tagSuggestions,
     },
     ref
   ) => {
@@ -200,6 +432,8 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
     const onImageUploadRef = useRef(onImageUpload);
     const onChangeRef = useRef(onChange);
     const readOnlyRef = useRef(readOnly);
+    const tagSuggestionsRef = useRef(tagSuggestions ?? []);
+    const tagSuggestionHideRef = useRef<(() => void) | null>(null);
     const accessibilityObserverRef = useRef<MutationObserver | null>(null);
     const isUpdatingRef = useRef<boolean>(false); // 防止循环更新的标志
     const markdownUpdateVersionRef = useRef(0);
@@ -320,6 +554,7 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
       let cancelled = false;
       let slashMenuPortal: HTMLDivElement | null = null;
+      let tagSuggestionHandle: ReturnType<typeof attachTagSuggestionPopup> | null = null;
 
       // 检查是否已经有这个 editorId 的实例
       if (editorInstances.has(editorId)) {
@@ -521,6 +756,15 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
           lastContentRef.current = initialContentRef.current;
           isEditorReadyRef.current = true;
           labelCrepeInternalFields(editorRef.current, editorId, ariaLabel);
+          if (editorRef.current) {
+            tagSuggestionHandle = attachTagSuggestionPopup(
+              editorRef.current,
+              () => crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)) ?? null,
+              () => tagSuggestionsRef.current,
+              () => !readOnlyRef.current
+            );
+            tagSuggestionHideRef.current = tagSuggestionHandle.hide;
+          }
           accessibilityObserverRef.current?.disconnect();
           accessibilityObserverRef.current = new MutationObserver(() => {
             if (editorRef.current) {
@@ -565,6 +809,8 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
 
         crepeRef.current = null;
         isEditorReadyRef.current = false;
+        tagSuggestionHandle?.detach();
+        tagSuggestionHideRef.current = null;
         slashMenuPortal?.remove();
         // 从实例管理器中移除
         editorInstances.delete(editorId);
@@ -580,7 +826,12 @@ export const MilkdownEditor = forwardRef<MilkdownEditorRef, MilkdownEditorProps>
     ]);
 
     useEffect(() => {
+      tagSuggestionsRef.current = tagSuggestions ?? [];
+    }, [tagSuggestions]);
+
+    useEffect(() => {
       crepeRef.current?.setReadonly(readOnly);
+      if (readOnly) tagSuggestionHideRef.current?.();
     }, [readOnly]);
 
     // 处理外部内容变化 - 修复无限循环

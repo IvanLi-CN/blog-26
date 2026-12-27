@@ -21,3 +21,20 @@ export function formatDateTime(input: string | number | Date | null | undefined)
     minute: "2-digit",
   }).format(date);
 }
+
+export function formatTagCounts(summary: {
+  postCount: number;
+  memoCount: number;
+  projectCount: number;
+  topicCount: number;
+  playbookProjectCount: number;
+}) {
+  const parts = [
+    summary.postCount > 0 ? `${summary.postCount} 篇文章` : null,
+    summary.memoCount > 0 ? `${summary.memoCount} 条闪念` : null,
+    summary.topicCount > 0 ? `${summary.topicCount} 个主题` : null,
+    summary.playbookProjectCount > 0 ? `${summary.playbookProjectCount} 个项目实践` : null,
+    summary.projectCount > 0 ? `${summary.projectCount} 个项目` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : "暂无公开内容";
+}

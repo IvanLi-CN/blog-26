@@ -71,4 +71,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ inputs.release_id }}
           RELEASE_MANIFEST_PATH: ${{ runner.temp }}/recovery/release-manifest.json
+          RELEASE_STATIC_ARCHIVE_PATH: ${{ runner.temp }}/recovery/frontend.tar.gz
           PUBLIC_SITE_URL: https://ivanli.cc

@@ -61,6 +61,25 @@ const WEB_DEMO_BUILD_DEFAULT_ASSISTANT_LAUNCHER_ENABLED =
 const DEMO_PUBLIC_API_ALLOWED_METHODS = "GET, HEAD, POST, PATCH, DELETE, OPTIONS";
 const DEMO_PUBLIC_API_DEFAULT_ALLOW_HEADERS = "content-type, authorization, x-requested-with";
 
+const DEMO_TAG_OVERVIEW_NAMES = ["发布", "复盘", "TypeScript", "SQLite", "Rust", "阅读"];
+
+function demoTagOverviews() {
+  return DEMO_TAG_OVERVIEW_NAMES.map((name) => {
+    const segments = name.split("/");
+    return {
+      name,
+      segments,
+      lastSegment: segments[segments.length - 1] ?? name,
+      count: 1,
+      postCount: 0,
+      memoCount: 1,
+      projectCount: 0,
+      topicCount: 0,
+      playbookProjectCount: 0,
+    };
+  });
+}
+
 function assistantLauncherDiff(enabled: boolean) {
   return enabled === WEB_DEMO_BUILD_DEFAULT_ASSISTANT_LAUNCHER_ENABLED ? {} : { enabled };
 }
@@ -2022,6 +2041,17 @@ async function getDemoPublicResponse(
   ensureDemoCommentResetListener();
   const body = readDemoRequestBody(init);
   const requestHeaders = new Headers(init?.headers);
+  if (url.pathname === "/api/admin/tags/overview" && method === "GET") {
+    const principal = demoFrontendPrincipal(environment);
+    if (!principal?.isAdmin) return jsonResponse({ error: "需要管理员权限" }, 403);
+    return jsonResponse({
+      groups: [],
+      tagSummaries: demoTagOverviews(),
+      tagIcons: {},
+      categoryIcons: {},
+      initialModel: null,
+    });
+  }
   // The console answers route reads on demand; the static Demo reads the route
   // JSON the build wrote next to each page, so this demo mock stays out of it.
   if (url.pathname === "/api/public/page" && method === "GET") return null;

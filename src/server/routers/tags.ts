@@ -4,6 +4,10 @@ import type { ClippingReading } from "@/lib/memo-clipping";
 import type { PublicMediaCollection } from "@/lib/public-media";
 import { getTaggedProjects } from "@/lib/snapshot-tags";
 import { matchesTag, normalizeTagPath } from "@/lib/tag-directory";
+import {
+  type PlaybookTagDeclarations,
+  readPublicPlaybookTagDeclarations,
+} from "@/server/services/playbook-tag-source";
 import { readEligibleContent } from "@/server/services/tag-content";
 import { resolveTagIconsForTags } from "@/server/services/tag-icon-resolver";
 import { createTRPCRouter, publicProcedure } from "../trpc";
@@ -21,6 +25,18 @@ function decodeMaybeURIComponent(value: string): string {
     return value;
   }
 }
+
+export type TagsTimelinePlaybookTopic = {
+  slug: string;
+  title: string;
+  description?: string | null;
+};
+
+export type TagsTimelinePlaybookProject = {
+  slug: string;
+  name: string;
+  description?: string | null;
+};
 
 export type TagsTimelineItem = {
   type: "post" | "memo";
@@ -104,8 +120,11 @@ export const tagsRouter = createTRPCRouter({
       const hasMore = items.length > limit;
       const page = items.slice(0, limit);
       const last = page.at(-1);
+      const playbook = readPublicPlaybookTagDeclarations();
       return {
         projects: getTaggedProjects(tagPath),
+        topics: playbookTopicsForTag(tagPath, playbook),
+        playbookProjects: playbookProjectsForTag(tagPath, playbook),
         items: page,
         hasMore,
         nextCursor: hasMore && last ? `${last.publishDate}_${last.id}` : undefined,
@@ -128,3 +147,29 @@ export const tagsRouter = createTRPCRouter({
       return { icons };
     }),
 });
+
+function playbookTopicsForTag(
+  tagPath: string,
+  declarations: PlaybookTagDeclarations
+): TagsTimelinePlaybookTopic[] {
+  return declarations.topics
+    .filter((topic) => matchesTag(tagPath, topic.categories))
+    .map((topic) => ({
+      slug: topic.slug,
+      title: topic.title ?? topic.slug,
+      description: topic.description ?? null,
+    }));
+}
+
+function playbookProjectsForTag(
+  tagPath: string,
+  declarations: PlaybookTagDeclarations
+): TagsTimelinePlaybookProject[] {
+  return declarations.projects
+    .filter((project) => matchesTag(tagPath, project.tags))
+    .map((project) => ({
+      slug: project.slug,
+      name: project.name ?? project.slug,
+      description: project.description ?? null,
+    }));
+}

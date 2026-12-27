@@ -14,6 +14,7 @@ export const migratedProjectSlugs = [
   "paste-preset",
   "spoti-bind",
   "tavily-hikari",
+  "televy-backup",
   "tuckmark",
   "xp",
 ] as const;
