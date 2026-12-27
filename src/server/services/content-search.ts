@@ -7,8 +7,9 @@ import type { AiUsageContext } from "@/lib/ai-usage";
 import { db } from "@/lib/db";
 import { postEmbeddings, posts } from "@/lib/schema";
 import { isClippingSearchMemo, searchContent } from "@/lib/search/content-search";
+import { positiveSearchTerms } from "@/lib/search/highlights";
 import { ContentSearchError, planNativeQuery } from "@/lib/search/native-query";
-import { parseSearchQuery } from "@/lib/search/query";
+import { parseSearchQuery, type SearchQueryPlan } from "@/lib/search/query";
 import { type SearchReason, searchModeSchema } from "@/lib/search/settings";
 import {
   authorizeContent,
@@ -449,86 +450,98 @@ function nearCandidateKey(candidate: NearCandidate) {
     : `blog:${candidate.type ?? "post"}:${candidate.slug}`;
 }
 
-async function keywordNearEnvelope(
+async function fullTextEnvelope(
   input: ContentSearchInput,
   publishedOnly: boolean,
   edition: PlaybookSearchEdition | undefined,
-  visibility: SearchVisibility
+  visibility: SearchVisibility,
+  reason: SearchReason,
+  plan?: SearchQueryPlan
 ): Promise<ContentSearchEnvelope> {
-  const limit = Math.min(1000, Math.max(100, input.topK * 5));
-  const blog =
-    input.source !== "playbook" && wantsBlog(input.type)
-      ? await searchContent({
-          q: input.q,
-          topK: limit,
-          type: blogType(input.type),
-          publishedOnly,
-        })
-      : [];
-  const filteredBlog =
-    input.type === "clipping"
-      ? blog.filter((item) => item.type === "memo" && item.isClipping)
-      : blog;
-  const visibleBlog =
-    publishedOnly && filteredBlog.length
-      ? await (async () => {
-          const memoIds = [
-            ...new Set(
-              filteredBlog
-                .filter((item) => item.type === "memo")
-                .map((item) => item.id)
-                .filter((id): id is string => Boolean(id))
-            ),
-          ];
-          if (!memoIds.length) return filteredBlog;
-          const rows = await db
-            .select()
-            .from(posts)
-            .where(and(eq(posts.type, "memo"), inArray(posts.id, memoIds)));
-          const visible = new Map(
-            await Promise.all(
-              rows.map(async (row) => [row.id, await authorizeContent(row, true)] as const)
-            )
-          );
-          return filteredBlog.filter(
-            (item) => item.type !== "memo" || visible.get(item.id ?? "") === true
-          );
-        })()
-      : filteredBlog;
-  const playbook =
-    input.source !== "blog" && wantsPlaybook(input.type) && edition
-      ? searchPlaybookCandidates(edition, input.q, {
-          limit,
-          type: playbookType(input.type),
-        })
-      : [];
-  const lists: NearCandidate[][] = [visibleBlog, playbook];
-  const ranks = reciprocalRanks(lists, nearCandidateKey);
-  const seen = new Set<string>();
-  const merged = [...visibleBlog, ...playbook]
-    .filter((candidate) => {
-      const key = nearCandidateKey(candidate);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        (ranks.get(nearCandidateKey(b)) ?? 0) - (ranks.get(nearCandidateKey(a)) ?? 0) ||
-        nearCandidateKey(a).localeCompare(nearCandidateKey(b))
-    )
-    .slice(0, input.topK);
-  return {
-    results: merged.map((candidate) =>
-      isPlaybookNearCandidate(candidate)
-        ? playbookSearchResult(candidate, input.q, "keyword")
-        : { ...candidate, searchOrigin: "keyword" as const }
-    ),
-    requestedMode: input.mode,
-    effectiveMode: "keyword",
-    reason: "explicit-query",
-    visibility,
-  };
+  try {
+    const limit = Math.min(1000, Math.max(100, input.topK * 5));
+    const highlightTerms = positiveSearchTerms((plan ?? parseSearchQuery(input.q)).ast);
+    const blog =
+      input.source !== "playbook" && wantsBlog(input.type)
+        ? await searchContent(
+            {
+              q: input.q,
+              topK: limit,
+              type: blogType(input.type),
+              publishedOnly,
+            },
+            plan ? { plan } : undefined
+          )
+        : [];
+    const filteredBlog =
+      input.type === "clipping"
+        ? blog.filter((item) => item.type === "memo" && item.isClipping)
+        : blog;
+    const visibleBlog =
+      publishedOnly && filteredBlog.length
+        ? await (async () => {
+            const memoIds = [
+              ...new Set(
+                filteredBlog
+                  .filter((item) => item.type === "memo")
+                  .map((item) => item.id)
+                  .filter((id): id is string => Boolean(id))
+              ),
+            ];
+            if (!memoIds.length) return filteredBlog;
+            const rows = await db
+              .select()
+              .from(posts)
+              .where(and(eq(posts.type, "memo"), inArray(posts.id, memoIds)));
+            const visible = new Map(
+              await Promise.all(
+                rows.map(async (row) => [row.id, await authorizeContent(row, true)] as const)
+              )
+            );
+            return filteredBlog.filter(
+              (item) => item.type !== "memo" || visible.get(item.id ?? "") === true
+            );
+          })()
+        : filteredBlog;
+    const playbook =
+      input.source !== "blog" && wantsPlaybook(input.type) && edition
+        ? searchPlaybookCandidates(edition, input.q, {
+            limit,
+            type: playbookType(input.type),
+            ...(plan ? { plan } : {}),
+          })
+        : [];
+    const lists: NearCandidate[][] = [visibleBlog, playbook];
+    const ranks = reciprocalRanks(lists, nearCandidateKey);
+    const seen = new Set<string>();
+    const merged = [...visibleBlog, ...playbook]
+      .filter((candidate) => {
+        const key = nearCandidateKey(candidate);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (ranks.get(nearCandidateKey(b)) ?? 0) - (ranks.get(nearCandidateKey(a)) ?? 0) ||
+          nearCandidateKey(a).localeCompare(nearCandidateKey(b))
+      )
+      .slice(0, input.topK);
+    return {
+      results: merged.map((candidate) =>
+        isPlaybookNearCandidate(candidate)
+          ? playbookSearchResult(candidate, input.q, "keyword")
+          : { ...candidate, searchOrigin: "keyword" as const, highlightTerms }
+      ),
+      requestedMode: input.mode,
+      effectiveMode: "keyword",
+      reason,
+      visibility,
+    };
+  } catch (error) {
+    if (error instanceof ContentSearchError) throw error;
+    throw new ContentSearchError("SERVICE_UNAVAILABLE", "search-unavailable");
+  }
 }
 
 function reportProgress(context: ContentSearchExecutionContext, phase: SearchProgressPhase) {
@@ -614,6 +627,24 @@ export async function executeContentModes(
     await reportKeywordResults(envelope);
     return envelope;
   };
+  const fullTextFallbackEnvelope = async (
+    reason: SearchReason,
+    plan?: SearchQueryPlan
+  ): Promise<ContentSearchEnvelope> => {
+    throwIfSearchAborted(context);
+    reportProgress(context, "fallback");
+    if (input.mode === "rag" && coverageIdentity === undefined) await captureRagCoverage();
+    const envelope = await fullTextEnvelope(
+      input,
+      publishedOnly,
+      edition,
+      visibility,
+      reason,
+      plan
+    );
+    await reportKeywordResults(envelope);
+    return envelope;
+  };
   // Preserve the legacy SQLite query contract for callers that still use NEAR.
   // Tantivy remains the default engine for the new simple-query surface.
   if (
@@ -622,7 +653,13 @@ export async function executeContentModes(
     if (parseSearchQuery(input.q).limitExceeded)
       throw new ContentSearchError("BAD_REQUEST", "query-budget-exceeded");
     if (input.mode === "rag") await captureRagCoverage();
-    const envelope = await keywordNearEnvelope(input, publishedOnly, edition, visibility);
+    const envelope = await fullTextEnvelope(
+      input,
+      publishedOnly,
+      edition,
+      visibility,
+      "explicit-query"
+    );
     await reportKeywordResults(envelope);
     return envelope;
   }
@@ -631,11 +668,11 @@ export async function executeContentModes(
   if (input.mode === "keyword") return keywordEnvelope();
   const resolved = await resolveSearchPolicy(input.mode);
   if (input.mode === "rag") await captureRagCoverage(resolved.resolved?.embedding);
-  if (resolved.reason) return keywordEnvelope(resolved.reason);
+  if (resolved.reason) return fullTextFallbackEnvelope(resolved.reason, plan);
   if (!resolved.chat || !resolved.fingerprint || !resolved.resolved)
-    return keywordEnvelope("unconfigured");
+    return fullTextFallbackEnvelope("unconfigured", plan);
   if (context.embeddingModel && context.embeddingModel !== resolved.resolved.embedding.model)
-    return keywordEnvelope("unvalidated");
+    return fullTextFallbackEnvelope("unvalidated", plan);
   const modelTimeoutMs =
     context.transport === "sse"
       ? Math.max(resolved.policy.timeoutMs, SSE_SEARCH_MODEL_TIMEOUT_MS)
@@ -793,7 +830,7 @@ export async function executeContentModes(
     }
     throwIfSearchAborted(context);
     if ((await resolveSearchPolicy(input.mode)).fingerprint !== resolved.fingerprint)
-      return keywordEnvelope("unvalidated");
+      return fullTextFallbackEnvelope("unvalidated", plan);
     await currentUnified(result, publishedOnly, edition);
     const keywordIds = new Set(literal.map(unifiedId));
     reportProgress(context, "complete");
@@ -808,6 +845,9 @@ export async function executeContentModes(
   } catch (error) {
     if (context.signal?.aborted) throw context.signal.reason ?? error;
     if (error instanceof ContentSearchError) throw error;
-    return keywordEnvelope(error instanceof SearchModelError ? error.reason : "unavailable");
+    return fullTextFallbackEnvelope(
+      error instanceof SearchModelError ? error.reason : "unavailable",
+      plan
+    );
   }
 }

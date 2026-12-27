@@ -407,9 +407,12 @@ async function executeMixedSearch(
 }
 
 export async function executeContentSearch(
-  input: SemanticSearchInput
+  input: SemanticSearchInput,
+  options: { plan?: SearchQueryPlan } = {}
 ): Promise<ContentSearchExecution> {
-  const plan = parseSearchQuery(input.q);
+  const plan = options.plan
+    ? { ...options.plan, ftsQuery: renderFts5Query(options.plan.ast) }
+    : parseSearchQuery(input.q);
   if (plan.limitExceeded) return { results: [], source: "fts", plan };
   if (!plan.ast) return { results: [], source: "fts", plan };
 
@@ -423,6 +426,9 @@ export async function executeContentSearch(
   return { results, source: "fts", plan };
 }
 
-export async function searchContent(input: SemanticSearchInput): Promise<SearchResult[]> {
-  return (await executeContentSearch(input)).results;
+export async function searchContent(
+  input: SemanticSearchInput,
+  options?: { plan?: SearchQueryPlan }
+): Promise<SearchResult[]> {
+  return (await executeContentSearch(input, options)).results;
 }

@@ -23,7 +23,12 @@ import {
   type SearchHighlightTerm,
   searchHighlightSpans,
 } from "@/lib/search/highlights";
-import { parseSearchQuery, type SearchColumn, type SearchQueryAst } from "@/lib/search/query";
+import {
+  parseSearchQuery,
+  type SearchColumn,
+  type SearchQueryAst,
+  type SearchQueryPlan,
+} from "@/lib/search/query";
 import type { PlaybookStoredSnapshot, PlaybookStoredVersion } from "./playbook-snapshot-store";
 
 export type PlaybookSearchType = "topic" | "experience" | "policy";
@@ -560,9 +565,11 @@ export function listPlaybookCandidates(
 export function searchPlaybookCandidates(
   edition: PlaybookSearchEdition,
   query: string,
-  options: { limit: number; type?: "all" | PlaybookSearchType } = { limit: 20 }
+  options: { limit: number; type?: "all" | PlaybookSearchType; plan?: SearchQueryPlan } = {
+    limit: 20,
+  }
 ): PlaybookSearchCandidate[] {
-  const plan = parseSearchQuery(query);
+  const plan = options.plan ?? parseSearchQuery(query);
   if (!plan.ast || plan.limitExceeded) return [];
   const terms = positiveSearchTerms(plan.ast);
   const groups = new Map<string, PlaybookSearchCandidate>();

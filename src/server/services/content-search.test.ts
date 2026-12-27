@@ -734,8 +734,41 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     });
     const result = await executeContentModes({ q: "SQLite", mode: "rag" });
     expect(result).toMatchObject({ effectiveMode: "keyword", reason: "invalid-output" });
-    expect(result.results.map((x) => x.slug)).toEqual(["exact"]);
+    expect(result.results.map((x) => x.slug)).toEqual(["exact", "concept"]);
     expect(urls.some((url) => url.endsWith("/embeddings"))).toBe(true);
+  });
+  test("falls back to full-text matching when the RAG model is unavailable", async () => {
+    await db.insert(posts).values([
+      fixture("ssh-pubkey", "追加公钥到 authorized_keys", {
+        type: "memo",
+        title: "Ivan's SSH Pubkey",
+        body: "追加公钥到 `authorized_keys`：https://example.test/Credentials/Public/id_ed25519.pub",
+      }),
+      fixture("node-runtime", "Node.js JavaScript", {
+        title: "Node.js JavaScript",
+        body: "Runtime notes",
+      }),
+      fixture("node-alias", "NodeJS JavaScript", {
+        title: "NodeJS JavaScript",
+        body: "Runtime notes",
+      }),
+    ]);
+    await enable("rag");
+    globalThis.fetch = fakeFetch(async () => new Response("unavailable", { status: 503 }));
+
+    const publicKey = await executeContentModes({ q: "public key", mode: "rag", topK: 10 });
+    expect(publicKey).toMatchObject({
+      requestedMode: "rag",
+      effectiveMode: "keyword",
+      reason: "unavailable",
+    });
+    expect(publicKey.results.map((item) => item.slug)).toContain("ssh-pubkey");
+    expect(publicKey.results.find((item) => item.slug === "ssh-pubkey")).toMatchObject({
+      highlightTerms: [{ value: "public" }, { value: "key" }],
+    });
+
+    const node = await executeContentModes({ q: "NodeJS", mode: "rag", topK: 10 });
+    expect(node.results.map((item) => item.slug).sort()).toEqual(["node-alias", "node-runtime"]);
   });
   test("keeps the entire engine-selected keyword capacity despite model rejection", async () => {
     await db
