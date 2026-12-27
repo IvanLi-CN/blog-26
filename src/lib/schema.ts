@@ -1487,6 +1487,7 @@ export const playbookActionAudits = sqliteTable(
     commit: text("commit"),
     errorCode: text("error_code"),
     error: text("error"),
+    reason: text("reason"),
     startedAt: integer("started_at").notNull(),
     finishedAt: integer("finished_at").notNull(),
     durationMs: integer("duration_ms").notNull(),

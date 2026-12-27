@@ -55,16 +55,16 @@ import {
   TooltipTrigger,
 } from "~/components/ui";
 
-type SidebarMode = "nav" | "route";
+export type SidebarMode = "nav" | "route";
 
-type AppShellSidebarPanel = {
+export type AppShellSidebarPanel = {
   label: string;
   description?: string;
   content: ReactNode;
   preferredMode?: SidebarMode;
 };
 
-type AppShellSidebarContextValue = {
+export type AppShellSidebarContextValue = {
   sidebarMode: SidebarMode;
   setSidebarMode: (mode: SidebarMode) => void;
   setRouteSidebar: (panel: AppShellSidebarPanel | null) => void;
@@ -72,7 +72,7 @@ type AppShellSidebarContextValue = {
   setWorkspaceLayout: (enabled: boolean) => void;
 };
 
-const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
+export const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
 const SIDEBAR_WIDTH_STORAGE_KEY = "admin-sidebar-width";
 const DEFAULT_SIDEBAR_WIDTH = 272;
 const MIN_SIDEBAR_WIDTH = 232;
@@ -98,7 +98,7 @@ const navSections = [
     items: [
       { to: "/dashboard", label: "仪表盘", icon: LayoutDashboard },
       { to: "/posts", label: "文章", icon: Files },
-      { to: "/playbook", label: "Style Playbook", icon: BookOpen },
+      { to: "/playbook", label: "执念", icon: BookOpen },
       { to: "/comments", label: "评论", icon: MessageSquareMore },
       { to: "/content-sync", label: "内容同步", icon: RefreshCcw },
       { to: "/history", label: "修订历史", icon: History },

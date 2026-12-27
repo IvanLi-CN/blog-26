@@ -76,7 +76,7 @@ Tools come from the shared catalog and are filtered by PAT scope.
 - Tags: `tag.list`, `tag.set_group`, `tag.rename`.
 - Configuration: `config.site_features.*`, `config.search.*`, `config.assistant_quota.*`, `config.llm.*`, `config.tag_groups.*`.
 - Comments: `comment.list`, `comment.create`, `comment.update`, `comment.moderate`, `comment.archive`.
-- Playbook: `playbook.list`, `playbook.get`, `playbook.create_draft`, `playbook.update_draft`, `playbook.publish_batch`, `playbook.withdraw`, `playbook.pull`, `playbook.rollback`.
+- Playbook: `playbook.list`, `playbook.get`, `playbook.create_draft`, `playbook.update_draft`, `playbook.publish_batch`, `playbook.withdraw`, `playbook.pull`, `playbook.diff`, `playbook.mirror_retry`, `playbook.rollback`.
 - Media: `media.upload`, `media.list`.
 - AI: `ai.ask`, `ai.summarize`, `ai.translate`, `ai.rewrite`, `ai.tag_suggest`.
 

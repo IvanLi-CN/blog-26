@@ -81,7 +81,7 @@
 - Playbook 发布批次与移动 MUST 在提交前确认；确认内容 MUST 说明受影响对象、目标 slug、发布 revision 与镜像语义。
 - 用户文案 MUST 以简体中文为主；`slug`、`path`、`commit`、`hash` 等标识符保持原样。
 - 状态值 MUST 显示中文标签，MUST NOT 直接显示 `published`、`conflict`、`draft` 等内部值。
-- 导航 label 与页头产品名 MUST 一致，统一使用产品名 `Style Playbook`；MUST NOT 以裸 `Playbook` 作为导航 label。
+- 导航 label 与页头产品名 MUST 一致，统一使用产品名「执念」；MUST NOT 以裸 `Playbook` 或 `Style Playbook` 作为界面 label。
 
 ### REQ-ADW-009 — 兼容与不回归
 
