@@ -207,4 +207,42 @@ describe("admin demo LLM settings", () => {
     expect(clearedParentSettings.resolved.embedding.sources.apiKey).toBe("missing");
     expect(clearedParentSettings.resolved.rerank.sources.apiKey).toBe("missing");
   });
+
+  test("rejects a model missing from the demo catalog with a provider test failure", async () => {
+    const demoWindow = installDemoWindow();
+    setupAdminDemoApiMocks();
+
+    const response = await demoWindow.fetch("http://localhost/api/admin/llm-settings/test", {
+      method: "POST",
+      body: JSON.stringify({
+        tier: "chat",
+        settings: {
+          chat: { model: "openai/gpt-5-not-allowed", baseUrl: "https://openrouter.ai/api/v1" },
+          embedding: {
+            model: "text-embedding-3-small",
+            useCustomProvider: false,
+            baseUrlMode: "inherit",
+            baseUrl: "",
+            apiKeyMode: "inherit",
+          },
+          rerank: {
+            model: "cohere/rerank-3.5",
+            useCustomProvider: false,
+            baseUrlMode: "inherit",
+            baseUrl: "",
+            apiKeyMode: "inherit",
+          },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "PROVIDER_TEST_FAILED",
+        message:
+          '对话模型测试失败：403 Forbidden {"error":{"code":"model_not_allowed","message":"model not allowed","param":null,"type":"permission_error"}}',
+      },
+    });
+  });
 });

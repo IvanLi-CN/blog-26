@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BrainCircuit, ExternalLink, FlaskConical, WandSparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminApiError, adminApi } from "@/lib/admin-api-client";
 import {
   type LlmModelCapability,
@@ -25,8 +25,12 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Disclosure,
   FieldLabel,
   Input,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
   Spinner,
   Switch,
 } from "~/components/ui";
@@ -150,11 +154,59 @@ function SecretField({
 
 const TEST_PROGRESS_LABELS = ["正在校验配置…", "正在连接模型提供方…", "正在等待测试结果…"];
 
-function describeAdminActionError(error: unknown): {
+type AdminActionErrorDescription = {
   title: string;
   message: string;
   action?: string;
+  providerCode?: string;
+  detail?: string;
+};
+
+function parseProviderTestFailure(message: string): {
+  message: string;
+  providerCode?: string;
+  detail?: string;
 } {
+  const trimmed = message.trim();
+  const match = /^(.+?模型测试失败)：(\d{3})\s*([^{\n]*?)(?:\s+(\{[\s\S]*\}))?$/.exec(trimmed);
+  if (!match) return { message: trimmed };
+
+  const [, label, status, statusText, rawJson] = match;
+  const headline = `${label}：${status}${statusText ? ` ${statusText}` : ""}`;
+  if (!rawJson) return { message: headline };
+
+  let providerMessage: string | undefined;
+  let providerCode: string | undefined;
+  try {
+    const payload = JSON.parse(rawJson) as {
+      error?: { message?: unknown; code?: unknown };
+    };
+    if (typeof payload.error?.message === "string" && payload.error.message.trim()) {
+      providerMessage = payload.error.message.trim();
+    }
+    if (typeof payload.error?.code === "string" && payload.error.code.trim()) {
+      providerCode = payload.error.code.trim();
+    }
+  } catch {
+    // Keep the raw payload as detail even when it is not valid JSON.
+  }
+
+  return {
+    message: providerMessage ? `${headline} · ${providerMessage}` : headline,
+    providerCode,
+    detail: rawJson,
+  };
+}
+
+function formatTestTime(timestamp: number) {
+  return new Date(timestamp).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function describeAdminActionError(error: unknown): AdminActionErrorDescription {
   if (error instanceof AdminApiError) {
     if (error.code === "LLM_SETTINGS_MASTER_KEY_MISSING") {
       return {
@@ -177,10 +229,15 @@ function describeAdminActionError(error: unknown): {
         action: "查看服务日志确认接口是否返回了 HTML、空响应或代理错误。",
       };
     }
+    const providerFailure = parseProviderTestFailure(error.message);
     return {
       title: error.status >= 500 ? "服务器处理失败" : "请求被拒绝",
-      message: error.message,
+      message: providerFailure.message,
       action: error.code ? `错误码：${error.code}` : undefined,
+      providerCode: providerFailure.providerCode
+        ? `服务商代码：${providerFailure.providerCode}`
+        : undefined,
+      detail: providerFailure.detail,
     };
   }
 
@@ -190,46 +247,72 @@ function describeAdminActionError(error: unknown): {
   };
 }
 
-function AdminActionErrorAlert({ error }: { error: unknown }) {
+function AdminActionErrorAlert({ error, compact = false }: { error: unknown; compact?: boolean }) {
   const description = describeAdminActionError(error);
 
   return (
-    <Alert tone="danger" className="space-y-1">
-      <div className="font-medium">{description.title}</div>
-      <div>{description.message}</div>
-      {description.action ? (
-        <div className="text-xs text-destructive-foreground/80">{description.action}</div>
-      ) : null}
+    <Alert
+      tone="danger"
+      className={compact ? "rounded-[0.5rem] border-0 shadow-none lg:rounded-[0.5rem]" : undefined}
+    >
+      <div className="space-y-1">
+        <div className="font-medium">{description.title}</div>
+        <div className="break-words">{description.message}</div>
+        {description.action ? (
+          <div className="text-xs text-muted-foreground">{description.action}</div>
+        ) : null}
+        {description.providerCode ? (
+          <div className="text-xs text-muted-foreground">{description.providerCode}</div>
+        ) : null}
+        {description.detail ? (
+          <Disclosure
+            className="pt-1"
+            summary="原始响应"
+            summaryClassName="text-xs"
+            contentClassName="mt-2"
+          >
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-code-surface px-2.5 py-2 font-mono text-xs leading-5 text-foreground/88">
+              {description.detail}
+            </pre>
+          </Disclosure>
+        ) : null}
+      </div>
     </Alert>
   );
 }
 
 function TestResultPopover({
   tier,
-  open,
   busy,
   progressIndex,
   result,
   error,
+  testedModel,
+  testedAt,
   onClose,
 }: {
   tier: LlmTier;
-  open: boolean;
   busy: boolean;
   progressIndex: number;
   result: AdminLlmSettingsTestResponse | null;
   error: unknown;
+  testedModel: string;
+  testedAt: number | null;
   onClose: () => void;
 }) {
-  if (!open) return null;
+  const subtitle = busy
+    ? `${testedModel || TIER_META[tier].title} · 测试中`
+    : testedAt
+      ? `${testedModel || TIER_META[tier].title} · ${formatTestTime(testedAt)}`
+      : "显示最近一次测试结果";
 
   return (
-    <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-3xl border border-border/60 bg-card p-4 shadow-2xl shadow-shadow-strong">
+    <>
       <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="text-sm font-medium text-foreground">{TIER_META[tier].title}测试</div>
-          <div className="text-xs text-muted-foreground">
-            {busy ? TEST_PROGRESS_LABELS[progressIndex] : "显示最近一次测试结果"}
+          <div className="truncate text-xs text-muted-foreground" title={subtitle}>
+            {subtitle}
           </div>
         </div>
         <Button
@@ -251,7 +334,12 @@ function TestResultPopover({
         </div>
       ) : result ? (
         <div className="space-y-3">
-          <Alert tone="success">{result.summary}</Alert>
+          <Alert
+            tone="success"
+            className="rounded-[0.5rem] border-0 shadow-none lg:rounded-[0.5rem]"
+          >
+            {result.summary}
+          </Alert>
           <div className="space-y-1 text-xs text-muted-foreground">
             {result.details.map((item) => (
               <div key={item}>{item}</div>
@@ -259,11 +347,11 @@ function TestResultPopover({
           </div>
         </div>
       ) : error ? (
-        <AdminActionErrorAlert error={error} />
+        <AdminActionErrorAlert error={error} compact />
       ) : (
         <div className="text-sm text-muted-foreground">点击测试后会在这里显示进度和结果。</div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -297,6 +385,9 @@ function TierCard({
   const baseUrlPlaceholder = tierResolved.baseUrl || "当前未配置 baseURL";
   const [testOpen, setTestOpen] = useState(false);
   const [progressIndex, setProgressIndex] = useState(0);
+  const [testedModel, setTestedModel] = useState("");
+  const [testedAt, setTestedAt] = useState<number | null>(null);
+  const testButtonRef = useRef<HTMLButtonElement>(null);
 
   const testMutation = useMutation({
     mutationFn: () => adminApi.testLlmSettings(tier, editor),
@@ -352,30 +443,49 @@ function TierCard({
               <WandSparkles className="size-4" />
               选择模型
             </Button>
-            <div className="relative">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setTestOpen(true);
-                  testMutation.mutate();
+            <Popover open={testOpen} onOpenChange={setTestOpen}>
+              <PopoverAnchor asChild>
+                <Button
+                  ref={testButtonRef}
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setTestedModel(tierEditor.model.trim() || tierResolved.model);
+                    setTestedAt(Date.now());
+                    setTestOpen(true);
+                    testMutation.mutate();
+                  }}
+                  disabled={testMutation.isPending}
+                  aria-label={`测试${meta.title}`}
+                >
+                  {testMutation.isPending ? <Spinner /> : <FlaskConical className="size-4" />}
+                  测试
+                </Button>
+              </PopoverAnchor>
+              <PopoverContent
+                align="end"
+                sideOffset={8}
+                collisionPadding={8}
+                aria-label={`${meta.title}测试结果`}
+                onPointerDownOutside={(event) => {
+                  if (testButtonRef.current?.contains(event.target as Node)) {
+                    event.preventDefault();
+                  }
                 }}
-                disabled={testMutation.isPending}
-                aria-label={`测试${meta.title}`}
+                className="max-h-[min(24rem,calc(100vh-6rem))] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto"
               >
-                {testMutation.isPending ? <Spinner /> : <FlaskConical className="size-4" />}
-                测试
-              </Button>
-              <TestResultPopover
-                tier={tier}
-                open={testOpen}
-                busy={testMutation.isPending}
-                progressIndex={progressIndex}
-                result={testMutation.data ?? null}
-                error={testMutation.error}
-                onClose={() => setTestOpen(false)}
-              />
-            </div>
+                <TestResultPopover
+                  tier={tier}
+                  busy={testMutation.isPending}
+                  progressIndex={progressIndex}
+                  result={testMutation.data ?? null}
+                  error={testMutation.error}
+                  testedModel={testedModel}
+                  testedAt={testedAt}
+                  onClose={() => setTestOpen(false)}
+                />
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
 

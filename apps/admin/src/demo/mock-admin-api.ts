@@ -3557,6 +3557,22 @@ async function handleAdminRequest(
   if (path === "/api/admin/llm-settings/test") {
     const request = body as AdminLlmSettingsTestRequest;
     const tierSettings = request.settings[request.tier];
+    const tierLabel =
+      request.tier === "chat" ? "对话" : request.tier === "embedding" ? "嵌入" : "重排序";
+    const allowedModel = llmModels().some(
+      (model) => model.id === tierSettings.model.trim() && model.capabilities.includes(request.tier)
+    );
+    if (!allowedModel) {
+      return json(
+        {
+          error: {
+            code: "PROVIDER_TEST_FAILED",
+            message: `${tierLabel}模型测试失败：403 Forbidden {"error":{"code":"model_not_allowed","message":"model not allowed","param":null,"type":"permission_error"}}`,
+          },
+        },
+        502
+      );
+    }
     const embeddingBaseUrl = request.settings.embedding.useCustomProvider
       ? request.settings.embedding.baseUrl
       : request.settings.chat.baseUrl;
@@ -3573,7 +3589,7 @@ async function handleAdminRequest(
           : request.tier === "embedding"
             ? embeddingBaseUrl
             : rerankBaseUrl,
-      summary: `${request.tier === "chat" ? "对话" : request.tier === "embedding" ? "嵌入" : "重排序"}模型测试通过`,
+      summary: `${tierLabel}模型测试通过`,
       details: [`模型：${tierSettings.model}`, "Demo 响应：184ms"],
     });
   }
@@ -4849,6 +4865,12 @@ function llmModels() {
       name: "text-embedding-3-small",
       provider: "OpenAI",
       capabilities: ["embedding"],
+    },
+    {
+      id: "cohere/rerank-3.5",
+      name: "Rerank 3.5",
+      provider: "Cohere",
+      capabilities: ["rerank"],
     },
   ];
 }
