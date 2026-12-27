@@ -1246,7 +1246,6 @@ export function ContentMergePage({
   }, []);
 
   const resync = useCallback(async () => {
-    pendingPlaybookResolutions.current.clear();
     const result = await check.refetch();
     const items = result.data?.items;
     if (items) {

@@ -25,6 +25,7 @@ import {
   readSeenFailureTaskId,
   rememberFailureTaskId,
   SyncSourceCard,
+  shouldClearPlaybookCheckFailure,
   shouldOpenContentTaskPanel,
   shouldRememberFailureTask,
   useActionCooldown,
@@ -773,6 +774,40 @@ describe("derivePlaybookSourceCardView", () => {
     ]);
     expect(view.counts.every((entry) => entry.value === "—")).toBe(true);
     expect(view.playbookStatus.label).toBe("未知");
+    expect(view.playbookPullable).toBeUndefined();
+  });
+
+  test("keeps partial Playbook diff counts unknown instead of consistent", () => {
+    const view = derivePlaybookSourceCardView({
+      data: {
+        sources: [],
+        playbook: {
+          adopted: true,
+          state: "current",
+          repository: null,
+          ref: null,
+          current: null,
+          lastCheckAt: null,
+        },
+        tasks: { items: [], total: 0 },
+      } as unknown as UnifiedContentSyncStatus,
+      playbookAuthoring: {
+        data: {
+          mirrorRetryable: 0,
+          drift: { state: "none", candidateCommit: null, checkedAt: null },
+        } as unknown as PlaybookStatusResult,
+        isLoading: false,
+        error: null,
+      },
+      playbookDiff: {
+        data: { counts: { "to-pull": 2, "remote-new": 1 } } as unknown as PlaybookDiffResult,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      },
+    });
+    expect(view.playbookPullable).toBeUndefined();
+    expect(view.playbookStatus).toEqual({ label: "未知", tone: "outline" });
   });
 
   test("marks an unconfigured Playbook source before rendering stale metadata", () => {
@@ -859,6 +894,14 @@ describe("derivePlaybookSourceCardView", () => {
       checkFailure: "network down",
     });
     expect(view.playbookStatus).toEqual({ label: "检查失败", tone: "danger" });
+  });
+
+  test("clears a stale Playbook check failure only on successful terminal status", () => {
+    expect(shouldClearPlaybookCheckFailure("current")).toBe(true);
+    expect(shouldClearPlaybookCheckFailure("stale")).toBe(true);
+    expect(shouldClearPlaybookCheckFailure("checking")).toBe(false);
+    expect(shouldClearPlaybookCheckFailure("failed")).toBe(false);
+    expect(shouldClearPlaybookCheckFailure(undefined)).toBe(false);
   });
 });
 

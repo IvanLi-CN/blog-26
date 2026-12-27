@@ -637,7 +637,8 @@ function deriveJsonResolutions(
     const inputHas = Object.hasOwn(parsed, region.field);
     const inputValue = parsed[region.field];
     if (local.found && remote.found && jsonValuesEqual(local.value, remote.value)) {
-      choices.set(region.conflictId, "local");
+      if (inputHas && jsonValuesEqual(inputValue, local.value))
+        choices.set(region.conflictId, "local");
       continue;
     }
     if (inputHas) {

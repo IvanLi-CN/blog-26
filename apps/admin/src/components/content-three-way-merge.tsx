@@ -518,8 +518,10 @@ export function ContentThreeWayMerge({
         ...(insert !== undefined ? { insert } : {}),
       });
     });
+    const hasChanges = workingText !== initialText;
+    if (!hasChanges && effects.length === 0) return;
     result.dispatch({
-      changes: { from: 0, to: initialText.length, insert: workingText },
+      ...(hasChanges ? { changes: { from: 0, to: initialText.length, insert: workingText } } : {}),
       effects,
       annotations: mergeControlAnnotation.of(true),
     });

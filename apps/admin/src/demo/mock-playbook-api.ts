@@ -1665,10 +1665,10 @@ export function handleDemoPlaybookRequest(
           baseHash: entry.remoteHash,
           baseCommit: "demo-remote-commit",
           sourceText: entry.remoteText,
-          draftText: entry.draftText,
+          draftText: null,
           record: entry.record,
           resources: entry.resources,
-          draft: entry.draft,
+          draft: null,
         };
         demoObjects.push(restored);
         demoDeletedObjects.delete(key);
@@ -1999,4 +1999,32 @@ export function handleDemoPlaybookRequest(
   }
 
   return null;
+}
+
+const demoObjectsSnapshot = structuredClone(demoObjects);
+const demoInitialObjectsSnapshot = structuredClone([...demoInitialObjects]);
+const demoBatchesSnapshot = structuredClone(demoBatches);
+const demoAuditsSnapshot = structuredClone(demoAudits);
+const demoAdoptedSnapshot = structuredClone(demoAdopted);
+const demoDriftSnapshot = structuredClone(demoDrift);
+
+export function resetDemoPlaybookState() {
+  demoObjects.splice(0, demoObjects.length, ...structuredClone(demoObjectsSnapshot));
+  demoInitialObjects.clear();
+  for (const [key, value] of structuredClone(demoInitialObjectsSnapshot))
+    demoInitialObjects.set(key, value);
+  demoDeletedObjects.clear();
+  demoBatches.splice(0, demoBatches.length, ...structuredClone(demoBatchesSnapshot));
+  demoAudits.splice(0, demoAudits.length, ...structuredClone(demoAuditsSnapshot));
+  Object.assign(demoAdopted, structuredClone(demoAdoptedSnapshot));
+  Object.assign(demoDrift, structuredClone(demoDriftSnapshot));
+  demoPullStates.clear();
+  DEMO_TESTING_REMOTE = DEMO_TESTING_BASE.replace(
+    "## Practices\n",
+    "## Practices\n\n- 远端补充：每次变更运行相关测试。\n"
+  );
+  DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
+    DEMO_ALPHA_LINE,
+    "一个用于演示的项目实践快照，并记录批次 ID。"
+  );
 }

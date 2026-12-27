@@ -1774,6 +1774,7 @@ export class PlaybookActionService {
   ) {
     for (const id of new Set(ids ?? [])) {
       if (!id) continue;
+      if (this.mirrorInFlight.has(id)) continue;
       this.store.updateBatchMirror(id, patch);
       this.store.clearMirrorPlan(id);
     }
@@ -2504,6 +2505,7 @@ export class PlaybookActionService {
       const coalescedBatchIds = new Set<string>();
       const baseSourceContentHash = computePlaybookSourceSnapshotIdentity(snapshot).contentHash;
       for (const prior of this.store.listMirrorPlans()) {
+        if (this.mirrorInFlight.has(prior.id)) continue;
         try {
           const parsed = JSON.parse(prior.plan) as {
             baseTree?: string;
@@ -2522,7 +2524,8 @@ export class PlaybookActionService {
           coalescedPlanIds.push(prior.id);
           coalescedBatchIds.add(prior.id);
           for (const id of parsed.coalescedBatchIds ?? []) {
-            if (typeof id === "string" && id) coalescedBatchIds.add(id);
+            if (typeof id === "string" && id && !this.mirrorInFlight.has(id))
+              coalescedBatchIds.add(id);
           }
           for (const upsert of parsed.upserts ?? []) {
             if (typeof upsert.path !== "string" || typeof upsert.data !== "string") continue;

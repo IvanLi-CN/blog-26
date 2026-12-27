@@ -181,6 +181,7 @@ class FakeWriter implements PlaybookWriteTransport {
   commit = commitA;
   failCreateCommit: Error | null = null;
   failUpdateRef: Error | null = null;
+  blockNextCommit: Promise<void> | null = null;
 
   constructor(files: Record<string, string | Uint8Array>) {
     this.files = new Map(Object.entries(files).map(([path, content]) => [path, bytesOf(content)]));
@@ -217,6 +218,9 @@ class FakeWriter implements PlaybookWriteTransport {
   }
 
   async createCommit(input: { message: string; tree: string; parents: string[] }) {
+    const gate = this.blockNextCommit;
+    this.blockNextCommit = null;
+    if (gate) await gate;
     if (this.failCreateCommit) throw this.failCreateCommit;
     const staged = this.stagedTrees.get(input.tree);
     if (staged) this.files = staged;
@@ -1141,6 +1145,71 @@ describe("playbook action service", () => {
     const firstStatus = await service.status({ batchId: first.batchId });
     expect(firstStatus.batches[0]?.batch.mirrorStatus).toBe("mirrored");
     expect(firstStatus.batches[0]?.batch.mirrorCommit).toBe(retried.results[0]?.commit);
+  });
+
+  test("does not coalesce an in-flight async mirror batch", async () => {
+    const source = new SourceHarness(fixtureFiles());
+    const writer = new FakeWriter(fixtureFiles());
+    await adoptSource(source);
+    const service = new PlaybookActionService({
+      config: { repository, ref, token: "read-token" },
+      sourceTransport: source.transport,
+      writeTransport: writer,
+      clock: { now: () => new Date("2026-11-29T00:00:00.000Z") },
+      generateId: () => `async-${++sequence}`,
+      asyncMirror: true,
+    });
+    const gate = Promise.withResolvers<void>();
+    writer.blockNextCommit = gate.promise;
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n异步镜像第一批正文。\n",
+    });
+    const first = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    expect(first.status).toBe("published");
+    const store = new PlaybookActionStore();
+    expect(store.getMirrorPlan(first.batchId)).not.toBeNull();
+    expect(store.getBatch(first.batchId)?.batch.mirrorStatus).toBe("pending");
+
+    writer.failCreateCommit = new Error("second mirror failed");
+    const project = await service.get({ kind: "project", slug: "blog-platform" });
+    if (!project.ok) throw new Error("project missing");
+    await service.update({
+      actor,
+      kind: "project",
+      slug: "blog-platform",
+      baseHash: project.value.baseHash,
+      body: "# Blog Platform\n\n异步镜像第二批正文。\n",
+    });
+    const second = await service.publish({
+      actor,
+      objects: [{ kind: "project", slug: "blog-platform" }],
+    });
+    expect(second.status).toBe("published");
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (store.getBatch(second.batchId)?.batch.mirrorStatus === "failed") break;
+      await Promise.resolve();
+    }
+    expect(store.getMirrorPlan(first.batchId)).not.toBeNull();
+    expect(store.getBatch(first.batchId)?.batch.mirrorStatus).toBe("pending");
+    expect(store.getBatch(second.batchId)?.batch.mirrorStatus).toBe("failed");
+
+    writer.failCreateCommit = null;
+    gate.resolve();
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const status = store.getBatch(first.batchId)?.batch.mirrorStatus;
+      if (status !== "pending") break;
+      await Promise.resolve();
+    }
+    expect(store.getBatch(first.batchId)?.batch.mirrorStatus).not.toBe("pending");
   });
 
   test("maps mirror retry ref conflicts to base-conflict", async () => {

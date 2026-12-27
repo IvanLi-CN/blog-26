@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
 import { getChunks, Chunk as MergeChunk, MergeView } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
-import { RangeSet, StateEffect, StateField, Text, type Transaction } from "@codemirror/state";
+import { RangeSet, StateEffect, StateField, Text, Transaction } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, highlightActiveLine, keymap } from "@codemirror/view";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
@@ -356,6 +356,7 @@ export function ContentSplitMerge({
               });
               merge.b.dispatch({
                 effects: [setRemoteDoc.of(merge.a.state.doc), replaceLocalChoices.of(newChosen)],
+                annotations: Transaction.addToHistory.of(false),
               });
               refresh();
             }).range(pane.state.doc.lineAt(Math.min(chunk.fromA, pane.state.doc.length)).from)
@@ -375,6 +376,16 @@ export function ContentSplitMerge({
           search({ top: true }),
           contentLanguageExtension(),
           ...(readOnly ? readOnlyMergeExtensions() : []),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return;
+            if (update.transactions.some((tr) => tr.annotation(mergeControlAnnotation))) return;
+            const target = view.current?.b;
+            if (!target) return;
+            target.dispatch({
+              effects: setRemoteDoc.of(update.state.doc),
+              annotations: Transaction.addToHistory.of(false),
+            });
+          }),
         ],
       },
       b: {
@@ -437,7 +448,11 @@ export function ContentSplitMerge({
     if (!editor || !merge) return;
     const changes = { from: 0, to: editor.state.doc.length, insert: text };
     if (!markLocal) {
-      editor.dispatch({ changes, annotations: mergeControlAnnotation.of(true) });
+      editor.dispatch({
+        changes,
+        effects: replaceLocalChoices.of(new Set()),
+        annotations: mergeControlAnnotation.of(true),
+      });
       return;
     }
     const nextState = editor.state.update({

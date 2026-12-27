@@ -577,6 +577,12 @@ export function RagCoverageGrid({
 
 type SyncBadgeTone = "default" | "muted" | "success" | "warning" | "danger" | "outline";
 
+export function shouldClearPlaybookCheckFailure(
+  state: UnifiedContentSyncStatus["playbook"]["state"] | undefined | null
+) {
+  return state === "current" || state === "stale";
+}
+
 export function derivePlaybookSourceCardView(input: {
   data?: UnifiedContentSyncStatus;
   statusError?: unknown;
@@ -598,20 +604,31 @@ export function derivePlaybookSourceCardView(input: {
     input.playbookDiff.data && !input.playbookDiff.error
       ? input.playbookDiff.data.counts
       : undefined;
+  const requiredPlaybookCounts = [
+    "to-pull",
+    "to-push",
+    "remote-new",
+    "remote-deleted",
+    "merge-conflict",
+  ] as const;
+  const knownPlaybookCounts =
+    playbookCounts && requiredPlaybookCounts.every((key) => typeof playbookCounts[key] === "number")
+      ? playbookCounts
+      : undefined;
   const playbookMirrorPending = input.playbookAuthoring?.data?.mirrorRetryable;
-  const playbookPullable = playbookCounts
-    ? (playbookCounts["to-pull"] ?? 0) +
-      (playbookCounts["remote-new"] ?? 0) +
-      (playbookCounts["remote-deleted"] ?? 0)
+  const playbookPullable = knownPlaybookCounts
+    ? knownPlaybookCounts["to-pull"] +
+      knownPlaybookCounts["remote-new"] +
+      knownPlaybookCounts["remote-deleted"]
     : undefined;
   const playbookConflict = playbookCounts?.["merge-conflict"];
   const playbookToPush = playbookCounts?.["to-push"];
-  const playbookPending = playbookCounts
-    ? (playbookCounts["to-pull"] ?? 0) +
-      (playbookCounts["to-push"] ?? 0) +
-      (playbookCounts["remote-new"] ?? 0) +
-      (playbookCounts["remote-deleted"] ?? 0) +
-      (playbookCounts["merge-conflict"] ?? 0)
+  const playbookPending = knownPlaybookCounts
+    ? knownPlaybookCounts["to-pull"] +
+      knownPlaybookCounts["to-push"] +
+      knownPlaybookCounts["remote-new"] +
+      knownPlaybookCounts["remote-deleted"] +
+      knownPlaybookCounts["merge-conflict"]
     : undefined;
   const playbookConfigured =
     data?.playbook.state === "unconfigured"
@@ -862,6 +879,15 @@ export function ContentSyncPage() {
       previous.blog === null ? previous : { ...previous, blog: null }
     );
   }, [repoCheck.data?.status, repoCheckUpdatedAt]);
+  const playbookStatusState = data?.playbook.state;
+  const statusUpdatedAt = statusQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (statusUpdatedAt === 0 || !playbookStatusState) return;
+    if (!shouldClearPlaybookCheckFailure(playbookStatusState)) return;
+    setCheckFailures((previous) =>
+      previous.playbook === null ? previous : { ...previous, playbook: null }
+    );
+  }, [playbookStatusState, statusUpdatedAt]);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["content-sync"] });
     void queryClient.invalidateQueries({ queryKey: ["content-repo", "status"] });

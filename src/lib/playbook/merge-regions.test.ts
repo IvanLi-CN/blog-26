@@ -278,6 +278,38 @@ describe("playbook merge regions", () => {
     expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
   });
 
+  test("requires the edited JSON value to match canonically equal sides", () => {
+    const region = {
+      kind: "conflict" as const,
+      conflictId: "project:demo|stack",
+      base: '  "stack": { "a": 1, "b": 2 },',
+      local: '  "stack": { "a": 1, "b": 2 },',
+      remote: '  "stack": { "b": 2, "a": 1 },',
+      field: "stack",
+      format: "json" as const,
+    };
+    const regions = [
+      { kind: "stable" as const, text: "{\n" },
+      region,
+      { kind: "stable" as const, text: '\n  "other": true\n}\n' },
+    ];
+    expect(
+      derivePlaybookResolutions(
+        regions,
+        '{\n  "stack": { "a": 1, "b": 2 },\n  "other": true\n}\n'
+      ).get(region.conflictId)
+    ).toBe("local");
+    expect(
+      derivePlaybookResolutions(
+        regions,
+        '{\n  "stack": { "a": 1, "b": 3 },\n  "other": true\n}\n'
+      ).get(region.conflictId)
+    ).toBeUndefined();
+    expect(
+      derivePlaybookResolutions(regions, '{\n  "other": true\n}\n').get(region.conflictId)
+    ).toBeUndefined();
+  });
+
   test("indented frontmatter delimiter does not shift body conflicts", () => {
     const baseText = "---\ndescription: |\n  ---\n  same\n---\nbody\nold\n";
     const localText = "---\ndescription: |\n  ---\n  same\n---\nbody\nlocal\n";

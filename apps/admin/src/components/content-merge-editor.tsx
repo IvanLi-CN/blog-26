@@ -340,6 +340,7 @@ export function ContentMergeEditor({
     if (!markLocal) {
       editor.dispatch({
         changes,
+        effects: replaceLocalChoices.of(new Set()),
         annotations: mergeControlAnnotation.of(true),
       });
       return;

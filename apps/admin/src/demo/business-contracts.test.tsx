@@ -134,6 +134,13 @@ describe("Web Demo business contracts without Chromium", () => {
       }),
     });
     expect(topicPull.status).toBe(200);
+    const topicPullBody = await topicPull.json();
+    expect(["unchanged", "merged"]).toContain(topicPullBody.status);
+    expect(topicPullBody.conflicts).toEqual([]);
+    const topicAfterDiff = await (await api("playbook/diff")).json();
+    expect(
+      topicAfterDiff.items.find((entry: { key: string }) => entry.key === "topic:testing")
+    ).toMatchObject({ state: "to-push", conflicts: [] });
     const topicDetail = await (await api("playbook/objects/topic/testing")).json();
     expect(topicDetail.source.body).toContain("本地编辑内容");
 
@@ -172,8 +179,54 @@ describe("Web Demo business contracts without Chromium", () => {
       }),
     });
     expect(alphaPull.status).toBe(200);
+    const alphaPullBody = await alphaPull.json();
+    expect(["unchanged", "merged"]).toContain(alphaPullBody.status);
+    expect(alphaPullBody.conflicts).toEqual([]);
+    const alphaAfterDiff = await (await api("playbook/diff")).json();
+    expect(
+      alphaAfterDiff.items.find((entry: { key: string }) => entry.key === "project:alpha")
+    ).toMatchObject({ state: "to-push", conflicts: [] });
     const alphaAfter = await (await api("playbook/objects/project/alpha")).json();
     expect(alphaAfter.source.body).toContain("用户编辑后的本地内容");
+  });
+
+  test("clears the delete draft when a deleted demo Playbook object is restored", async () => {
+    const jsonHeaders = { "content-type": "application/json" };
+    const deleted = await api("playbook/objects/project/alpha", { method: "DELETE" });
+    expect(deleted.status).toBe(200);
+    const published = await api("playbook/publish", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ objects: [{ kind: "project", slug: "alpha" }] }),
+    });
+    expect(published.status).toBe(200);
+    const diff = await (await api("playbook/diff")).json();
+    const item = diff.items.find((entry: { key: string }) => entry.key === "project:alpha");
+    expect(item).toMatchObject({ state: "merge-conflict" });
+    const conflictId = item.conflicts[0].id as string;
+    expect(conflictId).toBe("project:alpha|deleted");
+    const pulled = await api("playbook/pull", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        objects: [
+          {
+            kind: "project",
+            slug: "alpha",
+            resolutions: [{ conflictId, choice: "remote" }],
+          },
+        ],
+      }),
+    });
+    expect(pulled.status).toBe(200);
+    expect((await pulled.json()).status).toBe("merged");
+    const detail = await (await api("playbook/objects/project/alpha")).json();
+    expect(detail.draft).toBeNull();
+    expect(detail.draftDocumentText).toBeNull();
+    const status = await (await api("playbook/status")).json();
+    expect(status.drafts.some((draft: { key: string }) => draft.key === "project:alpha")).toBe(
+      false
+    );
   });
 
   test("exposes the merge batch scene on the canonical merge routes", () => {

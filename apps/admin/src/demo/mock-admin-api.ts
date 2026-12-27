@@ -69,7 +69,7 @@ import type {
 } from "@/server/services/content-revision-service";
 import type { TagGroup } from "@/types/tag-groups";
 import type { TagSummary } from "@/types/tags";
-import { handleDemoPlaybookRequest } from "./mock-playbook-api";
+import { handleDemoPlaybookRequest, resetDemoPlaybookState } from "./mock-playbook-api";
 
 const now = Date.now();
 const demoResolvedHashes = new Map<string, string>();
@@ -676,6 +676,7 @@ function ensureDemoCommentsResetListener() {
     }
     resetDemoContentSyncState();
     resetDemoPats();
+    resetDemoPlaybookState();
   });
 }
 
