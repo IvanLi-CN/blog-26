@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BrainCircuit, ExternalLink, FlaskConical, WandSparkles, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AdminApiError, adminApi } from "@/lib/admin-api-client";
 import {
   type LlmModelCapability,
@@ -29,8 +29,8 @@ import {
   FieldLabel,
   Input,
   Popover,
-  PopoverAnchor,
   PopoverContent,
+  PopoverTrigger,
   Spinner,
   Switch,
 } from "~/components/ui";
@@ -300,10 +300,11 @@ function TestResultPopover({
   testedAt: number | null;
   onClose: () => void;
 }) {
+  const resolvedModel = (!busy && result?.model?.trim()) || testedModel || "默认模型";
   const subtitle = busy
-    ? `${testedModel || TIER_META[tier].title} · 测试中`
+    ? `${resolvedModel} · 测试中`
     : testedAt
-      ? `${testedModel || TIER_META[tier].title} · ${formatTestTime(testedAt)}`
+      ? `${resolvedModel} · ${formatTestTime(testedAt)}`
       : "显示最近一次测试结果";
 
   return (
@@ -387,7 +388,6 @@ function TierCard({
   const [progressIndex, setProgressIndex] = useState(0);
   const [testedModel, setTestedModel] = useState("");
   const [testedAt, setTestedAt] = useState<number | null>(null);
-  const testButtonRef = useRef<HTMLButtonElement>(null);
 
   const testMutation = useMutation({
     mutationFn: () => adminApi.testLlmSettings(tier, editor),
@@ -444,13 +444,13 @@ function TierCard({
               选择模型
             </Button>
             <Popover open={testOpen} onOpenChange={setTestOpen}>
-              <PopoverAnchor asChild>
+              <PopoverTrigger asChild>
                 <Button
-                  ref={testButtonRef}
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    setTestedModel(tierEditor.model.trim() || tierResolved.model);
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setTestedModel(tierEditor.model.trim());
                     setTestedAt(Date.now());
                     setTestOpen(true);
                     testMutation.mutate();
@@ -461,17 +461,12 @@ function TierCard({
                   {testMutation.isPending ? <Spinner /> : <FlaskConical className="size-4" />}
                   测试
                 </Button>
-              </PopoverAnchor>
+              </PopoverTrigger>
               <PopoverContent
                 align="end"
                 sideOffset={8}
                 collisionPadding={8}
                 aria-label={`${meta.title}测试结果`}
-                onPointerDownOutside={(event) => {
-                  if (testButtonRef.current?.contains(event.target as Node)) {
-                    event.preventDefault();
-                  }
-                }}
                 className="max-h-[min(24rem,calc(100vh-6rem))] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto"
               >
                 <TestResultPopover

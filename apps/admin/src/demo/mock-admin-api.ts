@@ -3559,8 +3559,13 @@ async function handleAdminRequest(
     const tierSettings = request.settings[request.tier];
     const tierLabel =
       request.tier === "chat" ? "对话" : request.tier === "embedding" ? "嵌入" : "重排序";
+    const effectiveModel =
+      tierSettings.model.trim() || llmSettings.resolved[request.tier].model?.trim() || "";
+    if (!effectiveModel) {
+      return json({ error: { code: "BAD_REQUEST", message: "请先选择要测试的模型" } }, 400);
+    }
     const allowedModel = llmModels().some(
-      (model) => model.id === tierSettings.model.trim() && model.capabilities.includes(request.tier)
+      (model) => model.id === effectiveModel && model.capabilities.includes(request.tier)
     );
     if (!allowedModel) {
       return json(
@@ -3582,7 +3587,7 @@ async function handleAdminRequest(
     return json({
       tier: request.tier,
       ok: true,
-      model: tierSettings.model,
+      model: effectiveModel,
       baseUrl:
         request.tier === "chat"
           ? request.settings.chat.baseUrl
@@ -3590,7 +3595,7 @@ async function handleAdminRequest(
             ? embeddingBaseUrl
             : rerankBaseUrl,
       summary: `${tierLabel}模型测试通过`,
-      details: [`模型：${tierSettings.model}`, "Demo 响应：184ms"],
+      details: [`模型：${effectiveModel}`, "Demo 响应：184ms"],
     });
   }
   if (path === "/api/admin/llm/models")

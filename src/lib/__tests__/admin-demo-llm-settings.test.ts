@@ -25,6 +25,24 @@ function installDemoWindow() {
   return demoWindow;
 }
 
+const demoBaseLlmSettings: AdminLlmSettingsUpdateInput = {
+  chat: { model: "openai/gpt-4.1-mini", baseUrl: "https://openrouter.ai/api/v1" },
+  embedding: {
+    model: "text-embedding-3-small",
+    useCustomProvider: false,
+    baseUrlMode: "inherit",
+    baseUrl: "",
+    apiKeyMode: "inherit",
+  },
+  rerank: {
+    model: "cohere/rerank-3.5",
+    useCustomProvider: false,
+    baseUrlMode: "inherit",
+    baseUrl: "",
+    apiKeyMode: "inherit",
+  },
+};
+
 afterEach(() => {
   (globalThis as typeof globalThis & { window?: DemoWindow }).window = originalWindow;
 });
@@ -217,21 +235,8 @@ describe("admin demo LLM settings", () => {
       body: JSON.stringify({
         tier: "chat",
         settings: {
-          chat: { model: "openai/gpt-5-not-allowed", baseUrl: "https://openrouter.ai/api/v1" },
-          embedding: {
-            model: "text-embedding-3-small",
-            useCustomProvider: false,
-            baseUrlMode: "inherit",
-            baseUrl: "",
-            apiKeyMode: "inherit",
-          },
-          rerank: {
-            model: "cohere/rerank-3.5",
-            useCustomProvider: false,
-            baseUrlMode: "inherit",
-            baseUrl: "",
-            apiKeyMode: "inherit",
-          },
+          ...demoBaseLlmSettings,
+          chat: { ...demoBaseLlmSettings.chat, model: "openai/gpt-5-not-allowed" },
         },
       }),
     });
@@ -243,6 +248,96 @@ describe("admin demo LLM settings", () => {
         message:
           '对话模型测试失败：403 Forbidden {"error":{"code":"model_not_allowed","message":"model not allowed","param":null,"type":"permission_error"}}',
       },
+    });
+  });
+
+  test("rejects a catalog model whose capability does not match the tested tier", async () => {
+    const demoWindow = installDemoWindow();
+    setupAdminDemoApiMocks();
+
+    const response = await demoWindow.fetch("http://localhost/api/admin/llm-settings/test", {
+      method: "POST",
+      body: JSON.stringify({
+        tier: "embedding",
+        settings: {
+          ...demoBaseLlmSettings,
+          embedding: { ...demoBaseLlmSettings.embedding, model: "openai/gpt-4.1-mini" },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "PROVIDER_TEST_FAILED",
+        message:
+          '嵌入模型测试失败：403 Forbidden {"error":{"code":"model_not_allowed","message":"model not allowed","param":null,"type":"permission_error"}}',
+      },
+    });
+  });
+
+  test("resolves an empty model to the current default and succeeds", async () => {
+    const demoWindow = installDemoWindow();
+    setupAdminDemoApiMocks();
+
+    const savedResponse = await demoWindow.fetch("http://localhost/api/admin/llm-settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        ...demoBaseLlmSettings,
+        chat: { ...demoBaseLlmSettings.chat, model: "anthropic/claude-3.5-haiku" },
+      }),
+    });
+    expect(savedResponse.ok).toBe(true);
+
+    const response = await demoWindow.fetch("http://localhost/api/admin/llm-settings/test", {
+      method: "POST",
+      body: JSON.stringify({
+        tier: "chat",
+        settings: {
+          ...demoBaseLlmSettings,
+          chat: { ...demoBaseLlmSettings.chat, model: "   " },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const payload = adminLlmSettingsTestResponseSchema.parse(await response.json());
+    expect(payload).toMatchObject({
+      tier: "chat",
+      ok: true,
+      model: "anthropic/claude-3.5-haiku",
+      summary: "对话模型测试通过",
+    });
+    expect(payload.details).toContain("模型：anthropic/claude-3.5-haiku");
+  });
+
+  test("rejects an empty model when no default model is resolved", async () => {
+    const demoWindow = installDemoWindow();
+    setupAdminDemoApiMocks();
+
+    const savedResponse = await demoWindow.fetch("http://localhost/api/admin/llm-settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        ...demoBaseLlmSettings,
+        chat: { ...demoBaseLlmSettings.chat, model: "" },
+      }),
+    });
+    expect(savedResponse.ok).toBe(true);
+
+    const response = await demoWindow.fetch("http://localhost/api/admin/llm-settings/test", {
+      method: "POST",
+      body: JSON.stringify({
+        tier: "chat",
+        settings: {
+          ...demoBaseLlmSettings,
+          chat: { ...demoBaseLlmSettings.chat, model: "" },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "BAD_REQUEST", message: "请先选择要测试的模型" },
     });
   });
 });
