@@ -55,16 +55,16 @@ import {
   TooltipTrigger,
 } from "~/components/ui";
 
-type SidebarMode = "nav" | "route";
+export type SidebarMode = "nav" | "route";
 
-type AppShellSidebarPanel = {
+export type AppShellSidebarPanel = {
   label: string;
   description?: string;
   content: ReactNode;
   preferredMode?: SidebarMode;
 };
 
-type AppShellSidebarContextValue = {
+export type AppShellSidebarContextValue = {
   sidebarMode: SidebarMode;
   setSidebarMode: (mode: SidebarMode) => void;
   setRouteSidebar: (panel: AppShellSidebarPanel | null) => void;
@@ -72,7 +72,7 @@ type AppShellSidebarContextValue = {
   setWorkspaceLayout: (enabled: boolean) => void;
 };
 
-const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
+export const AppShellSidebarContext = createContext<AppShellSidebarContextValue | null>(null);
 const SIDEBAR_WIDTH_STORAGE_KEY = "admin-sidebar-width";
 const DEFAULT_SIDEBAR_WIDTH = 272;
 const MIN_SIDEBAR_WIDTH = 232;

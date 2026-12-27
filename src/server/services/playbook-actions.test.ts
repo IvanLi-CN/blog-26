@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { dump as dumpYaml } from "js-yaml";
 import type { ContentRepoTreeEntry } from "@/lib/content-repo/github";
+import { ContentRepoError } from "@/lib/content-repo/github";
 import { db, initializeDB } from "@/lib/db";
 import {
   gitBlobSha,
@@ -179,6 +180,7 @@ class FakeWriter implements PlaybookWriteTransport {
   tree = treeA;
   commit = commitA;
   failCreateCommit: Error | null = null;
+  failUpdateRef: Error | null = null;
 
   constructor(files: Record<string, string | Uint8Array>) {
     this.files = new Map(Object.entries(files).map(([path, content]) => [path, bytesOf(content)]));
@@ -226,6 +228,7 @@ class FakeWriter implements PlaybookWriteTransport {
 
   async updateRef(commit: string) {
     this.refUpdates.push(commit);
+    if (this.failUpdateRef) throw this.failUpdateRef;
     return commit;
   }
 }
@@ -1135,6 +1138,36 @@ describe("playbook action service", () => {
     expect(bytesAt(writer.files, projectPath)).toContain("第二批待镜像正文");
     const status = await service.status({ batchId: second.batchId });
     expect(status.batches[0]?.batch.mirrorStatus).toBe("mirrored");
+    const firstStatus = await service.status({ batchId: first.batchId });
+    expect(firstStatus.batches[0]?.batch.mirrorStatus).toBe("mirrored");
+    expect(firstStatus.batches[0]?.batch.mirrorCommit).toBe(retried.results[0]?.commit);
+  });
+
+  test("maps mirror retry ref conflicts to base-conflict", async () => {
+    const { service, writer } = createHarness();
+    const topic = await service.get({ kind: "topic", slug: "delivery" });
+    if (!topic.ok) throw new Error("topic missing");
+    await service.update({
+      actor,
+      kind: "topic",
+      slug: "delivery",
+      baseHash: topic.value.baseHash,
+      body: "# Topic: 可靠交付\n\n镜像冲突重试正文。\n",
+    });
+    writer.failCreateCommit = new Error("GitHub is unavailable");
+    const publish = await service.publish({
+      actor,
+      objects: [{ kind: "topic", slug: "delivery" }],
+    });
+    writer.failCreateCommit = null;
+    writer.failUpdateRef = new ContentRepoError("conflict", "GitHub rejected the update: 409");
+    const retried = await service.retryMirrors({ batchId: publish.batchId });
+    expect(retried.status).toBe("failed");
+    expect(retried.results[0]?.errorCode).toBe("base-conflict");
+    const status = await service.status({ batchId: publish.batchId });
+    expect(status.audits.find((entry) => entry.action === "mirror_retry")?.errorCode).toBe(
+      "base-conflict"
+    );
   });
 
   test("limits mirror retry candidates across multiple pending plans", async () => {
@@ -2284,6 +2317,19 @@ describe("adopted Playbook version reads", () => {
     const topic = await service.get({ kind: "topic", slug: "delivery" });
     if (!topic.ok) throw new Error(topic.error.message);
     expect(topic.value.source?.body).toContain("可靠交付定义");
+  });
+
+  test("normalizes CRLF text in Playbook diff file payloads", async () => {
+    db.delete(playbookSyncBaselines).run();
+    const files = fixtureFiles();
+    files[topicPath] = String(files[topicPath]).replace(/\n/gu, "\r\n");
+    const { service } = createHarness(files);
+    const diff = await service.diff();
+    const item = diff.items.find((entry) => entry.key === "topic:delivery");
+    expect(item?.state).toBe("remote-new");
+    const topicFile = item?.files.find((file) => file.path === topicPath);
+    expect(topicFile?.remote).not.toContain("\r");
+    expect(topicFile?.remote).toContain("\n");
   });
 
   test("publishes without repository credentials", async () => {

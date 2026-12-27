@@ -948,7 +948,8 @@ export function getWebDemoSceneOptions(pathname: string, app: WebDemoApp): WebDe
             description: "内容仓库任务进度场景。",
           }))
         : []),
-      ...(pathname.startsWith("/admin/content-merge")
+      ...(pathname.startsWith("/admin/content-merge") ||
+      (pathname.startsWith("/admin/content-sync") && pathname.includes("/merge"))
         ? [
             {
               value: "admin-merge-batch" as WebDemoScene,

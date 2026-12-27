@@ -10,7 +10,11 @@ import {
   type PlaybookMergeConflict,
   type PlaybookMergeResolution,
 } from "@/lib/playbook/merge";
-import { buildPlaybookMergeRegions, type PlaybookMergeRegion } from "@/lib/playbook/merge-regions";
+import {
+  buildPlaybookMergeRegions,
+  normalizePlaybookMergeText,
+  type PlaybookMergeRegion,
+} from "@/lib/playbook/merge-regions";
 import type { PlaybookSourceObject, PlaybookSourceSnapshot } from "@/lib/playbook/source-snapshot";
 import { playbookSyncBaselines } from "@/lib/schema";
 import type { ContentRevisionContext } from "./content-revision-service";
@@ -119,7 +123,7 @@ function changedPaths(
 function decodeDiffText(bytes: Uint8Array | undefined) {
   if (!bytes) return null;
   const text = decodeOptionalText(bytes);
-  return text === null ? `base64:${encodeBase64(bytes)}` : text;
+  return text === null ? `base64:${encodeBase64(bytes)}` : normalizePlaybookMergeText(text);
 }
 
 function diffFileTexts(

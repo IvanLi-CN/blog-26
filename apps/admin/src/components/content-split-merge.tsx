@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemirror/commands";
 import { getChunks, Chunk as MergeChunk, MergeView } from "@codemirror/merge";
 import { search, searchKeymap } from "@codemirror/search";
-import { RangeSet, StateEffect, StateField, type Text } from "@codemirror/state";
+import { RangeSet, StateEffect, StateField, Text, type Transaction } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, highlightActiveLine, keymap } from "@codemirror/view";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
@@ -15,11 +15,35 @@ type Chunk = { fromA: number; toA: number; fromB: number; toB: number };
 const chooseLocalChunk = StateEffect.define<string>();
 const unchooseLocalChunk = StateEffect.define<string>();
 const replaceLocalChoices = StateEffect.define<ReadonlySet<string>>();
+const setRemoteDoc = StateEffect.define<Text>();
+
+const remoteDocField = StateField.define<Text>({
+  create: () => Text.empty,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setRemoteDoc)) return effect.value;
+    }
+    return value;
+  },
+});
 
 const localChoicesField = StateField.define<Set<string>>({
   create: () => new Set(),
   update(value, transaction) {
     let next = value;
+    const hasExplicitChoices = transaction.effects.some((effect) => effect.is(replaceLocalChoices));
+    const oldRemote = transaction.startState.field(remoteDocField);
+    let newRemote = oldRemote;
+    let remoteChanged = false;
+    for (const effect of transaction.effects) {
+      if (effect.is(setRemoteDoc)) {
+        newRemote = effect.value;
+        remoteChanged = true;
+      }
+    }
+    if ((transaction.docChanged || remoteChanged) && !hasExplicitChoices) {
+      next = remapLocalChoices(value, transaction, oldRemote, newRemote);
+    }
     for (const effect of transaction.effects) {
       if (effect.is(chooseLocalChunk)) {
         if (next.has(effect.value)) continue;
@@ -54,17 +78,58 @@ function chunkKey(remote: string, local: string) {
   return `${remote}\u0000${local}`;
 }
 
+function clampChunkPos(doc: Text, pos: number) {
+  return Math.min(Math.max(pos, 0), doc.length);
+}
+
+function sliceChunk(doc: Text, from: number, to: number) {
+  return doc.sliceString(clampChunkPos(doc, from), clampChunkPos(doc, to));
+}
+
 function keyedChunks(chunks: readonly Chunk[], remoteDoc: Text, localDoc: Text) {
   const counts = new Map<string, number>();
   return chunks.map((chunk) => {
     const content = chunkKey(
-      remoteDoc.sliceString(chunk.fromA, chunk.toA),
-      localDoc.sliceString(chunk.fromB, chunk.toB)
+      sliceChunk(remoteDoc, chunk.fromA, chunk.toA),
+      sliceChunk(localDoc, chunk.fromB, chunk.toB)
     );
     const ordinal = counts.get(content) ?? 0;
     counts.set(content, ordinal + 1);
     return { chunk, content, key: `${content}\u0000${ordinal}` };
   });
+}
+
+function remapLocalChoices(
+  chosen: ReadonlySet<string>,
+  transaction: Transaction,
+  oldRemote: Text,
+  newRemote: Text
+) {
+  if (chosen.size === 0) return new Set<string>();
+  const oldDoc = transaction.startState.doc;
+  const newDoc = transaction.newDoc;
+  const oldChunks = keyedChunks(getChunks(transaction.startState)?.chunks ?? [], oldRemote, oldDoc);
+  const newChunks = keyedChunks(
+    MergeChunk.build(newRemote, newDoc, { scanLimit: 500 }),
+    newRemote,
+    newDoc
+  );
+  const next = new Set<string>();
+  for (const entry of oldChunks) {
+    if (!chosen.has(entry.key)) continue;
+    const rawFrom = clampChunkPos(oldDoc, entry.chunk.fromB);
+    const rawTo = clampChunkPos(oldDoc, entry.chunk.toB);
+    const from = transaction.changes.mapPos(rawFrom, 1);
+    const to = transaction.changes.mapPos(rawTo, rawFrom === rawTo ? 1 : -1);
+    const match = newChunks.find(
+      (candidate) =>
+        clampChunkPos(newDoc, candidate.chunk.fromB) === from &&
+        clampChunkPos(newDoc, candidate.chunk.toB) === to &&
+        candidate.content === entry.content
+    );
+    if (match) next.add(match.key);
+  }
+  return next;
 }
 
 class ChunkAction extends GutterMarker {
@@ -173,10 +238,14 @@ export function ContentSplitMerge({
       if (!merge) return;
       const oldKeyed = keyedChunks(openChunks(), merge.a.state.doc, merge.b.state.doc);
       const oldChosen = merge.b.state.field(localChoicesField);
+      const from = clampChunkPos(merge.b.state.doc, chunk.fromB);
+      const to = clampChunkPos(merge.b.state.doc, chunk.toB);
+      const remoteFrom = clampChunkPos(merge.a.state.doc, chunk.fromA);
+      const remoteTo = clampChunkPos(merge.a.state.doc, chunk.toA);
       const changes = {
-        from: chunk.fromB,
-        to: chunk.toB,
-        insert: merge.a.state.sliceDoc(chunk.fromA, chunk.toA),
+        from,
+        to,
+        insert: merge.a.state.sliceDoc(remoteFrom, remoteTo),
       };
       const nextState = merge.b.state.update({
         changes,
@@ -244,10 +313,14 @@ export function ContentSplitMerge({
               const oldLocalDoc = merge.b.state.doc;
               const oldKeyed = keyedChunks(openChunks(), oldRemoteDoc, oldLocalDoc);
               const oldChosen = merge.b.state.field(localChoicesField);
+              const remoteFrom = clampChunkPos(oldRemoteDoc, chunk.fromA);
+              const remoteTo = clampChunkPos(oldRemoteDoc, chunk.toA);
+              const localFrom = clampChunkPos(oldLocalDoc, chunk.fromB);
+              const localTo = clampChunkPos(oldLocalDoc, chunk.toB);
               const changes = {
-                from: chunk.fromA,
-                to: chunk.toA,
-                insert: oldLocalDoc.sliceString(chunk.fromB, chunk.toB),
+                from: remoteFrom,
+                to: remoteTo,
+                insert: oldLocalDoc.sliceString(localFrom, localTo),
               };
               const nextRemoteState = merge.a.state.update({
                 changes,
@@ -281,7 +354,9 @@ export function ContentSplitMerge({
                 changes,
                 annotations: mergeControlAnnotation.of(true),
               });
-              merge.b.dispatch({ effects: replaceLocalChoices.of(newChosen) });
+              merge.b.dispatch({
+                effects: [setRemoteDoc.of(merge.a.state.doc), replaceLocalChoices.of(newChosen)],
+              });
               refresh();
             }).range(pane.state.doc.lineAt(Math.min(chunk.fromA, pane.state.doc.length)).from)
           ),
@@ -306,6 +381,7 @@ export function ContentSplitMerge({
         doc: localText,
         extensions: [
           highlightActiveLine(),
+          remoteDocField.init(() => Text.of(remoteText.split(/\r?\n/u))),
           localChoicesField,
           localChoicesHistory,
           history(),

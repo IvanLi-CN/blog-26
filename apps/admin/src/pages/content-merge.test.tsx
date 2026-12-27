@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { EditorView } from "@codemirror/view";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { type ReactNode, useMemo, useState } from "react";
 
 const noop = () => undefined;
 
@@ -8,10 +11,14 @@ import type {
   ContentRepoDiffPayload,
   ContentRepoSyncItem,
   ContentTaskItem,
+  PlaybookDiffResult,
 } from "@/lib/admin-api-client";
+import { adminApi } from "@/lib/admin-api-client";
 import { buildPlaybookMergeRegions } from "@/lib/playbook/merge-regions";
+import { AppShellSidebarContext, type AppShellSidebarPanel } from "~/components/app-shell";
 import type { ContentMergeHandle } from "~/components/content-merge-handle";
 import {
+  ContentMergePage,
   ContentRepoDiffView,
   eligibleContentIds,
   FileTaskChip,
@@ -19,6 +26,30 @@ import {
 } from "./content-merge";
 
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+
+const ImmediateIntersectionObserver = class {
+  root = null;
+  rootMargin = "";
+  thresholds = [];
+  constructor(private readonly callback: IntersectionObserverCallback) {}
+  observe(target: Element) {
+    this.callback(
+      [{ isIntersecting: true, target } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver
+    );
+  }
+  unobserve() {
+    // No observer bookkeeping is needed for immediate intersection.
+  }
+  disconnect() {
+    // No observer bookkeeping is needed for immediate intersection.
+  }
+  takeRecords() {
+    return [];
+  }
+};
+globalThis.IntersectionObserver =
+  ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
 
 afterEach(() => {
   cleanup();
@@ -334,6 +365,45 @@ describe("ContentRepoDiffView modes", () => {
     expect(JSON.parse(handle?.getText() ?? "")).toEqual({ a: 1 });
   });
 
+  test("removes the preceding comma when JSON resolution deletes the last field", () => {
+    let handle: ContentMergeHandle | null = null;
+    const baseText = '{\n  "slug": "demo",\n  "description": "Base"\n}\n';
+    const localText = '{\n  "slug": "demo",\n  "description": "Local"\n}\n';
+    const remoteText = '{\n  "slug": "demo"\n}\n';
+    const conflicts = [
+      {
+        id: "project:demo|description",
+        key: "project:demo",
+        kind: "project" as const,
+        slug: "demo",
+        path: "skills/demo.json",
+        target: "frontmatter" as const,
+        field: "description",
+        section: null,
+        base: "Base",
+        local: "Local",
+        remote: null,
+        baseLine: 3,
+        localLine: 3,
+        remoteLine: null,
+      },
+    ];
+    const regions = buildPlaybookMergeRegions({ localText, remoteText, baseText, conflicts });
+    const { getByTitle } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ baseText, localText, remoteText, regions })}
+        mode="three"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.click(getByTitle("采用远端"));
+    expect(JSON.parse(handle?.getText() ?? "")).toEqual({ slug: "demo" });
+  });
+
   test("keeps split-merge pending counts after pushing an earlier chunk", () => {
     let handle: ContentMergeHandle | null = null;
     const { getAllByText, unmount } = render(
@@ -443,6 +513,54 @@ describe("ContentRepoDiffView modes", () => {
     stale.unmount();
   });
 
+  test("remaps split local choices when an earlier identical chunk is edited", () => {
+    const localText = "same\nlocal-one\nsame\nlocal-one\n";
+    const remoteText = "same\nremote-one\nsame\nremote-one\n";
+    let handle: ContentMergeHandle | null = null;
+    const { getAllByText, getByTestId, unmount } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText, remoteText })}
+        mode="split"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+      />
+    );
+    fireEvent.mouseDown(getAllByText("本")[1] as HTMLElement);
+    expect(handle?.pending().unresolved).toBe(1);
+    const localContent = getByTestId("content-split-merge").querySelectorAll(".cm-content")[1];
+    if (!localContent) throw new Error("split editor content missing");
+    const editor = EditorView.findFromDOM(localContent);
+    if (!editor) throw new Error("split editor view missing");
+    const start = localText.indexOf("local-one");
+    editor.dispatch({
+      changes: { from: start, to: start + "local-one".length, insert: "local-one!" },
+    });
+    expect(handle?.pending().unresolved).toBe(1);
+    unmount();
+  });
+
+  test("remaps inline local choices after replacing a document ending without a newline", () => {
+    let handle: ContentMergeHandle | null = null;
+    const { getByText } = render(
+      <ContentRepoDiffView
+        diff={diffPayload({ localText: "same\nlocal-one", remoteText: "same\nremote-one" })}
+        mode="inline"
+        onModeChange={noop}
+        onReady={(next) => {
+          handle = next;
+        }}
+        readOnly
+      />
+    );
+    fireEvent.mouseDown(getByText("采用内容库"));
+    expect(handle?.pending().unresolved).toBe(0);
+    fireEvent.click(getByText("整篇采用远端"));
+    expect(handle?.getText()).toBe("same\nremote-one");
+    expect(handle?.pending().unresolved).toBe(0);
+  });
+
   test("undoes inline and split local choices and adoptions", async () => {
     const flush = () => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -528,6 +646,225 @@ function repoItem(overrides: Partial<ContentRepoSyncItem> = {}): ContentRepoSync
     ...overrides,
   };
 }
+
+function SidebarHost({ children }: { children: ReactNode }) {
+  const [panel, setPanel] = useState<AppShellSidebarPanel | null>(null);
+  const value = useMemo(
+    () => ({
+      sidebarMode: "nav" as const,
+      setSidebarMode: noop,
+      setRouteSidebar: setPanel,
+      setFloatingFooter: noop,
+      setWorkspaceLayout: noop,
+    }),
+    []
+  );
+  return (
+    <AppShellSidebarContext.Provider value={value}>
+      {children}
+      {panel ? <div data-testid="test-sidebar">{panel.content}</div> : null}
+    </AppShellSidebarContext.Provider>
+  );
+}
+
+function renderPlaybookMergePage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <SidebarHost>
+        <ContentMergePage source="playbook" embedded />
+      </SidebarHost>
+    </QueryClientProvider>
+  );
+}
+
+function playbookFileConflict(path: string, local: string, remote: string, base: string) {
+  const conflict = {
+    id: `topic:demo|${path}`,
+    key: "topic:demo",
+    kind: "topic" as const,
+    slug: "demo",
+    path,
+    target: "file" as const,
+    field: null,
+    section: null,
+    base,
+    remote,
+    local,
+    baseLine: null,
+    remoteLine: null,
+    localLine: null,
+  };
+  return {
+    conflict,
+    file: {
+      path,
+      local,
+      remote,
+      base,
+      regions: buildPlaybookMergeRegions({
+        localText: local,
+        remoteText: remote,
+        baseText: base,
+        conflicts: [conflict],
+      }),
+    },
+  };
+}
+
+function emptyPlaybookCounts(overrides: Partial<PlaybookDiffResult["counts"]> = {}) {
+  return {
+    synced: 0,
+    "to-push": 0,
+    "to-pull": 0,
+    "remote-new": 0,
+    "remote-deleted": 0,
+    "merge-conflict": 0,
+    ...overrides,
+  };
+}
+
+describe("ContentMergePage Playbook adapter", () => {
+  test("records per-file conflict choices and pulls only after every file resolves", async () => {
+    const first = playbookFileConflict(
+      "skills/topic/demo/a.md",
+      "a local\n",
+      "a remote\n",
+      "a base\n"
+    );
+    const second = playbookFileConflict(
+      "skills/topic/demo/b.md",
+      "b local\n",
+      "b remote\n",
+      "b base\n"
+    );
+    const diff: PlaybookDiffResult = {
+      status: "ready",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "remote-commit",
+      localCommit: "local-commit",
+      counts: emptyPlaybookCounts({ "merge-conflict": 1 }),
+      items: [
+        {
+          key: "topic:demo",
+          kind: "topic",
+          slug: "demo",
+          path: first.file.path,
+          state: "merge-conflict",
+          localHash: "local-demo",
+          baselineHash: "base-demo",
+          remoteHash: "remote-demo",
+          conflicts: [first.conflict, second.conflict],
+          files: [first.file, second.file],
+        },
+      ],
+    };
+    const getDiffSpy = spyOn(adminApi, "getPlaybookDiff").mockResolvedValue(diff);
+    const pullSpy = spyOn(adminApi, "pullPlaybook").mockResolvedValue({
+      batchId: "pull-1",
+      status: "merged",
+      revision: 7,
+      conflicts: [],
+    });
+    const view = renderPlaybookMergePage();
+    try {
+      const firstCard = await waitFor(() => view.getByTestId(`file-card-${first.file.path}`));
+      const secondCard = await waitFor(() => view.getByTestId(`file-card-${second.file.path}`));
+      fireEvent.click(within(firstCard).getByText("三路"));
+      await waitFor(() => expect(within(firstCard).getByTitle("采用远端")).toBeTruthy());
+      fireEvent.click(within(firstCard).getByTitle("采用远端"));
+      fireEvent.click(within(firstCard).getByText("保存"));
+      await waitFor(() => expect(view.getByText(/已记录该文件裁决/)).toBeTruthy());
+      expect(pullSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(within(secondCard).getByTitle("采用远端"));
+      fireEvent.click(within(secondCard).getByText("保存"));
+      await waitFor(() => expect(pullSpy).toHaveBeenCalledTimes(1));
+      expect(pullSpy).toHaveBeenCalledWith({
+        objects: [
+          {
+            kind: "topic",
+            slug: "demo",
+            resolutions: [
+              { conflictId: first.conflict.id, choice: "remote" },
+              { conflictId: second.conflict.id, choice: "remote" },
+            ],
+          },
+        ],
+      });
+      await waitFor(() => expect(view.getByText(/已合并并写入内容库（revision 7）/)).toBeTruthy());
+    } finally {
+      getDiffSpy.mockRestore();
+      pullSpy.mockRestore();
+    }
+  });
+
+  test("maps accept, remove and resync to Playbook object pulls", async () => {
+    const diff: PlaybookDiffResult = {
+      status: "ready",
+      repository: "IvanLi-CN/style-playbook-skills",
+      ref: "main",
+      commit: "remote-commit",
+      localCommit: "local-commit",
+      counts: emptyPlaybookCounts({ "remote-new": 1, "remote-deleted": 1 }),
+      items: [
+        {
+          key: "topic:new",
+          kind: "topic",
+          slug: "new",
+          path: "skills/topic/new/TOPIC.md",
+          state: "remote-new",
+          localHash: null,
+          baselineHash: null,
+          remoteHash: "remote-new",
+          conflicts: [],
+          files: [],
+        },
+        {
+          key: "topic:old",
+          kind: "topic",
+          slug: "old",
+          path: "skills/topic/old/TOPIC.md",
+          state: "remote-deleted",
+          localHash: "local-old",
+          baselineHash: "base-old",
+          remoteHash: null,
+          conflicts: [],
+          files: [],
+        },
+      ],
+    };
+    const getDiffSpy = spyOn(adminApi, "getPlaybookDiff").mockResolvedValue(diff);
+    const pullSpy = spyOn(adminApi, "pullPlaybook").mockResolvedValue({
+      batchId: "pull-2",
+      status: "merged",
+      revision: 8,
+      conflicts: [],
+    });
+    const view = renderPlaybookMergePage();
+    try {
+      const newCard = await waitFor(() => view.getByTestId("file-card-skills/topic/new/TOPIC.md"));
+      const oldCard = await waitFor(() => view.getByTestId("file-card-skills/topic/old/TOPIC.md"));
+      fireEvent.click(within(newCard).getByText("接受远端新增"));
+      await waitFor(() => expect(pullSpy).toHaveBeenCalledTimes(1));
+      expect(pullSpy).toHaveBeenLastCalledWith({
+        objects: [{ kind: "topic", slug: "new" }],
+      });
+      fireEvent.click(within(oldCard).getByText("确认远端删除"));
+      await waitFor(() => expect(pullSpy).toHaveBeenCalledTimes(2));
+      expect(pullSpy).toHaveBeenLastCalledWith({
+        objects: [{ kind: "topic", slug: "old" }],
+      });
+      const beforeResync = getDiffSpy.mock.calls.length;
+      fireEvent.click(view.getByText("重新同步"));
+      await waitFor(() => expect(getDiffSpy.mock.calls.length).toBeGreaterThan(beforeResync));
+    } finally {
+      getDiffSpy.mockRestore();
+      pullSpy.mockRestore();
+    }
+  });
+});
 
 describe("batch selection helpers", () => {
   test("selects only document rows whose state matches and drops media rows", () => {

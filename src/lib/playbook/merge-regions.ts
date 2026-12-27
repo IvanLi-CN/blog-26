@@ -17,8 +17,12 @@ interface LineSpan {
   end: number;
 }
 
-function normalizeText(text: string | null | undefined) {
+export function normalizePlaybookMergeText(text: string | null | undefined) {
   return (text ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n");
+}
+
+function normalizeText(text: string | null | undefined) {
+  return normalizePlaybookMergeText(text);
 }
 
 function escapeRegExp(value: string) {
@@ -244,6 +248,7 @@ function frontmatterFieldSpan(lines: string[], start: number): LineSpan {
   const colon = first.indexOf(":");
   const valuePart = colon >= 0 ? first.slice(colon + 1).trim() : "";
   const blockScalar = /^[|>][0-9+-]*$/u.test(valuePart);
+  const keepChomp = blockScalar && valuePart.includes("+");
   let end = start + 1;
   while (end < lines.length) {
     const line = lines[end] ?? "";
@@ -253,6 +258,10 @@ function frontmatterFieldSpan(lines: string[], start: number): LineSpan {
     }
     if (blockScalar) {
       if (line.trim() === "") {
+        if (keepChomp) {
+          end += 1;
+          continue;
+        }
         let next = end + 1;
         while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
         if (next < lines.length && /^\s+/u.test(lines[next] ?? "")) {
@@ -827,22 +836,39 @@ function followingStableMatches(
   text: string,
   end: number
 ) {
-  let next = index + 1;
-  while (next < regions.length) {
-    const region = regions[next];
-    if (!region) return true;
-    if (region.kind === "conflict") return true;
-    if (!region.text) {
-      next += 1;
-      continue;
+  const check = (fromIndex: number, cursor: number): boolean => {
+    for (let next = fromIndex; next < regions.length; next += 1) {
+      const region = regions[next];
+      if (!region) return true;
+      if (region.kind === "conflict") {
+        const values = [...new Set([normalizeText(region.local), normalizeText(region.remote)])];
+        const matches: number[] = [];
+        for (const value of values) {
+          if (!value) continue;
+          if (text.startsWith(value, cursor)) matches.push(cursor + value.length);
+          else if (text[cursor] === "\n" && text.startsWith(value, cursor + 1))
+            matches.push(cursor + 1 + value.length);
+        }
+        if (matches.length > 0) {
+          for (const match of matches) if (check(next + 1, match)) return true;
+          if (values.includes("")) return check(next + 1, cursor);
+          return false;
+        }
+        if (values.includes("")) {
+          if (check(next + 1, cursor)) return true;
+        }
+        return false;
+      }
+      if (!region.text) continue;
+      if (text.startsWith(region.text, cursor)) return true;
+      if (text[cursor] === "\n" && text.startsWith(region.text, cursor + 1)) return true;
+      // A stable block from the local side may be absent when the active buffer
+      // already took the whole remote document. It cannot disambiguate the
+      // conflict in that case, so ignore it when the text is gone entirely.
+      if (!text.includes(region.text)) return true;
+      return false;
     }
-    if (text.startsWith(region.text, end)) return true;
-    if (text[end] === "\n" && text.startsWith(region.text, end + 1)) return true;
-    // A stable block from the local side may be absent when the active buffer
-    // already took the whole remote document. It cannot disambiguate the
-    // conflict in that case, so ignore it when the text is gone entirely.
-    if (!text.includes(region.text)) return true;
-    return false;
-  }
-  return true;
+    return true;
+  };
+  return check(index + 1, end);
 }

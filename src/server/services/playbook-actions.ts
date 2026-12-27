@@ -1764,6 +1764,21 @@ export class PlaybookActionService {
       writePlaybookSyncBaselines(current.sourceSnapshot, this.clock.now().getTime());
   }
 
+  private reconcileCoalescedMirrorBatches(
+    ids: readonly string[] | undefined,
+    patch: {
+      status: "mirrored" | "failed";
+      commit?: string | null;
+      error?: string | null;
+    }
+  ) {
+    for (const id of new Set(ids ?? [])) {
+      if (!id) continue;
+      this.store.updateBatchMirror(id, patch);
+      this.store.clearMirrorPlan(id);
+    }
+  }
+
   async retryMirror(batchId: string): Promise<{
     status: "mirrored" | "failed";
     commit: string | null;
@@ -1800,7 +1815,11 @@ export class PlaybookActionService {
       sourceContentHash?: string;
       upserts: Array<{ path: string; data: string }>;
       deletes: string[];
+      coalescedBatchIds?: string[];
     };
+    const coalescedBatchIds = Array.isArray(plan.coalescedBatchIds)
+      ? plan.coalescedBatchIds.filter((id): id is string => typeof id === "string")
+      : [];
     const sourceContentHash = plan.sourceContentHash;
     const current = getPlaybookSnapshotStore().getCurrent();
     if (
@@ -1818,6 +1837,10 @@ export class PlaybookActionService {
         : "Playbook mirror plan is missing source identity";
       this.store.updateBatchMirror(batchId, { status: "failed", error: message });
       this.store.clearMirrorPlan(batchId);
+      this.reconcileCoalescedMirrorBatches(coalescedBatchIds, {
+        status: "failed",
+        error: message,
+      });
       return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
     }
     this.mirrorInFlight.add(batchId);
@@ -1857,16 +1880,39 @@ export class PlaybookActionService {
         const message = "Playbook provenance changed before mirror retry completed";
         this.store.updateBatchMirror(batchId, { status: "failed", error: message });
         this.store.clearMirrorPlan(batchId);
+        this.reconcileCoalescedMirrorBatches(coalescedBatchIds, {
+          status: "failed",
+          error: message,
+        });
         return { status: "failed", commit: null, error: message, errorCode: "base-conflict" };
       }
       this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
       this.store.clearMirrorPlan(batchId);
+      this.reconcileCoalescedMirrorBatches(coalescedBatchIds, {
+        status: "mirrored",
+        commit,
+      });
       this.syncMirrorBaselines();
       return { status: "mirrored", commit };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.store.updateBatchMirror(batchId, { status: "failed", error: message });
-      return { status: "failed", commit: null, error: message, errorCode: "upstream" };
+      const failure =
+        error instanceof ContentRepoError || error instanceof ActionResultFailure
+          ? this.toActionError(error)
+          : {
+              code: "upstream" as const,
+              message: error instanceof Error ? error.message : String(error),
+            };
+      this.store.updateBatchMirror(batchId, { status: "failed", error: failure.message });
+      this.reconcileCoalescedMirrorBatches(coalescedBatchIds, {
+        status: "failed",
+        error: failure.message,
+      });
+      return {
+        status: "failed",
+        commit: null,
+        error: failure.message,
+        errorCode: failure.code,
+      };
     } finally {
       this.mirrorInFlight.delete(batchId);
     }
@@ -2455,6 +2501,7 @@ export class PlaybookActionService {
       const mirrorUpserts = new Map<string, Uint8Array>();
       const mirrorDeletes = new Set<string>();
       const coalescedPlanIds: string[] = [];
+      const coalescedBatchIds = new Set<string>();
       const baseSourceContentHash = computePlaybookSourceSnapshotIdentity(snapshot).contentHash;
       for (const prior of this.store.listMirrorPlans()) {
         try {
@@ -2464,6 +2511,7 @@ export class PlaybookActionService {
             sourceContentHash?: string;
             upserts?: Array<{ path: string; data: string }>;
             deletes?: string[];
+            coalescedBatchIds?: string[];
           };
           if (
             parsed.baseTree !== snapshot.tree ||
@@ -2472,6 +2520,10 @@ export class PlaybookActionService {
           )
             continue;
           coalescedPlanIds.push(prior.id);
+          coalescedBatchIds.add(prior.id);
+          for (const id of parsed.coalescedBatchIds ?? []) {
+            if (typeof id === "string" && id) coalescedBatchIds.add(id);
+          }
           for (const upsert of parsed.upserts ?? []) {
             if (typeof upsert.path !== "string" || typeof upsert.data !== "string") continue;
             mirrorUpserts.set(upsert.path, Buffer.from(upsert.data, "base64"));
@@ -2511,6 +2563,7 @@ export class PlaybookActionService {
             data: Buffer.from(upsert.bytes).toString("base64"),
           })),
           deletes: mirrorDeleteList,
+          coalescedBatchIds: [...coalescedBatchIds],
         })
       );
       for (const priorId of coalescedPlanIds) this.store.clearMirrorPlan(priorId);
@@ -2551,23 +2604,37 @@ export class PlaybookActionService {
               next.tree
             );
             if (!updated) {
+              const message = "Playbook provenance changed before mirror completed";
               this.store.updateBatchMirror(batchId, {
                 status: "failed",
-                error: "Playbook provenance changed before mirror completed",
+                error: message,
               });
               this.store.clearMirrorPlan(batchId);
+              this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+                status: "failed",
+                error: message,
+              });
               return;
             }
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit: next.commit });
             this.store.clearMirrorPlan(batchId);
+            this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+              status: "mirrored",
+              commit: next.commit,
+            });
             this.syncMirrorBaselines();
           })
-          .catch((error) =>
+          .catch((error) => {
+            const message = error instanceof Error ? error.message : String(error);
             this.store.updateBatchMirror(batchId, {
               status: "failed",
-              error: error instanceof Error ? error.message : String(error),
-            })
-          )
+              error: message,
+            });
+            this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+              status: "failed",
+              error: message,
+            });
+          })
           .finally(() => this.mirrorInFlight.delete(batchId));
       } else {
         try {
@@ -2582,20 +2649,34 @@ export class PlaybookActionService {
             mirrored.tree
           );
           if (!updated) {
+            const message = "Playbook provenance changed before mirror completed";
             this.store.updateBatchMirror(batchId, {
               status: "failed",
-              error: "Playbook provenance changed before mirror completed",
+              error: message,
             });
             this.store.clearMirrorPlan(batchId);
+            this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+              status: "failed",
+              error: message,
+            });
           } else {
             this.store.updateBatchMirror(batchId, { status: "mirrored", commit });
             this.store.clearMirrorPlan(batchId);
+            this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+              status: "mirrored",
+              commit,
+            });
             this.syncMirrorBaselines();
           }
         } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
           this.store.updateBatchMirror(batchId, {
             status: "failed",
-            error: error instanceof Error ? error.message : String(error),
+            error: message,
+          });
+          this.reconcileCoalescedMirrorBatches([...coalescedBatchIds], {
+            status: "failed",
+            error: message,
           });
         }
       }

@@ -197,6 +197,24 @@ function conflictReplacement(
   region: Extract<MergeRegion, { kind: "conflict" }>,
   side: Side
 ) {
+  if (region.format === "json" && !region[side].trim()) {
+    const removed = text.slice(span.from, span.to);
+    const after = text.slice(span.to).replace(/^\s+/u, "");
+    const hasFollowing =
+      after.length > 0 &&
+      !after.startsWith("}") &&
+      !after.startsWith("]") &&
+      !after.startsWith(",");
+    if (!hasFollowing && !removed.replace(/\s+$/u, "").endsWith(",")) {
+      const before = text.slice(0, span.from);
+      const comma = /,(\s*)$/u.exec(before);
+      if (comma) {
+        const commaFrom = before.length - comma[0].length;
+        const keep = before.slice(commaFrom + 1).replace(/[ \t]+$/u, "");
+        return { from: commaFrom, to: span.to, insert: keep };
+      }
+    }
+  }
   const without = text.slice(0, span.from) + text.slice(span.to);
   let value = region[side];
   const zeroWidthSide = region.local === "" || region.remote === "";

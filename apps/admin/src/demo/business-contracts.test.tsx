@@ -7,7 +7,11 @@ import type {
   PersonalAccessTokenListRow,
   UnifiedContentSyncStatus,
 } from "@/lib/admin-api-client";
-import { cancelWebDemoRequests, dispatchWebDemoAction } from "@/lib/web-demo-runtime";
+import {
+  cancelWebDemoRequests,
+  dispatchWebDemoAction,
+  getWebDemoSceneOptions,
+} from "@/lib/web-demo-runtime";
 import { PlaybookSyncStatusDetails } from "../pages/content-sync";
 import { setupAdminDemoApiMocks } from "./mock-admin-api";
 
@@ -87,6 +91,101 @@ describe("Web Demo business contracts without Chromium", () => {
       await api(`content-repo/tasks/${list.items[0].id}/retry`, { method: "POST" })
     ).json();
     expect(retry).toMatchObject({ status: "started", taskId: list.items[0].id, operation: "push" });
+  });
+
+  test("preserves edited demo Playbook objects when pulling local resolutions", async () => {
+    const jsonHeaders = { "content-type": "application/json" };
+    const topicBody = "# Topic: Testing\n\n本地编辑内容。\n";
+    expect(
+      (
+        await api("playbook/objects/topic/testing", {
+          method: "PATCH",
+          headers: jsonHeaders,
+          body: JSON.stringify({ body: topicBody }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await api("playbook/publish", {
+          method: "POST",
+          headers: jsonHeaders,
+          body: JSON.stringify({ objects: [{ kind: "topic", slug: "testing" }] }),
+        })
+      ).status
+    ).toBe(200);
+    const topicDiff = await (await api("playbook/diff")).json();
+    const topicItem = topicDiff.items.find(
+      (entry: { key: string }) => entry.key === "topic:testing"
+    );
+    expect(topicItem?.state).toBe("merge-conflict");
+    expect(topicItem?.files?.[0]?.local).toContain("本地编辑内容");
+    const topicPull = await api("playbook/pull", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        objects: [
+          {
+            kind: "topic",
+            slug: "testing",
+            resolutions: [{ conflictId: topicItem.conflicts[0].id, choice: "local" }],
+          },
+        ],
+      }),
+    });
+    expect(topicPull.status).toBe(200);
+    const topicDetail = await (await api("playbook/objects/topic/testing")).json();
+    expect(topicDetail.source.body).toContain("本地编辑内容");
+
+    const alphaDetail = await (await api("playbook/objects/project/alpha")).json();
+    const alphaBody = String(alphaDetail.source.body).replace(
+      "一个用于演示的项目实践快照，镜像失败不阻塞阅读。",
+      "用户编辑后的本地内容。"
+    );
+    expect(alphaBody).toContain("用户编辑后的本地内容");
+    await api("playbook/objects/project/alpha", {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({ body: alphaBody }),
+    });
+    await api("playbook/publish", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ objects: [{ kind: "project", slug: "alpha" }] }),
+    });
+    const alphaDiff = await (await api("playbook/diff")).json();
+    const alphaItem = alphaDiff.items.find(
+      (entry: { key: string }) => entry.key === "project:alpha"
+    );
+    expect(alphaItem?.files?.[0]?.local).toContain("用户编辑后的本地内容");
+    const alphaPull = await api("playbook/pull", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        objects: [
+          {
+            kind: "project",
+            slug: "alpha",
+            resolutions: [{ conflictId: alphaItem.conflicts[0].id, choice: "local" }],
+          },
+        ],
+      }),
+    });
+    expect(alphaPull.status).toBe(200);
+    const alphaAfter = await (await api("playbook/objects/project/alpha")).json();
+    expect(alphaAfter.source.body).toContain("用户编辑后的本地内容");
+  });
+
+  test("exposes the merge batch scene on the canonical merge routes", () => {
+    for (const pathname of [
+      "/admin/content-sync/blog/merge",
+      "/admin/content-sync/playbook/merge",
+      "/admin/content-merge",
+    ]) {
+      expect(getWebDemoSceneOptions(pathname, "admin").map((option) => option.value)).toContain(
+        "admin-merge-batch"
+      );
+    }
   });
 
   test("denies the real admin adapter status endpoint to guests", async () => {

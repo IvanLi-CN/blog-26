@@ -721,6 +721,7 @@ let DEMO_ALPHA_REMOTE = DEMO_ALPHA_BASE.replace(
   DEMO_ALPHA_LINE,
   "一个用于演示的项目实践快照，并记录批次 ID。"
 );
+const DEMO_ALPHA_ABSOLUTE_LINE = DEMO_ALPHA_LINES.indexOf(DEMO_ALPHA_LINE);
 
 // Keep the demo object detail consistent with the conflict surface shown before any pull.
 const demoAlphaObject = demoObjects.find(
@@ -808,6 +809,8 @@ function applyDemoMirror(batch: (typeof demoBatches)[number]) {
 }
 
 function demoAlphaConflict(object: DemoPlaybookObject) {
+  const localLine = object.sourceText.split("\n")[DEMO_ALPHA_ABSOLUTE_LINE] ?? object.sourceText;
+  const remoteLine = DEMO_ALPHA_REMOTE.split("\n")[DEMO_ALPHA_ABSOLUTE_LINE] ?? DEMO_ALPHA_REMOTE;
   return {
     id: `${object.key}|${object.path}|body||${DEMO_ALPHA_LINE_NUMBER}`,
     key: object.key,
@@ -818,11 +821,30 @@ function demoAlphaConflict(object: DemoPlaybookObject) {
     field: null,
     section: "Alpha",
     base: DEMO_ALPHA_LINE,
-    remote: "一个用于演示的项目实践快照，并记录批次 ID。",
-    local: "一个用于演示的项目实践快照，镜像失败不阻塞阅读。",
+    remote: remoteLine,
+    local: localLine,
     baseLine: DEMO_ALPHA_LINE_NUMBER,
     remoteLine: DEMO_ALPHA_LINE_NUMBER,
     localLine: DEMO_ALPHA_LINE_NUMBER,
+  };
+}
+
+function demoTestingFileConflict(object: DemoPlaybookObject) {
+  return {
+    id: `${object.key}|file`,
+    key: object.key,
+    kind: object.kind,
+    slug: object.slug,
+    path: object.path,
+    target: "file" as const,
+    field: null,
+    section: null,
+    base: DEMO_TESTING_BASE,
+    remote: DEMO_TESTING_REMOTE,
+    local: object.sourceText,
+    baseLine: null,
+    remoteLine: null,
+    localLine: null,
   };
 }
 
@@ -1178,6 +1200,48 @@ export function handleDemoPlaybookRequest(
                 : [],
           };
         }
+        if (object.sourceText === DEMO_TESTING_REMOTE) {
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: "synced" as const,
+            localHash: "demo-remote-testing",
+            baselineHash: "demo-remote-testing",
+            remoteHash: "demo-remote-testing",
+            conflicts: [],
+            files: [],
+          };
+        }
+        if (object.sourceText !== DEMO_TESTING_BASE) {
+          const conflict = demoTestingFileConflict(object);
+          return {
+            key: object.key,
+            kind: object.kind,
+            slug: object.slug,
+            path: object.path,
+            state: "merge-conflict" as const,
+            localHash: `demo-published-${object.slug}`,
+            baselineHash: object.baseHash,
+            remoteHash: `demo-remote-${object.slug}`,
+            conflicts: [conflict],
+            files: [
+              {
+                path: object.path,
+                local: object.sourceText,
+                remote: DEMO_TESTING_REMOTE,
+                base: DEMO_TESTING_BASE,
+                regions: buildPlaybookMergeRegions({
+                  localText: object.sourceText,
+                  remoteText: DEMO_TESTING_REMOTE,
+                  baseText: DEMO_TESTING_BASE,
+                  conflicts: [conflict],
+                }),
+              },
+            ],
+          };
+        }
         return {
           key: object.key,
           kind: object.kind,
@@ -1479,6 +1543,44 @@ export function handleDemoPlaybookRequest(
       if (selectedKeys && !selectedKeys.has(object.key)) continue;
       if (demoPullStates.has(object.key)) continue;
       if (object.key === "topic:testing") {
+        if (object.sourceText !== DEMO_TESTING_BASE && object.sourceText !== DEMO_TESTING_REMOTE) {
+          const conflict = demoTestingFileConflict(object);
+          const entry = requested.find(
+            (candidate) => `${candidate.kind}:${candidate.slug}` === object.key
+          );
+          const resolution = entry?.resolutions?.find(
+            (candidate) => candidate.conflictId === conflict.id
+          );
+          if (resolution?.choice === "remote") {
+            demoPullStates.set(object.key, {
+              localText: DEMO_TESTING_REMOTE,
+              localHash: "demo-remote-testing",
+              baselineHash: "demo-remote-testing",
+              remoteHash: "demo-remote-testing",
+              state: "synced",
+            });
+            object.sourceText = DEMO_TESTING_REMOTE;
+            object.baseHash = "demo-remote-testing";
+            object.baseCommit = "demo-remote-commit";
+            changed = true;
+            continue;
+          }
+          if (resolution?.choice === "local") {
+            demoPullStates.set(object.key, {
+              localText: object.sourceText,
+              localHash: `demo-local-${object.slug}`,
+              baselineHash: "demo-remote-testing",
+              remoteHash: "demo-remote-testing",
+              state: "to-push",
+            });
+            object.baseHash = `demo-local-${object.slug}`;
+            object.baseCommit = "demo-remote-commit";
+            localChoiceObjects.push(object);
+            continue;
+          }
+          conflicts.push({ key: object.key, conflicts: [conflict] });
+          continue;
+        }
         demoPullStates.set(object.key, {
           localText: DEMO_TESTING_REMOTE,
           localHash: "demo-remote-testing",
@@ -1513,15 +1615,17 @@ export function handleDemoPlaybookRequest(
           object.baseCommit = "demo-remote-commit";
           changed = true;
         } else {
+          const localText = object.sourceText;
           demoPullStates.set(object.key, {
-            localText: DEMO_ALPHA_LOCAL,
+            localText,
             localHash: "demo-local-alpha",
             baselineHash: "demo-remote-alpha",
             remoteHash: "demo-remote-alpha",
             state: "to-push",
           });
-          object.sourceText = DEMO_ALPHA_LOCAL;
+          object.sourceText = localText;
           object.baseHash = "demo-local-alpha";
+          object.baseCommit = "demo-remote-commit";
           localChoiceObjects.push(object);
         }
       } else {

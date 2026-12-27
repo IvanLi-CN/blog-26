@@ -68,11 +68,19 @@ function chunkKey(remote: string, local: string) {
   return `${remote}\u0000${local}`;
 }
 
+function clampChunkPos(doc: Text, pos: number) {
+  return Math.min(Math.max(pos, 0), doc.length);
+}
+
+function sliceChunk(doc: Text, from: number, to: number) {
+  return doc.sliceString(clampChunkPos(doc, from), clampChunkPos(doc, to));
+}
+
 function keyedChunks(chunks: readonly Chunk[], remoteDoc: Text, localDoc: Text) {
   const counts = new Map<string, number>();
   return chunks.map((chunk) => {
-    const remoteSlice = remoteDoc.sliceString(chunk.fromA, chunk.toA);
-    const localSlice = localDoc.sliceString(chunk.fromB, chunk.toB);
+    const remoteSlice = sliceChunk(remoteDoc, chunk.fromA, chunk.toA);
+    const localSlice = sliceChunk(localDoc, chunk.fromB, chunk.toB);
     const content = chunkKey(remoteSlice, localSlice);
     const ordinal = counts.get(content) ?? 0;
     counts.set(content, ordinal + 1);
@@ -82,25 +90,25 @@ function keyedChunks(chunks: readonly Chunk[], remoteDoc: Text, localDoc: Text) 
 
 function remapLocalChoices(chosen: ReadonlySet<string>, transaction: Transaction, remote: Text) {
   if (chosen.size === 0) return new Set<string>();
-  const oldChunks = keyedChunks(
-    getChunks(transaction.startState)?.chunks ?? [],
-    remote,
-    transaction.startState.doc
-  );
+  const oldDoc = transaction.startState.doc;
+  const newDoc = transaction.newDoc;
+  const oldChunks = keyedChunks(getChunks(transaction.startState)?.chunks ?? [], remote, oldDoc);
   const newChunks = keyedChunks(
-    MergeChunk.build(remote, transaction.newDoc, { scanLimit: 500 }),
+    MergeChunk.build(remote, newDoc, { scanLimit: 500 }),
     remote,
-    transaction.newDoc
+    newDoc
   );
   const next = new Set<string>();
   for (const entry of oldChunks) {
     if (!chosen.has(entry.key)) continue;
-    const from = transaction.changes.mapPos(entry.chunk.fromB, 1);
-    const to = transaction.changes.mapPos(entry.chunk.toB, -1);
+    const rawFrom = clampChunkPos(oldDoc, entry.chunk.fromB);
+    const rawTo = clampChunkPos(oldDoc, entry.chunk.toB);
+    const from = transaction.changes.mapPos(rawFrom, 1);
+    const to = transaction.changes.mapPos(rawTo, rawFrom === rawTo ? 1 : -1);
     const match = newChunks.find(
       (candidate) =>
-        candidate.chunk.fromB === from &&
-        candidate.chunk.toB === to &&
+        clampChunkPos(newDoc, candidate.chunk.fromB) === from &&
+        clampChunkPos(newDoc, candidate.chunk.toB) === to &&
         candidate.content === entry.content
     );
     if (match) next.add(match.key);
@@ -111,10 +119,14 @@ function remapLocalChoices(chosen: ReadonlySet<string>, transaction: Transaction
 function adoptRemoteChunk(view: EditorView, remote: Text, chunk: Chunk) {
   const oldKeyed = keyedChunks(getChunks(view.state)?.chunks ?? [], remote, view.state.doc);
   const oldChosen = view.state.field(localChoices);
+  const from = clampChunkPos(view.state.doc, chunk.fromB);
+  const to = clampChunkPos(view.state.doc, chunk.toB);
+  const remoteFrom = clampChunkPos(remote, chunk.fromA);
+  const remoteTo = clampChunkPos(remote, chunk.toA);
   const changes = {
-    from: chunk.fromB,
-    to: chunk.toB,
-    insert: remote.sliceString(chunk.fromA, chunk.toA),
+    from,
+    to,
+    insert: remote.sliceString(remoteFrom, remoteTo),
   };
   const nextState = view.state.update({
     changes,

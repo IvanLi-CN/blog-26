@@ -247,6 +247,37 @@ describe("playbook merge regions", () => {
     expect(derivePlaybookResolutions(tagRegions, tagsRemote).get(tags.id)).toBe("remote");
   });
 
+  test("keeps trailing blank lines for keep-chomping block scalars", () => {
+    const baseText = "---\ntitle: T\nnotes: |+\n  line\n\n---\nBody\n";
+    const localText = "---\ntitle: T\nnotes: |+\n  line\n\n---\nBody\n";
+    const remoteText = "---\ntitle: T\nnotes: |+\n  line\n\n\n---\nBody\n";
+    const item = conflict({
+      id: "topic:demo|frontmatter|notes",
+      target: "frontmatter",
+      field: "notes",
+      section: null,
+      base: "line",
+      local: "line",
+      remote: "line",
+      baseLine: 3,
+      localLine: 3,
+      remoteLine: 3,
+    });
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts: [item],
+    });
+    const region = regions.find((entry) => entry.kind === "conflict");
+    expect(region).toMatchObject({
+      local: "notes: |+\n  line\n",
+      remote: "notes: |+\n  line\n\n",
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(item.id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, remoteText).get(item.id)).toBe("remote");
+  });
+
   test("indented frontmatter delimiter does not shift body conflicts", () => {
     const baseText = "---\ndescription: |\n  ---\n  same\n---\nbody\nold\n";
     const localText = "---\ndescription: |\n  ---\n  same\n---\nbody\nlocal\n";
@@ -974,6 +1005,50 @@ describe("playbook merge regions", () => {
       derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID\nC\n").get(item.id)
     ).toBeUndefined();
     expect(derivePlaybookResolutions(regions, "---\n---\nA\nHYBRID").get(item.id)).toBeUndefined();
+  });
+
+  test("does not treat adjacent conflicts as matching stable context", () => {
+    const baseText = "---\ntitle: Base\ndescription: BaseDesc\nowner: Owner\n---\nBody\n";
+    const localText = "---\nowner: Owner\n---\nBody\n";
+    const remoteText =
+      "---\ntitle: RemoteTitle\ndescription: RemoteDesc\nowner: Owner\n---\nBody\n";
+    const conflicts = [
+      conflict({
+        id: "topic:demo|frontmatter|title",
+        target: "frontmatter",
+        field: "title",
+        section: null,
+        base: "Base",
+        local: null,
+        remote: "RemoteTitle",
+        baseLine: 2,
+        remoteLine: 2,
+        localLine: null,
+      }),
+      conflict({
+        id: "topic:demo|frontmatter|description",
+        target: "frontmatter",
+        field: "description",
+        section: null,
+        base: "BaseDesc",
+        local: null,
+        remote: "RemoteDesc",
+        baseLine: 3,
+        remoteLine: 3,
+        localLine: null,
+      }),
+    ];
+    const regions = buildPlaybookMergeRegions({
+      localText,
+      remoteText,
+      baseText,
+      conflicts,
+    });
+    expect(derivePlaybookResolutions(regions, localText).get(conflicts[0].id)).toBe("local");
+    expect(derivePlaybookResolutions(regions, localText).get(conflicts[1].id)).toBe("local");
+    const hybrid = "---\nHYBRID\nowner: Owner\n---\nBody\n";
+    expect(derivePlaybookResolutions(regions, hybrid).get(conflicts[0].id)).toBeUndefined();
+    expect(derivePlaybookResolutions(regions, hybrid).get(conflicts[1].id)).toBeUndefined();
   });
 
   test("orders zero-width local deletions before same-line conflicts", () => {
