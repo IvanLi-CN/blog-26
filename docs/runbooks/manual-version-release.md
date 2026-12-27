@@ -69,6 +69,8 @@ Product Release 失败或取消后，默认运行 **Retry Product Release**（`.
 
 原 run 恢复时先 restore 原 run 的 inputs/products；已登记的 artifact、版本、sourceSha、mergeSha 和摘要只能复用，任何 identity 或字节冲突都停止。成功的 `record inputs`、`record products` 或 publication checkpoint 会清除旧 failure；通知会显示 version、identity、source/merge SHA、run URL、attempt、phase、step 和 recovery target。
 
+原 run 的冻结产物已缺失，但发布和部署已完成（`stage: deployed`，`publish_stable` 在推进 latest 前失败）时，运行 **Recover Published Release**（`.github/workflows/recover-published-release.yml`），填写原 `release_id` 和 GitHub Release `tag`；静态站已部署时可设 `deploy=false`。入口从不可变 GitHub Release 资产核验站点与镜像后推进 latest 并完成 ledger。
+
 如果 Product Release 在任何 inputs/products 产生前被 GitHub Actions 取消，仍应先 retry 原 run。只有确认原 run 无 artifact 且决定放弃时，才手动运行 **Abandon Cancelled Product Release**（`.github/workflows/abandon-cancelled-release.yml`）；入口会再次核验原运行、拒绝已有冻结产物，并将该身份正式标记为 abandoned。随后重新运行 **Manual Product Release**，版本留空即可按已验证影响自动分配下一个可用版本，不复用已烧毁身份。
 
 如果 Product Release 已冻结 inputs 但在生成 products 前失败，必须运行 **Retry Product Release**，不能 abandon；原 inputs artifact 可用时，**Abandon Failed Product Release Inputs**（`.github/workflows/abandon-failed-inputs-release.yml`）会拒绝。只有 GitHub 已证明原 inputs artifact 缺失或过期、没有任何 products artifact，并且确实决定烧毁 identity 时，才允许该 emergency workflow；它要求 `confirm_loss=true` 和非空 `incident_reason`，会保留原失败上下文并标记 abandoned。该操作必须在 GitHub Actions 中执行，以保留 release ledger 所需的 `github-actions[bot]` Verified 签名；本地用户令牌不能直接写入 ledger。
