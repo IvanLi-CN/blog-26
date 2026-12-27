@@ -17,6 +17,7 @@ import {
   frontendUsers,
   memoClippings,
   posts,
+  searchOutbox,
   sessions,
   siteFeatureSettings,
   users,
@@ -520,6 +521,27 @@ test("canonical files rebuild a deleted index without executing completed materi
     await service.idle();
     expect((await db.select().from(memoClippings))[0]?.creatorId).toBe("creator");
     expect((await buildPublicSnapshot()).clippingArticles?.clip.translation).toContain("正文。");
+  } finally {
+    await service.close();
+  }
+});
+
+test("reconcile does not append search outbox rows when the clipping index is unchanged", async () => {
+  const service = await ClippingService.open({
+    store,
+    runtimePath: join(root, "pi.sqlite"),
+    memoIds: async () => [id],
+    resolveModel: async () => ({ model: null, baseUrl: null, apiKey: null }),
+    scanIntervalMs: 60_000,
+  });
+  try {
+    await service.idle();
+    await service.reconcile(id);
+    const before = (await db.select().from(searchOutbox)).length;
+    await service.reconcile(id);
+    await service.reconcile(id);
+    const after = (await db.select().from(searchOutbox)).length;
+    expect(after).toBe(before);
   } finally {
     await service.close();
   }
