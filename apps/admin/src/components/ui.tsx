@@ -417,12 +417,14 @@ export function Disclosure({
   className,
   summary,
   summaryClassName,
+  contentClassName,
   children,
   defaultOpen,
 }: {
   className?: string;
   summary: ReactNode;
   summaryClassName?: string;
+  contentClassName?: string;
   children: ReactNode;
   defaultOpen?: boolean;
 }) {
@@ -436,7 +438,7 @@ export function Disclosure({
       >
         {summary}
       </summary>
-      <div className="mt-4">{children}</div>
+      <div className={cn("mt-4", contentClassName)}>{children}</div>
     </details>
   );
 }
@@ -474,7 +476,7 @@ export function Alert({
           tone === "default" && "text-primary"
         )}
       />
-      <div>{children}</div>
+      <div className="min-w-0 flex-1 break-words">{children}</div>
     </div>
   );
 }
