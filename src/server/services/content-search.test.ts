@@ -27,6 +27,7 @@ import {
   ragIndexConfigs,
   ragIndexTargets,
   searchIndexState,
+  searchOutbox,
   searchSemanticEmbeddings,
   searchSettings,
   users,
@@ -439,6 +440,29 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
     expect((await executeContentModes({ q: "SQLite", mode: "keyword" })).results).toEqual([]);
     await db.delete(posts);
     expect(await index.check()).toMatchObject({ ok: true, expected: 0, indexed: 0 });
+  });
+  test("prunes applied outbox rows after advancing the checkpoint", async () => {
+    await db.insert(posts).values(fixture("pruned", "SQLite"));
+    const index = await contentSearchIndex();
+    await index.synchronize();
+    const first = await index.status();
+    expect(first.lag).toBe(0);
+    expect(first.watermark).toBeGreaterThan(0);
+    expect(db.select({ seq: searchOutbox.seq }).from(searchOutbox).all()).toEqual([
+      { seq: first.state?.checkpoint },
+    ]);
+
+    await db.update(posts).set({ body: "PostgreSQL" }).where(eq(posts.id, "pruned"));
+    expect(
+      (await executeContentModes({ q: "PostgreSQL", mode: "keyword" })).results.map(
+        (item) => item.slug
+      )
+    ).toEqual(["pruned"]);
+    const second = await index.status();
+    expect(second.lag).toBe(0);
+    expect(db.select({ seq: searchOutbox.seq }).from(searchOutbox).all()).toEqual([
+      { seq: second.state?.checkpoint },
+    ]);
   });
   test("atomically rebuilds a generation and detects missing projection state", async () => {
     const index = await contentSearchIndex();

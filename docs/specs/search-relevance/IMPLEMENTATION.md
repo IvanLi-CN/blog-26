@@ -22,7 +22,7 @@ RAG 模型只接收受控候选上下文与静态策略，不接收未经授权�
 
 ## 持久投影
 
-新增迁移 `0012_search_modes.sql` 创建 outbox、内容修订号、索引 checkpoint 与搜索设置；posts 和 memo_clippings 的事务内触发器覆盖各写入入口。结构迁移不进行全量历史回填，显式 prepare 在准备阶段补齐历史修订号并分页构造新索引。索引存储在 `SEARCH_INDEX_PATH`，缺省为 `${DB_PATH}.search`，开发、测试、生产目录必须分离。
+新增迁移 `0012_search_modes.sql` 创建 outbox、内容修订号、索引 checkpoint 与搜索设置；posts 和 memo_clippings 的事务内触发器覆盖各写入入口。结构迁移不进行全量历史回填，显式 prepare 在准备阶段补齐历史修订号并分页构造新索引。索引存储在 `SEARCH_INDEX_PATH`，缺省为 `${DB_PATH}.search`，开发、测试、生产目录必须分离。checkpoint 推进后分批清理已应用的 outbox 行；剪藏 reconcile 仅在 manifest 或投影确实变化时写入索引表，无变化扫描不再追加 outbox。
 
 单 writer 串行处理 outbox；索引持久提交和 reader reload 成功后才保存 SQLite checkpoint。Console 启动入口与打包后的 SSR 在同一进程共享规范化路径对应的投影、writer 和串行队列，受控错误跨 bundle 保持可识别。中间退出后重放幂等，不重复文档。查询记录开始时水位，最多等待 2 秒；未准备、坏索引、版本不匹配、提交失败或内容无法确认时返回明确不可用。请求不会隐式全量重建。启动先准备投影，再启动有界后台追赶。
 
