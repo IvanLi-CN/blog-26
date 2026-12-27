@@ -201,21 +201,21 @@ class SearchProjection {
   private async pruneAppliedOutbox(checkpoint: number) {
     if (checkpoint <= 0) return;
     try {
-      while (true) {
-        const batch = await db
-          .select({ seq: searchOutbox.seq })
-          .from(searchOutbox)
-          .where(lt(searchOutbox.seq, checkpoint))
-          .orderBy(asc(searchOutbox.seq))
-          .limit(10_000);
-        if (!batch.length) return;
-        await db.delete(searchOutbox).where(
-          inArray(
-            searchOutbox.seq,
-            batch.map((row) => row.seq)
-          )
-        );
-      }
+      // One bounded batch per call: the runtime tick drains any backlog without
+      // extending a search request or startup prepare into an unbounded delete.
+      const batch = await db
+        .select({ seq: searchOutbox.seq })
+        .from(searchOutbox)
+        .where(lt(searchOutbox.seq, checkpoint))
+        .orderBy(asc(searchOutbox.seq))
+        .limit(10_000);
+      if (!batch.length) return;
+      await db.delete(searchOutbox).where(
+        inArray(
+          searchOutbox.seq,
+          batch.map((row) => row.seq)
+        )
+      );
     } catch (error) {
       // Pruning is best-effort: applied rows must never make search unavailable.
       console.error("[search-index] outbox prune failed", error);
