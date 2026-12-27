@@ -117,10 +117,38 @@ async function saveIndex(manifest: ClippingManifest, projection: Projection) {
     manifest: JSON.stringify(manifest),
     updatedAt: Date.now(),
   };
-  await db
-    .insert(memoClippings)
-    .values(record)
-    .onConflictDoUpdate({ target: memoClippings.memoId, set: record });
+  let changed = false;
+  const existing = db
+    .select()
+    .from(memoClippings)
+    .where(eq(memoClippings.memoId, manifest.memoId))
+    .get();
+  if (
+    !existing ||
+    existing.id !== record.id ||
+    existing.creatorId !== record.creatorId ||
+    existing.revision !== record.revision ||
+    existing.enabled !== record.enabled ||
+    existing.deleted !== record.deleted ||
+    existing.targetUrl !== record.targetUrl ||
+    existing.currentVersionId !== record.currentVersionId ||
+    existing.conversationId !== record.conversationId ||
+    existing.manifest !== record.manifest
+  ) {
+    await db
+      .insert(memoClippings)
+      .values(record)
+      .onConflictDoUpdate({ target: memoClippings.memoId, set: record });
+    changed = true;
+  }
+  const existingVersions = new Map(
+    db
+      .select()
+      .from(memoClippingVersions)
+      .where(eq(memoClippingVersions.clippingId, manifest.id))
+      .all()
+      .map((row) => [row.id, row])
+  );
   for (const version of manifest.versions) {
     const entry = {
       id: version.id,
@@ -131,32 +159,67 @@ async function saveIndex(manifest: ClippingManifest, projection: Projection) {
       status: version.status,
       metadata: JSON.stringify(version),
     };
+    const previous = existingVersions.get(entry.id);
+    if (
+      previous &&
+      previous.clippingId === entry.clippingId &&
+      previous.revision === entry.revision &&
+      previous.targetUrl === entry.targetUrl &&
+      previous.createdAt === entry.createdAt &&
+      previous.status === entry.status &&
+      previous.metadata === entry.metadata
+    )
+      continue;
     await db
       .insert(memoClippingVersions)
       .values(entry)
       .onConflictDoUpdate({ target: memoClippingVersions.id, set: entry });
+    changed = true;
   }
   if (projection && manifest.enabled && !manifest.deleted) {
-    await db
-      .update(posts)
-      .set({
-        body: projection.content,
-        title: projection.title ?? "",
-        excerpt: buildMemoExcerpt(projection.content, projection.title),
-      })
-      .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")));
+    const next = {
+      body: projection.content,
+      title: projection.title ?? "",
+      excerpt: buildMemoExcerpt(projection.content, projection.title),
+    };
+    const current = db
+      .select({ body: posts.body, title: posts.title, excerpt: posts.excerpt })
+      .from(posts)
+      .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")))
+      .get();
+    if (
+      current &&
+      (current.body !== next.body ||
+        current.title !== next.title ||
+        current.excerpt !== next.excerpt)
+    ) {
+      await db
+        .update(posts)
+        .set(next)
+        .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")));
+      changed = true;
+    }
   }
   if (!manifest.enabled && !manifest.deleted) {
     const authored = await readAuthoredMemo(manifest.memoId);
-    await db
-      .update(posts)
-      .set({
-        body: authored.body.trim(),
-        title: extractMemoTitle(authored.frontmatter, authored.body),
-      })
-      .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")));
+    const next = {
+      body: authored.body.trim(),
+      title: extractMemoTitle(authored.frontmatter, authored.body),
+    };
+    const current = db
+      .select({ body: posts.body, title: posts.title })
+      .from(posts)
+      .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")))
+      .get();
+    if (current && (current.body !== next.body || current.title !== next.title)) {
+      await db
+        .update(posts)
+        .set(next)
+        .where(and(eq(posts.id, manifest.memoId), eq(posts.type, "memo")));
+      changed = true;
+    }
   }
-  clearSearchCache();
+  if (changed) clearSearchCache();
 }
 
 function publicError(error: unknown) {
@@ -447,7 +510,7 @@ export class ClippingService {
       }
       // Also refresh the rebuildable index on remarks-only edits and after an index loss.
       await this.stopAssistantGenerationsForVersions(memoId, assistantVersionsToStop);
-      await this.persist(manifest);
+      await this.persist(manifest, { saveManifest: changed });
     });
     for (const conversation of abort)
       await this.runtime.abort(conversation).catch((error) => {
@@ -457,8 +520,8 @@ export class ClippingService {
     this.pump();
   }
 
-  private async persist(manifest: ClippingManifest) {
-    await this.store.save(manifest);
+  private async persist(manifest: ClippingManifest, options: { saveManifest?: boolean } = {}) {
+    if (options.saveManifest !== false) await this.store.save(manifest);
     const projection = manifest.deleted
       ? null
       : await projectClippingMemo(manifest.memoId, this.store);

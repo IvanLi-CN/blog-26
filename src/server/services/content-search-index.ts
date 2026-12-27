@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import path from "node:path";
-import { and, asc, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, lt, sql } from "drizzle-orm";
 import { buildSearchSnippet } from "@/lib/ai/search-snippet";
 import { db, initializeDB } from "@/lib/db";
 import {
@@ -195,7 +195,31 @@ class SearchProjection {
         .where(eq(searchIndexState.id, "content"));
       state = { ...state, checkpoint };
     }
+    await this.pruneAppliedOutbox(state.checkpoint);
     return native;
+  }
+  private async pruneAppliedOutbox(checkpoint: number) {
+    if (checkpoint <= 0) return;
+    try {
+      while (true) {
+        const batch = await db
+          .select({ seq: searchOutbox.seq })
+          .from(searchOutbox)
+          .where(lt(searchOutbox.seq, checkpoint))
+          .orderBy(asc(searchOutbox.seq))
+          .limit(10_000);
+        if (!batch.length) return;
+        await db.delete(searchOutbox).where(
+          inArray(
+            searchOutbox.seq,
+            batch.map((row) => row.seq)
+          )
+        );
+      }
+    } catch (error) {
+      // Pruning is best-effort: applied rows must never make search unavailable.
+      console.error("[search-index] outbox prune failed", error);
+    }
   }
   async synchronize(target?: number) {
     const watermark = target ?? (await this.status()).watermark;
