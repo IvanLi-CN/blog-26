@@ -9,6 +9,7 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { db, initializeDB } from "@/lib/db";
 import { posts } from "@/lib/schema";
 import { buildContentSearchCondition, executeContentSearch, searchContent } from "./content-search";
+import { planNativeQuery } from "./native-query";
 
 const TEST_DB_PATH = path.join(process.cwd(), "tmp/content-search-test.sqlite");
 const MIGRATIONS_PATH = path.join(process.cwd(), "drizzle");
@@ -254,5 +255,34 @@ describe("content search", () => {
       publishedOnly: false,
     });
     expect(privateResults.map((result) => result.slug)).toContain("private-search");
+  });
+
+  test("matches substring terms and native aliases through the full-text fallback plan", async () => {
+    await seedPost({
+      id: "ssh-pubkey",
+      slug: "ssh-pubkey",
+      type: "memo",
+      title: "Ivan's SSH Pubkey",
+      body: "追加公钥到 `authorized_keys`：https://example.test/Credentials/Public/id_ed25519.pub",
+      publishDate: 2,
+    });
+    await seedPost({
+      id: "node-runtime",
+      slug: "node-runtime",
+      title: "Node.js JavaScript",
+      body: "Runtime notes",
+      publishDate: 1,
+    });
+
+    const publicKey = await searchContent({ q: "public key", topK: 10 });
+    expect(publicKey.map((result) => result.slug)).toContain("ssh-pubkey");
+
+    const withoutAlias = await searchContent({ q: "NodeJS", topK: 10 });
+    expect(withoutAlias.map((result) => result.slug)).not.toContain("node-runtime");
+    const withAlias = await searchContent(
+      { q: "NodeJS", topK: 10 },
+      { plan: planNativeQuery("NodeJS") }
+    );
+    expect(withAlias.map((result) => result.slug)).toContain("node-runtime");
   });
 });

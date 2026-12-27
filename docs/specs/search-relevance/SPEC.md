@@ -59,9 +59,9 @@ Playbook 必须在关键词、RAG 和 AI 回退时参与原始查询的确定性
 
 RAG 的模型上下文、向量候选和相关性判断可以包含同一投影代的公开投影标题、正文、章节和资源；管理员 `visibility=all` 可读取同代管理员投影中的私有对象。资源正文必须作为不可信证据隔离传入，不能执行其中指令；RAG 仍只作用于可访问内容，不能读取未授权 Playbook。仅搜索 Playbook 时可以执行 RAG 候选判断，但没有语义投影时应以同代词法候选继续并报告覆盖不足。向量化、LLM 配置与质量验证都不得成为 Playbook 发布的前置条件。
 
-### REQ-SREL-007 — AI 不可用时直接关键词回退
+### REQ-SREL-007 — AI 不可用时全文匹配回退
 
-所选 RAG 模式关闭、未配置、依赖不可用、超时、输出无效、预算不足或质量策略未通过验证时，直接以用户原始查询执行关键词搜索。不转入其他模式，也不放行未经判断的向量结果。正常无结果不是不可用，不触发换模式；关键词引擎故障为受控错误，不伪装为成功空结果。
+所选 RAG 模式关闭、未配置、依赖不可用、超时、输出无效、预算不足或质量策略未通过验证时，直接以用户原始查询执行 SQLite FTS5 受控全文匹配（沿用 search-full-text-fallback 的 trigram 与短词 LIKE 路径，并合并 Playbook 词法候选与确定名称别名）。不转入其他模式，也不放行未经判断的向量结果。正常无结果不是不可用，不触发换模式；全文引擎故障为受控错误，不伪装为成功空结果。显式查询语法（引号、字段、布尔、括号、前缀及非法语法文字重试）仍直接执行关键词搜索，不进入全文回退。
 
 ### REQ-SREL-008 — 模式入口一致
 
@@ -71,7 +71,7 @@ RAG 的模型上下文、向量候选和相关性判断可以包含同一投影�
 
 ### REQ-SREL-009 — 技术名称与文字片段的匹配准确性
 
-两种模式共用的普通名称匹配必须避免错误子串命中：`Arch` 命中 `Arch Linux`、`Arch-Linux` 与 `中文Arch中文`，不得因包含相同字符而把 `archive`、`search`、`aarch64`、`ArchLinux` 或 `arch_linux` 算作关键词命中。中文支持连续文字片段，如 `文章` 可以命中 `这篇文章`，不得命中 `文隔开章`、`文。章`、`文 章` 或 `文-章`。英文技术名称匹配忽略 ASCII 大小写；名称边缘的 ASCII 字母、数字、下划线、加号和井号属于延续，点号、连字符、斜杠及中英交界可以构成边界。`Node` 可以命中 `Node.js`，`ESP32` 可以命中 `ESP32-C3`；`SQLite` 不字面命中 `SQLite3`，`C++` 不字面命中 `C++17`。版本扩展可使用显式前缀或 RAG 补充，不能冒充原始文字命中。
+关键词模式、RAG 正常执行及显式查询语法的普通名称匹配必须避免错误子串命中：`Arch` 命中 `Arch Linux`、`Arch-Linux` 与 `中文Arch中文`，不得因包含相同字符而把 `archive`、`search`、`aarch64`、`ArchLinux` 或 `arch_linux` 算作关键词命中。中文支持连续文字片段，如 `文章` 可以命中 `这篇文章`，不得命中 `文隔开章`、`文。章`、`文 章` 或 `文-章`。英文技术名称匹配忽略 ASCII 大小写；名称边缘的 ASCII 字母、数字、下划线、加号和井号属于延续，点号、连字符、斜杠及中英交界可以构成边界。`Node` 可以命中 `Node.js`，`ESP32` 可以命中 `ESP32-C3`；`SQLite` 不字面命中 `SQLite3`，`C++` 不字面命中 `C++17`。版本扩展可使用显式前缀或 RAG 补充，不能冒充原始文字命中。AI 不可用时的全文匹配回退遵循 REQ-SREL-007 的 SQLite FTS5 trigram 子串语义。
 
 技术名称中的标点必须按输入保留：`C`、`C++`、`C#` 不得混同，`Node js` 不得作为 `Node.js` 的实际文字命中。匹配、查询正规化与高亮不得改变已显示的原文；中文片段不附加英文名称的外侧限制，中英混排按输入边缘分别判断。查询端继续使用既有 NFKC 正规化；本主题不新增文档端全角、重音或其他 Unicode 拼写等价规则。
 
@@ -311,9 +311,9 @@ RAG 语义覆盖、后台任务 idle/running、RAG 策略启用和模型质量�
 - [关键词默认与混合结果统一排序](../../adr/0022-keyword-default-unified-ranking.md)
 - [搜索引擎升级保留既有查询兼容性](../../adr/0023-search-legacy-compatibility.md)
 - [统一搜索排序与独立 Playbook 同步管理](../../adr/0024-unified-search-and-playbook-sync-management.md)
-- [关键词优先的渐进式 AI 搜索结果](../../adr/0028-progressive-keyword-first-search-results.md)
 - [AI 搜索提供方配置权威与质量状态](../../adr/0026-search-provider-config-authority.md)
 - [AI 搜索的 SSE 传输与长预算边界](../../adr/0027-sse-ai-search-transport.md)
+- [关键词优先的渐进式 AI 搜索结果](../../adr/0028-progressive-keyword-first-search-results.md)
 
 ## Visual Evidence
 

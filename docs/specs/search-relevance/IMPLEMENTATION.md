@@ -12,7 +12,7 @@
 
 ## 运行时边界
 
-`src/server/services/content-search.ts` 是模式执行边界。每次请求先取得原始查询的合法关键词集合 K，再决定是否执行独立 AI 链；所有 AI 故障直接使用原始关键词集合返回，索引故障则为受控错误。K 在上限内完整保留，上限已满时补充不能替换它。RAG 缓存按查询有效判断，不缓存最终结果集合；每次重新检索并校验当前权限与内容版本。公共 JSON 入口保持兼容预算；正式页面的 RAG 请求使用 `/api/public/search/stream`，首事件和 2 秒心跳保护连接，流式模型预算上限 30 秒，取消信号会传入 embedding/chat。
+`src/server/services/content-search.ts` 是模式执行边界。每次请求先取得原始查询的合法关键词集合 K，再决定是否执行独立 AI 链；AI 不可用、超时、输出无效、预算不足或未通过验证时，以原始查询执行 SQLite FTS5 受控全文匹配（trigram 与短词 LIKE，传入 native plan 保留确定名称别名，并合并 Playbook 词法候选），索引故障则为受控错误。显式查询语法直接执行关键词搜索，不进入全文回退。K 在上限内完整保留，上限已满时补充不能替换它。RAG 缓存按查询有效判断，不缓存最终结果集合；每次重新检索并校验当前权限与内容版本。公共 JSON 入口保持兼容预算；正式页面的 RAG 请求使用 `/api/public/search/stream`，首事件和 2 秒心跳保护连接，流式模型预算上限 30 秒，取消信号会传入 embedding/chat。
 
 RAG 独立进行向量检索和候选判断。博客继续读取兼容的 `post_embeddings`，Playbook 使用 `search_semantic_embeddings` 的 source/parent/edition/model/content hash 身份；两者在统一执行器中按同一 RRF 规则合并。Playbook 资源正文使用不可信证据分隔传入模型，模型只能返回已提供候选的相关性、排名和证据；RAG 不读取未经授权的 Playbook。向量新鲜度使用现有 `buildEmbeddingInput` 或同版公开候选摘要，不能将文件源摘要当作跨版嵌入摘要。向量扫描限制为 10,000 行和 64 MiB，每页 200 行，维度、有限数及当前正文再次核验。关键词集合即使未进入判断窗口仍保全；同版语义投影不足时保留词法命中并报告来源覆盖不足。
 
@@ -68,7 +68,7 @@ status 只读持久元信息。独立进程执行 prepare、check 或 rebuild �
 | REQ-SREL-003 / 009 / 013 | 原生匹配矩阵、受控查询测试、SQLite NEAR 兼容及 Node 名称规则已验证。 |
 | REQ-SREL-004 / 015 | URL、历史、迟到响应、实际高亮和移动键盘交互通过；视觉确认待完成。 |
 | REQ-SREL-005 / 006 | 当前文件权限、模型前/返回前校验、Playbook 公开 catalog/资源边界与来源回归已接入；Web Demo 与 VM 合成 provider 已实测 Topic/Policy 统一结果、同版模型输入和权限隔离。 |
-| REQ-SREL-007 / 008 / 014 | 三链独立、原始回退、HTTP/tRPC/MCP 契约及管理员限制通过。 |
+| REQ-SREL-007 / 008 / 014 | 三链独立、AI 不可用时 SQLite FTS5 全文回退（含子串与 Node 别名）、显式语法关键词执行、HTTP/tRPC/MCP 契约及管理员限制通过。 |
 | REQ-SREL-010 / 011 / 012 | 修复后的实际模型分别通过 4 个质量样例和 5 类搜索；策略缓存与预算有界，关键词无 AI。 |
 | REQ-SREL-016 | linux/amd64 原生编译与异步查询、296 条公开内容成本通过；两种发行镜像仍待验收。 |
 | REQ-SREL-017 | 真实事务回滚、SIGKILL、checkpoint 重放、I/O 故障和 generation 切换通过。 |

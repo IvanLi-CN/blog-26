@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { postEmbeddings, posts } from "@/lib/schema";
 import { isClippingSearchMemo, searchContent } from "@/lib/search/content-search";
 import { ContentSearchError, planNativeQuery } from "@/lib/search/native-query";
-import { parseSearchQuery } from "@/lib/search/query";
+import { parseSearchQuery, type SearchQueryPlan } from "@/lib/search/query";
 import { type SearchReason, searchModeSchema } from "@/lib/search/settings";
 import {
   authorizeContent,
@@ -449,21 +449,26 @@ function nearCandidateKey(candidate: NearCandidate) {
     : `blog:${candidate.type ?? "post"}:${candidate.slug}`;
 }
 
-async function keywordNearEnvelope(
+async function fullTextEnvelope(
   input: ContentSearchInput,
   publishedOnly: boolean,
   edition: PlaybookSearchEdition | undefined,
-  visibility: SearchVisibility
+  visibility: SearchVisibility,
+  reason: SearchReason,
+  plan?: SearchQueryPlan
 ): Promise<ContentSearchEnvelope> {
   const limit = Math.min(1000, Math.max(100, input.topK * 5));
   const blog =
     input.source !== "playbook" && wantsBlog(input.type)
-      ? await searchContent({
-          q: input.q,
-          topK: limit,
-          type: blogType(input.type),
-          publishedOnly,
-        })
+      ? await searchContent(
+          {
+            q: input.q,
+            topK: limit,
+            type: blogType(input.type),
+            publishedOnly,
+          },
+          plan ? { plan } : undefined
+        )
       : [];
   const filteredBlog =
     input.type === "clipping"
@@ -526,7 +531,7 @@ async function keywordNearEnvelope(
     ),
     requestedMode: input.mode,
     effectiveMode: "keyword",
-    reason: "explicit-query",
+    reason,
     visibility,
   };
 }
@@ -614,6 +619,24 @@ export async function executeContentModes(
     await reportKeywordResults(envelope);
     return envelope;
   };
+  const fullTextFallbackEnvelope = async (
+    reason: SearchReason,
+    plan?: SearchQueryPlan
+  ): Promise<ContentSearchEnvelope> => {
+    throwIfSearchAborted(context);
+    reportProgress(context, "fallback");
+    if (input.mode === "rag" && coverageIdentity === undefined) await captureRagCoverage();
+    const envelope = await fullTextEnvelope(
+      input,
+      publishedOnly,
+      edition,
+      visibility,
+      reason,
+      plan
+    );
+    await reportKeywordResults(envelope);
+    return envelope;
+  };
   // Preserve the legacy SQLite query contract for callers that still use NEAR.
   // Tantivy remains the default engine for the new simple-query surface.
   if (
@@ -622,7 +645,13 @@ export async function executeContentModes(
     if (parseSearchQuery(input.q).limitExceeded)
       throw new ContentSearchError("BAD_REQUEST", "query-budget-exceeded");
     if (input.mode === "rag") await captureRagCoverage();
-    const envelope = await keywordNearEnvelope(input, publishedOnly, edition, visibility);
+    const envelope = await fullTextEnvelope(
+      input,
+      publishedOnly,
+      edition,
+      visibility,
+      "explicit-query"
+    );
     await reportKeywordResults(envelope);
     return envelope;
   }
@@ -631,11 +660,11 @@ export async function executeContentModes(
   if (input.mode === "keyword") return keywordEnvelope();
   const resolved = await resolveSearchPolicy(input.mode);
   if (input.mode === "rag") await captureRagCoverage(resolved.resolved?.embedding);
-  if (resolved.reason) return keywordEnvelope(resolved.reason);
+  if (resolved.reason) return fullTextFallbackEnvelope(resolved.reason, plan);
   if (!resolved.chat || !resolved.fingerprint || !resolved.resolved)
-    return keywordEnvelope("unconfigured");
+    return fullTextFallbackEnvelope("unconfigured", plan);
   if (context.embeddingModel && context.embeddingModel !== resolved.resolved.embedding.model)
-    return keywordEnvelope("unvalidated");
+    return fullTextFallbackEnvelope("unvalidated", plan);
   const modelTimeoutMs =
     context.transport === "sse"
       ? Math.max(resolved.policy.timeoutMs, SSE_SEARCH_MODEL_TIMEOUT_MS)
@@ -793,7 +822,7 @@ export async function executeContentModes(
     }
     throwIfSearchAborted(context);
     if ((await resolveSearchPolicy(input.mode)).fingerprint !== resolved.fingerprint)
-      return keywordEnvelope("unvalidated");
+      return fullTextFallbackEnvelope("unvalidated", plan);
     await currentUnified(result, publishedOnly, edition);
     const keywordIds = new Set(literal.map(unifiedId));
     reportProgress(context, "complete");
@@ -808,6 +837,9 @@ export async function executeContentModes(
   } catch (error) {
     if (context.signal?.aborted) throw context.signal.reason ?? error;
     if (error instanceof ContentSearchError) throw error;
-    return keywordEnvelope(error instanceof SearchModelError ? error.reason : "unavailable");
+    return fullTextFallbackEnvelope(
+      error instanceof SearchModelError ? error.reason : "unavailable",
+      plan
+    );
   }
 }
