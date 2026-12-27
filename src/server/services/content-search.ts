@@ -7,6 +7,7 @@ import type { AiUsageContext } from "@/lib/ai-usage";
 import { db } from "@/lib/db";
 import { postEmbeddings, posts } from "@/lib/schema";
 import { isClippingSearchMemo, searchContent } from "@/lib/search/content-search";
+import { positiveSearchTerms } from "@/lib/search/highlights";
 import { ContentSearchError, planNativeQuery } from "@/lib/search/native-query";
 import { parseSearchQuery, type SearchQueryPlan } from "@/lib/search/query";
 import { type SearchReason, searchModeSchema } from "@/lib/search/settings";
@@ -457,83 +458,90 @@ async function fullTextEnvelope(
   reason: SearchReason,
   plan?: SearchQueryPlan
 ): Promise<ContentSearchEnvelope> {
-  const limit = Math.min(1000, Math.max(100, input.topK * 5));
-  const blog =
-    input.source !== "playbook" && wantsBlog(input.type)
-      ? await searchContent(
-          {
-            q: input.q,
-            topK: limit,
-            type: blogType(input.type),
-            publishedOnly,
-          },
-          plan ? { plan } : undefined
-        )
-      : [];
-  const filteredBlog =
-    input.type === "clipping"
-      ? blog.filter((item) => item.type === "memo" && item.isClipping)
-      : blog;
-  const visibleBlog =
-    publishedOnly && filteredBlog.length
-      ? await (async () => {
-          const memoIds = [
-            ...new Set(
-              filteredBlog
-                .filter((item) => item.type === "memo")
-                .map((item) => item.id)
-                .filter((id): id is string => Boolean(id))
-            ),
-          ];
-          if (!memoIds.length) return filteredBlog;
-          const rows = await db
-            .select()
-            .from(posts)
-            .where(and(eq(posts.type, "memo"), inArray(posts.id, memoIds)));
-          const visible = new Map(
-            await Promise.all(
-              rows.map(async (row) => [row.id, await authorizeContent(row, true)] as const)
-            )
-          );
-          return filteredBlog.filter(
-            (item) => item.type !== "memo" || visible.get(item.id ?? "") === true
-          );
-        })()
-      : filteredBlog;
-  const playbook =
-    input.source !== "blog" && wantsPlaybook(input.type) && edition
-      ? searchPlaybookCandidates(edition, input.q, {
-          limit,
-          type: playbookType(input.type),
-        })
-      : [];
-  const lists: NearCandidate[][] = [visibleBlog, playbook];
-  const ranks = reciprocalRanks(lists, nearCandidateKey);
-  const seen = new Set<string>();
-  const merged = [...visibleBlog, ...playbook]
-    .filter((candidate) => {
-      const key = nearCandidateKey(candidate);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        (ranks.get(nearCandidateKey(b)) ?? 0) - (ranks.get(nearCandidateKey(a)) ?? 0) ||
-        nearCandidateKey(a).localeCompare(nearCandidateKey(b))
-    )
-    .slice(0, input.topK);
-  return {
-    results: merged.map((candidate) =>
-      isPlaybookNearCandidate(candidate)
-        ? playbookSearchResult(candidate, input.q, "keyword")
-        : { ...candidate, searchOrigin: "keyword" as const }
-    ),
-    requestedMode: input.mode,
-    effectiveMode: "keyword",
-    reason,
-    visibility,
-  };
+  try {
+    const limit = Math.min(1000, Math.max(100, input.topK * 5));
+    const highlightTerms = positiveSearchTerms((plan ?? parseSearchQuery(input.q)).ast);
+    const blog =
+      input.source !== "playbook" && wantsBlog(input.type)
+        ? await searchContent(
+            {
+              q: input.q,
+              topK: limit,
+              type: blogType(input.type),
+              publishedOnly,
+            },
+            plan ? { plan } : undefined
+          )
+        : [];
+    const filteredBlog =
+      input.type === "clipping"
+        ? blog.filter((item) => item.type === "memo" && item.isClipping)
+        : blog;
+    const visibleBlog =
+      publishedOnly && filteredBlog.length
+        ? await (async () => {
+            const memoIds = [
+              ...new Set(
+                filteredBlog
+                  .filter((item) => item.type === "memo")
+                  .map((item) => item.id)
+                  .filter((id): id is string => Boolean(id))
+              ),
+            ];
+            if (!memoIds.length) return filteredBlog;
+            const rows = await db
+              .select()
+              .from(posts)
+              .where(and(eq(posts.type, "memo"), inArray(posts.id, memoIds)));
+            const visible = new Map(
+              await Promise.all(
+                rows.map(async (row) => [row.id, await authorizeContent(row, true)] as const)
+              )
+            );
+            return filteredBlog.filter(
+              (item) => item.type !== "memo" || visible.get(item.id ?? "") === true
+            );
+          })()
+        : filteredBlog;
+    const playbook =
+      input.source !== "blog" && wantsPlaybook(input.type) && edition
+        ? searchPlaybookCandidates(edition, input.q, {
+            limit,
+            type: playbookType(input.type),
+            ...(plan ? { plan } : {}),
+          })
+        : [];
+    const lists: NearCandidate[][] = [visibleBlog, playbook];
+    const ranks = reciprocalRanks(lists, nearCandidateKey);
+    const seen = new Set<string>();
+    const merged = [...visibleBlog, ...playbook]
+      .filter((candidate) => {
+        const key = nearCandidateKey(candidate);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (ranks.get(nearCandidateKey(b)) ?? 0) - (ranks.get(nearCandidateKey(a)) ?? 0) ||
+          nearCandidateKey(a).localeCompare(nearCandidateKey(b))
+      )
+      .slice(0, input.topK);
+    return {
+      results: merged.map((candidate) =>
+        isPlaybookNearCandidate(candidate)
+          ? playbookSearchResult(candidate, input.q, "keyword")
+          : { ...candidate, searchOrigin: "keyword" as const, highlightTerms }
+      ),
+      requestedMode: input.mode,
+      effectiveMode: "keyword",
+      reason,
+      visibility,
+    };
+  } catch (error) {
+    if (error instanceof ContentSearchError) throw error;
+    throw new ContentSearchError("SERVICE_UNAVAILABLE", "search-unavailable");
+  }
 }
 
 function reportProgress(context: ContentSearchExecutionContext, phase: SearchProgressPhase) {

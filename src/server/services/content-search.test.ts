@@ -739,6 +739,9 @@ describe.skipIf(process.platform !== "linux")("content modes with persistent Tan
       reason: "unavailable",
     });
     expect(publicKey.results.map((item) => item.slug)).toContain("ssh-pubkey");
+    expect(publicKey.results.find((item) => item.slug === "ssh-pubkey")).toMatchObject({
+      highlightTerms: [{ value: "public" }, { value: "key" }],
+    });
 
     const node = await executeContentModes({ q: "NodeJS", mode: "rag", topK: 10 });
     expect(node.results.map((item) => item.slug).sort()).toEqual(["node-alias", "node-runtime"]);
