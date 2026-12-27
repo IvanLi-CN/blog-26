@@ -128,7 +128,7 @@ const app = new GitHubRelease(contract, "github-actions");
 const store = new GitHubLedgerStore(app);
 const current = await store.read();
 let entry = current.ledger.entries.find((item) => item.id === identity);
-if (!entry?.products || !["frozen", "published"].includes(entry.stage))
+if (!entry?.products || !["frozen", "published", "deployed"].includes(entry.stage))
   throw new Error("Published release identity is not recoverable");
 const publication =
   entry.stage === "frozen"
