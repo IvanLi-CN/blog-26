@@ -114,6 +114,14 @@ describe("EdgeOne public route fallback", () => {
       context(new Request("https://ivanli.cc/_content/routes/tags/Literal%2520%25252B.json"))
     );
     await handler(
+      context(new Request("https://ivanli.cc/_content/routes/tags/%25e4%25b8%25ad.json"))
+    );
+    await handler(
+      context(
+        new Request("https://ivanli.cc/_content/routes/tags/USB-C%2520PD%2520%252b%2520PPS.json")
+      )
+    );
+    await handler(
       context(
         new Request(
           "https://ivanli.cc/_content/routes/tags/Hardware/Component/OperationalAmplifier.json"
@@ -127,6 +135,8 @@ describe("EdgeOne public route fallback", () => {
       "/tags/USB-C%20PD%20+%20PPS",
       "/tags/USB-C%20PD%20%2B%20PPS",
       "/tags/Literal%20%252B",
+      "/tags/%e4%b8%ad",
+      "/tags/USB-C%20PD%20%2b%20PPS",
       "/tags/Hardware/Component/OperationalAmplifier",
     ]);
   });

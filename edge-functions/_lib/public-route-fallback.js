@@ -54,8 +54,10 @@ function normalizeRouteSegment(segment) {
   // encoded characters arrive double-encoded. Undo one layer only when the
   // once-decoded value is itself a canonical route segment. Static filenames
   // keep `+` literal while URL encoding uses `%2B`; both are canonical here.
+  const canonicalDecoded = decodedAgain === null ? null : encodeRouteSegment(decodedAgain);
   const canonical =
-    decodedAgain !== null && encodeRouteSegment(decodedAgain) === decoded.replaceAll("%2B", "+")
+    canonicalDecoded !== null &&
+    canonicalDecoded.toLowerCase() === decoded.toLowerCase().replaceAll("%2b", "+")
       ? decoded
       : segment;
   const actual = decodeSegment(canonical);
