@@ -17,6 +17,8 @@
 - 目标页骨架：客户端导航等待目标业务数据时，对目标页面主要结构、阅读宽度和内容节奏的无数据预览。它只表达布局，不代表尚未读取的业务内容。
 - 统一错误面板：目标业务数据读取失败后替换目标页骨架、承载错误说明与原位重试入口的公共状态界面。
 - 局部加载状态：已渲染页面中的正文、搜索结果、分页或其他子模块独立等待数据时展示的反馈；它不触发整页目标页骨架。
+- 静态路由数据：静态站为后续页面 CSR 导航预生成的路由载荷；它不是目标 HTML，也不是完整公开快照。
+- 公开路由数据兜底：静态路由数据未命中时，公开站边缘层向 Console 的公开路由接口读取实时公开路由载荷的机制；它不替代静态优先，也不属于搜索回退。
 
 ### Route Coverage
 
@@ -84,6 +86,16 @@
 - 失败目标 MUST NOT 保留源页正文、源页业务数据或通用“正在加载页面”内容；重试成功后 MUST 在同一目标页面恢复目标组件。
 - 统一错误面板 MUST 使用公共 Nature UI 的状态、对比度和响应式规则，并与正式产品和 Web Demo 共用；不得新增 Demo 专用错误页面。
 
+### REQ-PCSR-009 — Static Route Data Fallback
+
+- 公开站后续 CSR 导航 MUST 优先读取已发布的静态路由数据；静态命中 MUST NOT 触发 Console 请求。
+- 静态路由数据返回 404 时，公开站边缘层 MAY 通过公开路由数据兜底读取 Console 的公开路由载荷；MUST NOT 把网络错误或上游 5xx 视为内容不存在。
+- 兜底 MUST 只处理公开主机、`GET`/`HEAD` 与合法公开路由；MUST 保持 Console 公开模式并剥离身份头，不得返回草稿、私有或未发布内容。
+- 兜底超时、网络失败或上游非 200 MUST 映射为非 404 错误并由目标页错误面板承接原位重试；响应 MUST NOT 被缓存。
+- 搜索结果 MUST 继续返回实时已发布内容，不得按静态路由数据是否存在过滤、隐藏或改写结果。
+- 兜底 MUST NOT 重定向到 Console、代理首屏 HTML 或让 CSR 无条件依赖 Console；Console 无 SLA，其不可用 MUST NOT 影响静态命中页面。
+- Web Demo MUST NOT 使用真实 Console 兜底。
+
 ## Verification
 
 ### VER-PCSR-001 — Direct Entry
@@ -128,6 +140,12 @@
 - covers: REQ-PCSR-007、REQ-PCSR-008
 - Pass condition: 骨架的容器、阅读宽度、列数、媒体比例、主要间距和移动内容流与对应目标页一致；占位不泄露业务数据；浅深色对比度、触控尺寸和 reduced-motion 行为符合 Nature 规范。
 
+### VER-PCSR-008 — Static Route Data Fallback
+
+- Method: 单元测试覆盖路径映射、公开主机与公开路由白名单、身份头剥离、超时/网络错误/上游非 200 的错误映射与 no-store；生产观察按 runbook 检查 Edge Functions 配额、Console `/api/public/page` 延迟/RSS 与搜索点击 404 反馈。
+- covers: REQ-PCSR-009
+- Pass condition: 静态路由数据命中不触发 Console；缺失的合法公开路由可由公开路由数据兜底返回同形载荷；非法路径、非公开主机与非 `GET`/`HEAD` 被拒绝；Console 故障显示错误与重试而非 404；搜索无过滤；Web Demo 不触达真实 Console。
+
 ## Visual Evidence
 
 证据源为构建时隔离、fixture 驱动的正式路由 Web Demo。桌面视口为 1440×1000，移动端为 393×852 CSS px；通过视口模拟取图，页面无需空白裁剪。主人已确认以下五张图片准确反映实现。Storybook 页面级证据不适用。
@@ -162,6 +180,7 @@ Playbook 分类入口在可用宽度足够时显示已有图标，窄屏保留�
 - [Build-time Web Demo boundary](../../adr/0013-build-time-web-demo-and-story-boundary.md)
 - [Web Demo global Inspector controls](../../adr/0014-web-demo-global-inspector-controls.md)
 - [Shared public SSR and CSR renderer](../../adr/0019-shared-public-ssr-csr-renderer.md)
+- [EdgeOne public route data fallback](../../adr/0063-edgeone-public-route-data-fallback.md)
 
 ## References
 
@@ -170,3 +189,4 @@ Playbook 分类入口在可用宽度足够时显示已有图标，窄屏保留�
 - [Global Inspector controls](../web-demo-global-controls/SPEC.md)
 - [Public design](../../../DESIGN.md)
 - [Nature responsive contract](../nature-front-ui/SPEC.md)
+- [EdgeOne public route data fallback observation](../../runbooks/edgeone-route-fallback-observation.md)

@@ -12,15 +12,16 @@ const HOP_BY_HOP_HEADERS = [
 ];
 
 const IDENTITY_HEADERS = ["authorization", "cookie", "remote-email", "x-forwarded-email"];
+const PUBLIC_FALLBACK_HEADER = "x-edgeone-public-fallback";
 
-function unavailableResponse() {
+export function unavailableResponse() {
   return new Response("Bad Gateway", {
     status: 502,
     headers: { "cache-control": "no-store" },
   });
 }
 
-function resolveUpstreamOrigin(value) {
+export function resolveUpstreamOrigin(value) {
   if (typeof value !== "string" || !value.trim()) return null;
 
   try {
@@ -41,12 +42,17 @@ function resolveUpstreamOrigin(value) {
   }
 }
 
-function isPublicHost(request) {
+export function isPublicHost(request, env) {
   const incoming = new URL(request.url);
-  const publicHost = String(request.headers.get("host") || incoming.host)
+  const configuredPublicHost =
+    typeof env?.PUBLIC_HOST === "string" && env.PUBLIC_HOST.trim()
+      ? env.PUBLIC_HOST.trim()
+      : "ivanli.cc";
+  const publicHost = configuredPublicHost.split(":", 1)[0].toLowerCase();
+  const host = String(request.headers.get("host") || incoming.host)
     .split(":", 1)[0]
     .toLowerCase();
-  return publicHost === "ivanli.cc";
+  return host === publicHost;
 }
 
 function resolveSsoEmailHeaderName(env) {
@@ -55,7 +61,7 @@ function resolveSsoEmailHeaderName(env) {
     : "Remote-Email";
 }
 
-function stripPublicResponseIdentity(response) {
+export function stripPublicResponseIdentity(response) {
   const headers = new Headers(response.headers);
   headers.delete("set-cookie");
   headers.delete("set-cookie2");
@@ -66,7 +72,7 @@ function stripPublicResponseIdentity(response) {
   });
 }
 
-function buildUpstreamRequest(request, upstream, env) {
+export function buildUpstreamRequest(request, upstream, env) {
   const incoming = new URL(request.url);
   const target = new URL(request.url);
   target.protocol = upstream.protocol;
@@ -79,15 +85,16 @@ function buildUpstreamRequest(request, upstream, env) {
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
 
-  if (isPublicHost(request)) {
+  if (isPublicHost(request, env)) {
     for (const header of [...IDENTITY_HEADERS, resolveSsoEmailHeaderName(env)]) {
       headers.delete(header);
     }
+    headers.delete(PUBLIC_FALLBACK_HEADER);
     const fallbackSecret =
       typeof env?.EDGEONE_PUBLIC_FALLBACK_SECRET === "string"
         ? env.EDGEONE_PUBLIC_FALLBACK_SECRET.trim()
         : "";
-    if (fallbackSecret) headers.set("x-edgeone-public-fallback", fallbackSecret);
+    if (fallbackSecret) headers.set(PUBLIC_FALLBACK_HEADER, fallbackSecret);
   }
 
   const init = {
@@ -110,7 +117,9 @@ export function createProxyHandler(envKey = "BLOG_BACKEND_ORIGIN") {
 
     try {
       const response = await fetch(buildUpstreamRequest(context.request, upstream, context.env));
-      return isPublicHost(context.request) ? stripPublicResponseIdentity(response) : response;
+      return isPublicHost(context.request, context.env)
+        ? stripPublicResponseIdentity(response)
+        : response;
     } catch {
       return unavailableResponse();
     }

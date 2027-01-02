@@ -5,6 +5,7 @@
 - Implementation: 共享 SSR/CSR 导航、目标页骨架与统一错误承载已实现
 - Lifecycle: active
 - 公共页面已迁移到共享 React 渲染器：SSR 或静态首屏提供当前页数据，后续导航读取结构化数据并由客户端渲染。正式产品与 Demo 共用页面和请求状态，Demo 只在数据适配层应用模拟环境。功能与视觉证据已收齐，正式评审与 CI 的交付状态以 PR #175 为准。
+- 公开站 CSR 导航的静态路由数据兜底已实现：EdgeOne `edge-functions/_content/routes/[[default]].js` 只在 `/_content/routes/*.json` 静态未命中时请求 Console `/api/public/page`，保持静态优先、公开模式、身份剥离、超时与 502 错误映射；首屏 HTML 未命中不在此范围。生产 EdgeOne 部署与一个月观察尚未完成，按 [观察 runbook](../../runbooks/edgeone-route-fallback-observation.md) 执行。
 - 主线剪藏阅读器与 Memo 类型标记沿用生产组件；当前详情独立携带阅读材料，其他路由不预载剪藏正文。项目 MDX 使用带 JavaScript 后缀的虚拟模块，避免 dev 依赖扫描访问不存在的文件或再次应用 Astro MDX 编译。
 - Header 滚动和代码滚动条等会修改页面 DOM 的行为在共享 renderer hydration 后初始化；主题与阅读视口仍在首屏初始化。SSR preview 为原生 Demo fixture 提供完整路径，且只开放结构化页面 GET，其余业务 API 保持阻断。
 - 片段历史恢复使用保存的阅读位置；同 URL 的历史项也独立触发恢复。项目 MDX 正文尚未就绪时等待其真实标题与高度，再执行目标锚点或历史定位。Playbook 页面 DTO 不携带独立搜索索引的正文，搜索仍走版本绑定的既有来源。
@@ -23,6 +24,7 @@
 | REQ-PCSR-005 | URL 先切换；`AbortController` 与代次检查隔离过时读取；历史导航重新读取，保留查询、片段与滚动状态。GET 搜索表单使用相同客户端路由。 | 取消、历史与查询参数验证通过。 |
 | REQ-PCSR-006 | 页面结构与 Nature 样式迁移，项目正文共享 React MDX，元信息随目标更新。console 作者界面与公共主机身份剥离继续沿用既有接口规则。Inspector 几何未改动；Inspector 打开时页头按内容列宽保持单行。 | 五张桌面和移动端截图已确认并保存；完整移动与对比度矩阵通过。 |
 | REQ-PCSR-007、REQ-PCSR-008 | `PublicRouteSkeleton` 按 12 个异步目标 kind 渲染首页、列表、详情、标签/聚合、Playbook、搜索的页面结构；`main[aria-busy]`、`data-public-navigation-pending`、status 语义和 reduced-motion 规则保持稳定。About/notFound 在导航开始时同步设置本地 payload；读取失败由 `PublicRouteError` 整体替换骨架并提供原位重试。 | 无功能缺口；后续评审与 CI 仍按当前提交重新绑定。 |
+| REQ-PCSR-009 | `edge-functions/_content/routes/[[default]].js` 与 `edge-functions/_lib/public-route-fallback.js` 在静态路由数据 404 时读取 Console `/api/public/page`；仅公开主机、合法公开路由与 `GET`/`HEAD`；身份头剥离、共享密钥、5 秒超时、非 200/网络错误映射 502、成功响应 no-store；Web Demo 不包含 `edge-functions`。 | 生产 EdgeOne 部署与一个月观察待执行；首屏 HTML 兜底不在本次范围。 |
 
 ## Verification
 
@@ -39,6 +41,7 @@
 - live、console、Demo 三种 Astro 制品构建通过。新 CSR 文件的类型诊断已清除；全仓库 TypeScript 检查仍有原有后台与测试错误，以及未改动的 `site/lib/feeds.ts` 可空标题问题，不记录为全仓库类型通过。
 - 静态媒体校验解析 HTML 属性、样式和结构化元信息中的实际资源引用，保留 card／cover 的快照版本要求；Astro 初始化记录中的源路径不等同于浏览器媒体请求。回归同时验证实体解码、初始化载荷与实际未加版本的图片；使用 CI 原生构建方式的静态制品校验通过。
 - `bun run check` 通过，保留迁移前样式与原生媒体带来的警告；Spec 结构和 owner-facing 图片文档检查通过。
+- 公开路由数据兜底：`bun test tests/ci/edgeone-route-fallback.test.ts tests/ci/edgeone-proxy.test.ts` 通过（13 项）；`bun run check` 通过；EdgeOne CLI 本地生成路由确认包含 `^/_content/routes/(.*)$`。生产部署后的静态命中不触达 Console、搜索点击、Console 故障降级与一个月指标仍按 runbook 观察。
 - 制品检查逐一读取 128 个静态 JSON 的 HTTP 响应，包含原生标签路径与主线 Oidrune 页面；全部匹配构建载荷。128 份 live HTML 不包含 Demo 启用标记；Demo 离线 SSR 仍含当前文章正文，console 列表 DTO 不携带文章详情正文。
 - 本地 `web-demo:site` dev server 使用独立缓存和端口租约；项目 MDX 的临时修改及恢复均自动更新，开发工具栏通过本地 Astro 偏好关闭，未修改产品布局。
 - 六方向只读评审发现的片段时序、历史滚动与 Playbook 搜索载荷问题按原合同修复，并增加对应回归。主线 Playbook 的文案同步保留正式产品实现；本 PR 不调整站点导航的图标展示规则。
@@ -50,8 +53,10 @@
 
 - PR #175 的当前评审与检查记录是交付门禁的事实来源。本任务尚未获得合并授权。
 - 目标页骨架与错误承载已完成；剩余交付门禁是当前 head 的 PR、CI 和正式评审收口。
+- 公开路由数据兜底需要一次包含 `edge-functions` 的 EdgeOne 生产部署，并在外部配置 `BLOG_BACKEND_ORIGIN` 与共享的 `EDGEONE_PUBLIC_FALLBACK_SECRET`；生产部署、一个月观察与首屏 HTML 兜底均未在仓库内自动完成。
 
 ## References
 
 - [Requirements](./SPEC.md)
 - [Topic history](./HISTORY.md)
+- [EdgeOne public route data fallback observation](../../runbooks/edgeone-route-fallback-observation.md)
