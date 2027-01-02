@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -31,6 +31,24 @@ export async function verifyEdgeonePwaArtifact(
     throw new Error(
       `EdgeOne deployment artifact cache rules do not match site output: ${configPath}`
     );
+  }
+
+  if (basePath) {
+    const routePath = join(
+      artifactDir,
+      "edge-functions",
+      ...basePath.split("/").filter(Boolean),
+      "_content",
+      "routes",
+      "[[default]].js"
+    );
+    try {
+      await stat(routePath);
+    } catch {
+      throw new Error(
+        `EdgeOne deployment artifact is missing base-path fallback route: ${routePath}`
+      );
+    }
   }
 
   const artifactFiles = (await collectStaticFiles(artifactDir))

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 
 export const EDGEONE_PUBLIC_CACHE_CONTROL = {
@@ -106,7 +106,8 @@ function isVersionedAsset(path: string) {
 }
 
 function isDynamicRouteOutput(path: string) {
-  return DYNAMIC_ROOT_PATHS.has(path.split("/", 1)[0] ?? "");
+  const root = path.split("/", 1)[0] ?? "";
+  return DYNAMIC_ROOT_PATHS.has(root);
 }
 
 function versionedPwaDirectory(path: string) {
@@ -414,18 +415,36 @@ export async function prepareEdgeonePwaConfig(
   const artifactDir = resolve(
     options.artifactDir ?? process.env.PUBLIC_EDGEONE_ARTIFACT_DIR ?? "edgeone-dist"
   );
+  const basePath = options.basePath ?? process.env.PUBLIC_SITE_BASE_PATH ?? "";
   const staticFiles = await collectStaticFiles(siteDistDir);
-  const config = createEdgeoneCacheConfig(
-    options.basePath ?? process.env.PUBLIC_SITE_BASE_PATH ?? "",
-    staticFiles
-  );
+  const config = createEdgeoneCacheConfig(basePath, staticFiles);
   await mkdir(artifactDir, { recursive: true });
   await writeFile(
     join(artifactDir, "edgeone.json"),
     `${JSON.stringify(config, null, 2)}\n`,
     "utf8"
   );
+  await writeBasePathFunctionRoute(artifactDir, basePath);
   return config;
+}
+
+async function writeBasePathFunctionRoute(artifactDir: string, basePath: string) {
+  const normalizedBase = normalizeBasePath(basePath);
+  if (!normalizedBase) return;
+  try {
+    await stat(join(artifactDir, "edge-functions", "_content", "routes"));
+  } catch {
+    return;
+  }
+  const segments = normalizedBase.split("/").filter(Boolean);
+  const targetDir = join(artifactDir, "edge-functions", ...segments, "_content", "routes");
+  const relativeImport = `${"../".repeat(segments.length + 2)}_lib/public-route-fallback.js`;
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(
+    join(targetDir, "[[default]].js"),
+    `import { createPublicRouteFallback } from "${relativeImport}";\n\nexport const onRequest = createPublicRouteFallback();\n`,
+    "utf8"
+  );
 }
 
 if (import.meta.main) {

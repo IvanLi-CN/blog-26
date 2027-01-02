@@ -48,6 +48,7 @@
 - Public HTML responses MUST use `Cache-Control: public, max-age=60, must-revalidate`.
 - Digest-qualified build assets and install assets under `/pwa/<16-hex-digest>/` MUST use `Cache-Control: public, max-age=31536000, immutable`.
 - Manifest, stable favicon, and other unversioned public static assets MUST revalidate using ETag and `Cache-Control: public, max-age=0, must-revalidate`.
+- Static route JSON under `/_content/routes/*` MUST receive the unversioned static-asset revalidation policy. Missing route JSON is answered by the public route data fallback function, whose response MUST set `Cache-Control: no-store` itself.
 - The Bun gateway and EdgeOne Makers static artifact MUST implement equivalent public cache boundaries.
 - The EdgeOne configuration MUST stay within the platform limit of 30 header rules. Asset rules MUST NOT shadow a matching HTML route; colliding assets must retain revalidation through a more specific rule.
 - Edition-qualified Playbook topics, projects, and policies indexes and one-slug detail pages MUST use the same HTML cache policy as current-edition routes.
@@ -91,7 +92,7 @@
 
 - Method: gateway HTTP checks and EdgeOne artifact route-policy checks.
 - covers: `REQ-PWA-005`, `REQ-PWA-006`.
-- Pass condition: HTML, versioned assets, and stable assets receive the prescribed headers; the EdgeOne artifact stays within 30 rules; overlapping HTML and asset paths resolve to the right policy; a matching ETag yields 304; unclassified non-error HTML output is rejected; API, `/mcp`, and admin paths receive no new cache policy.
+- Pass condition: HTML, versioned assets, and stable assets receive the prescribed headers; the EdgeOne artifact stays within 30 rules; overlapping HTML and asset paths resolve to the right policy; a matching ETag yields 304; unclassified non-error HTML output is rejected; API, `/mcp`, and admin paths receive no new cache policy; static route JSON receives revalidation while fallback responses keep `no-store`.
 
 ### VER-PWA-005
 
@@ -101,7 +102,7 @@
 
 ## Related ADRs
 
-None
+- [EdgeOne public route data fallback](../../adr/0063-edgeone-public-route-data-fallback.md)
 
 ## Visual Evidence
 

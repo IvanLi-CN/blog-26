@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   createEdgeoneCacheConfig,
   EDGEONE_PUBLIC_CACHE_CONTROL,
@@ -64,6 +65,7 @@ describe("EdgeOne public PWA cache config", () => {
       `_content/playbook/v3.0.0/${"a".repeat(64)}/catalog.json`,
       `_content/playbook/v3.0.0/${"a".repeat(64)}/policies/safe-release/SKILL.md`,
       "_content/playbook/manifest.json",
+      "_content/routes/posts/example.json",
       "pwa/1234567890abcdef/icon-any-192.png",
       "pwa/undigested/icon.png",
       "site.webmanifest",
@@ -120,6 +122,9 @@ describe("EdgeOne public PWA cache config", () => {
     ]);
     expect(
       findEdgeoneCacheRule(config, "/blog-26/_content/playbook/manifest.json")?.headers[0]?.value
+    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+    expect(
+      findEdgeoneCacheRule(config, "/blog-26/_content/routes/posts/example.json")?.headers[0]?.value
     ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
     expect(findEdgeoneCacheRule(config, "/blog-26/memos/")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.html
@@ -508,6 +513,12 @@ describe("EdgeOne public PWA cache config", () => {
       "memos/memo-1/index.html",
       "memos/feed.xml",
       "memos/data/1.json",
+      "version.json",
+      "fonts/LXGW-WenKai-OFL.txt",
+      "fonts/M-PLUS-1-CODE-OFL.txt",
+      "fonts/OFL-1.1.txt",
+      "_content/routes/index.json",
+      "_content/routes/posts/example.json",
       "tags/index.html",
       "tags/software/dev/index.html",
       "tags/software/dev/feed.xml",
@@ -603,6 +614,12 @@ describe("EdgeOne public PWA cache config", () => {
     expect(findEdgeoneCacheRule(config, "/_content/media-manifest.json")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
     );
+    expect(findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.source).toBe(
+      "/_content/*"
+    );
+    expect(
+      findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.headers[0]?.value
+    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
     expect(findEdgeoneCacheRule(config, "/tags/software/dev/feed.xml")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
     );
@@ -717,36 +734,89 @@ describe("EdgeOne public PWA cache config", () => {
     await writeFile(join(artifactDir, "memos", "feed.xml"), "<feed />");
     await writeFile(join(artifactDir, "edge-functions", "index.js"), "export {};");
 
-    const generated = await prepareEdgeonePwaConfig({ siteDistDir, artifactDir });
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).resolves.toEqual({
+    const artifactOptions = { siteDistDir, artifactDir, basePath: "" };
+    const generated = await prepareEdgeonePwaConfig(artifactOptions);
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).resolves.toEqual({
       configPath: join(artifactDir, "edgeone.json"),
       ruleCount: generated.headers.length,
     });
 
     await writeFile(join(artifactDir, "index.html"), "<main>changed</main>");
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow(
       "file content differs from site output: index.html"
     );
     await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
 
     await writeFile(join(artifactDir, "extra.txt"), "unexpected");
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
-      "0 missing, 1 extra"
-    );
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow("0 missing, 1 extra");
     await rm(join(artifactDir, "extra.txt"));
 
     await rm(join(artifactDir, "memos", "feed.xml"));
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
-      "1 missing, 0 extra"
-    );
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow("1 missing, 0 extra");
     await writeFile(join(artifactDir, "memos", "feed.xml"), "<feed />");
 
     const configPath = join(artifactDir, "edgeone.json");
     const written = JSON.parse(await readFile(configPath, "utf8")) as { headers: unknown[] };
     written.headers.pop();
     await writeFile(configPath, `${JSON.stringify(written)}\n`);
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow(
       "do not match site output"
     );
+  });
+
+  it("generates and verifies base-path fallback function routes", async () => {
+    const createFixture = async () => {
+      const root = await mkdtemp(join(tmpdir(), "public-pwa-edgeone-base-path-"));
+      temporaryRoots.push(root);
+      const siteDistDir = join(root, "site-dist");
+      const artifactDir = join(root, "edgeone-dist");
+      await mkdir(join(siteDistDir, "_content/routes"), { recursive: true });
+      await writeFile(join(siteDistDir, "index.html"), "<main>home</main>");
+      await writeFile(join(siteDistDir, "_content/routes/index.json"), "{}");
+      await mkdir(join(artifactDir, "edge-functions/_lib"), { recursive: true });
+      await mkdir(join(artifactDir, "edge-functions/_content/routes"), { recursive: true });
+      await writeFile(
+        join(artifactDir, "edge-functions/_lib/public-route-fallback.js"),
+        "export const createPublicRouteFallback = () => () => new Response();"
+      );
+      await writeFile(
+        join(artifactDir, "edge-functions/_content/routes/[[default]].js"),
+        "export {};"
+      );
+      await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
+      await mkdir(join(artifactDir, "_content/routes"), { recursive: true });
+      await writeFile(join(artifactDir, "_content/routes/index.json"), "{}");
+      return { siteDistDir, artifactDir };
+    };
+
+    for (const basePath of ["/blog/", "/docs/blog/"]) {
+      const { siteDistDir, artifactDir } = await createFixture();
+      const normalizedBase = basePath.replace(/\/+$/, "");
+      const segments = normalizedBase.split("/").filter(Boolean);
+      const config = await prepareEdgeonePwaConfig({ siteDistDir, artifactDir, basePath });
+      const wrapperPath = join(
+        artifactDir,
+        "edge-functions",
+        ...segments,
+        "_content/routes/[[default]].js"
+      );
+      // Runtime-selected temp path: static import cannot exercise the generated wrapper.
+      const wrapper = (await import(pathToFileURL(wrapperPath).href)) as { onRequest?: unknown };
+      expect(typeof wrapper.onRequest).toBe("function");
+      expect(config.headers.some(({ source }) => source === `${normalizedBase}/_content/*`)).toBe(
+        true
+      );
+      await expect(
+        verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
+      ).resolves.toEqual({
+        configPath: join(artifactDir, "edgeone.json"),
+        ruleCount: config.headers.length,
+      });
+
+      await rm(wrapperPath);
+      await expect(
+        verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
+      ).rejects.toThrow("missing base-path fallback route");
+    }
   });
 });
