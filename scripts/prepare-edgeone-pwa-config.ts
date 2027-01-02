@@ -245,20 +245,6 @@ export function createEdgeoneCacheConfig(basePath: string, staticFiles: readonly
       continue;
     }
 
-    if (root === "_content") {
-      if (path.startsWith("_content/playbook/")) {
-        assetRootSources.add(scopedPath(basePath, "/_content/playbook/*"));
-      } else if (path.startsWith("_content/routes/")) {
-        // Static route JSON shares its URL path with the public route data
-        // fallback function. EdgeOne header rules apply to static responses;
-        // the fallback function sets cache-control: no-store itself.
-        assetRootSources.add(scopedPath(basePath, "/_content/routes/*"));
-      } else {
-        exactAssetSources.add(exactSource);
-      }
-      continue;
-    }
-
     if (overlapsHtmlRoute) {
       exactAssetSources.add(exactSource);
       continue;

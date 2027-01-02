@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   createEdgeoneCacheConfig,
   EDGEONE_PUBLIC_CACHE_CONTROL,
@@ -298,7 +299,7 @@ describe("EdgeOne public PWA cache config", () => {
       ]);
 
       const rule = findEdgeoneCacheRule(config, `${basePath}/_content/routes/posts/probe.json`);
-      expect(rule?.source).toBe(`${basePath}/_content/routes/*`);
+      expect(rule?.source).toBe(`${basePath}/_content/*`);
       expect(rule?.headers[0]?.value).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
       expect(
         findEdgeoneCacheRule(
@@ -530,6 +531,12 @@ describe("EdgeOne public PWA cache config", () => {
       "memos/memo-1/index.html",
       "memos/feed.xml",
       "memos/data/1.json",
+      "version.json",
+      "fonts/LXGW-WenKai-OFL.txt",
+      "fonts/M-PLUS-1-CODE-OFL.txt",
+      "fonts/OFL-1.1.txt",
+      "_content/routes/index.json",
+      "_content/routes/posts/example.json",
       "tags/index.html",
       "tags/software/dev/index.html",
       "tags/software/dev/feed.xml",
@@ -617,7 +624,7 @@ describe("EdgeOne public PWA cache config", () => {
       `/_content/playbook/evil/${"c".repeat(64)}/catalog.json`,
       `/_content/playbook/v2.3.3/not-a-digest/catalog.json`,
     ]) {
-      expect(findEdgeoneCacheRule(config, path)?.source).toBe("/_content/playbook/*");
+      expect(findEdgeoneCacheRule(config, path)?.source).toBe("/_content/*");
       expect(findEdgeoneCacheRule(config, path)?.headers[0]?.value).toBe(
         EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
       );
@@ -625,6 +632,12 @@ describe("EdgeOne public PWA cache config", () => {
     expect(findEdgeoneCacheRule(config, "/_content/media-manifest.json")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
     );
+    expect(findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.source).toBe(
+      "/_content/*"
+    );
+    expect(
+      findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.headers[0]?.value
+    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
     expect(findEdgeoneCacheRule(config, "/tags/software/dev/feed.xml")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
     );
@@ -770,7 +783,7 @@ describe("EdgeOne public PWA cache config", () => {
   });
 
   it("generates and verifies base-path fallback function routes", async () => {
-    for (const basePath of ["/blog/", "/docs/blog/"]) {
+    const createFixture = async () => {
       const root = await mkdtemp(join(tmpdir(), "public-pwa-edgeone-base-path-"));
       temporaryRoots.push(root);
       const siteDistDir = join(root, "site-dist");
@@ -791,7 +804,11 @@ describe("EdgeOne public PWA cache config", () => {
       await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
       await mkdir(join(artifactDir, "_content/routes"), { recursive: true });
       await writeFile(join(artifactDir, "_content/routes/index.json"), "{}");
+      return { siteDistDir, artifactDir };
+    };
 
+    for (const basePath of ["/blog/", "/docs/blog/"]) {
+      const { siteDistDir, artifactDir } = await createFixture();
       const normalizedBase = basePath.replace(/\/+$/, "");
       const segments = normalizedBase.split("/").filter(Boolean);
       const config = await prepareEdgeonePwaConfig({ siteDistDir, artifactDir, basePath });
@@ -801,12 +818,12 @@ describe("EdgeOne public PWA cache config", () => {
         ...segments,
         "_content/routes/[[default]].js"
       );
-      const wrapper = await readFile(wrapperPath, "utf8");
-      const relativeImport = `${"../".repeat(segments.length + 2)}_lib/public-route-fallback.js`;
-      expect(wrapper).toContain(`from "${relativeImport}"`);
-      expect(
-        config.headers.some(({ source }) => source === `${normalizedBase}/_content/routes/*`)
-      ).toBe(true);
+      // Runtime-selected temp path: static import cannot exercise the generated wrapper.
+      const wrapper = (await import(pathToFileURL(wrapperPath).href)) as { onRequest?: unknown };
+      expect(typeof wrapper.onRequest).toBe("function");
+      expect(config.headers.some(({ source }) => source === `${normalizedBase}/_content/*`)).toBe(
+        true
+      );
       await expect(
         verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
       ).resolves.toEqual({

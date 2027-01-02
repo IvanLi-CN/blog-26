@@ -17,7 +17,7 @@
 | 架构与运行文档 | `docs/adr/0063-edgeone-public-route-data-fallback.md`、`docs/specs/public-csr-navigation/`、`GLOSSARY.md`、本 runbook | 版本化在仓库内。 |
 | EdgeOne 项目与当前部署状态 | EdgeOne Makers 控制台与生产项目 | 不在代码仓库内；包含项目名、域名、证书、平台配置与当前已部署版本状态。 |
 | EdgeOne 环境变量与密钥 | EdgeOne 项目环境 | 不在代码仓库内；只允许记录变量名，不记录值。 |
-| GitHub Actions 凭据与变量 | GitHub repository secrets/variables | 不在代码仓库内；`EDGEONE_API_TOKEN`、`EDGEONE_PROJECT_NAME` 等由外部配置。 |
+| GitHub Actions 凭据与变量 | GitHub repository secrets/variables | 不在代码仓库内；`EDGEONE_API_TOKEN`、`EDGEONE_PROJECT_NAME`、`PUBLIC_SITE_BASE_PATH` 等由外部配置。 |
 | Console 生产运行时 | `console.ivanli.cc` 对应容器/进程 | 不在代码仓库内；包含环境变量、SQLite 数据库、内容、媒体、搜索索引与日志。 |
 | 构建与发布产物 | `site-dist/`、`edgeone-dist/`、`console-dist/`、`backend-dist/`、GitHub Release 归档与镜像 | 生成物或外部制品，不提交到仓库；`public/version.json` 也由构建生成。 |
 | 一个月观察数据 | EdgeOne 指标/日志、Console 指标/日志、反馈记录 | 不在代码仓库内；本 runbook 只定义采集项与判据。 |
@@ -26,7 +26,8 @@
 
 trusted public fallback 模式要求 EdgeOne 项目与 Console 进程配置相同的共享密钥；仓库不保存任何密钥值。
 
-- EdgeOne 项目环境：`BLOG_BACKEND_ORIGIN`（指向 Console origin）、`EDGEONE_PUBLIC_FALLBACK_SECRET`（与 Console 一致）、可选的 `EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS`、`PUBLIC_HOST`（默认 `ivanli.cc`）与 `PUBLIC_SITE_BASE_PATH`（部署使用子路径时）。
+- GitHub repository variable：`PUBLIC_SITE_BASE_PATH`（子路径部署时设置，默认 `/`；发布构建用它生成 `edgeone.json` 规则与子路径包装函数路由，必须与 EdgeOne 项目环境同名变量等于同一部署前缀）。
+- EdgeOne 项目环境：`BLOG_BACKEND_ORIGIN`（指向 Console origin）、`EDGEONE_PUBLIC_FALLBACK_SECRET`（与 Console 一致）、可选的 `EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS`、`PUBLIC_HOST`（默认 `ivanli.cc`）与 `PUBLIC_SITE_BASE_PATH`（子路径部署时与 GitHub repository variable 一致；运行期边缘函数用它计算 `/_content/routes/*.json` 前缀）。
 - Console 进程环境：与 EdgeOne 一致的 `EDGEONE_PUBLIC_FALLBACK_SECRET`、`PUBLIC_HOST`，以及既有的 `PUBLIC_SITE_URL`、`SITE_URL`、`DB_PATH`、`LOCAL_CONTENT_BASE_PATH` 等运行配置；Console 构建固定 `PUBLIC_SITE_BASE_PATH` 为空，公开路由按根相对路径匹配，无需在 Console 运行环境配置 base path。
 - 代码存在于仓库内不代表生产已启用：必须通过 [Manual version release](./manual-version-release.md) 流程完成包含 `edge-functions` 的正式版本部署；部署后兜底即对 `ivanli.cc` 的缺失路由请求生效。`BLOG_BACKEND_ORIGIN`、`PUBLIC_HOST`、`EDGEONE_PUBLIC_FALLBACK_SECRET` 是现有代理层与 Console trusted public fallback 已使用的配置，部署前确认两侧一致；`EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS` 是新增可选调优变量。
 
@@ -62,14 +63,11 @@ trusted public fallback 模式要求 EdgeOne 项目与 Console 进程配置相�
 
 ## 上线验收清单
 
+行为合同与错误语义按 [REQ-PCSR-009](../specs/public-csr-navigation/SPEC.md#req-pcsr-009--static-route-data-fallback) 与 [VER-PCSR-008](../specs/public-csr-navigation/SPEC.md#ver-pcsr-008--static-route-data-fallback) 验收；本清单只列部署特有检查：
+
 - 已有静态路由数据命中时不触发 Edge Function，也不请求 Console。
-- `edgeone-dist/edgeone.json` 为 `<basePath>/_content/routes/*`（根部署即 `/_content/routes/*`）生成 revalidate 规则；静态路由数据命中返回 `public, max-age=0, must-revalidate`，兜底响应保持 `cache-control: no-store`。
+- `edgeone-dist/edgeone.json` 为 `<basePath>/_content/*` 生成 revalidate 规则，版本化资源规则在其后覆盖；实测静态路由数据返回 `public, max-age=0, must-revalidate`，兜底响应保持 `cache-control: no-store`。
 - 新发布内容的搜索结果点击可经兜底得到同形路由载荷并完成 CSR 渲染。
-- 新标签、新 Memo、新 Playbook 条目路径映射正确；含编码空格、`+` 的标签路径保持原语义。
-- 配置 `PUBLIC_SITE_BASE_PATH` 时，兜底转发给 Console 的 `path` 剥离 base path（如 `/posts/new-slug`、`/`），Console 按根相对路径匹配公开路由。
+- 配置 `PUBLIC_SITE_BASE_PATH` 时，GitHub `vars.PUBLIC_SITE_BASE_PATH` 与 EdgeOne 项目环境同名变量一致；兜底转发给 Console 的 `path` 剥离 base path（如 `/posts/new-slug`、`/`）。
 - 子路径部署时 `edgeone-dist/edge-functions/<basePath>/_content/routes/[[default]].js` 已生成。
-- Console 超时、网络错误或上游非 200 时返回 502，客户端显示错误面板与原位重试，不显示 notFound。
-- 未知 slug 返回 notFound；非法路径、路径穿越、非公开主机与非 `GET`/`HEAD` 方法被拒绝。
-- 草稿、私有、未发布内容与管理员身份头不会进入兜底响应。
-- 搜索接口不按静态路由数据过滤结果；首屏 HTML 缺失仍为 404（本次范围外）。
 - 仓库与日志中不出现 `EDGEONE_PUBLIC_FALLBACK_SECRET`、`EDGEONE_API_TOKEN` 等值。
