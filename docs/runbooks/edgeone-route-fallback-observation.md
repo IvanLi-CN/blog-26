@@ -66,7 +66,7 @@ trusted public fallback 模式要求 EdgeOne 项目与 Console 进程配置相�
 行为合同与错误语义按 [REQ-PCSR-009](../specs/public-csr-navigation/SPEC.md#req-pcsr-009--static-route-data-fallback) 与 [VER-PCSR-008](../specs/public-csr-navigation/SPEC.md#ver-pcsr-008--static-route-data-fallback) 验收；本清单只列部署特有检查：
 
 - 已有静态路由数据命中时不触发 Edge Function，也不请求 Console。
-- `edgeone-dist/edgeone.json` 为 `<basePath>/_content/*` 生成 revalidate 规则，版本化资源规则在其后覆盖；实测静态路由数据返回 `public, max-age=0, must-revalidate`，兜底响应保持 `cache-control: no-store`。
+- `edgeone-dist/edgeone.json` 不为 `<basePath>/_content/routes/*` 生成会覆盖函数响应的 `Cache-Control` header 规则；静态路由数据按 EdgeOne 默认未版本化静态策略返回 revalidate（`public, max-age=0, must-revalidate`），兜底响应保持 `cache-control: no-store` 且正文为同形 JSON。
 - 新发布内容的搜索结果点击可经兜底得到同形路由载荷并完成 CSR 渲染。
 - 配置 `PUBLIC_SITE_BASE_PATH` 时，GitHub `vars.PUBLIC_SITE_BASE_PATH` 与 EdgeOne 项目环境同名变量一致；兜底转发给 Console 的 `path` 剥离 base path（如 `/posts/new-slug`、`/`）。
 - 子路径部署时 `edgeone-dist/edge-functions/<basePath>/_content/routes/[[default]].js` 已生成。
