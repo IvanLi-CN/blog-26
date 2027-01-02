@@ -111,7 +111,9 @@ describe("public client routes", () => {
   });
   it("matches base-path static routes and root-relative Console routes", () => {
     const previousBasePath = process.env.PUBLIC_SITE_BASE_PATH;
+    const previousSiteUrl = process.env.PUBLIC_SITE_URL;
     try {
+      delete process.env.PUBLIC_SITE_URL;
       process.env.PUBLIC_SITE_BASE_PATH = "/blog";
       expect(matchPublicRoute("/blog/")?.kind).toBe("home");
       expect(matchPublicRoute("/blog/posts/new-slug")?.kind).toBe("post");
@@ -123,6 +125,8 @@ describe("public client routes", () => {
     } finally {
       if (previousBasePath === undefined) delete process.env.PUBLIC_SITE_BASE_PATH;
       else process.env.PUBLIC_SITE_BASE_PATH = previousBasePath;
+      if (previousSiteUrl === undefined) delete process.env.PUBLIC_SITE_URL;
+      else process.env.PUBLIC_SITE_URL = previousSiteUrl;
     }
   });
   it("maps only data-backed public routes to page-level navigation skeletons", () => {

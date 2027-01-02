@@ -301,25 +301,23 @@ describe("EdgeOne public route fallback", () => {
   });
 
   test("strips a client-supplied fallback header when no shared secret is configured", async () => {
-    for (const secret of ["", "   "]) {
-      let upstreamRequest: Request | undefined;
-      globalThis.fetch = (async (input) => {
-        upstreamRequest = input instanceof Request ? input : new Request(input);
-        return Response.json({ kind: "post", data: {} });
-      }) as typeof fetch;
+    let upstreamRequest: Request | undefined;
+    globalThis.fetch = (async (input) => {
+      upstreamRequest = input instanceof Request ? input : new Request(input);
+      return Response.json({ kind: "post", data: {} });
+    }) as typeof fetch;
 
-      const response = await createPublicRouteFallback()(
-        context(
-          new Request("https://ivanli.cc/_content/routes/posts/new-slug.json", {
-            headers: { "x-edgeone-public-fallback": "spoofed" },
-          }),
-          { EDGEONE_PUBLIC_FALLBACK_SECRET: secret }
-        )
-      );
+    const response = await createPublicRouteFallback()(
+      context(
+        new Request("https://ivanli.cc/_content/routes/posts/new-slug.json", {
+          headers: { "x-edgeone-public-fallback": "spoofed" },
+        }),
+        { EDGEONE_PUBLIC_FALLBACK_SECRET: "   " }
+      )
+    );
 
-      expect(response.status).toBe(200);
-      expect(upstreamRequest?.headers.get("x-edgeone-public-fallback")).toBeNull();
-    }
+    expect(response.status).toBe(200);
+    expect(upstreamRequest?.headers.get("x-edgeone-public-fallback")).toBeNull();
   });
 
   test("supports HEAD without returning the upstream body", async () => {

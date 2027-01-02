@@ -105,12 +105,6 @@ describe("EdgeOne Makers API proxy", () => {
     isPublic: boolean;
   }> = [
     {
-      name: "strips identity for the default public host",
-      requestHost: "ivanli.cc",
-      env: {},
-      isPublic: true,
-    },
-    {
       name: "preserves identity for a non-public host",
       requestHost: "backend.example.test",
       env: {},

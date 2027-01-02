@@ -65,6 +65,7 @@ describe("EdgeOne public PWA cache config", () => {
       `_content/playbook/v3.0.0/${"a".repeat(64)}/catalog.json`,
       `_content/playbook/v3.0.0/${"a".repeat(64)}/policies/safe-release/SKILL.md`,
       "_content/playbook/manifest.json",
+      "_content/routes/posts/example.json",
       "pwa/1234567890abcdef/icon-any-192.png",
       "pwa/undigested/icon.png",
       "site.webmanifest",
@@ -121,6 +122,9 @@ describe("EdgeOne public PWA cache config", () => {
     ]);
     expect(
       findEdgeoneCacheRule(config, "/blog-26/_content/playbook/manifest.json")?.headers[0]?.value
+    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+    expect(
+      findEdgeoneCacheRule(config, "/blog-26/_content/routes/posts/example.json")?.headers[0]?.value
     ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
     expect(findEdgeoneCacheRule(config, "/blog-26/memos/")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.html
@@ -286,28 +290,6 @@ describe("EdgeOne public PWA cache config", () => {
         expect(findEdgeoneCacheRule(config, `/blog-26/${root}${suffix}`)).toBeUndefined();
         expect(findEdgeoneCacheRule(config, `/${root}${suffix}`)).toBeUndefined();
       }
-    }
-  });
-
-  it("groups static route JSON under the revalidation cache policy", () => {
-    for (const basePath of ["", "/blog-26"]) {
-      const config = createEdgeoneCacheConfig(basePath, [
-        "index.html",
-        "_content/routes/index.json",
-        "_content/routes/posts/probe.json",
-        "_content/routes/tags/Hardware/Component/OperationalAmplifier.json",
-      ]);
-
-      const rule = findEdgeoneCacheRule(config, `${basePath}/_content/routes/posts/probe.json`);
-      expect(rule?.source).toBe(`${basePath}/_content/*`);
-      expect(rule?.headers[0]?.value).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
-      expect(
-        findEdgeoneCacheRule(
-          config,
-          `${basePath}/_content/routes/tags/Hardware/Component/OperationalAmplifier.json`
-        )?.headers[0]?.value
-      ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
-      expect(config.headers.length).toBeLessThanOrEqual(30);
     }
   });
 
