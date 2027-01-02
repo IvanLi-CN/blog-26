@@ -191,7 +191,7 @@ function sanitizeSuccessResponse(response, body) {
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
-export function createPublicRouteFallback(envKey = "BLOG_BACKEND_ORIGIN") {
+export function createPublicRouteFallback() {
   return async function handlePublicRouteFallback(context) {
     const { request, env = {} } = context;
     if (!isPublicHost(request, env)) return notFoundResponse();
@@ -200,7 +200,7 @@ export function createPublicRouteFallback(envKey = "BLOG_BACKEND_ORIGIN") {
     if (!publicPath) return notFoundResponse();
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowedResponse();
 
-    const upstream = resolveUpstreamOrigin(env?.[envKey]);
+    const upstream = resolveUpstreamOrigin(env?.BLOG_BACKEND_ORIGIN);
     if (!upstream) return unavailableResponse();
 
     const incoming = new URL(request.url);
