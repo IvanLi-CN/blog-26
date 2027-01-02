@@ -10,7 +10,8 @@ status: accepted
 
 - 静态优先：公开站已有静态路由数据时 MUST 直接返回，不进入边缘函数、不请求 Console；只有 `/_content/routes/*.json` 的静态文件不存在时才进入公开路由数据兜底。
 - 兜底入口是 EdgeOne 边缘函数 `edge-functions/_content/routes/[[default]].js`。它只处理公开主机（默认 `ivanli.cc`，可由 `PUBLIC_HOST` 覆盖）、`GET`/`HEAD` 和合法公开路由；拒绝非公开主机、非法路径、路径穿越、非公开路径与非允许方法。
-- `_content/routes/*` 静态路由数据按未版本化静态资源使用 EdgeOne revalidate 缓存规则；兜底函数在响应中显式设置 `cache-control: no-store`，不依赖路径规则。上线验收必须确认静态路由数据返回 revalidate、兜底响应保持 `no-store`。
+- `_content/routes/*` 静态路由数据按 EdgeOne 未版本化静态资源的默认 revalidate 策略返回；生成的 `edgeone.json` 不得添加匹配 `/_content/routes/*` 的 `Cache-Control` header 规则，因为 EdgeOne 会把该规则应用到边缘函数响应并覆盖函数自身设置的 `cache-control: no-store`。上线验收必须确认静态路由数据返回 revalidate、兜底响应保持 `no-store`。
+- EdgeOne 边缘函数的 `Response` 构造器只接受 string、ArrayBuffer、Blob、ReadableStream 或 null，不接受 Uint8Array；兜底函数在读取上游响应后必须把字节切片为 ArrayBuffer 返回，否则边缘层可能返回零字节正文。
 - 兜底把路由 JSON 路径映射为公开路由路径，请求 Console 的 `/api/public/page?path=...`，返回同形公开路由载荷。请求复用 trusted public fallback：剥离 cookie、authorization、邮箱身份头与客户端伪造的 `x-edgeone-public-fallback`，设置 `x-forwarded-host: ivanli.cc` 与共享密钥，使 Console 强制进入 public 模式。
 - 上游超时默认 5 秒，可由 `EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS` 调整；超时、网络错误、上游非 200 一律映射为 `502 Bad Gateway`，不得映射为 404，也不得把失败写入缓存。成功响应强制 `cache-control: no-store` 并删除 `set-cookie`。
 - 搜索保持实时：不得按静态路由数据是否存在过滤、隐藏或改写搜索结果。兜底失败时由目标页错误面板承接原位重试；未知内容仍返回 notFound。
@@ -29,7 +30,7 @@ status: accepted
 ## Consequences
 
 - 静态路由数据命中路径不增加 Edge Function 调用或 Console 请求；只有缺失路由的 CSR 导航产生一次 Edge Function 执行和一次 Console `/api/public/page` 请求。
-- 静态路由数据在 EdgeOne 上按未版本化静态资源 revalidate，与 Bun gateway 缓存边界一致；兜底响应保持 `no-store`。
+- 静态路由数据在 EdgeOne 上按默认未版本化静态资源策略 revalidate，与 Bun gateway 缓存边界一致；兜底响应保持 `no-store`。
 - 当前 Console 每次 `/api/public/page` 都会执行一次 `buildPublicSnapshot()`，没有进程内 snapshot 缓存；成本随内容规模、缺失路由流量和并发增长。EdgeOne 免费套餐配额、超限行为、观察与阈值见 [EdgeOne 公开路由数据兜底观察](../runbooks/edgeone-route-fallback-observation.md)。
 - 这是一个带一个月观察期的当前决策：生产部署与观察结果决定保留、收紧或迁移到客户端兜底；仓库内代码与测试通过不等于生产已启用。
 - 仓库内只包含边缘函数源码、测试、生成/发布脚本与文档；EdgeOne 项目环境、部署状态、Console 运行进程、数据库、内容媒体和观察数据均不在代码仓库内。

@@ -120,12 +120,14 @@ describe("EdgeOne public PWA cache config", () => {
       { key: "Content-Disposition", value: "attachment" },
       { key: "X-Content-Type-Options", value: "nosniff" },
     ]);
+    // Unversioned _content files use EdgeOne's default no-hash revalidation;
+    // an explicit rule would also override the fallback function's no-store.
     expect(
-      findEdgeoneCacheRule(config, "/blog-26/_content/playbook/manifest.json")?.headers[0]?.value
-    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+      findEdgeoneCacheRule(config, "/blog-26/_content/playbook/manifest.json")
+    ).toBeUndefined();
     expect(
-      findEdgeoneCacheRule(config, "/blog-26/_content/routes/posts/example.json")?.headers[0]?.value
-    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+      findEdgeoneCacheRule(config, "/blog-26/_content/routes/posts/example.json")
+    ).toBeUndefined();
     expect(findEdgeoneCacheRule(config, "/blog-26/memos/")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.html
     );
@@ -606,20 +608,11 @@ describe("EdgeOne public PWA cache config", () => {
       `/_content/playbook/evil/${"c".repeat(64)}/catalog.json`,
       `/_content/playbook/v2.3.3/not-a-digest/catalog.json`,
     ]) {
-      expect(findEdgeoneCacheRule(config, path)?.source).toBe("/_content/*");
-      expect(findEdgeoneCacheRule(config, path)?.headers[0]?.value).toBe(
-        EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
-      );
+      expect(findEdgeoneCacheRule(config, path)).toBeUndefined();
     }
-    expect(findEdgeoneCacheRule(config, "/_content/media-manifest.json")?.headers[0]?.value).toBe(
-      EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
-    );
-    expect(findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.source).toBe(
-      "/_content/*"
-    );
-    expect(
-      findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")?.headers[0]?.value
-    ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+    expect(findEdgeoneCacheRule(config, "/_content/media-manifest.json")).toBeUndefined();
+    expect(findEdgeoneCacheRule(config, "/_content/routes/posts/example.json")).toBeUndefined();
+    expect(config.headers.some(({ source }) => source === "/_content/*")).toBe(false);
     expect(findEdgeoneCacheRule(config, "/tags/software/dev/feed.xml")?.headers[0]?.value).toBe(
       EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
     );
@@ -804,8 +797,11 @@ describe("EdgeOne public PWA cache config", () => {
       const wrapper = (await import(pathToFileURL(wrapperPath).href)) as { onRequest?: unknown };
       expect(typeof wrapper.onRequest).toBe("function");
       expect(config.headers.some(({ source }) => source === `${normalizedBase}/_content/*`)).toBe(
-        true
+        false
       );
+      expect(
+        findEdgeoneCacheRule(config, `${normalizedBase}/_content/routes/index.json`)
+      ).toBeUndefined();
       await expect(
         verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
       ).resolves.toEqual({

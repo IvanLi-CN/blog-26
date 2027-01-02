@@ -188,7 +188,16 @@ function readResponseBody(response, signal) {
 function sanitizeSuccessResponse(response, body) {
   const headers = stripPublicResponseHeaders(new Headers(response.headers));
   headers.set("cache-control", "no-store");
-  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+  // EdgeOne's Response constructor accepts ArrayBuffer, not Uint8Array; pass the exact byte slice.
+  const payload =
+    body instanceof Uint8Array
+      ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)
+      : body;
+  return new Response(payload, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 export function createPublicRouteFallback() {

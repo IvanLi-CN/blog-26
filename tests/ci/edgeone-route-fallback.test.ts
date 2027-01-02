@@ -89,6 +89,23 @@ describe("EdgeOne public route fallback", () => {
     expect(upstreamRequest?.headers.get("x-forwarded-proto")).toBe("https");
   });
 
+  test("preserves upstream UTF-8 body bytes", async () => {
+    const payload = JSON.stringify({ kind: "post", data: { title: "中文 + 空格" } });
+    globalThis.fetch = (async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      })) as typeof fetch;
+
+    const response = await routeFallbackOnRequest(
+      context(new Request("https://ivanli.cc/_content/routes/posts/utf8.json"))
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe(payload);
+  });
+
   test("maps index and encoded tag paths without losing path semantics", async () => {
     const upstreamPaths: string[] = [];
     globalThis.fetch = (async (input) => {

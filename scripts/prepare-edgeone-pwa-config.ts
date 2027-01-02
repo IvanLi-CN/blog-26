@@ -267,6 +267,10 @@ export function createEdgeoneCacheConfig(basePath: string, staticFiles: readonly
       exactAssetSources.add(exactSource);
       continue;
     }
+    // EdgeOne applies edgeone.json header rules to function responses too. Keep
+    // unversioned _content files on the platform's default no-hash revalidation
+    // policy so the route fallback can preserve its own no-store header.
+    if (root === "_content") continue;
     assetRootSources.add(scopedPath(basePath, `/${root}/*`));
   }
 

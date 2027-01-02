@@ -139,9 +139,9 @@ describe("playbook deployment boundaries", () => {
       `${root}/catalog.json`,
       `${root}/policies/release/SKILL.md`,
     ]);
-    expect(
-      findEdgeoneCacheRule(config, "/_content/playbook/manifest.json")?.headers[0].value
-    ).toContain("must-revalidate");
+    // Unversioned _content files rely on EdgeOne's default no-hash revalidation;
+    // an explicit header rule would also override the fallback function's no-store.
+    expect(findEdgeoneCacheRule(config, "/_content/playbook/manifest.json")).toBeUndefined();
     expect(findEdgeoneCacheRule(config, `/${root}/catalog.json`)?.headers[0].value).toContain(
       "immutable"
     );

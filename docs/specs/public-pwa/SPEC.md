@@ -48,7 +48,7 @@
 - Public HTML responses MUST use `Cache-Control: public, max-age=60, must-revalidate`.
 - Digest-qualified build assets and install assets under `/pwa/<16-hex-digest>/` MUST use `Cache-Control: public, max-age=31536000, immutable`.
 - Manifest, stable favicon, and other unversioned public static assets MUST revalidate using ETag and `Cache-Control: public, max-age=0, must-revalidate`.
-- Static route JSON under `/_content/routes/*` MUST receive the unversioned static-asset revalidation policy. Missing route JSON is answered by the public route data fallback function, whose response MUST set `Cache-Control: no-store` itself.
+- Static route JSON under `/_content/routes/*` MUST receive the unversioned static-asset revalidation policy. Missing route JSON is answered by the public route data fallback function, whose response MUST set `Cache-Control: no-store` itself. The generated EdgeOne configuration MUST NOT add a `Cache-Control` header rule matching `/_content/routes/*` that would override the fallback response.
 - The Bun gateway and EdgeOne Makers static artifact MUST implement equivalent public cache boundaries.
 - The EdgeOne configuration MUST stay within the platform limit of 30 header rules. Asset rules MUST NOT shadow a matching HTML route; colliding assets must retain revalidation through a more specific rule.
 - Edition-qualified Playbook topics, projects, and policies indexes and one-slug detail pages MUST use the same HTML cache policy as current-edition routes.
