@@ -288,6 +288,28 @@ describe("EdgeOne public PWA cache config", () => {
     }
   });
 
+  it("groups static route JSON under the revalidation cache policy", () => {
+    for (const basePath of ["", "/blog-26"]) {
+      const config = createEdgeoneCacheConfig(basePath, [
+        "index.html",
+        "_content/routes/index.json",
+        "_content/routes/posts/probe.json",
+        "_content/routes/tags/Hardware/Component/OperationalAmplifier.json",
+      ]);
+
+      const rule = findEdgeoneCacheRule(config, `${basePath}/_content/routes/posts/probe.json`);
+      expect(rule?.source).toBe(`${basePath}/_content/routes/*`);
+      expect(rule?.headers[0]?.value).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+      expect(
+        findEdgeoneCacheRule(
+          config,
+          `${basePath}/_content/routes/tags/Hardware/Component/OperationalAmplifier.json`
+        )?.headers[0]?.value
+      ).toBe(EDGEONE_PUBLIC_CACHE_CONTROL.revalidate);
+      expect(config.headers.length).toBeLessThanOrEqual(30);
+    }
+  });
+
   it("keeps nested tag pages and feeds within the EdgeOne rule limit", () => {
     const tagSegments = [
       "Hardware/Component/OperationalAmplifier",
@@ -595,7 +617,7 @@ describe("EdgeOne public PWA cache config", () => {
       `/_content/playbook/evil/${"c".repeat(64)}/catalog.json`,
       `/_content/playbook/v2.3.3/not-a-digest/catalog.json`,
     ]) {
-      expect(findEdgeoneCacheRule(config, path)?.source).toBe("/_content/*");
+      expect(findEdgeoneCacheRule(config, path)?.source).toBe("/_content/playbook/*");
       expect(findEdgeoneCacheRule(config, path)?.headers[0]?.value).toBe(
         EDGEONE_PUBLIC_CACHE_CONTROL.revalidate
       );
@@ -748,5 +770,49 @@ describe("EdgeOne public PWA cache config", () => {
     await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
       "do not match site output"
     );
+  });
+
+  it("generates and verifies a base-path fallback function route", async () => {
+    const root = await mkdtemp(join(tmpdir(), "public-pwa-edgeone-base-path-"));
+    temporaryRoots.push(root);
+    const siteDistDir = join(root, "site-dist");
+    const artifactDir = join(root, "edgeone-dist");
+    await mkdir(join(siteDistDir, "_content/routes"), { recursive: true });
+    await writeFile(join(siteDistDir, "index.html"), "<main>home</main>");
+    await writeFile(join(siteDistDir, "_content/routes/index.json"), "{}");
+    await mkdir(join(artifactDir, "edge-functions/_lib"), { recursive: true });
+    await mkdir(join(artifactDir, "edge-functions/_content/routes"), { recursive: true });
+    await writeFile(
+      join(artifactDir, "edge-functions/_lib/public-route-fallback.js"),
+      "export const createPublicRouteFallback = () => () => new Response();"
+    );
+    await writeFile(
+      join(artifactDir, "edge-functions/_content/routes/[[default]].js"),
+      "export {};"
+    );
+    await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
+    await mkdir(join(artifactDir, "_content/routes"), { recursive: true });
+    await writeFile(join(artifactDir, "_content/routes/index.json"), "{}");
+
+    const config = await prepareEdgeonePwaConfig({
+      siteDistDir,
+      artifactDir,
+      basePath: "/blog/",
+    });
+    const wrapperPath = join(artifactDir, "edge-functions/blog/_content/routes/[[default]].js");
+    const wrapper = await readFile(wrapperPath, "utf8");
+    expect(wrapper).toContain('from "../../../_lib/public-route-fallback.js"');
+    expect(config.headers.some(({ source }) => source === "/blog/_content/routes/*")).toBe(true);
+    await expect(
+      verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath: "/blog/" })
+    ).resolves.toEqual({
+      configPath: join(artifactDir, "edgeone.json"),
+      ruleCount: config.headers.length,
+    });
+
+    await rm(wrapperPath);
+    await expect(
+      verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath: "/blog/" })
+    ).rejects.toThrow("missing base-path fallback route");
   });
 });

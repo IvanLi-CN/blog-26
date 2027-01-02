@@ -61,10 +61,14 @@ function resolveSsoEmailHeaderName(env) {
     : "Remote-Email";
 }
 
-export function stripPublicResponseIdentity(response) {
-  const headers = new Headers(response.headers);
+export function stripPublicResponseHeaders(headers) {
   headers.delete("set-cookie");
   headers.delete("set-cookie2");
+  return headers;
+}
+
+function stripPublicResponseIdentity(response) {
+  const headers = stripPublicResponseHeaders(new Headers(response.headers));
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

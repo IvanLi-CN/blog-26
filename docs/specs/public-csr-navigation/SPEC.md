@@ -91,6 +91,7 @@
 - 公开站后续 CSR 导航 MUST 优先读取已发布的静态路由数据；静态命中 MUST NOT 触发 Console 请求。
 - 静态路由数据返回 404 时，公开站边缘层 MAY 通过公开路由数据兜底读取 Console 的公开路由载荷；MUST NOT 把网络错误或上游 5xx 视为内容不存在。
 - 兜底 MUST 只处理公开主机、`GET`/`HEAD` 与合法公开路由；MUST 保持 Console 公开模式并剥离身份头，不得返回草稿、私有或未发布内容。
+- 配置了公开站 base path 时，兜底 MUST 将带 base path 的公开路径传给 Console，与 Console 的公开路由匹配保持一致。
 - 兜底超时、网络失败或上游非 200 MUST 映射为非 404 错误并由目标页错误面板承接原位重试；响应 MUST NOT 被缓存。
 - 搜索结果 MUST 继续返回实时已发布内容，不得按静态路由数据是否存在过滤、隐藏或改写结果。
 - 兜底 MUST NOT 重定向到 Console、代理首屏 HTML 或让 CSR 无条件依赖 Console；Console 无 SLA，其不可用 MUST NOT 影响静态命中页面。

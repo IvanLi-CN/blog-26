@@ -2,7 +2,7 @@ import {
   buildUpstreamRequest,
   isPublicHost,
   resolveUpstreamOrigin,
-  stripPublicResponseIdentity,
+  stripPublicResponseHeaders,
   unavailableResponse,
 } from "./proxy.js";
 
@@ -29,22 +29,48 @@ function normalizeBasePath(value) {
   return normalized === "/" ? "" : normalized;
 }
 
-function validEncodedSegment(segment) {
-  if (!segment) return false;
-  let decoded;
+function decodeSegment(segment) {
   try {
-    decoded = decodeURIComponent(segment);
+    return decodeURIComponent(segment);
   } catch {
-    return false;
+    return null;
   }
-  return Boolean(
-    decoded &&
-      decoded !== "." &&
-      decoded !== ".." &&
-      !decoded.includes("/") &&
-      !decoded.includes("\\") &&
-      !hasControlCharacter(decoded)
-  );
+}
+
+function encodeRouteSegment(value) {
+  try {
+    return encodeURIComponent(value).replaceAll("%2B", "+");
+  } catch {
+    return null;
+  }
+}
+
+function normalizeRouteSegment(segment) {
+  if (!segment) return null;
+  const decoded = decodeSegment(segment);
+  if (decoded === null) return null;
+  const decodedAgain = decodeSegment(decoded);
+  // The static client calls encodeURI(route.path), so route paths with percent-
+  // encoded characters arrive double-encoded. Undo one layer only when the
+  // once-decoded value is itself a canonical route segment. Static filenames
+  // keep `+` literal while URL encoding uses `%2B`; both are canonical here.
+  const canonical =
+    decodedAgain !== null && encodeRouteSegment(decodedAgain) === decoded.replaceAll("%2B", "+")
+      ? decoded
+      : segment;
+  const actual = decodeSegment(canonical);
+  if (
+    actual === null ||
+    !actual ||
+    actual === "." ||
+    actual === ".." ||
+    actual.includes("/") ||
+    actual.includes("\\") ||
+    hasControlCharacter(actual)
+  ) {
+    return null;
+  }
+  return canonical;
 }
 
 function hasControlCharacter(value) {
@@ -63,21 +89,27 @@ function resolvePublicRoutePath(request, env) {
 
   const raw = pathname.slice(prefix.length, -".json".length);
   if (!raw || raw.startsWith("/") || raw.endsWith("/")) return null;
-  if (raw === "index") return "/";
+  if (raw === "index") return `${basePath}/`;
 
-  const segments = raw.split("/");
-  if (!segments.every(validEncodedSegment)) return null;
+  const normalizedSegments = [];
+  for (const segment of raw.split("/")) {
+    const normalized = normalizeRouteSegment(segment);
+    if (!normalized) return null;
+    normalizedSegments.push(normalized);
+  }
 
-  const [first] = segments;
-  if (segments.length === 1) {
+  const [first] = normalizedSegments;
+  if (normalizedSegments.length === 1) {
     if (!STATIC_ROUTE_SEGMENTS.has(first)) return null;
   } else if (first === "posts" || first === "memos" || first === "projects") {
-    if (segments.length !== 2) return null;
+    if (normalizedSegments.length !== 2) return null;
   } else if (first !== "tags" && first !== "playbook") {
     return null;
   }
 
-  return `/${raw}`;
+  // Console matches the same public base path as the static site, so keep it
+  // on the forwarded path instead of stripping it in the edge layer.
+  return `${basePath}/${normalizedSegments.join("/")}`;
 }
 
 function resolveTimeoutMs(env) {
@@ -109,15 +141,52 @@ async function discardBody(response) {
   }
 }
 
-function sanitizeSuccessResponse(response, isHead) {
-  const stripped = stripPublicResponseIdentity(response);
-  const headers = new Headers(stripped.headers);
+function readResponseBody(response, signal) {
+  if (!response.body) return Promise.resolve(new Uint8Array());
+  const reader = response.body.getReader();
+  let onAbort;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+
+  return (async () => {
+    try {
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await Promise.race([reader.read(), abortPromise]);
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          total += value.byteLength;
+        }
+      }
+      const body = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        body.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return body;
+    } catch (error) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* The response is already being discarded. */
+      }
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+  })();
+}
+
+function sanitizeSuccessResponse(response, body) {
+  const headers = stripPublicResponseHeaders(new Headers(response.headers));
   headers.set("cache-control", "no-store");
-  if (isHead) {
-    void discardBody(stripped);
-    return new Response(null, { status: 200, headers });
-  }
-  return new Response(stripped.body, { status: 200, headers });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
 export function createPublicRouteFallback(envKey = "BLOG_BACKEND_ORIGIN") {
@@ -157,7 +226,12 @@ export function createPublicRouteFallback(envKey = "BLOG_BACKEND_ORIGIN") {
         await discardBody(response);
         return unavailableResponse();
       }
-      return sanitizeSuccessResponse(response, request.method === "HEAD");
+      if (request.method === "HEAD") {
+        await discardBody(response);
+        return sanitizeSuccessResponse(response, null);
+      }
+      const body = await readResponseBody(response, controller.signal);
+      return sanitizeSuccessResponse(response, body);
     } catch {
       return unavailableResponse();
     } finally {

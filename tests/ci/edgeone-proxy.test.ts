@@ -98,29 +98,74 @@ describe("EdgeOne Makers API proxy", () => {
     expect(upstreamRequest?.headers.get("x-sso-email")).toBeNull();
   });
 
-  test("preserves identity headers for a non-public host", async () => {
-    let upstreamRequest: Request | undefined;
-    globalThis.fetch = (async (input) => {
-      upstreamRequest = input instanceof Request ? input : new Request(input);
-      return new Response("ok");
-    }) as typeof fetch;
+  const hostCases: Array<{
+    name: string;
+    requestHost: string;
+    env: Record<string, string>;
+    isPublic: boolean;
+  }> = [
+    {
+      name: "strips identity for the default public host",
+      requestHost: "ivanli.cc",
+      env: {},
+      isPublic: true,
+    },
+    {
+      name: "preserves identity for a non-public host",
+      requestHost: "backend.example.test",
+      env: {},
+      isPublic: false,
+    },
+    {
+      name: "honors a configured PUBLIC_HOST override",
+      requestHost: "preview.example.test",
+      env: { PUBLIC_HOST: "preview.example.test" },
+      isPublic: true,
+    },
+    {
+      name: "leaves the default host non-public when PUBLIC_HOST is overridden",
+      requestHost: "ivanli.cc",
+      env: { PUBLIC_HOST: "preview.example.test" },
+      isPublic: false,
+    },
+  ];
 
-    await createProxyHandler()(
-      context(
-        new Request("https://backend.example.test/api/health", {
-          headers: {
-            authorization: "Bearer token",
-            cookie: "session=existing",
-            "remote-email": "admin@example.com",
-          },
-        })
-      )
-    );
+  for (const { name, requestHost, env, isPublic } of hostCases) {
+    test(name, async () => {
+      let upstreamRequest: Request | undefined;
+      globalThis.fetch = (async (input) => {
+        upstreamRequest = input instanceof Request ? input : new Request(input);
+        return new Response("ok", {
+          headers: { "set-cookie": "session=test; Path=/" },
+        });
+      }) as typeof fetch;
 
-    expect(upstreamRequest?.headers.get("cookie")).toBe("session=existing");
-    expect(upstreamRequest?.headers.get("authorization")).toBe("Bearer token");
-    expect(upstreamRequest?.headers.get("remote-email")).toBe("admin@example.com");
-  });
+      const response = await createProxyHandler()(
+        context(
+          new Request(`https://${requestHost}/api/health`, {
+            headers: {
+              authorization: "Bearer token",
+              cookie: "session=existing",
+              "remote-email": "admin@example.com",
+            },
+          }),
+          "https://backend.example.test",
+          env
+        )
+      );
+
+      expect(response.headers.get("set-cookie")).toBe(isPublic ? null : "session=test; Path=/");
+      expect(upstreamRequest?.headers.get("cookie")).toBe(isPublic ? null : "session=existing");
+      expect(upstreamRequest?.headers.get("authorization")).toBe(isPublic ? null : "Bearer token");
+      expect(upstreamRequest?.headers.get("remote-email")).toBe(
+        isPublic ? null : "admin@example.com"
+      );
+      expect(upstreamRequest?.headers.get("x-edgeone-public-fallback")).toBe(
+        isPublic ? "edge-secret" : null
+      );
+      expect(upstreamRequest?.headers.get("x-forwarded-host")).toBe(requestHost);
+    });
+  }
 
   test("returns a generic gateway failure when the upstream configuration is invalid", async () => {
     const response = await createProxyHandler()(

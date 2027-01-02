@@ -3,10 +3,34 @@ import { onRequest as routeFallbackOnRequest } from "../../edge-functions/_conte
 import { createPublicRouteFallback } from "../../edge-functions/_lib/public-route-fallback.js";
 
 const originalFetch = globalThis.fetch;
+const originalSetTimeout = globalThis.setTimeout;
+const originalClearTimeout = globalThis.clearTimeout;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  globalThis.setTimeout = originalSetTimeout;
+  globalThis.clearTimeout = originalClearTimeout;
 });
+
+function stubTimeoutTimer() {
+  let callback: (() => void) | undefined;
+  let delay: number | undefined;
+  let cleared = false;
+  globalThis.setTimeout = ((fn: () => void, timeout?: number) => {
+    callback = fn;
+    delay = timeout;
+    return 1;
+  }) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = (() => {
+    cleared = true;
+    callback = undefined;
+  }) as unknown as typeof clearTimeout;
+  return {
+    fire: () => callback?.(),
+    delay: () => delay,
+    wasCleared: () => cleared,
+  };
+}
 
 function context(request: Request, extraEnv: Record<string, string> = {}) {
   return {
@@ -27,7 +51,7 @@ describe("EdgeOne public route fallback", () => {
       return new Response(JSON.stringify({ kind: "post", data: {} }), {
         status: 200,
         headers: {
-          "cache-control": "no-store",
+          "cache-control": "public, max-age=3600",
           "content-type": "application/json; charset=utf-8",
           "set-cookie": "session=leaked; Path=/",
         },
@@ -78,25 +102,58 @@ describe("EdgeOne public route fallback", () => {
     await handler(
       context(new Request("https://ivanli.cc/_content/routes/tags/USB-C%20PD%20+%20PPS.json"))
     );
+    await handler(
+      context(new Request("https://ivanli.cc/_content/routes/tags/USB-C%2520PD%2520+%2520PPS.json"))
+    );
+    await handler(
+      context(
+        new Request("https://ivanli.cc/_content/routes/tags/USB-C%2520PD%2520%252B%2520PPS.json")
+      )
+    );
+    await handler(
+      context(new Request("https://ivanli.cc/_content/routes/tags/Literal%2520%25252B.json"))
+    );
+    await handler(
+      context(
+        new Request(
+          "https://ivanli.cc/_content/routes/tags/Hardware/Component/OperationalAmplifier.json"
+        )
+      )
+    );
 
-    expect(upstreamPaths).toEqual(["/", "/tags/USB-C%20PD%20+%20PPS"]);
+    expect(upstreamPaths).toEqual([
+      "/",
+      "/tags/USB-C%20PD%20+%20PPS",
+      "/tags/USB-C%20PD%20+%20PPS",
+      "/tags/USB-C%20PD%20%2B%20PPS",
+      "/tags/Literal%20%252B",
+      "/tags/Hardware/Component/OperationalAmplifier",
+    ]);
   });
 
   test("supports a configured public base path", async () => {
-    let upstreamRequest: Request | undefined;
+    const upstreamPaths: string[] = [];
     globalThis.fetch = (async (input) => {
-      upstreamRequest = input instanceof Request ? input : new Request(input);
+      const request = input instanceof Request ? input : new Request(input);
+      upstreamPaths.push(new URL(request.url).searchParams.get("path") ?? "");
       return Response.json({ kind: "post", data: {} });
     }) as typeof fetch;
 
-    const response = await createPublicRouteFallback()(
+    const handler = createPublicRouteFallback();
+    const response = await handler(
       context(new Request("https://ivanli.cc/blog/_content/routes/posts/new-slug.json"), {
+        PUBLIC_SITE_BASE_PATH: "/blog/",
+      })
+    );
+    const homeResponse = await handler(
+      context(new Request("https://ivanli.cc/blog/_content/routes/index.json"), {
         PUBLIC_SITE_BASE_PATH: "/blog/",
       })
     );
 
     expect(response.status).toBe(200);
-    expect(new URL(upstreamRequest?.url ?? "").searchParams.get("path")).toBe("/posts/new-slug");
+    expect(homeResponse.status).toBe(200);
+    expect(upstreamPaths).toEqual(["/blog/posts/new-slug", "/blog/"]);
   });
 
   test("rejects invalid routes, non-public hosts, and non-GET methods without touching upstream", async () => {
@@ -148,20 +205,111 @@ describe("EdgeOne public route fallback", () => {
     );
     expect(networkResponse.status).toBe(502);
 
+    let abortObserved = false;
     globalThis.fetch = ((input: RequestInfo | URL) => {
       const request = input instanceof Request ? input : new Request(input);
       const { promise, reject } = Promise.withResolvers<Response>();
       request.signal.addEventListener("abort", () => {
+        abortObserved = true;
         reject(new DOMException("Aborted", "AbortError"));
       });
       return promise;
     }) as typeof fetch;
-    const timeoutResponse = await createPublicRouteFallback()(
+    const timer = stubTimeoutTimer();
+    const pending = createPublicRouteFallback()(
       context(new Request("https://ivanli.cc/_content/routes/posts/slow.json"), {
         EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS: "50",
       })
     );
+    expect(timer.delay()).toBe(50);
+    expect(abortObserved).toBe(false);
+    timer.fire();
+    const timeoutResponse = await pending;
     expect(timeoutResponse.status).toBe(502);
+    expect(abortObserved).toBe(true);
+    expect(timer.wasCleared()).toBe(true);
+  });
+
+  test("keeps the timeout active while reading the upstream body", async () => {
+    globalThis.fetch = (async () => {
+      const body = new ReadableStream({
+        pull() {
+          // Leave the stream pending to model headers arriving before a stalled body.
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const timer = stubTimeoutTimer();
+    let settled = false;
+    const pending = createPublicRouteFallback()(
+      context(new Request("https://ivanli.cc/_content/routes/posts/stalled-body.json"), {
+        EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS: "50",
+      })
+    ).then((response) => {
+      settled = true;
+      return response;
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(timer.delay()).toBe(50);
+    expect(settled).toBe(false);
+    expect(timer.wasCleared()).toBe(false);
+    timer.fire();
+    const response = await pending;
+    expect(response.status).toBe(502);
+    expect(timer.wasCleared()).toBe(true);
+  });
+
+  test("honors a configured PUBLIC_HOST override", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return Response.json({ kind: "post", data: {} });
+    }) as typeof fetch;
+
+    const handler = createPublicRouteFallback();
+    const allowed = await handler(
+      context(new Request("https://preview.example.test/_content/routes/posts/foo.json"), {
+        PUBLIC_HOST: "preview.example.test",
+      })
+    );
+    expect(allowed.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+
+    const rejected = await handler(
+      context(new Request("https://ivanli.cc/_content/routes/posts/foo.json"), {
+        PUBLIC_HOST: "preview.example.test",
+      })
+    );
+    expect(rejected.status).toBe(404);
+    expect(fetchCalls).toBe(1);
+  });
+
+  test("strips a client-supplied fallback header when no shared secret is configured", async () => {
+    for (const secret of ["", "   "]) {
+      let upstreamRequest: Request | undefined;
+      globalThis.fetch = (async (input) => {
+        upstreamRequest = input instanceof Request ? input : new Request(input);
+        return Response.json({ kind: "post", data: {} });
+      }) as typeof fetch;
+
+      const response = await createPublicRouteFallback()(
+        context(
+          new Request("https://ivanli.cc/_content/routes/posts/new-slug.json", {
+            headers: { "x-edgeone-public-fallback": "spoofed" },
+          }),
+          { EDGEONE_PUBLIC_FALLBACK_SECRET: secret }
+        )
+      );
+
+      expect(response.status).toBe(200);
+      expect(upstreamRequest?.headers.get("x-edgeone-public-fallback")).toBeNull();
+    }
   });
 
   test("supports HEAD without returning the upstream body", async () => {
