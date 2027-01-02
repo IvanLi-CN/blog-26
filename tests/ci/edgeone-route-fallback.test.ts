@@ -153,7 +153,7 @@ describe("EdgeOne public route fallback", () => {
 
     expect(response.status).toBe(200);
     expect(homeResponse.status).toBe(200);
-    expect(upstreamPaths).toEqual(["/blog/posts/new-slug", "/blog/"]);
+    expect(upstreamPaths).toEqual(["/posts/new-slug", "/"]);
   });
 
   test("rejects invalid routes, non-public hosts, and non-GET methods without touching upstream", async () => {

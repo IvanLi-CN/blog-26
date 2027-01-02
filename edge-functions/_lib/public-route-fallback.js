@@ -89,7 +89,7 @@ function resolvePublicRoutePath(request, env) {
 
   const raw = pathname.slice(prefix.length, -".json".length);
   if (!raw || raw.startsWith("/") || raw.endsWith("/")) return null;
-  if (raw === "index") return `${basePath}/`;
+  if (raw === "index") return "/";
 
   const normalizedSegments = [];
   for (const segment of raw.split("/")) {
@@ -107,9 +107,9 @@ function resolvePublicRoutePath(request, env) {
     return null;
   }
 
-  // Console matches the same public base path as the static site, so keep it
-  // on the forwarded path instead of stripping it in the edge layer.
-  return `${basePath}/${normalizedSegments.join("/")}`;
+  // Console is built with an empty public base path, so forward the root-relative
+  // route path even when the static site is deployed under a base path.
+  return `/${normalizedSegments.join("/")}`;
 }
 
 function resolveTimeoutMs(env) {

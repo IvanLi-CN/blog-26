@@ -109,6 +109,22 @@ describe("public client routes", () => {
       expect(matchPublicRoute(path)).toBeNull();
     expect(matchPublicRoute("/posts/bad%zz")?.kind).toBe("notFound");
   });
+  it("matches base-path static routes and root-relative Console routes", () => {
+    const previousBasePath = process.env.PUBLIC_SITE_BASE_PATH;
+    try {
+      process.env.PUBLIC_SITE_BASE_PATH = "/blog";
+      expect(matchPublicRoute("/blog/")?.kind).toBe("home");
+      expect(matchPublicRoute("/blog/posts/new-slug")?.kind).toBe("post");
+      expect(matchPublicRoute("/posts/new-slug")).toBeNull();
+
+      delete process.env.PUBLIC_SITE_BASE_PATH;
+      expect(matchPublicRoute("/")?.kind).toBe("home");
+      expect(matchPublicRoute("/posts/new-slug")?.kind).toBe("post");
+    } finally {
+      if (previousBasePath === undefined) delete process.env.PUBLIC_SITE_BASE_PATH;
+      else process.env.PUBLIC_SITE_BASE_PATH = previousBasePath;
+    }
+  });
   it("maps only data-backed public routes to page-level navigation skeletons", () => {
     for (const kind of [
       "home",

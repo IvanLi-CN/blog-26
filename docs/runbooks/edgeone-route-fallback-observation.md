@@ -27,7 +27,7 @@
 trusted public fallback 模式要求 EdgeOne 项目与 Console 进程配置相同的共享密钥；仓库不保存任何密钥值。
 
 - EdgeOne 项目环境：`BLOG_BACKEND_ORIGIN`（指向 Console origin）、`EDGEONE_PUBLIC_FALLBACK_SECRET`（与 Console 一致）、可选的 `EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS`、`PUBLIC_HOST`（默认 `ivanli.cc`）与 `PUBLIC_SITE_BASE_PATH`（部署使用子路径时）。
-- Console 进程环境：与 EdgeOne 一致的 `EDGEONE_PUBLIC_FALLBACK_SECRET`、`PUBLIC_HOST` 与 `PUBLIC_SITE_BASE_PATH`（或由 `PUBLIC_SITE_URL` 路径推导），以及既有的 `PUBLIC_SITE_URL`、`SITE_URL`、`DB_PATH`、`LOCAL_CONTENT_BASE_PATH` 等运行配置。
+- Console 进程环境：与 EdgeOne 一致的 `EDGEONE_PUBLIC_FALLBACK_SECRET`、`PUBLIC_HOST`，以及既有的 `PUBLIC_SITE_URL`、`SITE_URL`、`DB_PATH`、`LOCAL_CONTENT_BASE_PATH` 等运行配置；Console 构建固定 `PUBLIC_SITE_BASE_PATH` 为空，公开路由按根相对路径匹配，无需在 Console 运行环境配置 base path。
 - 代码存在于仓库内不代表生产已启用：必须通过 [Manual version release](./manual-version-release.md) 流程完成包含 `edge-functions` 的正式版本部署；部署后兜底即对 `ivanli.cc` 的缺失路由请求生效。`BLOG_BACKEND_ORIGIN`、`PUBLIC_HOST`、`EDGEONE_PUBLIC_FALLBACK_SECRET` 是现有代理层与 Console trusted public fallback 已使用的配置，部署前确认两侧一致；`EDGEONE_PUBLIC_FALLBACK_TIMEOUT_MS` 是新增可选调优变量。
 
 ## 观察指标
@@ -63,10 +63,10 @@ trusted public fallback 模式要求 EdgeOne 项目与 Console 进程配置相�
 ## 上线验收清单
 
 - 已有静态路由数据命中时不触发 Edge Function，也不请求 Console。
-- `edgeone-dist/edgeone.json` 为 `/_content/routes/*` 生成 revalidate 规则；静态路由数据命中返回 `public, max-age=0, must-revalidate`，兜底响应保持 `cache-control: no-store`。
+- `edgeone-dist/edgeone.json` 为 `<basePath>/_content/routes/*`（根部署即 `/_content/routes/*`）生成 revalidate 规则；静态路由数据命中返回 `public, max-age=0, must-revalidate`，兜底响应保持 `cache-control: no-store`。
 - 新发布内容的搜索结果点击可经兜底得到同形路由载荷并完成 CSR 渲染。
 - 新标签、新 Memo、新 Playbook 条目路径映射正确；含编码空格、`+` 的标签路径保持原语义。
-- 配置 `PUBLIC_SITE_BASE_PATH` 时，兜底请求 Console 的 `path` 保留同一 base path，Console 能按该路径匹配公开路由。
+- 配置 `PUBLIC_SITE_BASE_PATH` 时，兜底转发给 Console 的 `path` 剥离 base path（如 `/posts/new-slug`、`/`），Console 按根相对路径匹配公开路由。
 - 子路径部署时 `edgeone-dist/edge-functions/<basePath>/_content/routes/[[default]].js` 已生成。
 - Console 超时、网络错误或上游非 200 时返回 502，客户端显示错误面板与原位重试，不显示 notFound。
 - 未知 slug 返回 notFound；非法路径、路径穿越、非公开主机与非 `GET`/`HEAD` 方法被拒绝。

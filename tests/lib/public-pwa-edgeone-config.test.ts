@@ -739,80 +739,85 @@ describe("EdgeOne public PWA cache config", () => {
     await writeFile(join(artifactDir, "memos", "feed.xml"), "<feed />");
     await writeFile(join(artifactDir, "edge-functions", "index.js"), "export {};");
 
-    const generated = await prepareEdgeonePwaConfig({ siteDistDir, artifactDir });
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).resolves.toEqual({
+    const artifactOptions = { siteDistDir, artifactDir, basePath: "" };
+    const generated = await prepareEdgeonePwaConfig(artifactOptions);
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).resolves.toEqual({
       configPath: join(artifactDir, "edgeone.json"),
       ruleCount: generated.headers.length,
     });
 
     await writeFile(join(artifactDir, "index.html"), "<main>changed</main>");
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow(
       "file content differs from site output: index.html"
     );
     await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
 
     await writeFile(join(artifactDir, "extra.txt"), "unexpected");
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
-      "0 missing, 1 extra"
-    );
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow("0 missing, 1 extra");
     await rm(join(artifactDir, "extra.txt"));
 
     await rm(join(artifactDir, "memos", "feed.xml"));
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
-      "1 missing, 0 extra"
-    );
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow("1 missing, 0 extra");
     await writeFile(join(artifactDir, "memos", "feed.xml"), "<feed />");
 
     const configPath = join(artifactDir, "edgeone.json");
     const written = JSON.parse(await readFile(configPath, "utf8")) as { headers: unknown[] };
     written.headers.pop();
     await writeFile(configPath, `${JSON.stringify(written)}\n`);
-    await expect(verifyEdgeonePwaArtifact({ siteDistDir, artifactDir })).rejects.toThrow(
+    await expect(verifyEdgeonePwaArtifact(artifactOptions)).rejects.toThrow(
       "do not match site output"
     );
   });
 
-  it("generates and verifies a base-path fallback function route", async () => {
-    const root = await mkdtemp(join(tmpdir(), "public-pwa-edgeone-base-path-"));
-    temporaryRoots.push(root);
-    const siteDistDir = join(root, "site-dist");
-    const artifactDir = join(root, "edgeone-dist");
-    await mkdir(join(siteDistDir, "_content/routes"), { recursive: true });
-    await writeFile(join(siteDistDir, "index.html"), "<main>home</main>");
-    await writeFile(join(siteDistDir, "_content/routes/index.json"), "{}");
-    await mkdir(join(artifactDir, "edge-functions/_lib"), { recursive: true });
-    await mkdir(join(artifactDir, "edge-functions/_content/routes"), { recursive: true });
-    await writeFile(
-      join(artifactDir, "edge-functions/_lib/public-route-fallback.js"),
-      "export const createPublicRouteFallback = () => () => new Response();"
-    );
-    await writeFile(
-      join(artifactDir, "edge-functions/_content/routes/[[default]].js"),
-      "export {};"
-    );
-    await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
-    await mkdir(join(artifactDir, "_content/routes"), { recursive: true });
-    await writeFile(join(artifactDir, "_content/routes/index.json"), "{}");
+  it("generates and verifies base-path fallback function routes", async () => {
+    for (const basePath of ["/blog/", "/docs/blog/"]) {
+      const root = await mkdtemp(join(tmpdir(), "public-pwa-edgeone-base-path-"));
+      temporaryRoots.push(root);
+      const siteDistDir = join(root, "site-dist");
+      const artifactDir = join(root, "edgeone-dist");
+      await mkdir(join(siteDistDir, "_content/routes"), { recursive: true });
+      await writeFile(join(siteDistDir, "index.html"), "<main>home</main>");
+      await writeFile(join(siteDistDir, "_content/routes/index.json"), "{}");
+      await mkdir(join(artifactDir, "edge-functions/_lib"), { recursive: true });
+      await mkdir(join(artifactDir, "edge-functions/_content/routes"), { recursive: true });
+      await writeFile(
+        join(artifactDir, "edge-functions/_lib/public-route-fallback.js"),
+        "export const createPublicRouteFallback = () => () => new Response();"
+      );
+      await writeFile(
+        join(artifactDir, "edge-functions/_content/routes/[[default]].js"),
+        "export {};"
+      );
+      await writeFile(join(artifactDir, "index.html"), "<main>home</main>");
+      await mkdir(join(artifactDir, "_content/routes"), { recursive: true });
+      await writeFile(join(artifactDir, "_content/routes/index.json"), "{}");
 
-    const config = await prepareEdgeonePwaConfig({
-      siteDistDir,
-      artifactDir,
-      basePath: "/blog/",
-    });
-    const wrapperPath = join(artifactDir, "edge-functions/blog/_content/routes/[[default]].js");
-    const wrapper = await readFile(wrapperPath, "utf8");
-    expect(wrapper).toContain('from "../../../_lib/public-route-fallback.js"');
-    expect(config.headers.some(({ source }) => source === "/blog/_content/routes/*")).toBe(true);
-    await expect(
-      verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath: "/blog/" })
-    ).resolves.toEqual({
-      configPath: join(artifactDir, "edgeone.json"),
-      ruleCount: config.headers.length,
-    });
+      const normalizedBase = basePath.replace(/\/+$/, "");
+      const segments = normalizedBase.split("/").filter(Boolean);
+      const config = await prepareEdgeonePwaConfig({ siteDistDir, artifactDir, basePath });
+      const wrapperPath = join(
+        artifactDir,
+        "edge-functions",
+        ...segments,
+        "_content/routes/[[default]].js"
+      );
+      const wrapper = await readFile(wrapperPath, "utf8");
+      const relativeImport = `${"../".repeat(segments.length + 2)}_lib/public-route-fallback.js`;
+      expect(wrapper).toContain(`from "${relativeImport}"`);
+      expect(
+        config.headers.some(({ source }) => source === `${normalizedBase}/_content/routes/*`)
+      ).toBe(true);
+      await expect(
+        verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
+      ).resolves.toEqual({
+        configPath: join(artifactDir, "edgeone.json"),
+        ruleCount: config.headers.length,
+      });
 
-    await rm(wrapperPath);
-    await expect(
-      verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath: "/blog/" })
-    ).rejects.toThrow("missing base-path fallback route");
+      await rm(wrapperPath);
+      await expect(
+        verifyEdgeonePwaArtifact({ siteDistDir, artifactDir, basePath })
+      ).rejects.toThrow("missing base-path fallback route");
+    }
   });
 });
